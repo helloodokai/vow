@@ -223,10 +223,6 @@ class Parser:
         if exs + ens + req and not self.at("{"):
             self.fail(f"each requires/ensures/example clause is one Vow expression, and '{brace.text}' can't continue it; "
                       f"put explanations in a // comment")
-        if exs + ens + req and self.at("{") and self.peek(1).kind == "id" and self.peek(2).text == ":" \
-                and self.peek(-1).kind == "id" and self.peek(-1).text[:1].isupper():
-            self.fail(f"a struct literal can't end a requires/ensures/example clause (its '{{' reads as the body); "
-                      f"compare fields instead, e.g. f(x).min == 1")
         body = self.block()
         n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t, brace=brace)
         n.tparams = tps
@@ -500,7 +496,9 @@ class Parser:
             return A.ArrayLit(elems, at=t)
         if t.kind == "id":
             self.next()
-            if self.at("{") and not ns:
+            # where '{' could open a block (headers, if/while/for), `Name { field: ...` is still a struct
+            # literal: no block can start with `name :`
+            if self.at("{") and (not ns or (self.peek(1).kind == "id" and self.peek(2).text == ":")):
                 self.next()
                 fields = []
                 while not self.at("}"):

@@ -144,15 +144,14 @@ class ExprMixin:
             lt, rt = self.operands(e.l, e.r, None)
             if not same(lt, rt):
                 self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
-            elif op in ("==", "!=") and isinstance(lt, SliceT) and (self.ctx == "example" or lt == STR):
-                e.slice_eq = True
-            elif op in ("==", "!=") and isinstance(lt, ListT) and self.ctx == "example" \
-                    and (is_num(lt.elem) or lt.elem in (BOOL, STR)):
-                e.slice_eq = True
+            elif op in ("==", "!=") and (lt == STR or (self.ctx == "example" and self.comparable(lt))) \
+                    and not (is_num(lt) or lt == BOOL):
+                e.deep_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
                 hint = ""
-                if isinstance(lt, (ListT, SliceT, StructT)):
-                    hint = "; compare its .len and its elements or fields (examples may compare lists and slices of numbers, bools or text)"
+                if isinstance(lt, (ListT, SliceT, StructT, ArrayT)):
+                    hint = ("; compare its .len and its elements or fields (examples may compare structs, "
+                            "arrays, lists and slices made of numbers, bools and text)")
                 self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
             elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
                 self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
@@ -205,6 +204,17 @@ class ExprMixin:
         if bt != ERR:
             self.d.err("E0202", e, f"cannot slice a value of type {bt}")
         return ERR
+
+    def comparable(self, t):
+        """Can an example compare two values of type t with ==? Numbers, bools, text, and
+        structs, arrays, lists and slices built from them."""
+        if is_num(t) or t in (BOOL, STR):
+            return True
+        if isinstance(t, (SliceT, ListT, ArrayT)):
+            return self.comparable(t.elem)
+        if isinstance(t, StructT):
+            return all(self.comparable(ft) for _, ft in self.inst_fields(t))
+        return False
 
     def e_Field(self, e, exp):
         if isinstance(e.base, A.Name) and self.lookup(e.base.id) is None and e.base.id in self.unions:

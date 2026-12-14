@@ -1,0 +1,11 @@
+struct P { name: str, n: i64, }
+
+fn p(n: i64) -> P uses Alloc
+  example p(1) == P { name: "one", n: 1, }
+  example p(2) == P { name: "two", n: 2, }
+{
+    return P { name: f"one", n: n, };
+}
+
+fn main() {
+}
