@@ -1,0 +1,7 @@
+// expect E0540 "printed() works only in a scenario"
+fn f() -> str uses Alloc {
+    return printed();
+}
+
+fn main() {
+}

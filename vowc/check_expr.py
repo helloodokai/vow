@@ -672,6 +672,8 @@ class ExprMixin:
                 self.d.err("E0202", e, f"abs needs a number, not {t}")
             return t
         if name in STD:
+            if name == "printed" and getattr(self.fn, "scenario", None) is None:
+                self.d.err("E0540", e, "printed() works only in a scenario: example \"title\" { ...; check printed() == \"hi\\n\"; }")
             ps, ret, _, _ = STD[name]
             return want(ps, ret or VOID)
         return ERR

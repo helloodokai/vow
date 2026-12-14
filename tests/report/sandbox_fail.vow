@@ -1,0 +1,26 @@
+fn show(n: i64) uses Io, Alloc {
+    println(f"n={n}");
+}
+
+example "absolute paths are refused" {
+    write_file("/tmp/vow-escape.txt", "x");
+    check true;
+}
+
+example "parent folders are refused" {
+    let s = try_read_file("../secret.txt", "");
+    check s == "";
+}
+
+example "printed shows what went wrong" {
+    show(3);
+    check printed() == "n=4\n";
+}
+
+example "output does not leak" {
+    show(5);
+    check true;
+}
+
+fn main() {
+}

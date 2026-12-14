@@ -435,9 +435,55 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
 #include <dirent.h>
 #include <unistd.h>
 static int vow_last_status_v = 0;
+/* set in a test scenario's process: paths must stay inside its own folder */
+static bool vow_sandboxed;
+
 static char *vow_cpath(VS_u8 s, char *buf, size_t n, VOW_LOCP) {
     if ((size_t)s.len >= n) vow_panic("path is too long", vf_, vl_);
-    memcpy(buf, s.ptr, (size_t)s.len); buf[s.len] = 0; return buf;
+    memcpy(buf, s.ptr, (size_t)s.len); buf[s.len] = 0;
+    if (vow_sandboxed) {
+        bool up = false;
+        for (const char *q = buf; *q; ) {
+            const char *e = strchr(q, '/'); size_t k = e ? (size_t)(e - q) : strlen(q);
+            if (k == 2 && q[0] == '.' && q[1] == '.') up = true;
+            q += k + (e != NULL);
+        }
+        if (buf[0] == '/' || buf[0] == '~' || up) {
+            char m[1200]; snprintf(m, sizeof m, "scenarios may use only paths inside their own folder, not '%s'", buf);
+            vow_panic(m, vf_, vl_);
+        }
+    }
+    return buf;
+}
+
+/* ---------- test scenarios: a fresh folder per scenario, removed afterwards ---------- */
+static VS_u8 vow_printed(VowArena *a, VOW_LOCP) {
+    uint8_t *p = (uint8_t *)vow_arena_alloc(a, vow_cap_len ? (int64_t)vow_cap_len : 1, 1, vf_, vl_);
+    if (vow_cap_len) memcpy(p, vow_cap, vow_cap_len);
+    return (VS_u8){p, (int64_t)vow_cap_len};
+}
+static void vow_sandbox_dir(char *dir, size_t n) {
+    const char *t = getenv("TMPDIR");
+    snprintf(dir, n, "%s/vow-scenario-XXXXXX", t && *t ? t : "/tmp");
+    if (!mkdtemp(dir)) { perror("vow: cannot make a scenario folder"); exit(1); }
+}
+static void vow_sandbox_enter(const char *dir) {
+    if (chdir(dir) != 0) { perror("vow: cannot enter the scenario folder"); _exit(1); }
+    if (!freopen("/dev/null", "r", stdin)) { perror("vow: /dev/null"); _exit(1); }
+    vow_sandboxed = vow_capturing = true;
+}
+static void vow_sandbox_remove(const char *dir) {
+    DIR *d = opendir(dir);
+    if (d) {
+        struct dirent *e; char p[2048]; struct stat st;
+        while ((e = readdir(d))) {
+            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+            snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            if (lstat(p, &st) == 0 && S_ISDIR(st.st_mode)) vow_sandbox_remove(p); else remove(p);
+        }
+        closedir(d);
+    }
+    rmdir(dir);
 }
 static void vow_fs_fail(const char *what, const char *path, VOW_LOCP) {
     char m[1400]; snprintf(m, sizeof m, "%s '%s': %s", what, path, strerror(errno));
