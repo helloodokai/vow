@@ -1,0 +1,47 @@
+// invariant: a rule a struct always keeps. Debug builds check it when a value is built,
+// when a function receives or returns one, and when a function that changed one (mut) ends.
+struct Range { lo: i64, hi: i64, }
+  invariant lo <= hi
+
+struct Name { first: str, last: str, }
+  invariant first.len > 0
+  invariant first != last
+
+fn range(lo: i64, hi: i64) -> Range
+  requires lo <= hi
+  example range(1, 3) == Range { lo: 1, hi: 3, }
+{
+    return Range { lo: lo, hi: hi, };
+}
+
+fn width(r: Range) -> i64
+  ensures result >= 0
+  example width(range(2, 5)) == 3
+{
+    return r.hi - r.lo;
+}
+
+// shifting right breaks lo <= hi for a moment (lo moves first); only the end state counts
+fn shift(mut r: Range, d: i64) {
+    r.lo += d;
+    r.hi += d;
+}
+
+fn whole(n: Name) -> str uses Alloc
+  example whole(Name { first: "Ada", last: "Lovelace", }) == "Ada Lovelace"
+{
+    return f"{n.first} {n.last}";
+}
+
+example "shift keeps the width" {
+    var r = range(0, 2);
+    shift(r, 10);
+    check r == Range { lo: 10, hi: 12, };
+    check width(r) == 2;
+}
+
+fn main() uses Io, Alloc {
+    var r = range(1, 4);
+    shift(r, 5);
+    println(f"{r.lo} {r.hi} {width(r)} {whole(Name { first: "Ada", last: "L", })}");
+}

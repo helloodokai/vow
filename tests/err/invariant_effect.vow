@@ -1,0 +1,11 @@
+// expect E0530 "pure"
+struct P { x: i64, }
+  invariant shown(x)
+
+fn shown(x: i64) -> bool uses Io {
+    println("x");
+    return true;
+}
+
+fn main() {
+}

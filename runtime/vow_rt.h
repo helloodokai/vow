@@ -109,6 +109,13 @@ __attribute__((noreturn, cold)) static void vow_contract_fail(const char *kind, 
     exit(101);
 }
 
+__attribute__((noreturn, cold)) static void vow_invariant_fail(int k, const char *st, const char *ifile, int iline,
+                                                               const char *file, int line) {
+    vow_flush();
+    fprintf(stderr, "contract violated: invariant #%d of struct %s (%s:%d), checked at %s:%d\n", k, st, ifile, iline, file, line);
+    exit(101);
+}
+
 #ifdef VOW_UNCHECKED
 static inline int64_t vow_bi(int64_t i, int64_t len, const char *f, int l) { (void)len; (void)f; (void)l; return i; }
 static inline void vow_sub_check(int64_t lo, int64_t hi, int64_t len, const char *f, int l) { (void)lo; (void)hi; (void)len; (void)f; (void)l; }

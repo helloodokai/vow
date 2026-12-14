@@ -239,7 +239,12 @@ class ExprGen:
 
     def g_StructLit(self, e):
         fs = ", ".join(f".{n} = {self.g(v)}" for n, v in e.fields)
-        return f"(({self.cty(getattr(e, 'sty', StructT(e.name)))}){{{fs}}})"
+        t = getattr(e, "sty", StructT(e.name))
+        lit = f"(({self.cty(t)}){{{fs}}})"
+        if not self.has_inv(t):
+            return lit
+        v = self.tmp()
+        return f"({{ {self.cty(t)} {v} = {lit}; {self.inv_check(t, v, e.file, e.line)} {v}; }})"
 
     def g_ArrayLit(self, e):
         return f"(({self.cty(e.ty)}){{{{{', '.join(self.g(x) for x in e.elems)}}}}})"

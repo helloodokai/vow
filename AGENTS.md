@@ -107,6 +107,14 @@ fn area(s: Shape) -> f64 {
 }
 ```
 
+A struct can state rules it always keeps. Debug builds check them when a value is built, passed in,
+returned, or changed through `mut`; inside a function a rule may be broken for a moment:
+
+```
+struct Range { lo: i64, hi: i64, }
+  invariant lo <= hi
+```
+
 ## Functions, contracts, examples
 
 Put the intent in the header. Reviewers read headers, not bodies.

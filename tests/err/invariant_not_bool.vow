@@ -1,0 +1,6 @@
+// expect E0202 "an invariant must be a bool"
+struct P { x: i64, }
+  invariant x + 1
+
+fn main() {
+}

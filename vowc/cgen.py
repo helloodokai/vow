@@ -112,6 +112,9 @@ class CGen(ExprGen):
                 ps = ", ".join(self.cty(t) for _, t, _ in f.sig.params) or "void"
                 ret = self.cty(f.sig.ret) if f.sig.ret else "void"
                 protos.append(f'extern {ret} v_{f.name}({ps}) __asm__(VOW_SYM("{f.name}"));')
+        invs = list(self.ck.invariants.values()) if self.debug else []
+        for s in invs:
+            protos.append(self.inv_signature(s) + ";")
         for f in fns:
             protos.append(self.signature(f) + ";")
         for f in insts:
@@ -121,6 +124,8 @@ class CGen(ExprGen):
         for c in self.ck.const_decls:
             consts.append(f"#define v_{c.name} (({self.cty(c.ty)})({self.g(c.value)}))")
         self.in_const = False
+        for s in invs:
+            bodies.append(self.inv_function(s))
         for f in fns:
             bodies.append(self.function(f))
         for f in insts:
@@ -224,6 +229,34 @@ class CGen(ExprGen):
                 ps.append(f"{self.cty(t)} {cn}")
         return f"static {ret} {name}({', '.join(ps) or 'void'})"
 
+    # ---------- struct invariants (debug builds)
+    def inv_signature(self, s):
+        return f"static void vow_inv_{s.name}({self.cty(StructT(s.name))} s, const char *vf_, int vl_)"
+
+    def inv_function(self, s):
+        """Checks every invariant of struct s on value s; vf_/vl_ say where the check happened.
+        `busy` stops an invariant that calls a function taking the same struct from recursing."""
+        self.fn, self.fn_sig, self.tmpn, self.result_name = None, None, 0, None
+        out = [self.inv_signature(s) + " {", "    static bool busy;", "    if (busy) return;", "    busy = true;"]
+        out += [f"    {self.cty(info.ty)} {info.cname} = s.{fname}; (void){info.cname};" for fname, info in s.inv_fields]
+        for k, c in enumerate(s.invariants, 1):
+            out.append(f'    if (!{self.g(c.e)}) vow_invariant_fail({k}, "{s.name}", "{c.file}", {c.line}, vf_, vl_);')
+        return "\n".join(out + ["    busy = false;", "}", ""])
+
+    def has_inv(self, t):
+        return self.debug and isinstance(t, StructT) and not t.args and t.name in self.ck.invariants
+
+    def inv_check(self, t, value, file, line):
+        return f'vow_inv_{t.name}({value}, "{file}", {line});'
+
+    def mut_inv_params(self):
+        """(C value, type) of each mut struct parameter whose invariants must hold when the function ends."""
+        return [(f"(*{info.cname})", t) for (pn, t, mut), info in zip(self.fn_sig.params, self.fn_sig.infos)
+                if mut and self.has_inv(t)]
+
+    def exit_checked(self):
+        return self.debug and (self.fn.ensures or self.has_inv(self.fn_sig.ret) or self.mut_inv_params())
+
     # ---------- functions
     def emit(self, s):
         self.lines.append("    " * self.ind + s)
@@ -232,6 +265,9 @@ class CGen(ExprGen):
         self.fn, self.fn_sig, self.tmpn, self.parn = f, f.sig, 0, 0
         self.lines, self.ind, self.lifted = [], 1, []
         self.arena_marks, self.loop_marks, self.result_name = [], [], None
+        for (pn, t, mut), info in zip(f.sig.params, f.sig.infos):
+            if self.has_inv(t):
+                self.emit(self.inv_check(t, f"(*{info.cname})" if mut else info.cname, f.file, f.line))
         for k, c in enumerate(f.requires, 1):
             if self.debug:
                 self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c.file}", {c.line});')
@@ -244,14 +280,19 @@ class CGen(ExprGen):
                 self.emit(f"{self.cty(n.ty)} old_{k} = {self.g(n.args[0])};")
         for s in f.body.stmts:
             self.stmt(s)
-        if not f.sig.ret and self.debug and f.ensures:
-            self.ensures_checks(None)
+        if not f.sig.ret and self.exit_checked():
+            self.ensures_checks(None, f)
         body = self.lines
         return "\n".join(self.lifted + [self.signature(f) + " {"] + body + ["}", ""])
 
-    def ensures_checks(self, result):
+    def ensures_checks(self, result, at):
+        """Checks as the function ends, at node `at`: invariants of mut parameters and the result, then ensures."""
         if not self.debug:
             return
+        for v, t in self.mut_inv_params():
+            self.emit(self.inv_check(t, v, at.file, at.line))
+        if result is not None and self.has_inv(self.fn_sig.ret):
+            self.emit(self.inv_check(self.fn_sig.ret, result, at.file, at.line))
         saved = self.result_name
         self.result_name = result
         for k, c in enumerate(self.fn.ensures, 1):
@@ -390,16 +431,16 @@ class CGen(ExprGen):
 
     def s_Return(self, s):
         if s.e is None:
-            if self.fn.ensures:
-                self.ensures_checks(None)
+            if self.exit_checked():
+                self.ensures_checks(None, s)
             self.resets()
             self.emit("return;")
             return
-        if (self.debug and self.fn.ensures) or self.arena_marks:
+        if self.exit_checked() or self.arena_marks:
             t = self.tmp()
             self.emit(f"{{ {self.cty(self.fn.sig.ret)} {t} = {self.g(s.e)};")
             self.ind += 1
-            self.ensures_checks(t)
+            self.ensures_checks(t, s)
             self.resets()
             self.emit(f"return {t}; }}")
             self.ind -= 1

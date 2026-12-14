@@ -1,0 +1,13 @@
+// trap "invariant #2 of struct Name"
+struct Name { first: str, last: str, }
+  invariant first.len > 0
+  invariant first != last
+
+fn copy_last(mut n: Name) {
+    n.first = n.last;
+}
+
+fn main() {
+    var n = Name { first: "a", last: "b", };
+    copy_last(n);
+}

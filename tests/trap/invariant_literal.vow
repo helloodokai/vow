@@ -1,0 +1,7 @@
+// trap "invariant #1 of struct Range"
+struct Range { lo: i64, hi: i64, }
+  invariant lo <= hi
+
+fn main() {
+    let r = Range { lo: 5, hi: 1, };
+}
