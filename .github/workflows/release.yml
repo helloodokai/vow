@@ -22,11 +22,12 @@ jobs:
           git tag -f "$tag" origin/main
           git push -f origin "refs/tags/$tag"
           git archive --format=zip --prefix=vow/ -o vow.zip origin/main
+          body=$(jq -n --arg b "$notes" '{tag_name:env.tag, name:env.name, body:$b}')
           curl -fsS -X POST \
             -H "Authorization: Bearer ${TOKEN}" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases" \
-            -d "{\"tag_name\":\"$tag\",\"name\":\"$name\",\"body\":\"$notes\"}"
+            -d "$body"
           rid=$(curl -fsS "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['id'])")
           curl -fsS -X POST \
             -H "Authorization: Bearer ${TOKEN}" \
