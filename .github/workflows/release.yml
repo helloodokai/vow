@@ -1,0 +1,48 @@
+name: release
+on:
+  push:
+    branches: [release]
+    paths: ['release/trigger.txt']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release
+          fetch-depth: 0
+      - name: Tag, zip and publish the release
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG=$(head -1 release/trigger.txt)
+          TITLE=$(sed -n 2p release/trigger.txt)
+          NOTES=$(sed -n 3p release/trigger.txt)
+          git config user.name "vow-release"
+          git config user.email "release@vow.invalid"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            git tag -d "$TAG" >/dev/null 2>&1 || true
+            git push --delete "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" "$TAG" >/dev/null 2>&1 || true
+          fi
+          git tag -a "$TAG" -m "$TITLE"
+          git push "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" "$TAG"
+          git archive --format=zip --prefix=vow/ -o vow-mac.zip "$TAG"
+          API=https://api.github.com/repos/helloodokai/vow
+          AUTH="Authorization: Bearer $TOKEN"
+          # delete any existing release for this tag, with its assets
+          RID=$(curl -s -H "$AUTH" "$API/releases/tags/$TAG" | jq -r '.id // empty')
+          if [ -n "$RID" ]; then
+            curl -fsSL -X DELETE -H "$AUTH" "$API/releases/$RID" >/dev/null
+          fi
+          BODY=$(jq -n --arg t "$TAG" --arg n "$TITLE" --arg n "$TITLE" --arg b "$NOTES" \
+            '{tag_name: $t, name: $n, body: $b}')
+          RID=$(curl -fsSL -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" \
+            -d "$BODY" "$API/releases" | jq -r '.id')
+          curl -fsSL -X POST -H "$AUTH" -H "Content-Type: application/zip" \
+            --data-binary @vow-mac.zip \
+            "https://uploads.github.com/repos/helloodokai/vow/releases/$RID/assets?name=vow-mac.zip" \
+            | jq -r '.browser_download_url'
+          git push --delete "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" release || true

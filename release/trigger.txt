@@ -1,0 +1,3 @@
+v0.6.0
+Vow v0.6.0: modules with pub visibility
+Vow 0.6: every file is a module; declarations are private to their file unless marked pub, so a module interface is explicit and helpers stay hidden. vowc fix can add pub automatically. 86 tests. https://github.com/helloodokai/vow
