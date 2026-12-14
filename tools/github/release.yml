@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: release
           fetch-depth: 0
       - name: Tag, zip and publish the release
         env:
@@ -30,9 +30,19 @@ jobs:
           git tag -a "$TAG" -m "$TITLE"
           git push "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" "$TAG"
           git archive --format=zip --prefix=vow/ -o vow-mac.zip "$TAG"
-          curl -fsSL -o gh.tgz https://github.com/cli/cli/releases/latest/download/gh_2.63.2_linux_amd64.tar.gz
-          tar xzf gh.tgz
-          ./gh-2.63.2_linux_amd64/bin/gh release delete "$TAG" --yes 2>/dev/null || true
-          ./gh-2.63.2_linux_amd64/bin/gh release create "$TAG" vow-mac.zip \
-            --title "$TITLE" --notes "$NOTES"
+          API=https://api.github.com/repos/helloodokai/vow
+          AUTH="Authorization: Bearer $TOKEN"
+          # delete any existing release for this tag, with its assets
+          RID=$(curl -s -H "$AUTH" "$API/releases/tags/$TAG" | jq -r '.id // empty')
+          if [ -n "$RID" ]; then
+            curl -fsSL -X DELETE -H "$AUTH" "$API/releases/$RID" >/dev/null
+          fi
+          BODY=$(jq -n --arg t "$TAG" --arg n "$TITLE" --arg b "$NOTES" \
+            '{tag_name: $t, name: $n, body: $b}')
+          RID=$(curl -fsSL -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" \
+            -d "$BODY" "$API/releases" | jq -r '.id')
+          curl -fsSL -X POST -H "$AUTH" -H "Content-Type: application/zip" \
+            --data-binary @vow-mac.zip \
+            "https://uploads.github.com/repos/helloodokai/vow/releases/$RID/assets?name=vow-mac.zip" \
+            | jq -r '.browser_download_url'
           git push --delete "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" release || true
