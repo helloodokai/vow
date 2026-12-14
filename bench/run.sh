@@ -6,18 +6,23 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${TMPDIR:-/tmp}/vow_bench"
 mkdir -p "$OUT"
 RUSTC="${RUSTC:-rustc}"
+if ! command -v "$RUSTC" >/dev/null 2>&1 && [ -x "$HOME/.cargo/bin/rustc" ]; then
+  RUSTC="$HOME/.cargo/bin/rustc"
+fi
 if [ "$1" = quick ]; then
   SET="nbody:5000000 spectral:2000 mandelbrot:4000 fannkuch:10 binary_trees:18 collections:0"
 else
   SET="nbody:50000000 spectral:5500 mandelbrot:16000 fannkuch:12 binary_trees:21 collections:0"
 fi
-best() {  # best of 3 wall-clock seconds
-  b=999999
-  for k in 1 2 3; do
-    s=$(date +%s.%N); "$@" > /dev/null; e=$(date +%s.%N)
-    b=$(echo "$e $s $b" | awk '{t=$1-$2; print (t<$3)?t:$3}')
-  done
-  echo "$b"
+best() {  # best of 3 wall-clock seconds (python timer: macOS `date` has no %N)
+  python3 -c '
+import subprocess, sys, time
+b = 1e9
+for _ in range(3):
+    s = time.perf_counter()
+    subprocess.run(sys.argv[1:], stdout=subprocess.DEVNULL, check=True)
+    b = min(b, time.perf_counter() - s)
+print(b)' "$@"
 }
 printf "%-14s %-10s %10s %10s %8s  %s\n" program arg vow_s rust_s ratio output
 for item in $SET; do
