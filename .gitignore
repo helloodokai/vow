@@ -6,3 +6,4 @@ core.*
 /build/
 mac-report.txt
 *.db
+forge-work/

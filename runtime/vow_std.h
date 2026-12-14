@@ -874,10 +874,14 @@ static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) { return sqlite3_chang
 #endif
 
 
-/* ---------- Model calls (effect Model): ask, ask_system ----------
+/* ---------- Model calls (effect Model): ask, ask_system, try_ask_system ----------
    Live: ANTHROPIC_API_KEY (preferred) or OPENAI_API_KEY; VOW_MODEL picks the model,
-   VOW_MODEL_URL overrides the endpoint. Record/replay: VOW_MODEL_CASSETTE=file replays
-   recorded answers (no network); add VOW_MODEL_MODE=record to call live and append. */
+   VOW_MODEL_URL overrides the endpoint, VOW_MODEL_TIMEOUT sets the limit in seconds
+   (default 120), and VOW_MODEL_EXTRA is a JSON object whose fields are added to the
+   request (e.g. {"reasoning_effort":"none"}). Record/replay: VOW_MODEL_CASSETTE=file replays
+   recorded answers (no network); add VOW_MODEL_MODE=record to call live and append.
+   ask and ask_system stop the program on failure; try_ask_system returns its default. */
+#define vow_lit(s) ((VS_u8){ (uint8_t *)(s), (int64_t)(sizeof(s) - 1) })
 typedef struct { char *p; size_t n, cap; } VowMB;
 static void vmb_put(VowMB *b, const void *s, size_t n) {
     if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2; b->p = (char *)realloc(b->p, b->cap); }
@@ -899,7 +903,8 @@ static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
 static uint64_t vow_fnv(const uint8_t *p, int64_t n, uint64_t h) {
     for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h;
 }
-static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
+/* Returns the answer, or a zero-length answer with *err set to a static or arena message. */
+static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_LOCP) {
     uint64_t h = 1469598103934665603ULL;
     h = vow_fnv(sys.ptr, sys.len, h); h = vow_fnv((const uint8_t *)"\x1f", 1, h); h = vow_fnv(prompt.ptr, prompt.len, h);
     char key[20]; snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
@@ -922,14 +927,30 @@ static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
             }
             free(line); fclose(f);
         }
-        vow_panic("ask: no recorded answer for this prompt in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record and an API key)", vf_, vl_);
+        *err = vow_lit("ask: no recorded answer for this prompt in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record and an API key)");
+        return (VS_u8){ (uint8_t *)"", 0 };
     }
     const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *model = getenv("VOW_MODEL");
     bool anth = ak && *ak;
-    if (!anth && !(ok && *ok)) vow_panic("ask: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or VOW_MODEL_CASSETTE to replay recorded answers", vf_, vl_);
+    if (!anth && !(ok && *ok)) {
+        *err = vow_lit("ask: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or VOW_MODEL_CASSETTE to replay recorded answers");
+        return (VS_u8){ (uint8_t *)"", 0 };
+    }
+    const char *extra = getenv("VOW_MODEL_EXTRA"), *tos = getenv("VOW_MODEL_TIMEOUT");
+    size_t xn = extra ? strlen(extra) : 0;
+    while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
+    while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
+    if (xn && (extra[0] != '{' || extra[xn - 1] != '}')) vow_panic("ask: VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
+    long timeout = tos && *tos ? strtol(tos, NULL, 10) : 120;
+    if (timeout <= 0) timeout = 120;
     const char *m = model && *model ? model : anth ? "claude-sonnet-4-5" : "gpt-4o-mini";
     VowMB body = {0};
     vmb_str(&body, "{\"model\":"); vmb_json(&body, (const uint8_t *)m, (int64_t)strlen(m));
+    if (xn > 2) {                                      /* splice the extra object's fields in */
+        const char *in = extra + 1; size_t inn = xn - 2;
+        while (inn && (*in == ' ' || *in == '\n')) { in++; inn--; }
+        if (inn) { vmb_put(&body, ",", 1); vmb_put(&body, in, inn); }
+    }
     if (anth) {
         vmb_str(&body, ",\"max_tokens\":4096");
         if (sys.len) { vmb_str(&body, ",\"system\":"); vmb_json(&body, sys.ptr, sys.len); }
@@ -941,7 +962,7 @@ static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
     vmb_str(&body, "{\"role\":\"user\",\"content\":"); vmb_json(&body, prompt.ptr, prompt.len); vmb_str(&body, "}]}");
     char bt[] = "/tmp/vow_ask_XXXXXX", ht[] = "/tmp/vow_hdr_XXXXXX";
     int bf = mkstemp(bt), hf = mkstemp(ht);
-    if (bf < 0 || hf < 0) vow_panic("ask: cannot make a temporary file", vf_, vl_);
+    if (bf < 0 || hf < 0) { free(body.p); *err = vow_lit("ask: cannot make a temporary file"); return (VS_u8){ (uint8_t *)"", 0 }; }
     { ssize_t w = write(bf, body.p, body.n); (void)w; } close(bf); free(body.p);
     { char hb[700]; int hn = anth
         ? snprintf(hb, sizeof hb, "x-api-key: %s\nanthropic-version: 2023-06-01\ncontent-type: application/json\n", ak)
@@ -950,16 +971,19 @@ static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
     const char *u = getenv("VOW_MODEL_URL");
     const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
     if (strchr(url, '\'')) vow_panic("ask: VOW_MODEL_URL must not contain a quote", vf_, vl_);
-    char cmd[1400]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time 120 -H @%s --data-binary @%s '%s'", ht, bt, url);
+    char cmd[1400]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time %ld -H @%s --data-binary @%s '%s'", timeout, ht, bt, url);
     VS_u8 resp = vow_run(a, (VS_u8){ (uint8_t *)cmd, cn }, vf_, vl_);
     remove(bt); remove(ht);
     VS_u8 none = { (uint8_t *)"", 0 };
     VS_u8 path = anth ? (VS_u8){ (uint8_t *)"content.0.text", 14 } : (VS_u8){ (uint8_t *)"choices.0.message.content", 25 };
     VS_u8 ans = vow_json_str(a, resp, path, none, vf_, vl_);
     if (ans.len == 0) {
-        VS_u8 err = vow_json_str(a, resp, (VS_u8){ (uint8_t *)"error.message", 13 }, resp, vf_, vl_);
-        char msg[400]; int mn = snprintf(msg, sizeof msg, "ask: model call failed: %.*s", (int)(err.len > 300 ? 300 : err.len), (const char *)err.ptr);
-        vow_panic_s((const uint8_t *)msg, mn, vf_, vl_);
+        VS_u8 e2 = vow_json_str(a, resp, (VS_u8){ (uint8_t *)"error.message", 13 }, resp, vf_, vl_);
+        if (resp.len == 0) e2 = vow_lit("no response (timed out or could not connect; see VOW_MODEL_TIMEOUT)");
+        char msg[400]; int mn = snprintf(msg, sizeof msg, "ask: model call failed: %.*s", (int)(e2.len > 300 ? 300 : e2.len), (const char *)e2.ptr);
+        uint8_t *mp = (uint8_t *)vow_arena_alloc(a, mn, 1, vf_, vl_); memcpy(mp, msg, (size_t)mn);
+        *err = (VS_u8){ mp, mn };
+        return (VS_u8){ (uint8_t *)"", 0 };
     }
     if (cas && *cas && record) {
         FILE *f = fopen(cas, "ab");
@@ -972,6 +996,18 @@ static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
             fputc('\n', f); fclose(f);
         }
     }
+    return ans;
+}
+static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
+    VS_u8 err = { (uint8_t *)"", 0 };
+    VS_u8 ans = vow_ask_core(a, sys, prompt, &err, vf_, vl_);
+    if (err.len) vow_panic_s(err.ptr, err.len, vf_, vl_);
+    return ans;
+}
+static VS_u8 vow_try_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 dflt, VOW_LOCP) {
+    VS_u8 err = { (uint8_t *)"", 0 };
+    VS_u8 ans = vow_ask_core(a, sys, prompt, &err, vf_, vl_);
+    if (err.len) { fprintf(stderr, "%.*s\n", (int)err.len, (const char *)err.ptr); return dflt; }
     return ans;
 }
 static inline VS_u8 vow_ask(VowArena *a, VS_u8 prompt, VOW_LOCP) {

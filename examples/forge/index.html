@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge</title>
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --card: #ffffff;
+    --ink: #1b1b1d;
+    --muted: #8b8a86;
+    --faint: #ebeae5;
+    --line: rgba(20, 20, 10, 0.07);
+    --shadow: 0 1px 2px rgba(20, 20, 10, 0.04), 0 8px 24px -12px rgba(20, 20, 10, 0.12);
+    --code-bg: #16161a;
+    --code-ink: #e6e4de;
+    --code-dim: #6c6b67;
+    --accent: #e5603a;
+    --good: #3d9e6a;
+    --bad: #e5484d;
+    --warn: #e3a33b;
+    --radius: 20px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d0d0f; --card: #161619; --ink: #f1f0ec; --muted: #7d7c78; --faint: #232327;
+      --line: rgba(255, 255, 255, 0.06);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -16px rgba(0, 0, 0, 0.6);
+      --code-bg: #0a0a0c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--ink); -webkit-font-smoothing: antialiased;
+         font: 15px/1.5 ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 72px 24px 120px; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 8px; }
+
+  .eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+  h1 { font-size: clamp(32px, 5.5vw, 46px); line-height: 1.05; letter-spacing: -0.03em; font-weight: 650; margin: 0 0 12px; }
+  .lede { color: var(--muted); max-width: 560px; margin: 0 0 32px; }
+
+  /* prompt */
+  .prompt { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+            padding: 18px 18px 14px 22px; transition: box-shadow .2s; }
+  .prompt:focus-within { box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  textarea { width: 100%; border: 0; outline: none; background: none; resize: none; font-size: 17px; line-height: 1.45;
+             min-height: 84px; padding: 4px 0; }
+  textarea::placeholder { color: var(--muted); }
+  .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .chip { font-size: 13px; color: var(--muted); border: 1px solid var(--faint); border-radius: 999px; padding: 4px 11px;
+          transition: color .15s, border-color .15s; }
+  .chip:hover { color: var(--ink); border-color: var(--muted); }
+  .go { background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 999px; font-weight: 600; font-size: 14px;
+        display: inline-flex; align-items: center; gap: 8px; transition: opacity .2s, transform .15s; }
+  .go:disabled { opacity: .3; cursor: default; }
+  .go:not(:disabled):active { transform: scale(.96); }
+  .go kbd { font: 12px var(--mono); opacity: .55; }
+
+  /* progress */
+  .track { display: flex; align-items: center; gap: 10px; margin: 40px 0 16px; color: var(--muted); font-size: 13px; }
+  .track[hidden] { display: none; }
+  .dots { display: flex; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); transition: background .3s, transform .3s; }
+  .dot.bad { background: var(--bad); }
+  .dot.warn { background: var(--warn); }
+  .dot.good { background: var(--good); }
+  .dot.live { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.5); opacity: .5; } }
+
+  /* attempts */
+  .attempts { display: grid; gap: 14px; }
+  .attempt { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+             overflow: hidden; animation: rise .45s var(--ease) both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .head { display: flex; align-items: center; gap: 12px; padding: 16px 20px; width: 100%; text-align: left; }
+  .head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .pill { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; background: var(--faint); color: var(--muted); }
+  .pill.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .pill.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: color-mix(in srgb, var(--warn) 80%, var(--ink)); }
+  .pill.good { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .head .time { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .chev { width: 16px; height: 16px; stroke: var(--muted); fill: none; stroke-width: 2; transition: transform .25s var(--ease); }
+  .attempt.open .chev { transform: rotate(90deg); }
+  .body { display: none; border-top: 1px solid var(--line); }
+  .attempt.open .body { display: block; }
+
+  .writing { padding: 26px 20px; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+  .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--faint); border-top-color: var(--accent);
+             animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  pre.code { margin: 0; background: var(--code-bg); color: var(--code-ink); font: 12.5px/1.6 var(--mono); padding: 16px 0;
+             overflow: auto; max-height: 460px; counter-reset: ln; }
+  pre.code .ln { display: block; padding: 0 20px 0 0; position: relative; }
+  pre.code .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 44px; padding-right: 14px;
+                         text-align: right; color: var(--code-dim); user-select: none; }
+  pre.code .ln.changed { background: rgba(229, 96, 58, 0.12); }
+  pre.code .ln.changed::before { color: var(--accent); }
+  pre.code .ln.flag { background: rgba(229, 72, 77, 0.16); }
+  .k { color: #c792ea; } .s { color: #a5d6a7; } .c { color: var(--code-dim); font-style: italic; }
+  .n { color: #f7c77e; } .t { color: #82c7f0; } .e { color: #f08d7e; }
+
+  .log { padding: 14px 20px 18px; display: grid; gap: 8px; }
+  .diag { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13.5px; }
+  .diag .code { font: 600 12px var(--mono); color: var(--bad); padding-top: 2px; }
+  .diag.warning .code { color: var(--warn); }
+  .diag .where { color: var(--muted); font: 12px var(--mono); }
+  .diag .fix { grid-column: 2; font: 12px var(--mono); color: var(--good); }
+  .ex { font: 12.5px var(--mono); display: flex; gap: 8px; color: var(--muted); }
+  .ex.fail { color: var(--bad); }
+  .ex b { width: 14px; flex: none; }
+  .raw { font: 12px var(--mono); white-space: pre-wrap; color: var(--muted); margin: 0; }
+  .note { font-size: 13px; color: var(--muted); }
+
+  /* result */
+  .result { margin-top: 28px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+            padding: 24px; animation: rise .5s var(--ease) both; }
+  .result h3 { font-size: 22px; letter-spacing: -0.02em; font-weight: 650; margin: 0 0 4px; }
+  .result .sub { color: var(--muted); margin: 0 0 20px; }
+  .fns { display: grid; gap: 1px; background: var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 20px; }
+  .fn { background: var(--card); padding: 10px 14px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .fn code { font: 13px var(--mono); }
+  .fn code .ret { color: var(--muted); }
+  .effects { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+  .eff { font: 600 11px var(--mono); border-radius: 6px; padding: 2px 6px; background: var(--faint); color: var(--muted); }
+  .eff.risky { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+  .eff.pure { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+  .exn { font-size: 12px; color: var(--muted); }
+  .verdict { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: 14px;
+             background: color-mix(in srgb, var(--good) 9%, transparent); }
+  .verdict.no { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+  .verdict p { margin: 0; flex: 1 1 260px; font-size: 14px; }
+  .verdict strong { display: block; }
+  .console { margin: 16px 0 0; background: var(--code-bg); color: var(--code-ink); border-radius: 12px; padding: 14px 16px;
+             font: 12.5px/1.55 var(--mono); white-space: pre-wrap; max-height: 420px; overflow: auto; }
+  .console .meta { color: var(--code-dim); display: block; margin-top: 8px; }
+  .gaveup h3 { color: var(--bad); }
+
+  footer { margin-top: 56px; color: var(--muted); font-size: 12px; text-align: center; }
+  @media (max-width: 560px) { main { padding-top: 40px; } .effects { margin-left: 0; width: 100%; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Forge · Vow × GLM 5.3</p>
+  <h1>Describe a program.</h1>
+  <p class="lede">The model writes it in Vow. The compiler checks it and runs its examples, and every error goes straight back to the model until the program is clean.</p>
+
+  <form class="prompt" id="form">
+    <textarea id="task" rows="3" maxlength="4000" placeholder="Convert numbers to Roman numerals and back, and show it round-trips for 1 to 3999"></textarea>
+    <div class="bar">
+      <div class="chips" id="chips"></div>
+      <button class="go" id="go" disabled>Forge it <kbd>⌘↵</kbd></button>
+    </div>
+  </form>
+
+  <div class="track" id="track" hidden><div class="dots" id="dots"></div><span id="status"></span></div>
+  <section class="attempts" id="attempts" aria-live="polite"></section>
+  <div id="outcome"></div>
+
+  <footer>Forge never runs generated code unless the compiler proves it only prints. Programs are kept in <code>forge-work/</code>.</footer>
+</main>
+
+<script>
+const MAX_ATTEMPTS = 6;
+const IDEAS = [
+  ['Roman numerals', 'Convert numbers to Roman numerals and back, and show it round-trips for 1 to 3999'],
+  ['Game of Life', "Conway's Game of Life on a 12x12 board seeded with a glider; print 4 generations as ASCII"],
+  ['Run-length', 'Run-length encode and decode text like "aaabccdddd" -> "3a1b2c4d", with a round-trip check'],
+  ['Primes', 'Sieve of Eratosthenes: print the primes below 200 in rows of 10, then how many there are'],
+];
+const RISKY = /^(Fs|Net|Proc|Db|Model|Ffi)/;
+const $ = id => document.getElementById(id);
+let busy = false;
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'html') n.innerHTML = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+}
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const secs = ms => `${(ms / 1000).toFixed(1)}s`;
+const jobId = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => (b % 36).toString(36)).join('');
+
+// ---- Vow syntax highlighting ----
+const KW = 'fn|let|var|if|else|while|for|in|return|match|struct|union|uses|requires|ensures|example|arena|par|break|continue|const|import|pub|true|false|and|or|not|as|result|extern|link';
+const TOKENS = new RegExp([
+  '(\\/\\/.*)',                                   // comment
+  '(f?"(?:\\\\.|[^"\\\\])*")',                    // string / f-string
+  `\\b(${KW})\\b`,                                // keyword
+  '\\b(\\d[\\d_]*(?:\\.\\d+)?(?:[iuf](?:8|32|64))?)\\b', // number
+  '\\b(i32|i64|u8|u32|u64|f32|f64|bool|str|ptr|List|Map|[A-Z][A-Za-z0-9]*)\\b', // types and effects
+].join('|'), 'g');
+function highlight(line) {
+  let out = '', last = 0;
+  for (const m of line.matchAll(TOKENS)) {
+    out += esc(line.slice(last, m.index));
+    const cls = m[1] ? 'c' : m[2] ? 's' : m[3] ? 'k' : m[4] ? 'n' : 't';
+    out += `<span class="${cls}">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(line.slice(last));
+}
+function codeView(code, previous, flagged) {
+  const before = new Set((previous || '').split('\n').map(l => l.trim()));
+  const pre = el('pre', { class: 'code' });
+  pre.innerHTML = code.split('\n').map((line, i) => {
+    const cls = ['ln', previous && line.trim() && !before.has(line.trim()) && 'changed', flagged.has(i + 1) && 'flag'].filter(Boolean).join(' ');
+    return `<span class="${cls}">${highlight(line) || ' '}</span>`;
+  }).join('');
+  return pre;
+}
+
+// ---- compiler output ----
+function parseLog(log) {
+  const diags = [], examples = [], other = [];
+  for (const line of log.split('\n')) {
+    if (!line.trim()) continue;
+    if (line.startsWith('{')) { try { diags.push(JSON.parse(line)); continue; } catch {} }
+    const m = line.match(/^(PASS|FAIL) (?:\S+:\d+)\s+(.*)$/);
+    if (m) { examples.push({ ok: m[1] === 'PASS', text: m[2] }); continue; }
+    if (/^\d+ of \d+ examples passed$/.test(line)) continue;
+    other.push(line);
+  }
+  return { diags, examples, other };
+}
+function fixText(fix) {
+  if (!fix) return null;
+  if (fix.text) return `fix: ${fix.text}${fix.fn ? ` in fn ${fix.fn}` : ''}`;
+  return `fix: ${JSON.stringify(fix)}`;
+}
+function logView(log) {
+  const { diags, examples, other } = parseLog(log);
+  const box = el('div', { class: 'log' });
+  for (const d of diags) {
+    box.append(el('div', { class: `diag ${d.severity}` },
+      el('span', { class: 'code' }, d.code || d.severity),
+      el('span', {}, d.msg, ' ', el('span', { class: 'where' }, `line ${d.line}:${d.col}`)),
+      fixText(d.fix) && el('span', { class: 'fix' }, fixText(d.fix))));
+  }
+  for (const x of examples) {
+    box.append(el('div', { class: `ex${x.ok ? '' : ' fail'}` }, el('b', {}, x.ok ? '✓' : '✕'), x.text));
+  }
+  if (other.length) box.append(el('pre', { class: 'raw' }, other.join('\n')));
+  if (!box.children.length) box.append(el('p', { class: 'note' }, 'No compiler output.'));
+  return { box, flagged: new Set(diags.filter(d => d.severity === 'error').map(d => d.line)) };
+}
+
+// ---- attempts ----
+function summarise(r) {
+  if (r.ok) return { cls: 'good', text: `Clean · ${r.passed}/${r.total} examples` };
+  if (r.stage === 'check') {
+    const n = parseLog(r.log).diags.filter(d => d.severity === 'error').length;
+    return { cls: 'bad', text: n ? `${n} compile error${n === 1 ? '' : 's'}` : 'Did not compile' };
+  }
+  return { cls: 'warn', text: r.total ? `${r.passed}/${r.total} examples pass` : 'No examples' };
+}
+function attemptCard(n) {
+  const card = el('article', { class: 'attempt open' });
+  const pill = el('span', { class: 'pill' }, 'Writing');
+  const time = el('span', { class: 'time' }, '0.0s');
+  const chev = el('span', { html: '<svg class="chev" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></svg>' });
+  const head = el('button', { class: 'head', type: 'button', onclick: () => card.classList.toggle('open') },
+    chev, el('h2', {}, `Attempt ${n}`), pill, time);
+  const body = el('div', { class: 'body' },
+    el('div', { class: 'writing' }, el('span', { class: 'spinner' }),
+      n === 1 ? 'GLM is writing the program…' : 'GLM is reading the compiler’s notes and fixing…'));
+  card.append(head, body);
+  $('attempts').append(card);
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  const t0 = performance.now();
+  const tick = setInterval(() => time.textContent = secs(performance.now() - t0), 100);
+  return {
+    done(r, previous) {
+      clearInterval(tick);
+      time.textContent = `GLM ${secs(r.model_ms)}`;
+      const s = summarise(r);
+      pill.className = `pill ${s.cls}`;
+      pill.textContent = s.text;
+      const { box, flagged } = logView(r.log);
+      body.replaceChildren(codeView(r.code, previous, flagged), box);
+      return s.cls;
+    },
+    fail(msg) {
+      clearInterval(tick);
+      pill.className = 'pill bad';
+      pill.textContent = 'Error';
+      body.replaceChildren(el('div', { class: 'log' }, el('p', { class: 'note' }, msg)));
+    },
+    collapse() { card.classList.remove('open'); }
+  };
+}
+function setDots(states) {
+  $('dots').replaceChildren(...Array.from({ length: MAX_ATTEMPTS }, (_, i) => el('span', { class: `dot ${states[i] || ''}` })));
+}
+
+// ---- result ----
+function signature(f) {
+  const params = f.params.map(p => `${p.mut ? 'mut ' : ''}${p.name}: ${p.type}`).join(', ');
+  const code = el('code', { html: `<b>${esc(f.name)}</b>(${esc(params)})${f.returns ? `<span class="ret"> -&gt; ${esc(f.returns)}</span>` : ''}` });
+  return code;
+}
+function resultCard(job, r, attempts, totalMs) {
+  const fns = r.manifest.filter(f => f.name !== 'main');
+  const main = r.manifest.find(f => f.name === 'main');
+  const list = el('div', { class: 'fns' }, ...[...fns, ...(main ? [main] : [])].map(f => {
+    const effects = f.name === 'main' ? null : f.uses.length
+      ? f.uses.map(u => el('span', { class: `eff${RISKY.test(u) ? ' risky' : ''}` }, u))
+      : [el('span', { class: 'eff pure' }, 'pure')];
+    return el('div', { class: 'fn' }, signature(f),
+      f.examples.length ? el('span', { class: 'exn' }, `${f.examples.length} example${f.examples.length === 1 ? '' : 's'}`) : null,
+      effects && el('div', { class: 'effects' }, ...effects));
+  }));
+
+  const consoleBox = el('pre', { class: 'console', hidden: true });
+  const runBtn = el('button', { class: 'go', type: 'button', onclick: async () => {
+    runBtn.disabled = true; runBtn.textContent = 'Running…';
+    try {
+      const out = await post('/api/run', { job });
+      consoleBox.hidden = false;
+      consoleBox.innerHTML = `${esc(out.output || '(no output)')}<span class="meta">exit ${out.status} · ${out.ms} ms</span>`;
+      runBtn.textContent = 'Run again';
+    } catch (e) {
+      consoleBox.hidden = false; consoleBox.textContent = e.message; runBtn.textContent = 'Run';
+    }
+    runBtn.disabled = false;
+  } }, 'Run it');
+
+  const verdict = r.runnable
+    ? el('div', { class: 'verdict' },
+        el('p', {}, el('strong', {}, 'Safe to run here.'), 'The compiler proves this program only prints: no files, network, processes or C.'),
+        runBtn)
+    : el('div', { class: 'verdict no' },
+        el('p', {}, el('strong', {}, 'Forge won’t run this one.'), 'It touches more than the screen. Read the highlighted effects, then run it yourself.'));
+
+  return el('section', { class: 'result' },
+    el('h3', {}, attempts === 1 ? 'Clean on the first try.' : `Clean after ${attempts} attempts.`),
+    el('p', { class: 'sub' }, `${r.passed} of ${r.total} examples pass · ${secs(totalMs)} of model time · saved to forge-work/${job}/main.vow`),
+    list, verdict, consoleBox);
+}
+
+// ---- loop ----
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+async function forge(task) {
+  busy = true; $('go').disabled = true;
+  $('attempts').replaceChildren(); $('outcome').replaceChildren();
+  $('track').hidden = false;
+  const job = jobId(), states = [];
+  let previous = null, last = null, modelMs = 0;
+  for (let n = 1; n <= MAX_ATTEMPTS; n++) {
+    states[n - 1] = 'live'; setDots(states);
+    $('status').textContent = n === 1 ? 'Writing' : `Fixing, attempt ${n} of ${MAX_ATTEMPTS}`;
+    const card = attemptCard(n);
+    try {
+      const r = await post('/api/step', { job, task });
+      modelMs += r.model_ms;
+      states[n - 1] = card.done(r, previous);
+      setDots(states);
+      previous = r.code; last = r;
+      if (r.ok) {
+        $('status').textContent = n === 1 ? 'Clean first time' : `Clean after ${n} attempts`;
+        $('outcome').replaceChildren(resultCard(job, r, n, modelMs));
+        $('outcome').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        break;
+      }
+      card.collapse();
+    } catch (e) {
+      card.fail(e.message); states[n - 1] = 'bad'; setDots(states);
+      $('status').textContent = 'Stopped';
+      break;
+    }
+  }
+  if (last && !last.ok) {
+    $('status').textContent = `Gave up after ${MAX_ATTEMPTS} attempts`;
+    $('outcome').replaceChildren(el('section', { class: 'result gaveup' },
+      el('h3', {}, 'Not clean yet.'),
+      el('p', { class: 'sub' }, 'The last attempt is open above. Try describing the program more simply, or forge it again.')));
+    $('attempts').lastElementChild?.classList.add('open');
+  }
+  busy = false; $('go').disabled = !$('task').value.trim();
+}
+
+// ---- wiring ----
+for (const [label, text] of IDEAS) {
+  $('chips').append(el('button', { class: 'chip', type: 'button', onclick: () => {
+    $('task').value = text; $('task').dispatchEvent(new Event('input')); $('task').focus();
+  } }, label));
+}
+const fit = () => { const t = $('task'); t.style.height = 'auto'; t.style.height = `${t.scrollHeight}px`; };
+$('task').addEventListener('input', () => { fit(); $('go').disabled = busy || !$('task').value.trim(); });
+$('task').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('form').requestSubmit(); });
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const task = $('task').value.trim();
+  if (task && !busy) forge(task);
+});
+setDots([]);
+</script>
+</body>
+</html>

@@ -77,6 +77,7 @@ STD = {
     "json_raw":     ([STR, STR], STR, set(), "vow_json_raw"),
     "ask":          ([STR], STR, {"Model", "Alloc"}, "vow_ask"),
     "ask_system":   ([STR, STR], STR, {"Model", "Alloc"}, "vow_ask_system"),
+    "try_ask_system": ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_system"),
     "json_str":     ([STR, STR, STR], STR, A, "vow_json_str"),
     "json_i64":     ([STR, STR, I64], I64, set(), "vow_json_i64"),
     "json_f64":     ([STR, STR, F64], F64, set(), "vow_json_f64"),

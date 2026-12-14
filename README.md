@@ -46,7 +46,7 @@ vowc manifest FILES           JSON of each function's header, for review tools
 - Any C library or Mac framework through `extern fn` and `link`
 - Arenas for very fast allocation, and `par for` across cores with data races rejected at compile time
 
-Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON), `examples/csvstats` and `examples/dedupe` (written by another agent from AGENTS.md alone), `examples/calc` (calculator with variables and precedence, written by Claude Code on a real Mac — the first Vow program written by another agent on real hardware; all 20 of its worked examples pass), `examples/habits` (a habit tracker web app with a JSON API, SQLite store and streak maths in pure functions).
+Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON), `examples/csvstats` and `examples/dedupe` (written by another agent from AGENTS.md alone), `examples/calc` (calculator with variables and precedence, written by Claude Code on a real Mac — the first Vow program written by another agent on real hardware; all 20 of its worked examples pass), `examples/habits` (a habit tracker web app with a JSON API, SQLite store and streak maths in pure functions), `examples/forge` (describe a program in English; a model writes it in Vow and the compiler's errors and failing examples drive the fixes; it only runs programs the compiler proves just print).
 
 ## Folder layout
 

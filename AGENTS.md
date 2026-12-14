@@ -200,7 +200,12 @@ fn classify(email: str) -> str uses Model, Alloc {
 
 - `ask(prompt)` and `ask_system(system, prompt)` return the model's text. Any function that
   calls them must say `uses Model`, so a reviewer can see every place a model is used.
-- Live: set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`); `VOW_MODEL` picks the model.
+- `ask` and `ask_system` stop the program if the call fails; `try_ask_system(system, prompt, default)`
+  returns `default` instead (use it in servers and loops).
+- Live: set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`); `VOW_MODEL` picks the model. Any OpenAI-compatible
+  service works through `VOW_MODEL_URL` (e.g. Ollama Cloud: `https://ollama.com/v1/chat/completions`).
+  `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` is a JSON object of extra
+  request fields, e.g. `{"reasoning_effort":"none"}`.
 - Tests: set `VOW_MODEL_CASSETTE=answers.cassette` to replay recorded answers with no
   network. Record them once with `VOW_MODEL_MODE=record` and a key.
 
