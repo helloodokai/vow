@@ -1,12 +1,15 @@
 # Publishing helper: Odokai pushes a branch named "import" containing
 # import/source.txt (three lines: bundle URL, sha256, head commit). This job
-# downloads the verified git bundle and makes it the new main.
+# downloads the verified git bundle, makes it the new main, then dispatches
+# the docs-site deploy (token pushes do not trigger workflows) and cleans up
+# the stale import and pages branches.
 name: import-vow-history
 on:
   push:
     branches: [import]
 permissions:
   contents: write
+  actions: write
 jobs:
   import:
     runs-on: ubuntu-latest
@@ -27,4 +30,7 @@ jobs:
           test "$(git rev-parse main)" = "$head"
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push --force origin main
+          # GITHUB_TOKEN pushes do not trigger workflows, so dispatch the docs deploy
+          GH_TOKEN="$TOKEN" gh workflow run pages.yml --ref main || echo "docs deploy not dispatched"
           git push origin --delete import || true
+          git push origin --delete pages || true
