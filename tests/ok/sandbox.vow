@@ -1,0 +1,64 @@
+// Scenarios may use files, a database and printing: each runs in its own empty folder,
+// with what it prints captured for printed().
+fn save_note(path: str, text: str) uses Fs, Alloc {
+    append_file(path, f"{text}\n");
+}
+
+fn notes(path: str) -> List[str] uses Fs(read), Alloc {
+    var out = list(str);
+    for l in try_read_file(path, "").lines() {
+        if l != "" { out.push(l); }
+    }
+    return out;
+}
+
+fn add_habit(db: i64, name: str) uses Db, Alloc {
+    db_exec(db, "CREATE TABLE IF NOT EXISTS habit(name TEXT)", list(str));
+    db_exec(db, "INSERT INTO habit(name) VALUES (?)", list_of([name]));
+}
+
+fn habit_count(db: i64) -> i64 uses Db, Alloc {
+    return json_len(db_query(db, "SELECT name FROM habit", list(str)), "");
+}
+
+fn show(names: List[str]) uses Io, Alloc {
+    for n in names { println(f"- {n}"); }
+}
+
+example "notes are saved and read back" {
+    save_note("notes.txt", "milk");
+    save_note("notes.txt", "eggs");
+    check notes("notes.txt") == list_of(["milk", "eggs"]);
+    make_dir("sub/deeper");
+    write_file("sub/deeper/x.txt", "hi");
+    check read_file("sub/deeper/x.txt") == "hi";
+}
+
+example "each scenario starts in an empty folder" {
+    check not file_exists("notes.txt");
+    check list_dir(".").len == 0;
+}
+
+example "a database file in the scenario folder" {
+    let db = db_open("habits.db");
+    add_habit(db, "run");
+    add_habit(db, "read");
+    check habit_count(db) == 2;
+    check file_exists("habits.db");
+}
+
+example "printing is captured" {
+    check printed() == "";
+    show(list_of(["a", "b"]));
+    check printed() == "- a\n- b\n";
+    println("c");
+    check printed().lines().len == 3;
+}
+
+example "stdin is empty" {
+    check stdin_line() == "";
+}
+
+fn main() uses Io, Alloc {
+    show(list_of(["main runs normally"]));
+}

@@ -1,0 +1,5 @@
+FAIL sandbox_fail.vow:5  "absolute paths are refused"  (trapped)
+FAIL sandbox_fail.vow:10  "parent folders are refused"  (trapped)
+FAIL sandbox_fail.vow:17  "printed shows what went wrong": check printed() == "n=4\n"  (got "n=3\n")
+PASS sandbox_fail.vow:20  "output does not leak"
+1 of 4 examples passed

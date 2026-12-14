@@ -143,7 +143,9 @@ example "deposits and withdrawals" {
 ```
 
 A failing check prints its line and, for numbers, bools and text, what the left side was.
-Scenarios may call pure functions and ones that use `Alloc`. Keep one-line examples in headers.
+Scenarios may use `Alloc`, `Fs`, `Db` and `Io`. Each runs in its own empty folder (paths must stay
+inside it: no `/...` or `..`), stdin is empty, and what it prints is captured: `check printed() == "hi\n";`.
+`Net`, `Proc`, `Model`, `Clock` and `Rand` are not allowed. Keep one-line examples in headers.
 Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ## Text

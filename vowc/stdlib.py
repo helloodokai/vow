@@ -29,6 +29,7 @@ STD = {
     "list_dir":     ([STR], ListT(STR), A | {"Fs(read)"}, "vow_list_dir"),
     "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
     "stdin_line":   ([], STR, A | {"Io"}, "vow_stdin_line"),
+    "printed":      ([], STR, A, "vow_printed"),       # scenarios only: what they have printed so far
     "pow_f64":      ([F64, F64], F64, set(), "pow"),
     # time and dates (pure calendar maths; today_utc reads the clock)
     "today_utc":    ([], STR, A | {"Clock"}, "vow_today_utc"),

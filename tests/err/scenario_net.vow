@@ -1,0 +1,11 @@
+// expect E0540 "Alloc, Fs, Db and Io"
+fn fetch() -> str uses Net, Alloc {
+    return http_get("https://example.com");
+}
+
+example "network" {
+    check fetch() != "";
+}
+
+fn main() {
+}

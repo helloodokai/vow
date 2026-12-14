@@ -154,15 +154,18 @@ class CGen(ExprGen):
             for c in f.examples:
                 self.tmpn = 0
                 label = c_str(f"{c.file}:{c.line}  {c.text}".encode())
-                runs.append((label, " ".join(self.verdict(c.e, label, False)) + " _exit(ok ? 0 : 1);"))
+                runs.append((label, " ".join(self.verdict(c.e, label, False)) + " _exit(ok ? 0 : 1);", False))
         for s in self.ck.scenario_decls:
-            runs.append((self.scenario_label(s), f"v_{s.name}(arena); _exit(0);"))
-        for label, child in runs:
+            runs.append((self.scenario_label(s), f"vow_sandbox_enter(dir); v_{s.name}(arena); _exit(0);", True))
+        for label, child, sandbox in runs:
             out += ["    {",
                     "        fflush(stdout); total++;",
+                    "        char dir[1024];" if sandbox else "",
+                    "        vow_sandbox_dir(dir, sizeof dir);" if sandbox else "",
                     "        pid_t p = fork();",
                     f"        if (p == 0) {{ {child} }}",
                     "        waitpid(p, &st, 0);",
+                    "        vow_sandbox_remove(dir);" if sandbox else "",
                     "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
                     f'        if (code == 0) printf("PASS %s\\n", "{label}");',
                     f'        else if (code != 2) {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
@@ -181,12 +184,15 @@ class CGen(ExprGen):
         Each side is evaluated once, so a check like `withdraw(a, 5) == Done` changes state once."""
         if isinstance(e, A.Binary) and e.op == "==" and (e.l.ty in (STR, BOOL) or is_num(e.l.ty)):
             t, a, b, sb = e.l.ty, self.tmp(), self.tmp(), self.tmp()
-            q = '\\"' if t == STR else ""
+            if t == STR:     # quoted and escaped, so a newline in the text stays on the FAIL line
+                shown = f"VS_u8 g = vow_json_quote(arena, {a}, {self.loc(e)});"
+            else:
+                shown = (f"VowSB {sb} = vow_sb_new(); {self.sb_add(sb, t, a)} "
+                         f"VS_u8 g = vow_sb_finish(&{sb}, arena, {self.loc(e)});")
             return [f"{self.cty(t)} {a} = {self.g(e.l)};", f"{self.cty(t)} {b} = {self.g(e.r)};",
                     f"bool ok = {self.equal(t, a, b)};",
-                    f"if (!ok) {{ VowSB {sb} = vow_sb_new(); {self.sb_add(sb, t, a)} "
-                    f"VS_u8 g = vow_sb_finish(&{sb}, arena, {self.loc(e)}); "
-                    f'printf("FAIL %s  (got {q}%.*s{q})\\n", "{label}", (int)g.len, (const char *)g.ptr); fflush(stdout); _exit(2); }}']
+                    f"if (!ok) {{ {shown} "
+                    f'printf("FAIL %s  (got %.*s)\\n", "{label}", (int)g.len, (const char *)g.ptr); fflush(stdout); _exit(2); }}']
         out = [f"bool ok = {self.g(e)};"]
         if report:
             out.append(f'if (!ok) {{ printf("FAIL %s\\n", "{label}"); fflush(stdout); _exit(2); }}')
