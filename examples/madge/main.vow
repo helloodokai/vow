@@ -1,0 +1,185 @@
+// madge: finds circular imports in a TypeScript project, like `madge --circular`, with the
+// same answers. It reads files and prints; it cannot write, run programs or use the network.
+//
+//   madge --circular src/main.tsx                 # cycles, one per line; exit 1 if any
+//   madge --circular -x 'dist|generated' src/main.tsx
+//   madge --json src/main.tsx                     # the whole import graph, as madge prints it
+//   madge --warning ...                           # also list imports that lead nowhere
+
+import "paths";
+import "scan";
+import "resolve";
+import "graph";
+
+pub struct Options { circular: bool, json: bool, warning: bool, excludes: List[str], entry: str, }
+
+// madge's flags; --extensions is accepted and has no effect, as the entry is a file
+pub fn parse(args: List[str]) -> Options uses Alloc
+  example parse(list_of(["--circular", "--extensions", "ts,tsx", "-x", "a|b", "src/main.tsx"])).excludes == list_of(["a", "b"])
+  example parse(list_of(["--circular", "src/main.tsx"])).entry == "src/main.tsx"
+  example parse(list_of(["--json"])).entry == ""
+{
+    var o = Options { circular: false, json: false, warning: false, excludes: list(str), entry: "", };
+    var i = 0;
+    while i < args.len {
+        let a = args[i];
+        if a == "--circular" or a == "-c" {
+            o.circular = true;
+        } else if a == "--json" or a == "-j" {
+            o.json = true;
+        } else if a == "--warning" {
+            o.warning = true;
+        } else if (a == "-x" or a == "--exclude") and i + 1 < args.len {
+            o.excludes = args[i + 1].split("|");
+            i += 1;
+        } else if a == "--extensions" or a == "-e" {
+            i += 1;
+        } else {
+            o.entry = a;
+        }
+        i += 1;
+    }
+    return o;
+}
+
+pub struct Graph { tree: Map[str, List[str]], skipped: List[str], }
+
+// the file an import names, or "" if none
+fn target(spec: str, file: str, base: str, root: str) -> str uses Alloc, Fs(read) {
+    if ext_name(file) == ".css" { return css_path(spec, file, base); }
+    return resolve_ts(spec, file, root);
+}
+
+// the files `file` imports; names that lead nowhere go to `skipped`. An import resolves the
+// same from every file in a folder, so answers are kept in `known`.
+fn deps_of(file: str, base: str, root: str, mut known: Map[str, str], mut skipped: Map[str, bool]) -> List[str] uses Alloc, Fs(read) {
+    var deps = map(str, bool);
+    for spec in file_imports(file, read_file(file)) {
+        let key = f"{dir_name(file)}{ext_name(file) == ".css"}\n{spec}";
+        if not known.has(key) { known.set(key, target(spec, file, base, root)); }
+        let found = known.get(key);
+        if found == "" or not file_exists(found) {
+            skipped.set(spec, true);
+        } else if not found.contains("node_modules") {
+            deps.set(found, true);
+        }
+    }
+    return deps.keys();
+}
+
+// adds `file` and everything it imports, depth first in import order as madge does, so
+// unresolved names are listed in the same order
+fn walk(file: str, base: str, root: str, mut tree: Map[str, List[str]], mut known: Map[str, str], mut skipped: Map[str, bool]) uses Alloc, Fs(read) {
+    let deps = deps_of(file, base, root, known, skipped);
+    tree.set(file, deps);
+    for d in deps {
+        if not tree.has(d) { walk(d, base, root, tree, known, skipped); }
+    }
+}
+
+// every file reachable from `entry`; `root` is the absolute path of "."
+pub fn build(entry: str, root: str) -> Graph uses Alloc, Fs(read) {
+    var tree = map(str, List[str]);
+    var known = map(str, str);
+    var skipped = map(str, bool);
+    walk(entry, dir_name(entry), root, tree, known, skipped);
+    return Graph { tree: tree, skipped: skipped.keys() };
+}
+
+fn plural(n: i64, one: str, many: str) -> str uses Alloc
+  example plural(1, "file", "files") == "1 file"
+  example plural(3, "file", "files") == "3 files"
+{
+    if n == 1 { return f"{n} {one}"; }
+    return f"{n} {many}";
+}
+
+// prints what madge prints (less its timing) and returns the exit status
+fn report(o: Options, root: str) -> i64 uses Alloc, Fs(read), Io {
+    let entry = relative(root, join_path(root, o.entry));
+    let g = build(entry, root);
+    let view = madge_view(g.tree, dir_name(entry), o.excludes);
+    if o.json {
+        println(graph_json(view));
+        return 0;
+    }
+    var summary = f"Processed {plural(view.len, "file", "files")}";
+    if g.skipped.len > 0 { summary = f"{summary} ({plural(g.skipped.len, "warning", "warnings")})"; }
+    println(summary);
+    println();
+    var status = 0;
+    if o.circular {
+        let found = cycles(view);
+        if found.len == 0 {
+            eprintln("✔ No circular dependency found!");
+        } else {
+            eprintln(f"✖ Found {plural(found.len, "circular dependency", "circular dependencies")}!\n");
+            for i in 0..found.len { println(f"{i + 1}) {found[i]}"); }
+            status = 1;
+        }
+    }
+    if o.warning and g.skipped.len > 0 {
+        println(f"\n✖ Skipped {plural(g.skipped.len, "file", "files")}\n");
+        for s in g.skipped { println(s); }
+    }
+    println();
+    return status;
+}
+
+fn main() {
+    var args = list(str);
+    for i in 1..arg_count() { args.push(arg(i)); }
+    let o = parse(args);
+    if o.entry == "" {
+        eprintln("usage: madge [--circular] [--json] [--warning] [-x 'a|b'] FILE");
+        exit(2);
+    }
+    if not file_exists(o.entry) {
+        eprintln(f"madge: no such file: {o.entry}");
+        exit(2);
+    }
+    exit(report(o, real_path(".")));
+}
+
+example "relative imports, folders, index files and a cycle" {
+    make_dir("src");
+    write_file("src/main.ts", "import { a } from './a';\nimport './styles.css';\nimport data from './data.json';");
+    write_file("src/a.ts", "export * from './lib';\nimport type { B } from './b.js';");
+    make_dir("src/lib");
+    write_file("src/lib/index.ts", "import { a } from '../a';");
+    write_file("src/b.tsx", "export const B = () => <p>it's {import('./a')}</p>;");
+    write_file("src/styles.css", "@import './more.css';");
+    write_file("src/more.css", "p {}");
+    write_file("src/data.json", "{}");
+    let g = build("src/main.ts", real_path("."));
+    let view = madge_view(g.tree, "src", list(str));
+    check view.len == 7;
+    check join(view.get("main.ts"), " ") == "a.ts data.json styles.css";
+    check join(view.get("a.ts"), " ") == "b.tsx lib/index.ts";
+    check join(view.get("styles.css"), " ") == "more.css";
+    check join(cycles(view), "; ") == "a.ts > b.tsx; a.ts > lib/index.ts";
+    check g.skipped.len == 0;
+}
+
+example "packages in node_modules: types, main, @types, and what is left out" {
+    make_dir("app/src");
+    write_file("app/src/main.ts", "import x from 'pkg';\nimport y from 'typed';\nimport z from 'missing';\nimport w from 'bun:test';\nimport fs from 'node:fs';");
+    make_dir("app/node_modules/pkg");
+    write_file("app/node_modules/pkg/package.json", "{\"main\": \"lib/index.js\"}");
+    make_dir("app/node_modules/pkg/lib");
+    write_file("app/node_modules/pkg/lib/index.js", "");
+    make_dir("app/node_modules/@types/typed");
+    write_file("app/node_modules/@types/typed/index.d.ts", "");
+    let g = build("app/src/main.ts", real_path("."));
+    check g.tree.len == 1;
+    check join(g.skipped, " ") == "missing bun:test";
+}
+
+example "excluded files and the madge --json layout" {
+    write_file("main.ts", "import './gen/a'; import './b';");
+    make_dir("gen");
+    write_file("gen/a.ts", "import './b';");
+    write_file("b.ts", "");
+    let view = madge_view(build("main.ts", real_path(".")).tree, ".", list_of(["gen/"]));
+    check graph_json(view) == "{\n  \"b.ts\": [],\n  \"main.ts\": [\n    \"b.ts\"\n  ]\n}";
+}

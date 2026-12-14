@@ -27,6 +27,7 @@ STD = {
     "remove_file":  ([STR], BOOL, {"Fs(write)"}, "vow_remove_file"),
     "make_dir":     ([STR], BOOL, {"Fs(write)"}, "vow_make_dir"),
     "list_dir":     ([STR], ListT(STR), A | {"Fs(read)"}, "vow_list_dir"),
+    "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),   # symlinks followed, absolute; "" if missing
     "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
     "stdin_line":   ([], STR, A | {"Io"}, "vow_stdin_line"),
     "printed":      ([], STR, A, "vow_printed"),       # scenarios only: what they have printed so far
@@ -54,7 +55,7 @@ STD = {
     "last_status":  ([], I64, {"Proc"}, "vow_last_status"),
     "env":          ([STR, STR], STR, A | {"Proc"}, "vow_env"),
     "arg":          ([I64], STR, A, "vow_arg_str"),
-    "exit":         ([I64], None, {"Proc"}, "vow_exit"),
+    "exit":         ([I64], None, {"Io"}, "vow_exit"),       # ends this program with a status: talking to the caller, like printing
     "shell_quote":  ([STR], STR, A, "vow_shell_quote"),
 
     # ---- networking (Net). Sockets are i64 handles; -1 means failure.

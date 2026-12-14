@@ -1,0 +1,358 @@
+// Which file an import names. madge hands TypeScript files to TypeScript's own resolver with
+// no tsconfig, so this follows TypeScript 5.9's "node10" rules: try the name with .ts, .tsx and
+// .d.ts, then as a folder (package.json "typings", "types" or "main", then index), then the
+// same again for .js and .jsx; bare names are looked up in node_modules folders and @types,
+// and symlinks there are followed. If all that fails, madge takes the first path tried that
+// ends in ".d.ts" whose file without that ending exists: that is how `import "./a.css"`
+// finds a.css. CSS imports are simply joined to the importing file's folder (or, when not
+// relative, to the entry's folder).
+//
+// These functions only read the file system.
+
+import "paths";
+
+// the kinds of file one pass looks for
+pub struct Kinds { ts: bool, dts: bool, js: bool, }
+
+fn is_file(p: str) -> bool uses Fs(read) {
+    return file_exists(p) and not is_dir(p);
+}
+
+// whether `p` is a file; a miss is remembered, as madge falls back on the misses
+fn try_path(p: str, mut tried: List[str]) -> bool uses Fs(read), Alloc {
+    if is_file(p) { return true; }
+    tried.push(p);
+    return false;
+}
+
+// the first of `base` plus each of the space-separated `endings` that is a file
+fn first_file(base: str, endings: str, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    for e in endings.words() {
+        let p = f"{base}{e}";
+        if try_path(p, tried) { return p; }
+    }
+    return "";
+}
+
+fn pick(base: str, k: Kinds, ts: str, dts: str, js: str, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if k.ts {
+        let p = first_file(base, ts, tried);
+        if p != "" { return p; }
+    }
+    if k.dts {
+        let p = first_file(base, dts, tried);
+        if p != "" { return p; }
+    }
+    if k.js { return first_file(base, js, tried); }
+    return "";
+}
+
+// TypeScript's tryAddingExtensions: `orig` is the extension the import was written with
+fn with_ext(base: str, k: Kinds, orig: str, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if orig == ".mjs" or orig == ".mts" or orig == ".d.mts" { return pick(base, k, ".mts", ".d.mts", ".mjs", tried); }
+    if orig == ".cjs" or orig == ".cts" or orig == ".d.cts" { return pick(base, k, ".cts", ".d.cts", ".cjs", tried); }
+    if orig == ".json" { return pick(base, k, "", ".d.json.ts", "", tried); }
+    if orig == ".tsx" or orig == ".jsx" { return pick(base, k, ".tsx .ts", ".d.ts", ".jsx .js", tried); }
+    if orig == ".ts" or orig == ".d.ts" or orig == ".js" or orig == "" { return pick(base, k, ".ts .tsx", ".d.ts", ".js .jsx", tried); }
+    return pick(base, k, "", f".d{orig}.ts", "", tried);
+}
+
+// the extension TypeScript strips from a name before adding its own
+pub fn ts_ext(p: str) -> str uses Alloc
+  example ts_ext("a/b.d.ts") == ".d.ts"
+  example ts_ext("a/b.js") == ".js"
+  example ts_ext("a/b.css") == ".css"
+  example ts_ext("a/b.svg?react") == ".svg?react"
+{
+    for e in [".d.ts", ".d.mts", ".d.cts", ".mjs", ".mts", ".cjs", ".cts", ".ts", ".js", ".tsx", ".jsx", ".json"] {
+        if p.len > e.len and p.ends_with(e) { return e; }
+    }
+    var i = p.len - 1;
+    while i > 0 and p[i] != 46u8 { i -= 1; }
+    return p[i..p.len];
+}
+
+// the name as written, its extension swapped for each kind (loadModuleFromFileNoImplicitExtensions)
+fn swapping_ext(cand: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if not base_name(cand).contains(".") { return ""; }
+    let ext = ts_ext(cand);
+    return with_ext(cand[0..cand.len - ext.len], k, ext, tried);
+}
+
+fn from_file(cand: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    let p = swapping_ext(cand, k, tried);
+    if p != "" { return p; }
+    return with_ext(cand, k, "", tried);
+}
+
+// the file package.json points at for these kinds, or ""
+pub fn package_entry(pkg: str, k: Kinds) -> str uses Alloc
+  example package_entry("{\"main\": \"a.js\", \"types\": \"a.d.ts\"}", Kinds { ts: true, dts: true, js: false, }) == "a.d.ts"
+  example package_entry("{\"main\": \"a.js\", \"types\": \"a.d.ts\"}", Kinds { ts: false, dts: false, js: true, }) == "a.js"
+  example package_entry("", Kinds { ts: true, dts: true, js: false, }) == ""
+{
+    if pkg == "" { return ""; }
+    if k.dts {
+        let typings = json_str(pkg, "typings", "");
+        if typings != "" { return typings; }
+        let types = json_str(pkg, "types", "");
+        if types != "" { return types; }
+    }
+    return json_str(pkg, "main", "");
+}
+
+fn ends_with_one(p: str, endings: str) -> bool uses Alloc {
+    for e in endings.words() {
+        if p.ends_with(e) { return true; }
+    }
+    return false;
+}
+
+// a file named by package.json (loadFileNameFromPackageJsonField)
+fn from_field(p: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if (k.ts and ends_with_one(p, ".ts .tsx .mts .cts")) or (k.dts and ends_with_one(p, ".d.ts .d.mts .d.cts")) {
+        if try_path(p, tried) { return p; }
+        return "";
+    }
+    return swapping_ext(p, k, tried);
+}
+
+// a folder: what its package.json names, else its index file
+fn from_dir(cand: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    let entry = package_entry(try_read_file(f"{cand}/package.json", ""), k);
+    if entry != "" {
+        let p = join_path(cand, entry);
+        let found = from_field(p, k, tried);
+        if found != "" { return found; }
+        // a "types" field may name a .ts file even when only declarations are wanted
+        let wide = Kinds { ts: k.ts or (k.dts and not k.js), dts: k.dts, js: k.js, };
+        let again = by_path(p, false, wide, tried);
+        if again != "" { return again; }
+    }
+    return from_file(f"{cand}/index", k, tried);
+}
+
+// a path, as a file and then as a folder (nodeLoadModuleByRelativeName)
+fn by_path(cand: str, dir_only: bool, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if not is_dir(dir_name(cand)) { return ""; }   // nothing to find, nor to fall back on
+    if not dir_only {
+        let p = from_file(cand, k, tried);
+        if p != "" { return p; }
+    }
+    return from_dir(cand, k, tried);
+}
+
+// "@scope/name" is looked up in @types as "scope__name"
+pub fn types_name(name: str) -> str uses Alloc
+  example types_name("@scope/pkg/sub") == "scope__pkg/sub"
+  example types_name("react") == "react"
+{
+    if not name.starts_with("@") or not name.contains("/") { return name; }
+    let slash = name.find("/");
+    return f"{name[1..slash]}__{name[slash + 1..name.len]}";
+}
+
+// the value of `key` in the JSON object `obj`, for any key (json_raw paths cannot hold dots)
+fn member(obj: str, key: str) -> str uses Alloc
+  example member("{\">=4.2\": [1], \"c\": {\"d\": 2}}", "c") == "{\"d\": 2}"
+  example member("{\"a\": 1}", "b") == ""
+{
+    var i = skip_blank(obj, 1);
+    while i < obj.len and obj[i] == 34u8 {
+        var e = i + 1;
+        while e < obj.len and obj[e] != 34u8 {
+            if obj[e] == 92u8 { e += 1; }
+            e += 1;
+        }
+        let k = obj[i + 1..e];
+        let v = skip_blank(obj, skip_blank(obj, e + 1) + 1);
+        let value = json_raw(obj[v..obj.len], "");
+        if k == key { return value; }
+        i = skip_blank(obj, skip_blank(obj, v + value.len) + 1);
+    }
+    return "";
+}
+
+fn skip_blank(s: str, from: i64) -> i64 {
+    var i = from;
+    while i < s.len and is_space(s[i]) { i += 1; }
+    return min(i, s.len);
+}
+
+// the "paths" map of a package.json's typesVersions that applies to TypeScript 5.9, or ""
+pub fn types_paths(pkg: str) -> str uses Alloc
+  example types_paths("{\"typesVersions\": {\"<4.0\": {\"a\": []}, \">=4.2\": {\"*\": [\"dist/*\"]}}}") == "{\"*\": [\"dist/*\"]}"
+  example types_paths("{\"main\": \"x.js\"}") == ""
+{
+    let tv = json_raw(pkg, "typesVersions");
+    if tv == "" or tv[0] != 123u8 { return ""; }
+    for range in json_keys(tv, "") {
+        if range == "*" or (range.starts_with(">=") and not newer_than_ts(range[2..range.len])) {
+            return member(tv, range);
+        }
+    }
+    return "";
+}
+
+// whether a version like "5.10" is newer than TypeScript 5.9
+fn newer_than_ts(v: str) -> bool uses Alloc
+  example newer_than_ts("6.0")
+  example not newer_than_ts("4.2")
+  example not newer_than_ts("5.9.1")
+{
+    let parts = v.split(".");
+    let major = parse_i64(parts[0], 0);
+    var minor = 0;
+    if parts.len > 1 { minor = parse_i64(parts[1], 0); }
+    return major > 5 or (major == 5 and minor > 9);
+}
+
+// the key of `paths` that `name` matches: itself, else the pattern with "*" that has the
+// longest text before the star
+pub fn best_pattern(keys: List[str], name: str) -> str uses Alloc
+  example best_pattern(list_of(["*", "client/*"]), "client/a.js") == "client/*"
+  example best_pattern(list_of(["*", "x"]), "x") == "x"
+  example best_pattern(list_of(["a/*"]), "b") == ""
+{
+    var best = "";
+    var best_len = -1;
+    for key in keys {
+        if key == name { return key; }
+        let star = key.find("*");
+        if star >= 0 {
+            let before = key[0..star];
+            let after = key[star + 1..key.len];
+            if name.len >= before.len + after.len and name.starts_with(before) and name.ends_with(after) and before.len > best_len {
+                best = key;
+                best_len = before.len;
+            }
+        }
+    }
+    return best;
+}
+
+// a path inside a package, through its typesVersions map (tryLoadModuleUsingPaths)
+fn from_paths(rest: str, dir: str, paths: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    let pattern = best_pattern(json_keys(paths, ""), rest);
+    if pattern == "" { return ""; }
+    let star = pattern.find("*");
+    var matched = "";
+    if star >= 0 { matched = rest[star..rest.len - (pattern.len - star - 1)]; }
+    let subs = member(paths, pattern);
+    for i in 0..json_len(subs, "") {
+        let sub = json_str(subs, f"{i}", "");
+        var path = sub;
+        if star >= 0 and sub.contains("*") { path = replace_first(sub, "*", matched); }
+        let cand = join_path(dir, path);
+        if ends_with_one(sub, ".d.ts .d.mts .d.cts .mjs .mts .cjs .cts .ts .js .tsx .jsx .json") and try_path(cand, tried) { return cand; }
+        let p = by_path(cand, false, k, tried);
+        if p != "" { return p; }
+    }
+    return "";
+}
+
+fn replace_first(s: str, what: str, with: str) -> str uses Alloc
+  example replace_first("dist/*/*", "*", "a") == "dist/a/*"
+{
+    let i = s.find(what);
+    if i < 0 { return s; }
+    return f"{s[0..i]}{with}{s[i + what.len..s.len]}";
+}
+
+// "@scope/name/sub" is in package "@scope/name"; "name/sub" in "name"
+pub fn package_name(name: str) -> str uses Alloc
+  example package_name("@scope/name/sub") == "@scope/name"
+  example package_name("name/sub/x") == "name"
+  example package_name("name") == "name"
+{
+    let parts = name.split("/");
+    if name.starts_with("@") and parts.len > 1 { return f"{parts[0]}/{parts[1]}"; }
+    return parts[0];
+}
+
+// a bare name in one node_modules folder (loadModuleFromSpecificNodeModulesDirectory)
+fn from_package(nm: str, name: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    let pkg = package_name(name);
+    if name.len > pkg.len {
+        let dir = join_path(nm, pkg);
+        let paths = types_paths(try_read_file(f"{dir}/package.json", ""));
+        if paths != "" {
+            let p = from_paths(name[pkg.len + 1..name.len], dir, paths, k, tried);
+            if p != "" { return p; }
+        }
+    }
+    return by_path(join_path(nm, name), false, k, tried);
+}
+
+// a bare name, in the node_modules folders of `dir` and every folder above it up to "."
+fn from_node_modules(name: str, dir: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    var d = dir;
+    while true {
+        let nm = join_path(d, "node_modules");
+        // a missing folder is not searched: nothing in it could be found, even as a fallback
+        if base_name(d) != "node_modules" and is_dir(nm) {
+            let p = from_package(nm, name, k, tried);
+            if p != "" { return p; }
+            if k.dts {
+                let decl = Kinds { ts: false, dts: true, js: false, };
+                let t = by_path(join_path(nm, f"@types/{types_name(name)}"), false, decl, tried);
+                if t != "" { return t; }
+            }
+        }
+        if d == "." or d == "/" { return ""; }
+        d = dir_name(d);
+    }
+    return "";
+}
+
+pub fn is_relative(spec: str) -> bool
+  example is_relative("./a")
+  example is_relative("..")
+  example not is_relative(".bin/x")
+  example not is_relative("react")
+{
+    return spec.starts_with("./") or spec.starts_with("../") or spec.starts_with("/")
+        or spec == "." or spec == "..";
+}
+
+// one pass of TypeScript's resolver for one kind of file
+fn ts_pass(spec: str, dir: str, root: str, k: Kinds, mut tried: List[str]) -> str uses Alloc, Fs(read) {
+    if is_relative(spec) {
+        let dir_only = spec.ends_with("/") or spec.ends_with("/.") or spec.ends_with("/..") or spec == "." or spec == "..";
+        return by_path(join_path(dir, spec), dir_only, k, tried);
+    }
+    if spec.contains(":") { return ""; }
+    let p = from_node_modules(spec, dir, k, tried);
+    if p == "" { return ""; }
+    return relative(root, real_path(p));
+}
+
+// the file `spec`, imported by the TypeScript file `file`, names; "" if none
+pub fn resolve_ts(spec: str, file: str, root: str) -> str uses Alloc, Fs(read) {
+    let dir = dir_name(file);
+    var tried = list(str);
+    let types = ts_pass(spec, dir, root, Kinds { ts: true, dts: true, js: false, }, tried);
+    if types != "" { return types; }
+    let scripts = ts_pass(spec, dir, root, Kinds { ts: false, dts: false, js: true, }, tried);
+    if scripts != "" { return scripts; }
+    for p in tried {
+        if p.ends_with(".d.ts") {
+            let bare = p[0..p.len - 5];
+            if is_file(bare) { return bare; }
+        }
+    }
+    return "";
+}
+
+// the file a CSS `@import` names (resolve-dependency-path), whether or not it exists
+pub fn css_path(spec: str, file: str, base: str) -> str uses Alloc
+  example css_path("./b.css", "src/a.css", "src") == "src/b.css"
+  example css_path("styles/c.css", "src/x/a.css", "src") == "src/styles/c.css"
+  example css_path("tailwindcss", "src/a.css", "src") == "src/tailwindcss.css"
+{
+    var dir = base;
+    if spec.starts_with(".") { dir = dir_name(file); }
+    let p = join_path(dir, spec);
+    if ext_name(spec) == "" { return f"{p}{ext_name(file)}"; }
+    return p;
+}

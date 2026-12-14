@@ -178,6 +178,7 @@ for k in m { println(f"{k}={m.get(k)}"); }   // insertion order
 let text = read_file("in.txt");                 // Fs; stops with a clear message if missing
 let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
+real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 let body = http_get("https://api.example.com/x"); // Net (uses curl)
 

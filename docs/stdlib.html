@@ -115,6 +115,7 @@
       <tr><td class="code">remove_file(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
       <tr><td class="code">make_dir(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
       <tr><td class="code">list_dir(str) -&gt; List[str]</td><td>Alloc, Fs(read)</td><td></td></tr>
+      <tr><td class="code">real_path(str) -&gt; str</td><td>Alloc, Fs(read)</td><td>absolute, symlinks followed; "" if missing</td></tr>
   </table>
   <h3 class="sub">Processes and environment</h3>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
@@ -122,7 +123,7 @@
       <tr><td class="code">run_status(str) -&gt; i64</td><td>Proc</td><td></td></tr>
       <tr><td class="code">last_status() -&gt; i64</td><td>Proc</td><td></td></tr>
       <tr><td class="code">env(str, str) -&gt; str</td><td>Alloc, Proc</td><td></td></tr>
-      <tr><td class="code">exit(i64)</td><td>Proc</td><td></td></tr>
+      <tr><td class="code">exit(i64)</td><td>Io</td><td>ends the program with that status</td></tr>
       <tr><td class="code">shell_quote(str) -&gt; str</td><td>Alloc</td><td></td></tr>
   </table>
   <h3 class="sub">Network</h3>
