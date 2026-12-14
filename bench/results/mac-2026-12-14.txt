@@ -1,0 +1,47 @@
+== system
+ProductName:		macOS
+ProductVersion:		27.0.1
+BuildVersion:		26A434
+arm64
+Python 3.15.2
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+== install
+Checking the install...
+Hello, world!
+PASS /tmp/vow_install_check/main.vow:7  greeting("Ada") == "Hello, Ada!"
+1 of 1 examples passed
+
+Vow is installed. Try:   vowc new myapp && cd myapp && vowc run main.vow
+Then open the folder in Claude Code and ask it to build something.
+== tests
+
+70 passed, 0 failed
+== examples
+-- examples/csvstats/main.vow
+PASS examples/csvstats/main.vow:56  column_line(demo_lines("a,4"), 0, "n") == ""
+9 of 9 examples passed
+-- examples/dedupe/main.vow
+PASS examples/dedupe/main.vow:30  same_bytes("abc", "abd") == false
+4 of 4 examples passed
+-- examples/sysinfo/main.vow
+PASS examples/sysinfo/main.vow:16  field("os", "Darwin") == "\"os\": \"Darwin\""
+3 of 3 examples passed
+-- examples/todo_web/main.vow
+PASS examples/todo_web/main.vow:52  form_value("a=1", "item") == ""
+4 of 4 examples passed
+-- examples/wordcount/main.vow
+PASS examples/wordcount/main.vow:9  top_words("", 3).len == 0
+3 of 3 examples passed
+== starter project
+created /var/folders/9t/d1fnm4hx02bbrqgn40p8lqw40000gn/T/tmp.KidRy6qk8t/app/main.vow and /var/folders/9t/d1fnm4hx02bbrqgn40p8lqw40000gn/T/tmp.KidRy6qk8t/app/CLAUDE.md
+Hello, world!
+starter exit code 0
+== speed comparison (best of 3, seconds; ratio = vow / rust)
+program        arg             vow_s     rust_s    ratio  output
+nbody          50000000        1.147      1.209     0.95  match
+spectral       5500            0.098      0.099     0.99  match
+mandelbrot     16000           1.071      1.207     0.89  match
+fannkuch       12             23.000     21.123     1.09  match
+binary_trees   21              1.303      7.915     0.16  match
+collections    0               0.282      0.188     1.50  match
+== done

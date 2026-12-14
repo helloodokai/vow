@@ -45,17 +45,20 @@ bench/         benchmarks vs Rust    demos/     why this helps agents
 
 ## Benchmarks against Rust
 
-These were measured on 13 Dec 2026 on a 2-core ARM64 Linux sandbox. Vow was compiled with gcc 12 at -O3 -mcpu=native. Rust was rustc 1.100.1 with opt-level=3, target-cpu=native, fat LTO and codegen-units=1. Each time is the best of 3 runs, and every output matched Rust byte for byte.
+Measured on 14 Dec 2026 on an Apple Silicon Mac (macOS 27.0.1, arm64) with `sh tools/mac_check.sh --bench`. Vow was compiled with Apple clang 21 at -O3 -mcpu=apple-m1. Rust was compiled with opt-level=3, target-cpu=native, fat LTO and codegen-units=1. Each time is the best of 3 runs, and every output matched Rust byte for byte.
 
 | Program | Input | Vow (s) | Rust (s) | Vow ÷ Rust | Why |
 |---|---|---|---|---|---|
-| binary_trees | 21 | 2.35 | 13.81 | **0.17** | `arena` blocks: allocation is a pointer bump and freeing is one reset. Idiomatic Rust uses `Box`, which means a malloc and free per node. |
-| fannkuch | 12 | 28.23 | 28.74 | **0.98** | Fixed-size arrays and no bounds checks once the length facts prove them |
-| mandelbrot | 16000 | 9.66 | 9.43 | 1.02 | Both use threads, and both reach the same loop |
-| spectral | 5500 | 0.66 | 0.63 | 1.05 | Both use threads |
-| nbody | 50M | 4.29 | 2.99 | 1.43 | This is a C compiler result, not a Vow one. Hand-written C runs at 4.0s with both gcc and clang 22, so Vow's generated C matches hand-written C. |
+| binary_trees | 21 | 1.30 | 7.92 | **0.16** | `arena` blocks: allocation is a pointer bump and freeing is one reset. Idiomatic Rust uses `Box`, a malloc and free per node. |
+| mandelbrot | 16000 | 1.07 | 1.21 | **0.89** | Both use threads |
+| nbody | 50M | 1.15 | 1.21 | **0.95** | Apple clang vectorises this loop well; on ARM Linux with gcc it was 1.43 |
+| spectral | 5500 | 0.10 | 0.10 | **0.99** | Both use threads |
+| fannkuch | 12 | 23.00 | 21.12 | 1.09 | Permutation loops; close to a tie |
+| collections | - | 0.28 | 0.19 | 1.50 | List building, map counting and sorting. Rust's hash map and sort are better tuned than Vow's runtime. |
 
-Vow is not faster than Rust everywhere. It wins clearly where the simplest way to write the program in Vow, an arena, is the fast way, while in Rust you would have to reach for a crate such as bumpalo. It roughly ties on loops over numbers. It loses on nbody, because LLVM's Rust frontend vectorises that loop better than either C compiler does. These figures have not been measured on Apple Silicon yet: rerun `sh bench/run.sh` on the Mac.
+On the Mac, Vow is faster than Rust on four of the six programs and within 10% on fannkuch. Its weak spot is the collections runtime (lists and maps), which is the next thing to tune.
+
+The earlier ARM Linux figures (gcc 12, 2 cores) are kept in the git history; there nbody ran at 1.43 because gcc vectorised it worse than Rust's LLVM.
 
 ## What is new in v0.2
 
@@ -63,7 +66,7 @@ Vow is not faster than Rust everywhere. It wins clearly where the simplest way t
 - Text: f-strings, `==` on strings, and 24 text functions
 - Growable lists (`List[T]`) and insertion-ordered maps (`Map[K, V]`), with the same safety rules as slices
 - `wrap_add`, `wrap_sub` and `wrap_mul` for deliberate wrap-around
-- A new benchmark, `collections`, covering list building, map counting and sorting. It runs at 1.25 times Rust's time.
+- A new benchmark, `collections`, covering list building, map counting and sorting (1.50 times Rust's time on the Mac).
 
 All of this is set out in section 20 of [the spec](vow-language-spec.md).
 
@@ -75,4 +78,4 @@ Save work with `sh tools/checkpoint.sh "message"`. The checkpoint commits only w
 - No user-defined generics; `List[T]` and `Map[K, V]` are built in.
 - Native Mac windows are reachable only through C frameworks (`extern fn` + `link framework`); there is no UI library yet. For apps with a screen, the tested route is a local web app (see `examples/todo_web`).
 - HTTP client calls use the system `curl`.
-- Benchmarks above were measured on ARM Linux, not yet on Apple Silicon: run `sh bench/run.sh` on the Mac (needs Rust).
+- The collections runtime (lists, maps, sort) is 1.5 times slower than Rust's standard library.
