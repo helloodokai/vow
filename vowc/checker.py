@@ -594,7 +594,10 @@ class Checker(ExprMixin):
         vt = self.check(s.value, tt)
         if not same(vt, tt):
             self.d.err("E0202", s.value, f"cannot assign {vt} to a place of type {tt}")
-        if s.op != "=" and not is_num(tt) and tt != ERR:
+        if s.op == "+=" and plain(tt) == STR:
+            s.concat = True
+            self.use_effects({"Alloc"}, s, "+=")
+        elif s.op != "=" and not is_num(tt) and tt != ERR:
             self.d.err("E0202", s, f"'{s.op}' needs a number, but the target is {tt}")
         root = self.root_info(s.target)
         if root is None:

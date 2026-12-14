@@ -192,6 +192,8 @@ class ExprGen:
             st = self.cty(e.l.ty)
             r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; {self.equal(e.l.ty, ta, tb)}; }})"
             return r if op == "==" else f"(!{r})"
+        if getattr(e, "concat", False):
+            return f"vow_concat(arena, {self.g(e.l)}, {self.g(e.r)}, {self.loc(e)})"
         if getattr(e, "str_cmp", False):
             return f'(vow_compare({self.g(e.l)}, {self.g(e.r)}, "", 0) {op} 0)'
         if op in ("==", "!=", "<", "<=", ">", ">="):

@@ -1,4 +1,4 @@
-// expect E0202 "concat"
-fn main() uses Alloc {
-    let s = "a" + "b";
+// expect E0202 "same type"
+fn main() {
+    let s = "a" + 1;
 }

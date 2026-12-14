@@ -162,9 +162,12 @@ class ExprMixin:
         if not same(lt, rt):
             self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(*self.named_first(lt, rt)))
             return ERR
+        if op == "+" and plain(lt) == STR:
+            e.concat = True               # text joins, like concat(a, b)
+            self.use_effects({"Alloc"}, e, "+")
+            return lt
         if op in ARITH and not (is_num(lt) or lt == ERR):
-            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if plain(lt) == STR and op == "+" else ""
-            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}{hint}")
+            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt

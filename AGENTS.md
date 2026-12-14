@@ -169,7 +169,7 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 - f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`, widths as in Python:
   `{n:05}`, `{s:>8}`, `{s:<8}`, `{x:8.2f}`. Quotes are allowed inside braces:
   `f"{join(xs, ", ")}"`. A plain string may not span lines; use `\n`.
-- Compare with `==`, `<`, `>=` ... (byte order, as `sort` uses). `b as str` turns a byte into text. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
+- Join with `a + b` or `s += x`, or an f-string. - Compare with `==`, `<`, `>=` ... (byte order, as `sort` uses). `b as str` turns a byte into text. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
   `s.replace(a, b)`, `s.to_upper()`, `s.find(x)` (-1 if absent), `s.starts_with(x)`, `s[i..j]`, `s[i]` is a `u8`.
 - Numbers: `is_i64(s)` then `parse_i64(s, default)`; `parse_f64(s, default)`.
 

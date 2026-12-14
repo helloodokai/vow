@@ -21,4 +21,7 @@ fn main() {
     println(f"[{n:03}] [{-n:04}] [{x:6.2f}] [{"ab":>4}] [{"ab":<4}] [{"ab":^6}]");
     let total = if n > 5 { n * 100 } else { 0 };
     println(f"{total}");
+    var path = "";
+    for part in "usr local bin".words() { path += "/" + part; }
+    println(path + "!");
 }

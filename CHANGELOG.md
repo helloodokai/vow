@@ -4,7 +4,7 @@
 
 - Fewer things trip up models writing Vow (measured with `bench/agent-writing`): `if` gives a value
   (`let x = if c { a } else { b };`), text compares with `<`/`>`, f-strings take Python-style widths
-  (`{n:05}`, `{s:>8}`, `{x:8.2f}`), `b as str` turns a byte into text, and `Alloc` is worked out by the
+  (`{n:05}`, `{s:>8}`, `{x:8.2f}`), `+` and `+=` join text, `b as str` turns a byte into text, and `Alloc` is worked out by the
   compiler instead of declared (declaring it is still fine). Allocation is still refused in contracts and
   `par for`, and text literals stay read-only through an `if`. Every existing program compiles as before.
 
