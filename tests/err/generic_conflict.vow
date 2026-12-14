@@ -1,0 +1,10 @@
+// expect E0202
+// A generic function's type parameters are inferred from its arguments;
+// here the two uses of T disagree, so T cannot be inferred.
+fn pick<T>(a: T, b: T) -> T {
+    return a;
+}
+
+fn main() uses Io {
+    println(pick(3, "three"));
+}

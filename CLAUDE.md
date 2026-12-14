@@ -52,6 +52,36 @@ Never guess a library function: run `vow doc word` first.
 - A chained comparison like `0 < x < 10` -> Vow does not chain; `vow fix` rewrites it to `0 < x and x < 10`.
 - An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vow fix` appends `.0`.
 
+## Generics (v0.9)
+
+Generic functions and structs, monomorphized per call. Type parameters are inferred from
+arguments — never written at the call site. Declarations use `<T, U>`; uses use `[...]`.
+
+```
+fn first<T>(xs: List[T], def: T) -> T {
+    var i = 0;
+    while i < xs.len {
+        if xs[i] != def { return xs[i]; }
+        i += 1;
+    }
+    return def;
+}
+struct Box<T> { val: T, }
+fn swap<T>(b: Box[T]) -> Box[T] { return Box { val: b.val }; }
+
+let a = first(list_of([3, 7, 9]), 0);      // T = i64
+let s = first(words, "none");             // T = str
+let b = Box { val: 3 };                   // T inferred from the field
+```
+
+Structs may contain themselves through List, Map or a slice — the handle is a pointer,
+so the size stays finite. Containing yourself by value is E0230.
+
+```
+struct Node { val: i64, kids: List[Node], }   // fine: recursion through a handle
+struct Bad  { me: Bad, }                        // E0230: would be infinite
+```
+
 ## Types
 
 `bool i32 i64 u8 u32 u64 f32 f64 str ptr`, slices `[]T`, fixed arrays `[N]T`, `List[T]`, `Map[K, V]`

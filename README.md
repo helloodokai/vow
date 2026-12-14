@@ -1,4 +1,4 @@
-# Vow v0.8: a fast language for AI agents to write
+# Vow v0.9: a fast language for AI agents to write
 
 Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
@@ -71,6 +71,13 @@ Measured on 14 Dec 2026 on an Apple Silicon Mac (macOS 27.0.1, arm64) with `sh t
 On the Mac, Vow is faster than Rust on four of the six programs and within 10% on fannkuch. Its weak spot is the collections runtime (lists and maps), which is the next thing to tune.
 
 The earlier ARM Linux figures (gcc 12, 2 cores) are kept in the git history; there nbody ran at 1.43 because gcc vectorised it worse than Rust's LLVM.
+
+## What is new in v0.9
+
+- Generics: `fn first<T>(xs: List[T], def: T) -> T` and `struct Box<T> { val: T, }` —
+  type parameters inferred from arguments, one specialized C function per instantiation.
+- Recursive types: `struct Node { val: i64, kids: List[Node] }` — recursion through
+  List, Map or slices is fine; by value is E0230.
 
 ## What is new in v0.8
 

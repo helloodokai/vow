@@ -29,9 +29,10 @@ class ArrayT:
 @dataclass(frozen=True)
 class StructT:
     name: str
+    args: tuple = ()      # type arguments when the struct is generic
 
     def __str__(self):
-        return self.name
+        return self.name if not self.args else f"{self.name}[{', '.join(str(a) for a in self.args)}]"
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,101 @@ class TypeRef:          # a union's name used as a prefix: Shape.Circle
 
     def __str__(self):
         return f"type {self.ty}"
+
+
+@dataclass(frozen=True)
+class TypeVar:          # a generic parameter: T in fn first<T>(...)
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+def subst(t, env):
+    """Replace TypeVars in t using env (name -> concrete type)."""
+    if isinstance(t, TypeVar):
+        return env.get(t.name, t)
+    if isinstance(t, SliceT):
+        return SliceT(subst(t.elem, env))
+    if isinstance(t, ArrayT):
+        return ArrayT(t.n, subst(t.elem, env))
+    if isinstance(t, ListT):
+        return ListT(subst(t.elem, env))
+    if isinstance(t, MapT):
+        return MapT(subst(t.key, env), subst(t.val, env))
+    if isinstance(t, StructT) and t.args:
+        return StructT(t.name, tuple(subst(a, env) for a in t.args))
+    if isinstance(t, TypeRef):
+        return TypeRef(subst(t.ty, env))
+    return t
+
+
+def has_tvar(t):
+    if isinstance(t, TypeVar):
+        return True
+    if isinstance(t, (SliceT, ArrayT, ListT)):
+        return has_tvar(t.elem)
+    if isinstance(t, MapT):
+        return has_tvar(t.key) or has_tvar(t.val)
+    if isinstance(t, StructT):
+        return any(has_tvar(a) for a in t.args)
+    if isinstance(t, TypeRef):
+        return has_tvar(t.ty)
+    return False
+
+
+def mangle(t):
+    """A short safe name for a type, for C identifiers."""
+    if isinstance(t, Prim):
+        return t.name
+    if isinstance(t, SliceT):
+        return "s" + mangle(t.elem)
+    if isinstance(t, ArrayT):
+        return f"a{t.n}_" + mangle(t.elem)
+    if isinstance(t, ListT):
+        return "l" + mangle(t.elem)
+    if isinstance(t, MapT):
+        return "m" + mangle(t.key) + mangle(t.val)
+    if isinstance(t, (StructT, UnionT)):
+        return t.name + ("".join("$" + mangle(a) for a in t.args) if getattr(t, "args", ()) else "")
+    if isinstance(t, TypeVar):
+        return t.name
+    if isinstance(t, TypeRef):
+        return "r" + mangle(t.ty)
+    return "x"
+
+
+def unify(param, arg, env):
+    """First-order unification: bind TypeVars in param to match arg.
+
+    Returns None on success (env updated in place) or a message string
+    describing the conflict.
+    """
+    if isinstance(param, TypeVar):
+        if param.name in env:
+            return None if same(env[param.name], arg) else \
+                f"'{param.name}' is {env[param.name]} here but {arg} there"
+        env[param.name] = arg
+        return None
+    if isinstance(param, SliceT) and isinstance(arg, SliceT):
+        return unify(param.elem, arg.elem, env)
+    if isinstance(param, ArrayT) and isinstance(arg, ArrayT):
+        return None if param.n == arg.n else unify(param.elem, arg.elem, env)
+    if isinstance(param, ListT) and isinstance(arg, ListT):
+        return unify(param.elem, arg.elem, env)
+    if isinstance(param, MapT) and isinstance(arg, MapT):
+        return unify(param.key, arg.key, env) or unify(param.val, arg.val, env)
+    if isinstance(param, StructT) and isinstance(arg, StructT) and param.name == arg.name:
+        if len(param.args) != len(arg.args):
+            return f"{param} does not match {arg}"
+        for p, a in zip(param.args, arg.args):
+            m = unify(p, a, env)
+            if m:
+                return m
+        return None
+    if param == ERR or arg == ERR:
+        return None
+    return None if param == arg else f"{param} does not match {arg}"
 
 
 VOID, BOOL, ERR = Prim("void"), Prim("bool"), Prim("<error>")

@@ -1,0 +1,8 @@
+// expect E0230
+// A struct cannot contain itself by value: the size would be infinite.
+// Recursion must go through List, Map or a slice.
+struct Bad { val: i64, me: Bad }
+
+fn main() uses Io {
+    println(1);
+}

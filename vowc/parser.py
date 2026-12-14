@@ -113,6 +113,7 @@ class Parser:
             return A.Link(t.text, lib, at=t)
         if self.accept("struct"):
             name = self.ident().text
+            tps = self.tparams()
             self.expect("{")
             fields = []
             while not self.at("}"):
@@ -122,7 +123,9 @@ class Parser:
                 if not self.accept(","):
                     break
             self.expect("}")
-            return A.Struct(name, fields, at=t)
+            n = A.Struct(name, fields, at=t)
+            n.tparams = tps
+            return n
         if self.accept("union"):
             name = self.ident().text
             self.expect("{")
@@ -150,8 +153,20 @@ class Parser:
             return A.Const(name, ty, v, at=t)
         self.fail(f"expected 'fn', 'struct', 'union' or 'const' but found '{t.text}'")
 
+    def tparams(self):
+        """Optional generic parameters: <T, U> after a declaration name."""
+        if not self.at("<"):
+            return []
+        self.next()
+        ps = [self.ident().text]
+        while self.accept(","):
+            ps.append(self.ident().text)
+        self.expect(">")
+        return ps
+
     def fn_decl(self, t, extern=False):
         name = self.ident().text
+        tps = self.tparams()
         self.expect("(")
         params = []
         while not self.at(")"):
@@ -181,9 +196,13 @@ class Parser:
                 break
         if extern:
             self.expect(";")
-            return A.Fn(name, params, ret, uses, req, ens, exs, None, "c", at=t)
+            n = A.Fn(name, params, ret, uses, req, ens, exs, None, "c", at=t)
+            n.tparams = tps
+            return n
         body = self.block()
-        return A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t)
+        n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t)
+        n.tparams = tps
+        return n
 
     def type_(self):
         t = self.peek()
@@ -196,6 +215,14 @@ class Parser:
             self.expect("]")
             return A.TArray(n.val, self.type_(), at=t)
         name = self.ident().text
+        if self.at("[") and name not in GENERIC_TYPES:
+            # a generic struct instantiation: Box[i64]; the checker validates it
+            self.next()
+            args = [self.type_()]
+            while self.accept(","):
+                args.append(self.type_())
+            self.expect("]")
+            return A.TGeneric(name, args, at=t)
         if name in GENERIC_TYPES and self.at("["):
             self.next()
             args = [self.type_()]

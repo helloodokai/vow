@@ -206,10 +206,11 @@ class ExprMixin:
         if isinstance(bt, (SliceT, ArrayT, ListT, MapT)) and e.name == "len":
             return I64
         if isinstance(bt, StructT):
-            for fname, ft in self.structs[bt.name]:
+            flds = self.inst_fields(bt)
+            for fname, ft in flds:
                 if fname == e.name:
                     return ft
-            s = _sugg(e.name, [f for f, _ in self.structs[bt.name]])
+            s = _sugg(e.name, [f for f, _ in flds])
             self.d.err("E0205", e, f"struct {bt.name} has no field '{e.name}'",
                        {"kind": "rename", "line": e.line, "col": e.col, "old": e.name, "new": s} if s else None)
             return ERR
@@ -245,6 +246,9 @@ class ExprMixin:
                 self.check(v)
             return ERR
         self._vis(e.name, e)
+        tps = self.struct_tparams.get(e.name)
+        if tps:
+            return self.generic_struct_lit(e, tps)
         fields = dict(self.structs[e.name])
         seen = set()
         for fname, v in e.fields:
@@ -261,7 +265,50 @@ class ExprMixin:
         missing = [f for f in fields if f not in seen]
         if missing:
             self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {', '.join(missing)}")
-        return StructT(e.name)
+        e.sty = StructT(e.name)
+        return e.sty
+
+    def generic_struct_lit(self, e, tps):
+        template = self.structs[e.name]
+        env = {}
+        for fname, v in e.fields:
+            ft = dict(template).get(fname)
+            if ft is None:
+                self.d.err("E0205", v, f"struct {e.name} has no field '{fname}'")
+                self.check(v)
+                continue
+            if has_tvar(ft):
+                vt = self.check(v)
+                unify(ft, vt, env)
+            else:
+                vt = self.check(v, ft)
+                if not same(vt, ft):
+                    self.d.err("E0202", v, f"field {e.name}.{fname} is {ft}, not {vt}")
+        missing_t = [tp for tp in tps if tp not in env]
+        if missing_t:
+            self.d.err("E0202", e, f"cannot infer {', '.join(missing_t)} for {e.name} from its fields")
+            for f in template:
+                if f[0] not in [fn for fn, _ in e.fields]:
+                    self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {f[0]}")
+            return ERR
+        # re-verify fields against the substituted types
+        subst_fields = dict((fn, subst(ft, env)) for fn, ft in template)
+        seen = set()
+        for fname, v in e.fields:
+            if fname not in subst_fields:
+                continue
+            if fname in seen:
+                self.d.err("E0206", v, f"field '{fname}' given twice")
+            seen.add(fname)
+            vt = self.check(v, subst_fields[fname])
+            if not same(vt, subst_fields[fname]):
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {subst_fields[fname]}, not {vt}")
+        e.sty = StructT(e.name, tuple(env[tp] for tp in tps if tp in env))
+        return e.sty
+        missing = [f for f in subst_fields if f not in seen]
+        if missing:
+            self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {', '.join(missing)}")
+        return StructT(e.name, tuple(env[tp] for tp in tps))
 
     def e_ArrayLit(self, e, exp):
         et = exp.elem if isinstance(exp, ArrayT) else None
@@ -329,6 +376,8 @@ class ExprMixin:
         return ERR
 
     def user_call(self, e, sig):
+        if getattr(sig, "generic", False):
+            return self.generic_call(e, sig)
         e.kind, e.sig = "user", sig
         if len(e.args) != len(sig.params):
             self.d.err("E0203", e, f"{sig.name} takes {len(sig.params)} argument(s), not {len(e.args)}")
@@ -344,6 +393,43 @@ class ExprMixin:
                 self.check_mut_arg(a, pt, sig.name)
         self.use_effects(sig.uses, e, sig.name)
         return sig.ret or VOID
+
+    def generic_call(self, e, sig):
+        """Infer T/U from the arguments, instantiate, then check like a plain call."""
+        if len(e.args) != len(sig.params):
+            self.d.err("E0203", e, f"{sig.name} takes {len(sig.params)} argument(s), not {len(e.args)}")
+            for a in e.args:
+                self.check(a)
+            return ERR
+        env = {}
+        ats = []
+        for i, a in enumerate(e.args):
+            pn, pt, pm = sig.params[i]
+            if has_tvar(pt):
+                at = self.check(a)
+                ats.append((a, at))
+                m = unify(pt, at, env)
+                if m:
+                    self.d.err("E0202", a, f"argument '{pn}' of {sig.name} does not fit: {m}")
+            else:
+                at = self.check(a, pt)
+                if not same(at, pt):
+                    self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+        missing = [tp for tp in sig.tparams if tp not in env]
+        if missing:
+            self.d.err("E0202", e, f"cannot infer {', '.join(missing)} for {sig.name} from the arguments")
+            return ERR
+        sig2 = self.instantiate(sig.decl, env)
+        e.kind, e.sig = "user", sig2
+        for i, a in enumerate(e.args):
+            pn, pt, pm = sig2.params[i]
+            at = self.check(a, pt)
+            if not same(at, pt):
+                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+            if pm:
+                self.check_mut_arg(a, pt, sig.name)
+        self.use_effects(sig2.uses, e, sig.name)
+        return sig2.ret or VOID
 
     def list_builtin(self, e, name, args, want):
         if name == "list":

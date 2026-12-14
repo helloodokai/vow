@@ -1,4 +1,5 @@
 """Name resolution, type checking, mutability, effects, par rules and the escape rule."""
+import copy
 import difflib
 import os
 from . import ast as A
@@ -17,6 +18,12 @@ class Checker(ExprMixin):
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
         self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
+        # generics
+        self.tvars = {}          # active substitution while checking (T -> concrete type)
+        self.struct_tparams = {}  # generic struct name -> [T, U, ...]
+        self.insts = {}           # (fn name, mangled arg types) -> record
+        self.inst_order = []      # records in creation order (cgen emits these)
+        self.inst_pending = []    # worklist of bodies still to check
 
     def _vis(self, name, node):
         """E0208: a declaration of another file is visible only if pub."""
@@ -64,6 +71,10 @@ class Checker(ExprMixin):
             self.unions[u.name] = None
         for s in self.struct_decls:
             self._cfile = s.file
+            tps = getattr(s, "tparams", None)
+            if tps:
+                self.struct_tparams[s.name] = tps
+                self.tvars = {tp: TypeVar(tp) for tp in tps}
             names, fields = set(), []
             for fname, tyx, tok in s.fields:
                 if fname in names:
@@ -71,6 +82,7 @@ class Checker(ExprMixin):
                 names.add(fname)
                 fields.append((fname, self.resolve(tyx)))
             self.structs[s.name] = fields
+            self.tvars = {}
         for u in self.union_decls:
             self._cfile = u.file
             self.unions[u.name] = [(v, [self.resolve(t) for t in tys]) for v, tys in u.variants]
@@ -91,11 +103,54 @@ class Checker(ExprMixin):
             c.ty = t
         for f in self.fn_decls:
             self._cfile = f.file
+            if getattr(f, "tparams", None):
+                continue          # generic fns are checked per instantiation, below
             self.check_fn(f)
+        # generic instantiations: check each body with concrete types until stable
+        guard = 0
+        while self.inst_pending:
+            guard += 1
+            if guard > 500:
+                self.d.err("E0211", self.fn_decls[0] if self.fn_decls else None,
+                           "too many generic instantiations (over 500); recursive generics?")
+                break
+            rec = self.inst_pending.pop(0)
+            saved = self.tvars
+            self.tvars = dict(rec["env"])
+            self._cfile = rec["node"].file
+            self.check_fn(rec["node"])
+            self.tvars = saved
         return self
+
+    def inst_fields(self, t):
+        """Fields of a struct type, with type parameters substituted when instantiated."""
+        if not t.args:
+            return self.structs[t.name]
+        env = dict(zip(self.struct_tparams[t.name], t.args))
+        return [(fn, subst(ft, env)) for fn, ft in self.structs[t.name]]
 
     def cur_file(self):
         return getattr(self, "_cfile", None)
+
+    def instantiate(self, f, env):
+        """Create (or fetch) a concrete instantiation of generic fn f with env."""
+        key = (f.name, tuple(sorted((tp, mangle(env.get(tp, TypeVar(tp)))) for tp in f.tparams)))
+        if key in self.insts:
+            return self.insts[key]["sig"]
+        sig2 = FnSig(f.name,
+                     [(pn, subst(pt, env), pm) for (pn, pt, pm) in f.sig.params],
+                     subst(f.sig.ret, env) if f.sig.ret is not None else None,
+                     set(f.sig.uses), f)
+        sig2.generic = False
+        sig2.tparams = list(f.tparams)
+        sig2.cname = f"v_{f.name}__" + "_".join(mangle(env[tp]) for tp in f.tparams)
+        node = copy.deepcopy(f)
+        node.sig = sig2
+        node.tparams = None            # the copy is concrete: check it like a plain fn
+        self.insts[key] = {"node": node, "env": env, "sig": sig2, "fn": f}
+        self.inst_order.append(self.insts[key])
+        self.inst_pending.append(self.insts[key])
+        return sig2
 
     def resolve(self, tyx):
         if isinstance(tyx, A.TGeneric):
@@ -107,6 +162,12 @@ class Checker(ExprMixin):
                 if k not in (STR, I64, ERR):
                     self.d.err("E0202", tyx, f"map keys must be str or i64, not {k}" + (" (convert with 'as i64')" if is_int(k) else ""))
                 return MapT(k, args[1])
+            if tyx.name in self.struct_tparams:
+                tps = self.struct_tparams[tyx.name]
+                if len(args) != len(tps):
+                    self.d.err("E0202", tyx, f"struct {tyx.name} takes {len(tps)} type argument(s), not {len(args)}")
+                    return ERR
+                return StructT(tyx.name, tuple(args))
             self.d.err("E0201", tyx, f"type '{tyx.name}' is not available")
             return ERR
         if isinstance(tyx, A.TSlice):
@@ -120,8 +181,13 @@ class Checker(ExprMixin):
             return PRIMS[n]
         if n == "str":
             return STR
+        if n in self.tvars:
+            return self.tvars[n]
         if n in self.structs:
             self._vis(n, tyx)
+            if n in self.struct_tparams:
+                self.d.err("E0202", tyx, f"generic struct {n} needs type arguments, like {n}[i64]")
+                return ERR
             return StructT(n)
         if n in self.unions:
             self._vis(n, tyx)
@@ -178,6 +244,9 @@ class Checker(ExprMixin):
         return False
 
     def declare_fn(self, f):
+        tps = getattr(f, "tparams", None)
+        if tps:
+            self.tvars = {tp: TypeVar(tp) for tp in tps}
         params, names = [], set()
         for p in f.params:
             if p.name in names:
@@ -220,6 +289,10 @@ class Checker(ExprMixin):
                        {"kind": "add_clause", "fn": f.name, "text": "uses Alloc"})
         self.fns[f.name] = FnSig(f.name, params, ret, uses, f)
         f.sig = self.fns[f.name]
+        if tps:
+            f.sig.generic = True
+            f.sig.tparams = tps
+            self.tvars = {}
 
     # ---------- scopes
     def lookup(self, name):

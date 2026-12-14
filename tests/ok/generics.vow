@@ -1,0 +1,40 @@
+// Generics: fn first<T>(xs: List[T], def: T) -> T instantiates once per
+// element type it is called with. Box<T> is a generic struct.
+struct Box<T> { val: T }
+
+fn first<T>(xs: List[T], def: T) -> T
+  example first(list_of([3, 1, 4]), 0) == 3
+{
+    var i = 0;
+    while i < xs.len {
+        if xs[i] != def {
+            return xs[i];
+        }
+        i = i + 1;
+    }
+    return def;
+}
+
+fn swap<T>(b: Box[T]) -> Box[T]
+  example swap(Box { val: 3 }).val == 3
+{
+    return b;
+}
+
+fn main() uses Io, Alloc {
+    var xs = list(i64);
+    push(xs, 3);
+    push(xs, 1);
+    push(xs, 4);
+    println(first(xs, 0));
+    var names = list(str);
+    push(names, "ada");
+    push(names, "bob");
+    println(first(names, "none"));
+    let a = Box { val: 7 };
+    let b = Box { val: "seven" };
+    println(a.val);
+    println(b.val);
+    let c = swap(a);
+    println(c.val);
+}

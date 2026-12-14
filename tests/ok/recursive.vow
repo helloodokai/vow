@@ -1,0 +1,29 @@
+// Recursive types: a struct may contain itself through List, Map or a slice
+// (indirection), never by value.
+struct Node { val: i64, kids: List[Node] }
+
+fn depth(n: Node) -> i64
+  example depth(Node { val: 1, kids: list(Node) }) == 1
+{
+    var best = 0;
+    var i = 0;
+    while i < n.kids.len {
+        var d = depth(n.kids[i]);
+        if d > best {
+            best = d;
+        }
+        i = i + 1;
+    }
+    return 1 + best;
+}
+
+fn main() uses Io, Alloc {
+    var leaf1 = Node { val: 1, kids: list(Node) };
+    var leaf2 = Node { val: 2, kids: list(Node) };
+    var branch = Node { val: 3, kids: list(Node) };
+    push(branch.kids, leaf1);
+    push(branch.kids, leaf2);
+    var root = Node { val: 4, kids: list(Node) };
+    push(root.kids, branch);
+    println(depth(root));
+}

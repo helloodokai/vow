@@ -218,7 +218,7 @@ class ExprGen:
 
     def g_StructLit(self, e):
         fs = ", ".join(f".{n} = {self.g(v)}" for n, v in e.fields)
-        return f"((S_{e.name}){{{fs}}})"
+        return f"(({self.cty(getattr(e, 'sty', StructT(e.name)))}){{{fs}}})"
 
     def g_ArrayLit(self, e):
         return f"(({self.cty(e.ty)}){{{{{', '.join(self.g(x) for x in e.elems)}}}}})"
@@ -257,7 +257,7 @@ class ExprGen:
                 parts.append(f"&{self.g(a)}")
             else:
                 parts.append(self.g(a))
-        call = f"v_{sig.name}({', '.join(parts)})"
+        call = f"{getattr(sig, 'cname', None) or 'v_' + sig.name}({', '.join(parts)})"
         if pre:
             return f"({{ {' '.join(pre)} {call}; }})"
         return call
