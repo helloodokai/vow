@@ -117,11 +117,16 @@ pattern     = IDENT [ "(" IDENT { "," IDENT } ")" ] | "_" ;
 | `[N]T` | `typedef struct { T e[N]; } VA_N_T;` | fixed-size value type, copied on assignment; one passed to a slice parameter, stored or as a literal, becomes `a[0..N]` |
 | `[]T` | `typedef struct { T *ptr; int64_t len; } VS_T;` | a view: pointer and length |
 | `str` | same as `[]u8` | the only type alias |
+| `type N = T;` | same as `T` | a named type (§5.1) |
 | `struct S` | `typedef struct {...} S_S;` | value type |
 | `union U` | tagged struct (§11.3) | value type |
 | (no return type) | `void` | |
 
-- **No implicit conversions.** `as` converts between numeric types only (C cast semantics; float→int truncates). Both sides of a binary operator, and both sides of an assignment, must have the same type.
+### 5.1 Named types
+
+`type UserId = i64;` declares a new type with the values and operations of its base, which must be a number type, `bool` or `str`. It is distinct: a `UserId` is not an `i64` and not another named type over `i64`, so passing, assigning, returning, comparing or combining them is E0202, with a hint to convert. A literal takes the named type where one is expected (`let u: UserId = 7;`, `u + 1`). `x as N` and `n as i64` convert between a named type and its base, or two named types over one base, and generate no code. Arithmetic on two values of one named type gives that type. Library functions take plain types: write `e as str` to call text functions on an `Email`. Named types work as struct fields, list elements and map keys, may be `pub`, and compile to the base's C type.
+
+- **No implicit conversions.** `as` converts between numeric types, or to and from a named type (C cast semantics; float→int truncates). Both sides of a binary operator, and both sides of an assignment, must have the same type.
 - `%` works on integers only. `& | ^ ~ << >>` work on integers only. `and or not` work on `bool` only.
 - **Integer overflow:** debug builds trap (exit 101). Release builds wrap; the generated C is compiled with `-fwrapv`. Shift counts are masked to the type's width (`x << (n & 63)` for 64-bit types).
 - **Integer division and `%`:** a zero divisor always traps. Dividing the minimum value by `-1` gives the minimum value in release builds and traps in debug builds.

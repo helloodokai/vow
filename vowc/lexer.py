@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 KEYWORDS = set("""fn struct union const let var mut if else while for in par arena match
 return break continue uses requires ensures example and or not true false as
-try extern import pub""".split())
+try extern import pub type""".split())
 
 OPS = sorted("""+ - * / % & | ^ ~ << >> == != < <= > >= = += -= *= /= -> => .. . , : ; ( ) [ ] { } _""".split(),
              key=len, reverse=True)

@@ -187,8 +187,8 @@ class CGen(ExprGen):
         """C statements setting `ok` to the bool e. A failing `left == right` on numbers, bools or text
         prints FAIL label (got left) and exits 2; any other failure does too when report is set.
         Each side is evaluated once, so a check like `withdraw(a, 5) == Done` changes state once."""
-        if isinstance(e, A.Binary) and e.op == "==" and (e.l.ty in (STR, BOOL) or is_num(e.l.ty)):
-            t, a, b, sb = e.l.ty, self.tmp(), self.tmp(), self.tmp()
+        if isinstance(e, A.Binary) and e.op == "==" and (plain(e.l.ty) in (STR, BOOL) or is_num(e.l.ty)):
+            t, a, b, sb = plain(e.l.ty), self.tmp(), self.tmp(), self.tmp()
             if t == STR:     # quoted and escaped, so a newline in the text stays on the FAIL line
                 shown = f"VS_u8 g = vow_json_quote(arena, {a}, {self.loc(e)});"
             else:
@@ -367,7 +367,7 @@ class CGen(ExprGen):
         if isinstance(it, MapT):
             M, j = self.tmp(), self.tmp()
             kt = self.cty(it.key)
-            kc = "*(const VS_u8 *)" if it.key == STR else f"({kt})*(const int64_t *)"
+            kc = "*(const VS_u8 *)" if plain(it.key) == STR else f"({kt})*(const int64_t *)"
             self.emit("{")
             self.ind += 1
             self.emit(f"VowMap *{M} = {self.g(s.iter)};")

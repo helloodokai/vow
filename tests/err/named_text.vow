@@ -1,0 +1,6 @@
+// expect E0202 "as str"
+type Email = str;
+fn main() uses Alloc {
+    let e: Email = "a@b.c";
+    let ok = e.contains("@");
+}

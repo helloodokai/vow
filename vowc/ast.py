@@ -74,3 +74,4 @@ Link = node("Link", "kind lib")                  # kind: 'link' | 'framework'
 Struct = node("Struct", "name fields")             # fields: [(name, tyx)]
 Union = node("Union", "name variants")             # variants: [(name, [tyx])]
 Const = node("Const", "name tyx value")
+TypeDecl = node("TypeDecl", "name tyx")       # type UserId = i64;

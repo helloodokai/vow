@@ -74,10 +74,10 @@ class ExprMixin:
         return F64
 
     def e_Str(self, e, exp):
-        return STR
+        return exp if plain(exp) == STR else STR       # a literal fits a named text type: let e: Email = "a@b";
 
     def e_Bool(self, e, exp):
-        return BOOL
+        return exp if plain(exp) == BOOL else BOOL
 
     def e_Name(self, e, exp):
         if e.id == "result" and self.ctx == "ensures":
@@ -125,7 +125,7 @@ class ExprMixin:
             if isinstance(p, bytes):
                 continue
             x, digits = p
-            t = self.check(x)
+            t = plain(self.check(x))
             if not (t in (STR, BOOL, ERR) or is_num(t)):
                 self.d.err("E0202", x, f"f-strings can show str, bool and numbers, not {t}")
             elif digits is not None and not (is_float(t) or t == ERR):
@@ -143,11 +143,11 @@ class ExprMixin:
         if op in CMPS:
             lt, rt = self.operands(e.l, e.r, None)
             if not same(lt, rt):
-                self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
-            elif op in ("==", "!=") and (lt == STR or (self.testing() and self.comparable(lt))) \
-                    and not (is_num(lt) or lt == BOOL):
+                self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(*self.named_first(lt, rt)))
+            elif op in ("==", "!=") and (plain(lt) == STR or (self.testing() and self.comparable(lt))) \
+                    and not (is_num(lt) or plain(lt) == BOOL):
                 e.deep_eq = True
-            elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
+            elif op in ("==", "!=") and not (is_num(lt) or plain(lt) in (BOOL, ERR)):
                 hint = ""
                 if isinstance(lt, (ListT, SliceT, StructT, ArrayT)):
                     hint = ("; compare its .len and its elements or fields (examples may compare structs, "
@@ -158,25 +158,34 @@ class ExprMixin:
             return BOOL
         lt, rt = self.operands(e.l, e.r, exp)
         if not same(lt, rt):
-            self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(lt, rt))
+            self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(*self.named_first(lt, rt)))
             return ERR
         if op in ARITH and not (is_num(lt) or lt == ERR):
-            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if lt == STR and op == "+" else ""
+            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if plain(lt) == STR and op == "+" else ""
             self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}{hint}")
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt
 
-    def cast_hint(self, a, b):
-        if is_num(a) and is_num(b):
-            return f"; convert one side with 'as', e.g. 'x as {a}'"
+    def named_first(self, a, b):
+        """For a hint on `p + n`: suggest converting to the named side, Pence rather than i64."""
+        return (b, a) if plain(a) == a != b else (a, b)
+
+    def cast_hint(self, want, got):
+        """How to fix a mismatch between `want` (the type needed) and `got`."""
+        if plain(want) == plain(got) and want != got:
+            return f"; {got} and {want} are different types, so convert on purpose with 'x as {want}'"
+        if is_num(want) and is_num(got):
+            return f"; convert one side with 'as', e.g. 'x as {want}'"
         return ""
 
     def e_Cast(self, e, exp):
         it = self.check(e.e)
         t = self.resolve(e.tyx)
-        if not ((is_num(it) or it == ERR) and (is_num(t) or t == ERR)):
-            self.d.err("E0202", e, f"'as' converts between number types only, not {it} to {t}")
+        if plain(it) == plain(t):
+            e.relabel = True          # same values under another name (UserId -> i64, str -> Email): no code
+        elif not ((is_num(it) or it == ERR) and (is_num(t) or t == ERR)):
+            self.d.err("E0202", e, f"'as' converts between number types, or to and from a named type, not {it} to {t}")
         return t
 
     def e_Index(self, e, exp):
@@ -212,7 +221,7 @@ class ExprMixin:
     def comparable(self, t):
         """Can an example compare two values of type t with ==? Numbers, bools, text, and
         structs, arrays, lists and slices built from them."""
-        if is_num(t) or t in (BOOL, STR):
+        if is_num(t) or plain(t) in (BOOL, STR):
             return True
         if isinstance(t, (SliceT, ListT, ArrayT)):
             return self.comparable(t.elem)
@@ -282,7 +291,7 @@ class ExprMixin:
             seen.add(fname)
             vt = self.check(v, fields[fname])
             if not same(vt, fields[fname]):
-                self.d.err("E0202", v, f"field {e.name}.{fname} is {fields[fname]}, not {vt}")
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {fields[fname]}, not {vt}" + self.cast_hint(fields[fname], vt))
         missing = [f for f in fields if f not in seen]
         if missing:
             self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {', '.join(missing)}")
@@ -304,7 +313,7 @@ class ExprMixin:
             else:
                 vt = self.check(v, ft)
                 if not same(vt, ft):
-                    self.d.err("E0202", v, f"field {e.name}.{fname} is {ft}, not {vt}")
+                    self.d.err("E0202", v, f"field {e.name}.{fname} is {ft}, not {vt}" + self.cast_hint(ft, vt))
         missing_t = [tp for tp in tps if tp not in env]
         if missing_t:
             self.d.err("E0202", e, f"cannot infer {', '.join(missing_t)} for {e.name} from its fields")
@@ -323,7 +332,7 @@ class ExprMixin:
             seen.add(fname)
             vt = self.check(v, subst_fields[fname])
             if not same(vt, subst_fields[fname]):
-                self.d.err("E0202", v, f"field {e.name}.{fname} is {subst_fields[fname]}, not {vt}")
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {subst_fields[fname]}, not {vt}" + self.cast_hint(subst_fields[fname], vt))
         e.sty = StructT(e.name, tuple(env[tp] for tp in tps if tp in env))
         return e.sty
         missing = [f for f in subst_fields if f not in seen]
@@ -522,7 +531,7 @@ class ExprMixin:
         if name == "sort" and isinstance(lt, SliceT):
             if not self.writable(args[0]):
                 self.d.err("E0310", args[0], "sort writes to this slice, but it is read-only here")
-            elif not (is_num(lt.elem) or lt.elem == STR):
+            elif not (is_num(lt.elem) or plain(lt.elem) == STR):
                 self.d.err("E0202", args[0], f"sort works on numbers and str, not {lt.elem}")
             want([lt], None)
             return VOID
@@ -551,7 +560,7 @@ class ExprMixin:
         want(*sig)
         if name in ("push", "pop", "clear", "insert", "remove_at", "extend", "sort"):
             self.mut_handle(args[0], name, el if name in ("push", "insert", "extend") else None)
-        if name == "sort" and not (is_num(el) or el == STR or el == ERR):
+        if name == "sort" and not (is_num(el) or plain(el) in (STR, ERR)):
             self.d.err("E0202", args[0], f"sort works on lists of numbers and str, not {lt}")
         return sig[1] or VOID
 
@@ -588,7 +597,7 @@ class ExprMixin:
             for a, t in zip(args, types):
                 at = self.check(a, t)
                 if not same(at, t):
-                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}")
+                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}" + self.cast_hint(t, at))
             for a in args[len(types):]:
                 self.check(a)
             return ret
@@ -624,7 +633,7 @@ class ExprMixin:
             if len(args) != 1:
                 self.d.err("E0203", e, f"{name} takes one argument")
                 return VOID
-            t = self.check(args[0])
+            t = plain(self.check(args[0]))
             if not (t in (STR, BOOL, ERR) or is_int(t)):
                 self.d.err("E0202", args[0], f"{name} prints str, bool or integers; use print_f64(x, digits) for {t}")
             return VOID
