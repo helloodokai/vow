@@ -1,0 +1,22 @@
+// files, folders, running other programs, environment
+fn main() uses Io, Fs, Proc, Alloc {
+    let dir = "/tmp/vow_system_test";
+    run_status(f"rm -rf {dir}");
+    println(make_dir(f"{dir}/a/b"));
+    println(is_dir(f"{dir}/a"));
+    write_file(f"{dir}/notes.txt", "one\n");
+    append_file(f"{dir}/notes.txt", "two\n");
+    let text = read_file(f"{dir}/notes.txt");
+    println(f"size={file_size(f"{dir}/notes.txt")} lines={lines(trim(text)).len}");
+    println(try_read_file(f"{dir}/missing.txt", "(none)"));
+    println(file_exists(f"{dir}/missing.txt"));
+    write_file(f"{dir}/b.txt", "");
+    println(join(list_dir(dir), ","));
+    println(remove_file(f"{dir}/b.txt"));
+    let out = run(f"echo hello {shell_quote("it's me")} | tr a-z A-Z");
+    println(trim(out));
+    println(last_status());
+    println(run_status("exit 3"));
+    println(env("VOW_SURELY_UNSET", "default"));
+    run_status(f"rm -rf {dir}");
+}

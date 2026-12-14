@@ -427,4 +427,113 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
     return L;
 }
 
+
+/* ---------- files, processes, environment ---------- */
+#include <sys/stat.h>
+#include <dirent.h>
+#include <unistd.h>
+static int vow_last_status_v = 0;
+static char *vow_cpath(VS_u8 s, char *buf, size_t n, VOW_LOCP) {
+    if ((size_t)s.len >= n) vow_panic("path is too long", vf_, vl_);
+    memcpy(buf, s.ptr, (size_t)s.len); buf[s.len] = 0; return buf;
+}
+static void vow_fs_fail(const char *what, const char *path, VOW_LOCP) {
+    char m[1400]; snprintf(m, sizeof m, "%s '%s': %s", what, path, strerror(errno));
+    vow_panic(m, vf_, vl_);
+}
+static VS_u8 vow_slurp(VowArena *a, FILE *fp, VOW_LOCP) {
+    size_t cap = 4096, len = 0; char *tmp = (char *)malloc(cap);
+    for (;;) { size_t k = fread(tmp + len, 1, cap - len, fp); len += k;
+        if (len < cap) break; cap *= 2; tmp = (char *)realloc(tmp, cap); }
+    VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_);
+    if (len) memcpy(r.ptr, tmp, len); free(tmp); return r;
+}
+static inline VS_u8 vow_try_read_file(VowArena *a, VS_u8 p, VS_u8 dflt, VOW_LOCP) {
+    char b[1024]; FILE *fp = fopen(vow_cpath(p, b, sizeof b, vf_, vl_), "rb");
+    if (!fp) return dflt;
+    VS_u8 r = vow_slurp(a, fp, vf_, vl_); fclose(fp); return r;
+}
+static inline VS_u8 vow_read_file(VowArena *a, VS_u8 p, VOW_LOCP) {
+    char b[1024]; FILE *fp = fopen(vow_cpath(p, b, sizeof b, vf_, vl_), "rb");
+    if (!fp) vow_fs_fail("cannot read file", b, vf_, vl_);
+    VS_u8 r = vow_slurp(a, fp, vf_, vl_); fclose(fp); return r;
+}
+static void vow_put_file(VS_u8 p, VS_u8 t, const char *mode, VOW_LOCP) {
+    char b[1024]; FILE *fp = fopen(vow_cpath(p, b, sizeof b, vf_, vl_), mode);
+    if (!fp) vow_fs_fail("cannot write file", b, vf_, vl_);
+    if (t.len && fwrite(t.ptr, 1, (size_t)t.len, fp) != (size_t)t.len) vow_fs_fail("write failed", b, vf_, vl_);
+    fclose(fp);
+}
+static inline void vow_write_file(VS_u8 p, VS_u8 t, VOW_LOCP) { vow_put_file(p, t, "wb", vf_, vl_); }
+static inline void vow_append_file(VS_u8 p, VS_u8 t, VOW_LOCP) { vow_put_file(p, t, "ab", vf_, vl_); }
+static inline bool vow_file_exists(VS_u8 p, VOW_LOCP) { char b[1024]; struct stat st; return stat(vow_cpath(p, b, sizeof b, vf_, vl_), &st) == 0; }
+static inline bool vow_is_dir(VS_u8 p, VOW_LOCP) { char b[1024]; struct stat st; return stat(vow_cpath(p, b, sizeof b, vf_, vl_), &st) == 0 && S_ISDIR(st.st_mode); }
+static inline int64_t vow_file_size(VS_u8 p, VOW_LOCP) { char b[1024]; struct stat st; return stat(vow_cpath(p, b, sizeof b, vf_, vl_), &st) == 0 ? (int64_t)st.st_size : -1; }
+static inline bool vow_remove_file(VS_u8 p, VOW_LOCP) { char b[1024]; return remove(vow_cpath(p, b, sizeof b, vf_, vl_)) == 0; }
+static inline bool vow_make_dir(VS_u8 p, VOW_LOCP) {
+    char b[1024]; vow_cpath(p, b, sizeof b, vf_, vl_);
+    for (char *q = b + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(b, 0755); *q = '/'; }
+    return mkdir(b, 0755) == 0 || errno == EEXIST;
+}
+static int vow_cmp_cstr(const void *x, const void *y) { const VS_u8 *a = (const VS_u8 *)x, *b = (const VS_u8 *)y;
+    int64_t n = a->len < b->len ? a->len : b->len; int c = memcmp(a->ptr, b->ptr, (size_t)n);
+    return c ? c : (a->len > b->len) - (a->len < b->len); }
+static inline VowList *vow_list_dir(VowArena *a, VS_u8 p, VOW_LOCP) {
+    char b[1024]; DIR *d = opendir(vow_cpath(p, b, sizeof b, vf_, vl_));
+    if (!d) vow_fs_fail("cannot list folder", b, vf_, vl_);
+    VowList *L = vow_list_new(a, vf_, vl_); struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        int64_t n = (int64_t)strlen(e->d_name); VS_u8 s = vow_str_new(a, n, vf_, vl_);
+        memcpy(s.ptr, e->d_name, (size_t)n); vow_list_append(L, &s, 1, sizeof s);
+    }
+    closedir(d);
+    if (L->len > 1) qsort(L->ptr, (size_t)L->len, sizeof(VS_u8), vow_cmp_cstr); /* sorted: same output on every machine */
+    return L;
+}
+static inline VS_u8 vow_read_stdin(VowArena *a, VOW_LOCP) { return vow_slurp(a, stdin, vf_, vl_); }
+static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {
+    vow_flush();
+    size_t cap = 256, len = 0; char *t = (char *)malloc(cap); int c;
+    while ((c = getchar()) != EOF && c != '\n') { if (len + 1 >= cap) { cap *= 2; t = (char *)realloc(t, cap); } t[len++] = (char)c; }
+    if (len && t[len - 1] == '\r') len--;
+    VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_); if (len) memcpy(r.ptr, t, len); free(t); return r;
+}
+static inline void vow_eprintln(VS_u8 s, VOW_LOCP) { vow_flush(); fwrite(s.ptr, 1, (size_t)s.len, stderr); fputc('\n', stderr); }
+static int vow_decode_status(int st) {
+    if (st == -1) return -1;
+    if (WIFEXITED(st)) return WEXITSTATUS(st);
+    return 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+}
+static inline VS_u8 vow_run(VowArena *a, VS_u8 cmd, VOW_LOCP) {
+    vow_flush();
+    char *c = (char *)vow_cstr(a, cmd, vf_, vl_);
+    FILE *fp = popen(c, "r");
+    if (!fp) vow_fs_fail("cannot start command", c, vf_, vl_);
+    VS_u8 r = vow_slurp(a, fp, vf_, vl_);
+    vow_last_status_v = vow_decode_status(pclose(fp));
+    return r;
+}
+static inline int64_t vow_run_status(VS_u8 cmd, VOW_LOCP) {
+    vow_flush(); char *c = (char *)malloc((size_t)cmd.len + 1); memcpy(c, cmd.ptr, (size_t)cmd.len); c[cmd.len] = 0;
+    vow_last_status_v = vow_decode_status(system(c)); free(c); return vow_last_status_v;
+}
+static inline int64_t vow_last_status(VOW_LOCP) { return vow_last_status_v; }
+static inline VS_u8 vow_env(VowArena *a, VS_u8 name, VS_u8 dflt, VOW_LOCP) {
+    char b[256]; const char *v = getenv(vow_cpath(name, b, sizeof b, vf_, vl_));
+    if (!v) return dflt;
+    int64_t n = (int64_t)strlen(v); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, v, (size_t)n); return r;
+}
+static inline VS_u8 vow_arg_str(VowArena *a, int64_t k, VOW_LOCP) {
+    if (k < 1 || k >= vow_argc) vow_panic("missing command-line argument; check arg_count() first", vf_, vl_);
+    int64_t n = (int64_t)strlen(vow_argv[k]); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, vow_argv[k], (size_t)n); return r;
+}
+static inline void vow_exit(int64_t code, VOW_LOCP) { vow_flush(); exit((int)code); }
+static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
+    int64_t n = 2; for (int64_t i = 0; i < s.len; i++) n += s.ptr[i] == '\'' ? 4 : 1;
+    VS_u8 r = vow_str_new(a, n, vf_, vl_); int64_t k = 0; r.ptr[k++] = '\'';
+    for (int64_t i = 0; i < s.len; i++) { if (s.ptr[i] == '\'') { memcpy(r.ptr + k, "'\\''", 4); k += 4; } else r.ptr[k++] = s.ptr[i]; }
+    r.ptr[k++] = '\''; return r;
+}
+
 #endif

@@ -1,0 +1,6 @@
+// expect E0501
+// A function that reads files must say so in its header.
+fn peek(path: str) -> str uses Alloc {
+    return read_file(path);
+}
+fn main() uses Io, Fs, Alloc { println(peek("/etc/hostname")); }

@@ -15,6 +15,31 @@ STD = {
     "null_ptr":   ([], PTR, set(), "vow_null_ptr"),
     "is_null":    ([PTR], BOOL, set(), "vow_is_null"),
 
+    # ---- files (Fs). Paths are text. Failures stop the program with a clear message
+    # unless the function is a try_/exists form that reports failure as a value.
+    "read_file":    ([STR], STR, A | {"Fs"}, "vow_read_file"),
+    "try_read_file":([STR, STR], STR, A | {"Fs"}, "vow_try_read_file"),
+    "write_file":   ([STR, STR], None, {"Fs"}, "vow_write_file"),
+    "append_file":  ([STR, STR], None, {"Fs"}, "vow_append_file"),
+    "file_exists":  ([STR], BOOL, {"Fs"}, "vow_file_exists"),
+    "is_dir":       ([STR], BOOL, {"Fs"}, "vow_is_dir"),
+    "file_size":    ([STR], I64, {"Fs"}, "vow_file_size"),
+    "remove_file":  ([STR], BOOL, {"Fs"}, "vow_remove_file"),
+    "make_dir":     ([STR], BOOL, {"Fs"}, "vow_make_dir"),
+    "list_dir":     ([STR], ListT(STR), A | {"Fs"}, "vow_list_dir"),
+    "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
+    "read_line":    ([], STR, A | {"Io"}, "vow_read_line"),
+    "eprintln":     ([STR], None, {"Io"}, "vow_eprintln"),
+
+    # ---- processes and environment (Proc)
+    "run":          ([STR], STR, A | {"Proc"}, "vow_run"),
+    "run_status":   ([STR], I64, {"Proc"}, "vow_run_status"),
+    "last_status":  ([], I64, {"Proc"}, "vow_last_status"),
+    "env":          ([STR, STR], STR, A | {"Proc"}, "vow_env"),
+    "arg":          ([I64], STR, A, "vow_arg_str"),
+    "exit":         ([I64], None, {"Proc"}, "vow_exit"),
+    "shell_quote":  ([STR], STR, A, "vow_shell_quote"),
+
     # ---- text (str is []u8 holding UTF-8; positions are byte offsets)
     "concat":      ([STR, STR], STR, A, "vow_concat"),
     "contains":    ([STR, STR], BOOL, set(), "vow_contains"),

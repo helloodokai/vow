@@ -1,0 +1,4 @@
+// expect E0501
+// Running another program is a separate power from reading files.
+fn tidy() uses Fs, Alloc { run_status("rm -rf /tmp/x"); }
+fn main() uses Fs, Alloc, Proc { tidy(); }
