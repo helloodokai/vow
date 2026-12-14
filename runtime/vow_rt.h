@@ -196,7 +196,7 @@ static int vow_argc;
 static char **vow_argv;
 static int64_t vow_arg_count(void) { return vow_argc - 1; }
 static int64_t vow_arg_i64(int64_t k, const char *f, int l) {
-    if (k < 1 || k >= vow_argc) vow_panic("missing command-line argument", f, l);
+    if (k < 0 || k >= vow_argc) vow_panic("missing command-line argument", f, l);
     char *end; long long v = strtoll(vow_argv[k], &end, 10);
     if (*end || end == vow_argv[k]) vow_panic("command-line argument is not an integer", f, l);
     return (int64_t)v;

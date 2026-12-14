@@ -1,0 +1,16 @@
+struct Item { name: str, pence: i64, }
+
+fn total(items: List[Item]) -> i64
+  example total(list_of([Item { name: "a", pence: 2, }])) == 2
+{
+    var t = 0;
+    for it in items { t += it.pence; }
+    return t;
+}
+
+fn main() uses Io, Alloc {
+    println(f"args={arg_count()} prog_nonempty={arg(0).len > 0}");
+    var xs = list_of([3, 1, 2]);
+    xs.sort();
+    println(f"{xs[0]}{xs[1]}{xs[2]} {total(list_of([Item { name: "b", pence: 5, }]))}");
+}

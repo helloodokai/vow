@@ -158,6 +158,16 @@ def lex(src, file, diags):
                     diags.err("E0005", (file, line, start - ls + 1), "character literal must be exactly one byte")
                 tok("char", start, out[0] if out else 0)
             continue
+        bad = next((b for b in ("&&", "||") if src.startswith(b, i)), None)
+        if bad:
+            word = "and" if bad == "&&" else "or"
+            diags.err("E0001", (file, line, i - ls + 1), f"'{bad}' is not Vow syntax",
+                      f"write '{word}' instead of '{bad}'")
+            i += 2; tok("kw", start, word); continue
+        if c == "!" and not src.startswith("!=", i):
+            diags.err("E0001", (file, line, i - ls + 1), "'!' is not Vow syntax",
+                      "write 'not x' instead of '!x'")
+            i += 1; tok("kw", start, "not"); continue
         for op in OPS:
             if src.startswith(op, i):
                 i += len(op); tok("op", start, op); break

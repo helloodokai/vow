@@ -196,7 +196,8 @@ class Checker(ExprMixin):
                 self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
             elif self.ctx == "example":
                 if eff != "Alloc":
-                    self.d.err("E0540", where, f"examples may only call functions that use Alloc; {callee} uses {eff}")
+                    self.d.err("E0540", where, f"examples may only call pure functions (Alloc allowed); {callee} uses {eff}",
+                              "test a pure helper instead, or check this behaviour from main")
             elif self.ctx == "const":
                 self.d.err("E0202", where, "constant initialisers cannot call functions")
             else:
@@ -433,7 +434,8 @@ class Checker(ExprMixin):
 
     def check_mut_arg(self, a, pt, callee):
         if not isinstance(a, (A.Name, A.Field, A.Index, A.SliceE)):
-            self.d.err("E0310", a, f"an argument passed to a 'mut' parameter of {callee} must be a variable, field, element or slice")
+            self.d.err("E0310", a, f"an argument passed to a 'mut' parameter of {callee} must be a variable, field, element or slice",
+                       "store the value in a 'var' first and pass that variable")
             return
         root = self.root_info(a)
         if isinstance(pt, SliceT):

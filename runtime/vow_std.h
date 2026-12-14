@@ -527,7 +527,7 @@ static inline VS_u8 vow_env(VowArena *a, VS_u8 name, VS_u8 dflt, VOW_LOCP) {
     int64_t n = (int64_t)strlen(v); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, v, (size_t)n); return r;
 }
 static inline VS_u8 vow_arg_str(VowArena *a, int64_t k, VOW_LOCP) {
-    if (k < 1 || k >= vow_argc) vow_panic("missing command-line argument; check arg_count() first", vf_, vl_);
+    if (k < 0 || k >= vow_argc) vow_panic("missing command-line argument; check arg_count() first", vf_, vl_);
     int64_t n = (int64_t)strlen(vow_argv[k]); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, vow_argv[k], (size_t)n); return r;
 }
 static inline void vow_exit(int64_t code, VOW_LOCP) { vow_flush(); exit((int)code); }

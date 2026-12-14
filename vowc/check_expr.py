@@ -189,7 +189,8 @@ class ExprMixin:
             if not (is_int(it) or it == ERR):
                 self.d.err("E0202", x, f"slice bounds must be integers, not {it}")
         if isinstance(bt, ArrayT) and not isinstance(e.base, (A.Name, A.Field, A.Index)):
-            self.d.err("E0202", e, "only an array stored in a variable can be sliced")
+            self.d.err("E0202", e, "only an array stored in a variable can be sliced",
+                       "store it first: 'let a = [...];' then 'a[0..n]'; to make a list use 'list_of([...])'")
         if isinstance(bt, (SliceT, ArrayT)):
             return SliceT(bt.elem)
         if bt != ERR:
@@ -357,6 +358,9 @@ class ExprMixin:
             want([lt], None)
             return VOID
         if name == "list_of":
+            if isinstance(lt, ArrayT):
+                want([lt], None)
+                return ListT(lt.elem)
             if not isinstance(lt, SliceT):
                 if lt != ERR:
                     self.d.err("E0202", args[0], f"list_of copies a slice into a new list, not {lt}")

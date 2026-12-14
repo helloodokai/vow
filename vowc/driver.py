@@ -164,7 +164,10 @@ def main(argv=None):
             emit_c, i = rest[i + 1], i + 2
             continue
         if not a.startswith("-"):
-            files.append(a)
+            if cmd == "run" and files and not a.endswith(".vow"):
+                run_args.append(a)
+            else:
+                files.append(a)
         i += 1
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags

@@ -57,11 +57,13 @@ fn greeting(who: str) -> str
 }}
 
 fn main() uses Io, Alloc {{
-    if arg_count() > 1 {{
-        println(greeting(arg(1)));
-    }} else {{
-        println(greeting("world"));
-    }}
+    let who = if_empty(arg(1), "world");
+    println(greeting(who));
+}}
+
+fn if_empty(s: str, d: str) -> str {{
+    if s.len == 0 {{ return d; }}
+    return s;
 }}
 '''
 

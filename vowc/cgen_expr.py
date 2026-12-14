@@ -305,6 +305,10 @@ class ExprGen:
             return f"vow_list_new(arena, {loc})"
         if n == "list_of":
             et = self.cty(a[0].ty.elem)
+            if type(a[0].ty).__name__ == "ArrayT":
+                t = self.tmp()
+                return (f"({{ {self.cty(a[0].ty)} {t} = {self.g(a[0])}; "
+                        f"vow_list_from(arena, {t}.e, {a[0].ty.n}, sizeof({et}), {loc}); }})")
             return self.with_slice(a[0], lambda p, l: f"vow_list_from(arena, {p}, {l}, sizeof({et}), {loc})")
         if n == "sort":
             t = a[0].ty

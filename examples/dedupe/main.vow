@@ -1,0 +1,84 @@
+// dedupe: walk a directory (recursively) and print groups of files with
+// identical contents. Files are compared by size first, then by bytes.
+
+fn join_path(dir: str, name: str) -> str uses Alloc
+  example join_path("docs", "a.txt") == "docs/a.txt"
+  example join_path("docs/", "a.txt") == "docs/a.txt"
+{
+    if dir.ends_with("/") {
+        return concat(dir, name);
+    }
+    return f"{dir}/{name}";
+}
+
+// Collects the path of every regular file under dir into out (recursive).
+fn walk(dir: str, mut out: List[str]) uses Alloc, Fs
+{
+    let names = list_dir(dir);
+    for name in names {
+        let p = join_path(dir, name);
+        if is_dir(p) {
+            walk(p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+fn same_bytes(a: str, b: str) -> bool
+  example same_bytes("abc", "abc") == true
+  example same_bytes("abc", "abd") == false
+{
+    return a == b;
+}
+
+fn main() uses Io, Fs, Alloc, Proc {
+    if arg_count() < 1 {
+        eprintln("usage: dedupe DIR");
+        exit(2);
+    }
+    let root = arg(1);
+    if is_dir(root) == false {
+        eprintln(f"not a directory: {root}");
+        exit(2);
+    }
+    var paths = list(str);
+    walk(root, paths);
+    paths.sort();
+
+    let n = paths.len;
+    var done = make(bool, n);
+    var groups = 0;
+    var i = 0;
+    while i < n {
+        if done[i] == false {
+            let size_i = file_size(paths[i]);
+            let body_i = read_file(paths[i]);
+            var group = list(str);
+            group.push(paths[i]);
+            var j = i + 1;
+            while j < n {
+                if done[j] == false {
+                    if file_size(paths[j]) == size_i {
+                        if same_bytes(read_file(paths[j]), body_i) {
+                            group.push(paths[j]);
+                            done[j] = true;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            if group.len > 1 {
+                groups += 1;
+                println(f"group {groups} ({size_i} bytes):");
+                for p in group {
+                    println(f"  {p}");
+                }
+            }
+        }
+        i += 1;
+    }
+    if groups == 0 {
+        println("no duplicates");
+    }
+}
