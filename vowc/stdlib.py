@@ -85,4 +85,12 @@ STD = {
     "lines":       ([STR], ListT(STR), A, "vow_lines"),
     "words":       ([STR], ListT(STR), A, "vow_words"),
     "join":        ([ListT(STR), STR], STR, A, "vow_join"),
+    # database (SQLite). Params bind to ? placeholders: never build SQL from user text.
+    "db_open":     ([STR], I64, {"Db"}, "vow_db_open"),
+    "db_close":    ([I64], None, {"Db"}, "vow_db_close"),
+    "db_exec":     ([I64, STR, ListT(STR)], BOOL, {"Db"}, "vow_db_exec"),
+    "db_query":    ([I64, STR, ListT(STR)], STR, A | {"Db"}, "vow_db_query"),
+    "db_error":    ([I64], STR, A | {"Db"}, "vow_db_error"),
+    "db_last_id":  ([I64], I64, {"Db"}, "vow_db_last_id"),
+    "db_changes":  ([I64], I64, {"Db"}, "vow_db_changes"),
 }

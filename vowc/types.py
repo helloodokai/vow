@@ -74,7 +74,7 @@ PRIMS = {p.name: p for p in (BOOL, I32, I64, U8, U32, U64, F32, F64, PTR)}
 INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
-EFFECTS = ("Io", "Fs", "Net", "Proc", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui")
+EFFECTS = ("Io", "Fs", "Net", "Proc", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model")
 INT_RANGE = {"i32": (-(2 ** 31), 2 ** 31 - 1), "i64": (-(2 ** 63), 2 ** 63 - 1), "u8": (0, 255),
              "u32": (0, 2 ** 32 - 1), "u64": (0, 2 ** 64 - 1)}
 

@@ -193,7 +193,11 @@ class Parser:
             k = t.text
             if k in ("let", "var"):
                 self.next()
-                name = self.ident().text
+                if self.accept("_"):            # `let _ = f();` discards a result
+                    self.discards = getattr(self, "discards", 0) + 1
+                    name = f"_discard{self.discards}"
+                else:
+                    name = self.ident().text
                 ty = self.type_() if self.accept(":") else None
                 self.expect("=")
                 e = self.expr()

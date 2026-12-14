@@ -1,0 +1,25 @@
+// SQLite: schema, safe parameters, JSON rows, errors
+fn main() uses Io, Alloc, Db, Fs {
+    let path = "/tmp/vow_test_db.sqlite";
+    let _ = remove_file(path);
+    let db = db_open(path);
+    if db < 0 { println("open failed"); return; }
+    let none = list(str);
+    let ok = db_exec(db, "create table notes(id integer primary key, title text not null, done integer default 0);", none);
+    println(f"schema {ok}");
+    let a = db_exec(db, "insert into notes(title) values (?)", list_of(["buy milk"]));
+    let first = db_last_id(db);
+    let b = db_exec(db, "insert into notes(title) values (?)", list_of(["it's \"quoted\"; drop table notes; --"]));
+    println(f"inserted {a} {b} last={db_last_id(db)} first={first}");
+    let _ = db_exec(db, "update notes set done = 1 where id = ?", list_of(["1"]));
+    println(f"changes {db_changes(db)}");
+    let rows = db_query(db, "select id, title, done from notes order by id", none);
+    println(rows);
+    println(f"count {json_len(rows, "")} second={json_str(rows, "1.title", "?")}");
+    let bad = db_exec(db, "insert into nope values (1)", none);
+    println(f"bad {bad}: {db_error(db)}");
+    let mismatch = db_query(db, "select * from notes where id = ?", none);
+    println(f"mismatch [{mismatch}] {db_error(db)}");
+    db_close(db);
+    let _ = remove_file(path);
+}

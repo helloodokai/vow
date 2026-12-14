@@ -105,6 +105,8 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         fh.write(csrc)
         cpath = fh.name
     cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math) + ["-lm"]
+    if "vow_db_" in csrc:
+        cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     if platform.system() != "Darwin":

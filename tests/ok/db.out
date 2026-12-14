@@ -1,0 +1,7 @@
+schema true
+inserted true true last=2 first=1
+changes 1
+[{"id":1,"title":"buy milk","done":1},{"id":2,"title":"it's \"quoted\"; drop table notes; --","done":0}]
+count 2 second=it's "quoted"; drop table notes; --
+bad false: no such table: nope
+mismatch [] SQL has 1 ? placeholders but 0 params were given

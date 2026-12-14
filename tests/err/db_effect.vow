@@ -1,0 +1,9 @@
+// expect E0501
+// A helper that opens a database must declare Db in its header.
+fn open_store() -> i64 {
+    return db_open(":memory:");
+}
+
+fn main() uses Io, Db {
+    println(open_store());
+}
