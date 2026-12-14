@@ -64,7 +64,7 @@ def compile_wasm(csrc, out, release, emit_c=None):
 def page_config(ck, entry, args):
     """What the default page needs to know: the name, whether to ask for files, and main's review card."""
     main = ck.fns["main"]
-    used = {u.rstrip("*") for u in main.used}
+    used = {u.replace("*", "") for u in main.used}
     return {"name": Path(entry).resolve().parent.name if Path(entry).name == "main.vow" else Path(entry).stem,
             "files": any(u.startswith("Fs") for u in used),
             "may": "; ".join(effects_in_english(used)),

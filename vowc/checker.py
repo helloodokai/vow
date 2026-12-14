@@ -308,7 +308,10 @@ class Checker(ExprMixin):
                            {"kind": "rename", "line": tok.line, "col": tok.col, "old": base, "new": s} if s else None)
             else:
                 a = eff_args(eff)
-                if a is not None and base in ("Fs", "Db") and not (a and set(a) <= {"read", "write"}):
+                if base == "Fs" and a is not None and not all(x in ("read", "write", "args") or x.startswith('"') for x in a):
+                    self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line) '
+                               'and "folder" scopes')
+                elif base == "Db" and a is not None and not (a and set(a) <= {"read", "write"}):
                     self.d.err("E0504", tok, f"effect {base} takes arguments 'read' and 'write'")
                 elif a is not None and base not in ("Fs", "Db", "Net"):
                     self.d.err("E0504", tok, f"effect {base} takes no arguments")
@@ -421,9 +424,10 @@ class Checker(ExprMixin):
         elif f.name != "main":
             for eff, (where, callee) in sorted(self.used.items()):
                 if not satisfies(eff, sig.uses):
+                    shown = eff.replace("*", "")
                     self.d.err("E0501", where,
-                               f"fn {f.name} calls {callee}, which uses {eff}, but {f.name} does not declare {eff}",
-                               {"kind": "add_clause", "fn": f.name, "text": f"uses {eff.rstrip('*')}"})
+                               f"fn {f.name} calls {callee}, which uses {shown}, but {f.name} does not declare {shown}",
+                               {"kind": "add_clause", "fn": f.name, "text": f"uses {shown}"})
             for eff in sorted(sig.uses - set(self.used)):
                 if eff == "Alloc" and isinstance(sig.ret, SliceT):
                     continue  # required by E0311 for any fn returning a slice

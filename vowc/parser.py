@@ -51,7 +51,8 @@ class Parser:
                 if t.kind == "str":
                     self.next()
                     v = t.val
-                    args.append(v.decode() if isinstance(v, bytes) else v)
+                    v = v.decode() if isinstance(v, bytes) else v
+                    args.append(f'"{v}"' if name == "Fs" else v)
                 else:
                     args.append(self.ident().text)
                 if not self.accept(","):

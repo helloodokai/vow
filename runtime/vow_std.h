@@ -557,6 +557,47 @@ static inline VS_u8 vow_real_path(VowArena *a, VS_u8 p, VOW_LOCP) {
     int64_t n = (int64_t)strlen(r); VS_u8 s = vow_str_new(a, n, vf_, vl_);
     memcpy(s.ptr, r, (size_t)n); return s;
 }
+/* Fs("folder") / Fs(args): the real path of p must sit inside one of the scopes. scopes is a
+   \n-separated list; "*args" means any path given on the command line. A path that does not exist
+   yet is resolved through its nearest existing parent. */
+static size_t vow_span(const char *s, char c) { size_t n = 0; while (s[n] && s[n] != c) n++; return n; }
+static int vow_fs_inside(const char *real, const char *scope) {
+    char s[PATH_MAX];
+    if (!realpath(scope, s)) return 0;
+    size_t n = strlen(s);
+    if (n == 1 && s[0] == '/') return 1;
+    return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
+}
+static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
+    char b[PATH_MAX], real[PATH_MAX], head[PATH_MAX];
+    const char *path = vow_cpath(p, b, sizeof b, vf_, vl_);
+    snprintf(head, sizeof head, "%s", path);
+    const char *rest = "";
+    while (!realpath(head[0] ? head : ".", real)) {
+        char *slash = 0; for (char *q = head; *q; q++) if (*q == '/') slash = q;
+        if (!slash) { head[0] = 0; rest = path; continue; }
+        if (slash == head) { snprintf(real, sizeof real, "/"); rest = path + 1; break; }
+        *slash = 0; rest = path + (slash - head) + 1;
+    }
+    for (const char *r = rest; *r; ) {   /* no climbing out through a folder that does not exist yet */
+        size_t l = vow_span(r, '/');
+        if (l == 2 && r[0] == '.' && r[1] == '.') vow_panic("file path climbs out of the declared Fs folders", vf_, vl_);
+        r += l; if (*r) r++;
+    }
+    if (*rest) { size_t n = strlen(real); snprintf(real + n, sizeof real - n, "%s%s", n > 1 ? "/" : "", rest); }
+    for (const char *sc = scopes; *sc; ) {
+        char one[PATH_MAX]; size_t l = vow_span(sc, '\n');
+        if (l >= sizeof one) l = sizeof one - 1;
+        memcpy(one, sc, l); one[l] = 0;
+        if (strcmp(one, "*args") == 0) {
+            for (int i = 1; i < vow_argc; i++) if (vow_fs_inside(real, vow_argv[i])) return;
+        } else if (vow_fs_inside(real, one)) return;
+        sc += l; if (*sc) sc++;
+    }
+    static char msg[PATH_MAX + 64];
+    snprintf(msg, sizeof msg, "file access outside the declared Fs folders: %s", path);
+    vow_panic(msg, vf_, vl_);
+}
 static inline VS_u8 vow_read_stdin(VowArena *a, VOW_LOCP) { return vow_slurp(a, stdin, vf_, vl_); }
 static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {
     vow_flush();

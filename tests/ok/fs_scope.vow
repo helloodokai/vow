@@ -1,0 +1,15 @@
+fn save(text: str) uses Fs(write, ".") {
+    write_file("fs_scope_test.tmp", text);
+}
+
+fn load() -> str uses Fs(read, "."), Alloc {
+    return read_file("fs_scope_test.tmp");
+}
+
+fn tidy() uses Fs(write, ".") { remove_file("fs_scope_test.tmp"); }
+
+fn main() {
+    save("inside");
+    println(load());
+    tidy();
+}

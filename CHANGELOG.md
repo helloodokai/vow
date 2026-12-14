@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- File access limited to folders: `uses Fs(read, "data")`, `Fs(write, "out")`, or `Fs(read, args)`
+  for only the paths given on the command line. Checked when compiling (a limited function can't
+  call an unlimited one) and at run time (any file outside stops the program). `vowc review` says
+  "reads files only under ...". `examples/keyscan` now reads only what it's asked to scan.
+- `vowc review` lists every `link` line, since linked C libraries run code Vow can't check.
+
 - Vow in the browser: `vowc run main.vow --web` builds the program as WebAssembly and opens it;
   `vowc build --web` makes a folder for any static host; `vowc new NAME --web` starts one. The
   same program runs unchanged: output shows on the page, files are the folder you drop on it.

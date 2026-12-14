@@ -1,0 +1,6 @@
+// trap "file access outside the declared Fs folders"
+fn save(text: str) uses Fs(write, "only_here") {
+    write_file("somewhere_else.txt", text);
+}
+
+fn main() { save("x"); }

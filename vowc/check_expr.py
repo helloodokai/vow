@@ -18,7 +18,7 @@ for _n in ("list", "push", "insert", "to_slice", "extend", "list_of", "map", "se
     BUILTIN_EFFECTS[_n] = {"Alloc"}
 BUILTINS |= set(STD)
 for _n, (_ps, _r, _eff, _c) in STD.items():
-    BUILTIN_EFFECTS[_n] = set(_eff)
+    BUILTIN_EFFECTS[_n] = {"Fs*" + e[2:] if eff_base(e) == "Fs" else e for e in _eff}
 ARITH = ("+", "-", "*", "/", "%")
 BITS = ("&", "|", "^", "<<", ">>")
 CMPS = ("==", "!=", "<", "<=", ">", ">=")

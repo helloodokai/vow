@@ -1,0 +1,6 @@
+// expect E0501
+fn anywhere(p: str) -> str uses Fs(read), Alloc { return read_file(p); }
+
+fn scoped(p: str) -> str uses Fs(read, args), Alloc { return anywhere(p); }
+
+fn main() { println(scoped(arg(1))); }

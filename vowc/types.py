@@ -181,6 +181,31 @@ def eff_base(e):
 def eff_args(e):
     return tuple(e[e.index("(") + 1:-1].split(",")) if "(" in e else None
 
+FS_MODES = ("read", "write")
+
+
+def fs_parts(e):
+    """Fs forms: modes (read/write, both if none named) and scopes (folders as "quoted" text, or args).
+    No scope means anywhere. Library calls require 'Fs*...': any scope, which the runtime then enforces."""
+    args = eff_args(e) or ()
+    modes = {a for a in args if a in FS_MODES} or set(FS_MODES)
+    return modes, {a for a in args if a not in FS_MODES}
+
+
+def fs_satisfies(required, declared):
+    any_scope = required.startswith("Fs*")
+    r_modes, r_scopes = fs_parts(required)
+    for d in declared:
+        if eff_base(d) != "Fs":
+            continue
+        d_modes, d_scopes = fs_parts(d)
+        if not r_modes <= d_modes:
+            continue
+        if not d_scopes or any_scope or (r_scopes and r_scopes <= d_scopes):
+            return True
+    return False
+
+
 def satisfies(required, declared):
     """True if the declared effect set covers this requirement.
 
@@ -188,6 +213,8 @@ def satisfies(required, declared):
     A parameterised requirement is met by the unrestricted declaration or by
     a declaration whose argument set is a superset. 'X*' is met by any 'X'.
     """
+    if eff_base(required) == "Fs":
+        return fs_satisfies(required, declared)
     if required in declared:
         return True
     b = eff_base(required)
