@@ -1,0 +1,126 @@
+// repomap: the import graph of a whole TypeScript project, as JSON for the page to draw.
+// madge's scanner, resolver and cycle search, unchanged. It reads files and prints; it cannot
+// write, run programs or use the network.
+//   vowc run main.vow -- path/to/project     the graph as JSON
+//   vowc run main.vow --web                  the map: drop a project folder on the page
+
+import "../madge/paths";
+import "../madge/graph";
+import "../madge/deps";
+
+// code of the project's own: TypeScript and JavaScript, not type declarations
+fn is_code(path: str) -> bool uses Alloc
+  example is_code("src/a.tsx")
+  example not is_code("src/a.d.ts")
+  example not is_code("logo.svg")
+{
+    if path.ends_with(".d.ts") { return false; }
+    let e = ext_name(path);
+    return e == ".ts" or e == ".tsx" or e == ".js" or e == ".jsx" or e == ".mjs" or e == ".cjs" or e == ".mts" or e == ".cts";
+}
+
+// folders that hold no source of the project's own
+fn skipped_dir(name: str) -> bool
+  example skipped_dir("node_modules")
+  example skipped_dir(".git")
+  example not skipped_dir("src")
+{
+    return name.starts_with(".") or name == "node_modules" or name == "dist" or name == "build" or name == "coverage";
+}
+
+fn line_count(text: str) -> i64
+  example line_count("") == 0
+  example line_count("a\nb\n") == 2
+  example line_count("a\nb") == 2
+{
+    var n = 0;
+    for i in 0..text.len {
+        if text[i] == 10u8 { n += 1; }
+    }
+    if text.len > 0 and text[text.len - 1] != 10u8 { n += 1; }
+    return n;
+}
+
+fn code_files(dir: str, mut out: List[str]) uses Alloc, Fs(read) {
+    for name in list_dir(dir) {
+        let path = join_path(dir, name);
+        if is_dir(path) {
+            if not skipped_dir(name) { code_files(path, out); }
+        } else if is_code(path) {
+            out.push(path);
+        }
+    }
+}
+
+fn two_in_a_loop() -> Map[str, List[str]] uses Alloc {
+    var t = map(str, List[str]);
+    t.set("p/a.ts", list_of(["p/b.ts"]));
+    t.set("p/b.ts", list_of(["p/a.ts"]));
+    t.set("p/c.ts", list(str));
+    return t;
+}
+
+// {"files":[{"path":..,"lines":..,"imports":[file numbers]}],"cycles":[[file numbers]]};
+// paths are shown from `base`
+pub fn graph_doc(tree: Map[str, List[str]], lines: Map[str, i64], found: List[str], base: str) -> str uses Alloc
+  example graph_doc(two_in_a_loop(), map(str, i64), list_of(["p/a.ts > p/b.ts"]), "p") == "{\"files\":[{\"path\":\"a.ts\",\"lines\":0,\"imports\":[1]},{\"path\":\"b.ts\",\"lines\":0,\"imports\":[0]},{\"path\":\"c.ts\",\"lines\":0,\"imports\":[]}],\"cycles\":[[0,1]]}"
+{
+    var index = map(str, i64);
+    for f in tree { index.set(f, index.len); }
+    var files = list(str);
+    for f in tree {
+        var deps = list(str);
+        for d in tree.get(f) { deps.push(f"{index.get(d)}"); }
+        files.push(f"{{\"path\":{json_quote(relative(base, f))},\"lines\":{lines.get_or(f, 0)},\"imports\":[{join(deps, ",")}]}}");
+    }
+    var loops = list(str);
+    for c in found {
+        var ids = list(str);
+        for p in c.split(" > ") { ids.push(f"{index.get(p)}"); }
+        loops.push(f"[{join(ids, ",")}]");
+    }
+    return f"{{\"files\":[{join(files, ",")}],\"cycles\":[{join(loops, ",")}]}}";
+}
+
+// every code file under `base` and everything they import, as graph_doc; `root` is real_path(".")
+pub fn repo_graph(base: str, root: str) -> str uses Alloc, Fs(read) {
+    var files = list(str);
+    code_files(base, files);
+    var tree = map(str, List[str]);
+    var known = map(str, str);
+    var skipped = map(str, bool);
+    for f in files {
+        if not tree.has(f) { walk(f, base, root, tree, known, skipped); }
+    }
+    var lines = map(str, i64);
+    for f in tree { lines.set(f, line_count(read_file(f))); }
+    return graph_doc(tree, lines, cycles(tree), base);
+}
+
+fn main() uses Io, Alloc, Fs(read) {
+    var dir = ".";
+    if arg_count() > 1 { dir = arg(1); }
+    if not is_dir(dir) {
+        eprintln(f"repomap: no such folder: {dir}");
+        exit(2);
+    }
+    let root = real_path(".");
+    var base = relative(root, real_path(dir));
+    if base == "" { base = "."; }
+    println(repo_graph(base, root));
+}
+
+example "a project: files, folders, a cycle, and what is left out" {
+    make_dir("app/src/lib");
+    make_dir("app/node_modules/pkg");
+    write_file("app/src/main.ts", "import { a } from './a';\nimport x from 'pkg';\n");
+    write_file("app/src/a.ts", "import { b } from './lib';\n");
+    write_file("app/src/lib/index.ts", "export * from '../a';\nexport const b = 1;\n");
+    write_file("app/src/types.d.ts", "declare const t: number;");
+    write_file("app/node_modules/pkg/index.js", "");
+    let doc = repo_graph("app", real_path("."));
+    check json_len(doc, "files") == 3;
+    check json_str(doc, "files.0.path", "") == "src/a.ts";
+    check json_i64(doc, "files.2.lines", 0) == 2;
+    check json_raw(doc, "cycles") == "[[0,1]]";
+}

@@ -280,8 +280,7 @@ def effects_in_english(effs):
 def review(files):
     """`vowc review FILES` — one review card per function, so a person can audit
     what every function may do without reading any body."""
-    from .driver import front_end, manifest
-    from .types import satisfies
+    from .driver import front_end
     from .diag import Diags
     d = Diags()
     ck = front_end(files, d)
@@ -289,12 +288,21 @@ def review(files):
         for x in d.items:
             print(x.pretty(), file=sys.stderr)
         return 1
+    for card in review_cards(ck):
+        print(card)
+    return 0
+
+
+def review_cards(ck):
+    from .driver import manifest
+    from .types import satisfies
+    cards = []
     for r in manifest(ck):
         head = r["name"] + "(" + ", ".join(p["name"] for p in r["params"]) + ")"
         if r["returns"]:
             head += " -> " + str(r["returns"])
         if r["extern"]:
-            print(f"{head} | extern (C) | {r['file']}:{r['line']}")
+            cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
         effs = r["uses"]
         if r["name"] == "main" and r.get("used"):
@@ -309,5 +317,5 @@ def review(files):
         if counts:
             card += " | " + ", ".join(counts)
         card += f" | {r['file']}:{r['line']}"
-        print(card)
-    return 0
+        cards.append(card)
+    return cards
