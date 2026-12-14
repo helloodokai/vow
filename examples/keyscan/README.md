@@ -47,9 +47,24 @@ Every detector is a pure function in `rules.vow`, with worked examples, and `mai
 scenarios that build folders of files and check what is reported. `vowc test main.vow` runs
 all 35.
 
-## Speed
+## Speed and accuracy
 
-On 2.15 GB of source (78,256 files: the macOS SDK and Python's standard library) it takes
-about 6 seconds on one core of an M3 Max, and reports only the 17 real private keys that
-Python ships as test certificates. It makes one pass over each file, looking closer only
-where two bytes could start a known token.
+76,093 files, 2.7 GB (copies of the macOS SDK and Python's standard library), an M3 Max with 14
+cores, files cached (keyscan and gitleaks best of several runs, detect-secrets one run):
+
+| | Wall time | CPU time | Findings | Real secrets |
+|---|---|---|---|---|
+| **keyscan** (Vow, 1 core) | **16.5 s** | **7 s** | 17 | 17 |
+| gitleaks 8.30 (Go, 14 cores) | 224 s | 2,460 s | 40 | 16 |
+| detect-secrets 1.5 (Python, 14 cores) | 1,061 s | 12,270 s | 568 | 15 files |
+
+keyscan is 13 times faster than gitleaks and 64 times faster than detect-secrets, on one core
+against their fourteen. The real secrets are the private keys Python ships as test certificates:
+all three find them (keyscan also reports a test file's key header followed by "Bad Key", where
+gitleaks checks the body; detect-secrets reports one per file). Everything else the other two
+report is noise: C headers, man pages, hex constants and test data.
+
+gitleaks and detect-secrets check more formats and do entropy analysis, so this is not the same
+work; keyscan trades breadth for precision. Its speed comes from one pass over each file, looking
+closer only where two bytes could start a known token, instead of running every pattern over
+every file.
