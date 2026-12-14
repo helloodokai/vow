@@ -6,6 +6,11 @@ The full spec is `vow-language-spec.md`; this guide is what you need day to day.
 
 ## The loop
 
+Two Vow programs in `tools/` help you explain your work to a human:
+
+- `vowc run tools/explain.vow -- yourfile.vow` prints, for every function, what it may do, what it must be given, what it promises and how many examples prove it. Run it on your file before asking a human to review; it shows them exactly the card they will judge you by.
+- `vowc run tools/highlight.vow -- yourfile.vow` renders Vow source as colourised HTML for docs and messages.
+
 ```
 vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
 vow fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)

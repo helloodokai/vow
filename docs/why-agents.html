@@ -15,6 +15,7 @@
 <nav class="top"><div class="nav-in">
   <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
   <div class="navlinks">
+    <a href="./start.html">Start here</a>
     <a href="./why-agents.html" aria-current="page">Why agents</a>
     <a href="./language.html">Language</a>
     <a href="./tooling.html">Tools</a>
@@ -104,6 +105,18 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
     <a class="btn sec" href="./tooling.html">See the tools in action</a>
   </div>
 </section>
+
+  <h2 class="section-title">The whole language costs about 3,000 tokens.</h2>
+  <p>Everything an agent needs to write Vow &mdash; every rule of the grammar, every function in the library, the whole check&ndash;fix&ndash;test workflow &mdash; lives in one file, <code>AGENTS.md</code>: 12,499 bytes, roughly 3,000 tokens. Load it once and the agent carries the entire language. There is nothing else to look up: no framework guides, no API references, no Stack Overflow archaeology. Compare what an agent must hold to write modern TypeScript usefully &mdash; the framework, its router, its state library, its build tool &mdash; each with documentation larger than the whole of Vow, and each a place to be subtly wrong.</p>
+  <p>The savings are on both sides of the conversation. Generation is cheaper because there is one way to write anything: no tokens spent weighing fourteen equivalent patterns. Review is cheaper because the review surface is the header, not the body. And when the agent is wrong, the error comes back as a small piece of data with a suggested fix, not a page of prose to re-read.</p>
+
+  <h2 class="section-title">No ecosystem is the feature.</h2>
+  <p>Vow has no package manager, no lockfile, no version resolution, no dependency tree to audit &mdash; deliberately. An ecosystem is a tax on agents: every library is another manual to read, another version to guess, another way for generated code to be subtly wrong. The standard library covers the boring ninety percent &mdash; files, network, database, JSON, clock, randomness &mdash; and the compiler is the whole toolchain. The pitch to an agent is short enough to be true: <em>everything you need is on one page, and nothing you write needs anything off it.</em></p>
+  <p>The consequence for trust is bigger than the convenience. A program with no dependencies has a boundary you can see: the effects header tells you what a function may touch, and the absence of an import graph tells you that is all there is.</p>
+
+  <h2 class="section-title">The Rust wave &mdash; and why Vow skips the queue.</h2>
+  <p>The labs are rewriting their toolchains in systems languages: ruff, uv and Turbopack in Rust; Bun in Zig. The motive is speed and control. Vow aims at the same class of performance through a different door: it compiles through C with no runtime to speak of, so a Vow binary stands next to anything the rewrite wave produces.</p>
+  <p>What Vow declines is the entry fee. Rust asks every writer &mdash; human or agent &mdash; to win an argument with a borrow checker first: lifetimes, trait bounds, &ldquo;cannot borrow as mutable&rdquo;. For agents this is the classic token sink, whole turns spent recovering from refusals the language considers pedagogy. Vow&rsquo;s bet is that for most programs the speed of C is available without the ceremony: one page of grammar, one way to write anything, and errors that arrive as data with a suggested fix. An agent that has read <code>AGENTS.md</code> writes Vow that passes the first time &mdash; and when it does not, the fix is one application away.</p>
 
 </main>
 <footer><div class="foot-in">
