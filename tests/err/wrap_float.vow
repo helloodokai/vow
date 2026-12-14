@@ -1,0 +1,2 @@
+// expect E0202
+fn f(x: f64) -> f64 { return wrap_add(x, 1.0); }

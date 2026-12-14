@@ -1,0 +1,16 @@
+// lists and maps: build a 5M-item list, count 1M distinct keys, sort
+fn main() uses Alloc, Io {
+    let n = 5000000;
+    var xs = list(i64);
+    var seed: u64 = 42;
+    for i in 0..n {
+        seed = wrap_add(wrap_mul(seed, 6364136223846793005u64), 1442695040888963407u64);
+        xs.push(((seed >> 33u64) % 1000000u64) as i64);
+    }
+    var counts = map(i64, i64);
+    for x in xs { counts.set(x, counts.get_or(x, 0) + 1); }
+    xs.sort();
+    var best = 0;
+    for k in counts { if counts.get(k) > best { best = counts.get(k); } }
+    println(f"{counts.len} {best} {xs[0]} {xs[n - 1]} {xs[n / 2]}");
+}

@@ -1,0 +1,188 @@
+"""Command line: vowc check | build | run | test | manifest (spec section 13)."""
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .diag import Diags
+from .lexer import lex
+from .parser import parse
+from .checker import Checker
+from .analysis import analyse
+from .cgen import CGen
+from . import ast as A
+
+RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
+USAGE = """usage:
+  vowc check    FILES... [--pretty]
+  vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
+  vowc run      FILES... [--release] [--unchecked] -- ARGS...
+  vowc test     FILES...
+  vowc manifest FILES..."""
+
+
+STD = RUNTIME.parent / "std"
+
+
+def import_path(spec, from_file):
+    """'std/json' -> <vow>/std/json.vow ; 'util' or './util.vow' -> next to the importing file."""
+    name = spec if spec.endswith(".vow") else spec + ".vow"
+    if spec.startswith("std/"):
+        return STD / name[4:]
+    return Path(from_file).resolve().parent / name
+
+
+def front_end(paths, d):
+    items, links, done = [], [], set()
+    queue = [(Path(p), None) for p in paths]
+    while queue:
+        p, at = queue.pop(0)
+        key = str(p.resolve()) if p.exists() else str(p)
+        if key in done:
+            continue
+        done.add(key)
+        try:
+            src = p.read_text()
+        except OSError as e:
+            d.err("E0000", at or (str(p), 0, 0), f"cannot read file {p}: {e.strerror}")
+            continue
+        for it in parse(lex(src, str(p), d), src, d):
+            if isinstance(it, A.Import):
+                queue.append((import_path(it.path, p), it))
+            elif isinstance(it, A.Link):
+                if (it.kind, it.lib) not in links:
+                    links.append((it.kind, it.lib))
+            else:
+                items.append(it)
+    if d.has_errors:
+        return None
+    ck = Checker(items, d).run()
+    ck.links = links
+    if d.has_errors:
+        return None
+    analyse(ck, d)
+    return None if d.has_errors else ck
+
+
+def report(d, pretty):
+    for x in d.items:
+        print(x.pretty() if pretty else x.to_json(), file=sys.stderr)
+
+
+def c_compiler():
+    return os.environ.get("VOW_CC") or shutil.which("clang") or shutil.which("cc") or "gcc"
+
+
+def cc_flags(release, unchecked, fast_math):
+    f = ["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{RUNTIME}",
+         "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]
+    if release:
+        cpu = "-march=native" if platform.machine() in ("x86_64", "AMD64") else "-mcpu=native"
+        f += ["-O3", cpu, "-DNDEBUG"]
+    else:
+        f += ["-O1", "-g", "-DVOW_DEBUG=1"]
+    if unchecked:
+        f.append("-DVOW_UNCHECKED=1")
+    f.append("-ffast-math" if fast_math else "-ffp-contract=off")
+    return f
+
+
+def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=()):
+    if emit_c:
+        Path(emit_c).write_text(csrc)
+    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as fh:
+        fh.write(csrc)
+        cpath = fh.name
+    cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math) + ["-lm"]
+    for kind, lib in links:
+        cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
+    if platform.system() != "Darwin":
+        cmd.append("-lpthread")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    os.unlink(cpath)
+    if r.returncode != 0:
+        print(json.dumps({"severity": "error", "code": "E0900", "msg": "C compiler failed (a vowc bug)",
+                          "detail": r.stderr[-4000:]}), file=sys.stderr)
+        return False
+    return True
+
+
+def manifest(ck):
+    out = []
+    for f in ck.fn_decls:
+        s = f.sig
+        out.append({
+            "name": f.name, "file": f.file, "line": f.line,
+            "params": [{"name": n, "type": str(t), "mut": m} for n, t, m in s.params],
+            "returns": str(s.ret) if s.ret else None,
+            "uses": sorted(s.uses), "pure": not s.uses, "extern": bool(getattr(f, "extern", None)),
+            "requires": [c.text for c in f.requires],
+            "ensures": [c.text for c in f.ensures],
+            "examples": [c.text for c in f.examples],
+        })
+    return out
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    run_args = []
+    if "--" in rest:
+        k = rest.index("--")
+        rest, run_args = rest[:k], rest[k + 1:]
+    flags = {a for a in rest if a.startswith("--") and a not in ("--emit-c",)}
+    out, emit_c, files, i = None, None, [], 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "-o":
+            out, i = rest[i + 1], i + 2
+            continue
+        if a == "--emit-c":
+            emit_c, i = rest[i + 1], i + 2
+            continue
+        if not a.startswith("-"):
+            files.append(a)
+        i += 1
+    pretty = "--pretty" in flags
+    release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
+    if cmd not in ("check", "build", "run", "test", "manifest") or not files:
+        print(USAGE, file=sys.stderr)
+        return 2
+    d = Diags()
+    ck = front_end(files, d)
+    if ck and cmd in ("build", "run") and "main" not in ck.fns:
+        d.err("E0201", (files[0], 1, 1), "no fn main to run")
+        ck = None
+    report(d, pretty)
+    if ck is None:
+        return 1
+    if cmd == "check":
+        return 0
+    if cmd == "manifest":
+        print(json.dumps(manifest(ck), indent=2))
+        return 0
+    if cmd == "test":
+        csrc = CGen(ck, release=False, test_mode=True).program()
+        with tempfile.TemporaryDirectory() as td:
+            exe = os.path.join(td, "vow_test")
+            if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
+                return 1
+            return subprocess.run([exe]).returncode
+    csrc = CGen(ck, release=release).program()
+    if cmd == "build":
+        if not out:
+            print("build needs -o OUT", file=sys.stderr)
+            return 2
+        return 0 if compile_c(csrc, out, release, unchecked, fast, emit_c, links=ck.links) else 1
+    with tempfile.TemporaryDirectory() as td:
+        exe = os.path.join(td, "vow_prog")
+        if not compile_c(csrc, exe, release, unchecked, fast, emit_c, links=ck.links):
+            return 1
+        return subprocess.run([exe] + run_args).returncode

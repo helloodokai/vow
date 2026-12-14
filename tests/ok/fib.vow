@@ -1,0 +1,23 @@
+// recursion, loops, printing
+fn fib(n: i64) -> i64
+  requires n >= 0
+  ensures result >= 0
+  example fib(10) == 55
+{
+    if n < 2 { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() {
+    for i in 0..15 {
+        print(fib(i));
+        print(" ");
+    }
+    println();
+    var x: u8 = 250;
+    x = x / 2u8;
+    println(x);
+    print_f64(sqrt(2.0), 6);
+    println();
+    println(true and not false);
+}

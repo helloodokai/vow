@@ -1,0 +1,52 @@
+// binary trees: one arena allocation per inner node, freed in bulk by arena blocks
+struct Node { kids: []Node, }
+
+fn make_tree(d: i64) -> Node
+  uses Alloc
+  requires d >= 0
+{
+    if d == 0 {
+        return Node { kids: make(Node, 0), };
+    }
+    let kids = make(Node, 2);
+    kids[0] = make_tree(d - 1);
+    kids[1] = make_tree(d - 1);
+    return Node { kids: kids, };
+}
+
+fn check(t: Node) -> i64 {
+    if t.kids.len == 0 { return 1; }
+    return 1 + check(t.kids[0]) + check(t.kids[1]);
+}
+
+fn main() {
+    let n = arg_i64(1);
+    let min_depth = 4;
+    let max_depth = max(min_depth + 2, n);
+    arena {
+        let s = make_tree(max_depth + 1);
+        print("stretch tree of depth ");
+        print(max_depth + 1);
+        print("\t check: ");
+        println(check(s));
+    }
+    let long_lived = make_tree(max_depth);
+    var d = min_depth;
+    while d <= max_depth {
+        let iters = 1 << (max_depth - d + min_depth);
+        var sum = 0;
+        for i in 0..iters {
+            arena { sum += check(make_tree(d)); }
+        }
+        print(iters);
+        print("\t trees of depth ");
+        print(d);
+        print("\t check: ");
+        println(sum);
+        d += 2;
+    }
+    print("long lived tree of depth ");
+    print(max_depth);
+    print("\t check: ");
+    println(check(long_lived));
+}

@@ -1,0 +1,38 @@
+"""Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VOWC = ["sh", str(ROOT / "vowc.sh")]
+passed = failed = 0
+
+
+def result(ok, name, detail=""):
+    global passed, failed
+    passed += ok
+    failed += not ok
+    print(f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}")
+
+
+for mode in ([], ["--release"]):
+    for f in sorted((ROOT / "tests/ok").glob("*.vow")):
+        want = f.with_suffix(".out").read_text()
+        r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True)
+        result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
+               r.stderr[-500:] or repr(r.stdout[:200]))
+
+for f in sorted((ROOT / "tests/err").glob("*.vow")):
+    code = f.read_text().splitlines()[0].split("expect")[1].strip()
+    r = subprocess.run(VOWC + ["check", str(f)], capture_output=True, text=True)
+    codes = [json.loads(line)["code"] for line in r.stderr.splitlines() if line.startswith("{")]
+    result(code in codes, f"err/{f.name} -> {code}", f"got {codes}")
+
+for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow")):
+    if "example" in f.read_text():
+        r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
+        result(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])
+
+print(f"\n{passed} passed, {failed} failed")
+sys.exit(1 if failed else 0)

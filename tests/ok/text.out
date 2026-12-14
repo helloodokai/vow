@@ -1,0 +1,17 @@
+Vow has 3 checks, pi is 3.14, ok=true
+shortest floats: 0.1 2.0 1.5e+20; braces: {x}
+HELLO, ADA!
+[the quick brown fox] len=19
+true
+10
+-1
+true
+the slow brown fox
+ab-----
+-1
+43
+-1
+5.0
+true
+true
+letters: 16

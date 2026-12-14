@@ -1,0 +1,8 @@
+// expect E0521
+fn f(xs: []i64) -> i64 uses Par {
+    var total = 0;
+    par for i in 0..xs.len {
+        total += xs[i];
+    }
+    return total;
+}

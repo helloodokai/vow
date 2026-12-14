@@ -1,0 +1,7 @@
+// expect E0420
+fn f() uses Alloc {
+    var keep = make(i64, 1);
+    arena {
+        keep = make(i64, 100);
+    }
+}

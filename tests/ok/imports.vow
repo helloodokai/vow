@@ -1,0 +1,7 @@
+import "../lib/geometry";
+import "../lib/geometry";   // importing twice is harmless
+
+fn main() {
+    print_f64(sqrt(dist2(Pt { x: 1.0, y: 1.0 }, Pt { x: 4.0, y: 5.0 })), 2);
+    println();
+}

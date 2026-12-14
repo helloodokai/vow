@@ -1,0 +1,5 @@
+// expect E0501
+fn refund(amount: i64) -> i64 {
+    println(amount);
+    return amount;
+}

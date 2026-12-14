@@ -1,0 +1,7 @@
+// expect E0530
+fn now() -> i64 uses Clock { return now_ns(); }
+fn f(deadline: i64) -> i64
+  requires deadline > now()
+{
+    return deadline;
+}

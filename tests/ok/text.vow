@@ -1,0 +1,36 @@
+// f-strings and text functions
+fn shout(name: str) -> str uses Alloc
+  example shout("ada") == "HELLO, ADA!"
+{
+    return to_upper(f"hello, {name}!");
+}
+
+fn main() {
+    let name = "Vow";
+    let n = 3;
+    let pi = 3.14159265;
+    println(f"{name} has {n} checks, pi is {pi:.2}, ok={n > 2}");
+    println(f"shortest floats: {0.1} {2.0} {1.5e20}; braces: {{x}}");
+    println(shout("ada"));
+    let s = "  the quick brown fox  ";
+    let t = trim(s);
+    println(f"[{t}] len={t.len}");
+    println(t.contains("quick"));
+    println(t.find("brown"));
+    println(t.find("cat"));
+    println(t.starts_with("the") and t.ends_with("fox"));
+    println(t.replace("quick", "slow"));
+    println(concat("ab", repeat("-", 5)));
+    println(compare("apple", "banana"));
+    println(parse_i64(" 42 ", 0) + 1);
+    println(parse_i64("4x2", -1));
+    print_f64(parse_f64("2.5", 0.0) * 2.0, 1);
+    println();
+    println(is_i64("12") and not is_i64("1.5"));
+    println(name == "Vow" and name != "Rust");
+    var count = 0;
+    for i in 0..t.len {
+        if is_alpha(t[i]) { count += 1; }
+    }
+    println(f"letters: {count}");
+}

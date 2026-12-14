@@ -1,0 +1,15 @@
+fn main() uses Alloc, Io {
+    var a = list(i64); var b = list(i32); var c = list(u64); var d = list(f64); var e = list(str);
+    var seed: u64 = 7;
+    for i in 0..30000 {
+        seed = wrap_add(wrap_mul(seed, 6364136223846793005u64), 1442695040888963407u64);
+        let r = (seed >> 20u64) as i64 - 4000000000000i64;
+        a.push(r); b.push((r % 100000) as i32); c.push(seed); d.push(r as f64 * 0.5);
+        if i < 500 { e.push(f"k{r % 977}"); }
+    }
+    a.sort(); b.sort(); c.sort(); d.sort(); e.sort();
+    var ok = true;
+    for i in 1..a.len { if a[i - 1] > a[i] or b[i - 1] > b[i] or c[i - 1] > c[i] or d[i - 1] > d[i] { ok = false; } }
+    for i in 1..e.len { if compare(e[i - 1], e[i]) > 0 { ok = false; } }
+    println(f"sorted {ok} {a[0] < 0} {b[0] < 0}");
+}

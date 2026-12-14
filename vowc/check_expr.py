@@ -1,0 +1,497 @@
+"""Expression typing for the checker (mixed into Checker)."""
+import difflib
+from . import ast as A
+from .types import *
+
+MATH1 = ("sqrt", "sin", "cos", "exp", "log", "floor", "ceil", "fabs")
+BUILTINS = set(MATH1) | {"make", "copy", "fill", "print", "println", "print_f64", "eprintln", "write_bytes",
+                         "arg_count", "arg_i64", "now_ns", "rand_u64", "rand_seed", "fma", "min", "max",
+                         "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul"}
+BUILTIN_EFFECTS = {"make": {"Alloc"}, "print": {"Io"}, "println": {"Io"}, "print_f64": {"Io"},
+                   "eprintln": {"Io"}, "write_bytes": {"Io"}, "arg_count": {"Io"}, "arg_i64": {"Io"},
+                   "now_ns": {"Clock"}, "rand_u64": {"Rand"}, "rand_seed": {"Rand"}}
+from .stdlib import STD
+LIST_FNS = {"list", "push", "pop", "last", "clear", "insert", "remove_at", "to_slice", "extend", "sort", "list_of",
+            "map", "set", "get", "get_or", "has", "remove", "keys", "values"}
+BUILTINS |= LIST_FNS
+for _n in ("list", "push", "insert", "to_slice", "extend", "list_of", "map", "set", "keys", "values"):
+    BUILTIN_EFFECTS[_n] = {"Alloc"}
+BUILTINS |= set(STD)
+for _n, (_ps, _r, _eff, _c) in STD.items():
+    BUILTIN_EFFECTS[_n] = set(_eff)
+ARITH = ("+", "-", "*", "/", "%")
+BITS = ("&", "|", "^", "<<", ">>")
+CMPS = ("==", "!=", "<", "<=", ">", ">=")
+
+
+def _sugg(n, opts):
+    m = difflib.get_close_matches(n, list(opts), n=1)
+    return m[0] if m else None
+
+
+class ExprMixin:
+    def check(self, e, exp=None):
+        t = getattr(self, "e_" + type(e).__name__)(e, exp)
+        e.ty = t
+        return t
+
+    def is_lit(self, e):
+        if isinstance(e, (A.Int, A.Float)) and not e.suffix:
+            return True
+        return isinstance(e, A.Unary) and e.op == "-" and self.is_lit(e.e)
+
+    def operands(self, l, r, exp):
+        if self.is_lit(l) and not self.is_lit(r):
+            rt = self.check(r, exp)
+            return self.check(l, rt), rt
+        lt = self.check(l, exp)
+        return lt, self.check(r, lt)
+
+    def e_Int(self, e, exp):
+        if e.suffix:
+            t = PRIMS[e.suffix]
+        elif is_int(exp):
+            t = exp
+        elif is_float(exp):
+            self.d.err("E0202", e, f"integer literal {e.val} where {exp} is expected; write {e.val}.0",
+                       {"kind": "insert_text", "line": e.line, "col": getattr(e, "end_col", e.col + len(str(e.val))), "text": ".0"})
+            return exp
+        else:
+            t = I64
+        lo, hi = INT_RANGE[t.name]
+        if e.val > hi + (1 if is_signed(t) else 0):
+            self.d.err("E0003", e, f"{e.val} does not fit in {t}")
+        return t
+
+    def e_Float(self, e, exp):
+        if e.suffix:
+            return PRIMS[e.suffix]
+        if is_float(exp):
+            return exp
+        if is_int(exp):
+            self.d.err("E0202", e, f"float literal where {exp} is expected")
+            return exp
+        return F64
+
+    def e_Str(self, e, exp):
+        return STR
+
+    def e_Bool(self, e, exp):
+        return BOOL
+
+    def e_ResultE(self, e, exp):
+        if self.ctx == "ensures" and self.fn.ret:
+            return self.fn.ret
+        self.d.err("E0201", e, "'result' can only be used in an ensures clause of a function that returns a value")
+        return ERR
+
+    def e_Name(self, e, exp):
+        info = self.lookup(e.id)
+        if info:
+            e.var = info
+            return info.ty
+        if e.id in self.consts:
+            e.const = True
+            return self.consts[e.id]
+        if e.id in self.unions:
+            return TypeRef(UnionT(e.id))
+        if e.id in self.fns or e.id in BUILTINS:
+            self.d.err("E0204", e, f"'{e.id}' is a function; call it with ()")
+            return ERR
+        opts = [n for s in self.scopes for n in s] + list(self.consts)
+        s = _sugg(e.id, opts)
+        self.d.err("E0201", e, f"unknown name '{e.id}'" + (f"; did you mean '{s}'?" if s else ""),
+                   {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": s} if s else None)
+        return ERR
+
+    def e_Unary(self, e, exp):
+        if e.op == "not":
+            t = self.check(e.e, BOOL)
+            if not same(t, BOOL):
+                self.d.err("E0202", e, f"'not' needs a bool, not {t}")
+            return BOOL
+        t = self.check(e.e, exp)
+        if e.op == "-" and not (is_num(t) or t == ERR):
+            self.d.err("E0202", e, f"cannot negate a {t}")
+        if e.op == "~" and not (is_int(t) or t == ERR):
+            self.d.err("E0202", e, f"'~' needs an integer, not {t}")
+        return t
+
+    def e_FString(self, e, exp):
+        self.use_effects({"Alloc"}, e, "f-string")
+        for p in e.parts:
+            if isinstance(p, bytes):
+                continue
+            x, digits = p
+            t = self.check(x)
+            if not (t in (STR, BOOL, ERR) or is_num(t)):
+                self.d.err("E0202", x, f"f-strings can show str, bool and numbers, not {t}")
+            elif digits is not None and not (is_float(t) or t == ERR):
+                self.d.err("E0202", x, f"':.{digits}' sets decimal places, so it only applies to floats, not {t}")
+        return STR
+
+    def e_Binary(self, e, exp):
+        op = e.op
+        if op in ("and", "or"):
+            for x in (e.l, e.r):
+                t = self.check(x, BOOL)
+                if not same(t, BOOL):
+                    self.d.err("E0202", x, f"'{op}' needs bools, not {t}")
+            return BOOL
+        if op in CMPS:
+            lt, rt = self.operands(e.l, e.r, None)
+            if not same(lt, rt):
+                self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
+            elif op in ("==", "!=") and isinstance(lt, SliceT) and (self.ctx == "example" or lt == STR):
+                e.slice_eq = True
+            elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
+                self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}")
+            elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
+                self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
+            return BOOL
+        lt, rt = self.operands(e.l, e.r, exp)
+        if not same(lt, rt):
+            self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(lt, rt))
+            return ERR
+        if op in ARITH and not (is_num(lt) or lt == ERR):
+            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
+        if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
+            self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
+        return lt
+
+    def cast_hint(self, a, b):
+        if is_num(a) and is_num(b):
+            return f"; convert one side with 'as', e.g. 'x as {a}'"
+        return ""
+
+    def e_Cast(self, e, exp):
+        it = self.check(e.e)
+        t = self.resolve(e.tyx)
+        if not ((is_num(it) or it == ERR) and (is_num(t) or t == ERR)):
+            self.d.err("E0202", e, f"'as' converts between number types only, not {it} to {t}")
+        return t
+
+    def e_Index(self, e, exp):
+        bt = self.check(e.base)
+        it = self.check(e.idx, I64)
+        if not (is_int(it) or it == ERR):
+            self.d.err("E0202", e.idx, f"an index must be an integer, not {it}")
+        if isinstance(bt, (SliceT, ArrayT, ListT)):
+            return bt.elem
+        if bt != ERR:
+            self.d.err("E0202", e, f"cannot index a value of type {bt}")
+        return ERR
+
+    def e_SliceE(self, e, exp):
+        bt = self.check(e.base)
+        for x in (e.lo, e.hi):
+            it = self.check(x, I64)
+            if not (is_int(it) or it == ERR):
+                self.d.err("E0202", x, f"slice bounds must be integers, not {it}")
+        if isinstance(bt, ArrayT) and not isinstance(e.base, (A.Name, A.Field, A.Index)):
+            self.d.err("E0202", e, "only an array stored in a variable can be sliced")
+        if isinstance(bt, (SliceT, ArrayT)):
+            return SliceT(bt.elem)
+        if bt != ERR:
+            self.d.err("E0202", e, f"cannot slice a value of type {bt}")
+        return ERR
+
+    def e_Field(self, e, exp):
+        if isinstance(e.base, A.Name) and self.lookup(e.base.id) is None and e.base.id in self.unions:
+            return self.variant(e, e.base.id, e.name, [])
+        bt = self.check(e.base)
+        if isinstance(bt, (SliceT, ArrayT, ListT, MapT)) and e.name == "len":
+            return I64
+        if isinstance(bt, StructT):
+            for fname, ft in self.structs[bt.name]:
+                if fname == e.name:
+                    return ft
+            s = _sugg(e.name, [f for f, _ in self.structs[bt.name]])
+            self.d.err("E0205", e, f"struct {bt.name} has no field '{e.name}'",
+                       {"kind": "rename", "line": e.line, "col": e.col, "old": e.name, "new": s} if s else None)
+            return ERR
+        if bt != ERR:
+            self.d.err("E0205", e, f"a value of type {bt} has no field '{e.name}'")
+        return ERR
+
+    def variant(self, e, uname, vname, args):
+        vs = self.unions[uname]
+        names = [v for v, _ in vs]
+        if vname not in names:
+            s = _sugg(vname, names)
+            self.d.err("E0602", e, f"union {uname} has no variant '{vname}'",
+                       {"kind": "rename", "line": e.line, "col": e.col, "old": vname, "new": s} if s else None)
+            return ERR
+        idx = names.index(vname)
+        tys = vs[idx][1]
+        if len(args) != len(tys):
+            self.d.err("E0603", e, f"{uname}.{vname} takes {len(tys)} value(s), not {len(args)}")
+        for a, t in zip(args, tys):
+            at = self.check(a, t)
+            if not same(at, t):
+                self.d.err("E0202", a, f"{uname}.{vname} expects {t} here, not {at}")
+        e.variant = (uname, idx)
+        return UnionT(uname)
+
+    def e_StructLit(self, e, exp):
+        if e.name not in self.structs:
+            s = _sugg(e.name, self.structs)
+            self.d.err("E0201", e, f"unknown struct '{e.name}'",
+                       {"kind": "rename", "line": e.line, "col": e.col, "old": e.name, "new": s} if s else None)
+            for _, v in e.fields:
+                self.check(v)
+            return ERR
+        fields = dict(self.structs[e.name])
+        seen = set()
+        for fname, v in e.fields:
+            if fname not in fields:
+                self.d.err("E0205", v, f"struct {e.name} has no field '{fname}'")
+                self.check(v)
+                continue
+            if fname in seen:
+                self.d.err("E0206", v, f"field '{fname}' given twice")
+            seen.add(fname)
+            vt = self.check(v, fields[fname])
+            if not same(vt, fields[fname]):
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {fields[fname]}, not {vt}")
+        missing = [f for f in fields if f not in seen]
+        if missing:
+            self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {', '.join(missing)}")
+        return StructT(e.name)
+
+    def e_ArrayLit(self, e, exp):
+        et = exp.elem if isinstance(exp, ArrayT) else None
+        t = self.check(e.elems[0], et)
+        for x in e.elems[1:]:
+            xt = self.check(x, t)
+            if not same(xt, t):
+                self.d.err("E0202", x, f"array elements must all be {t}, not {xt}")
+        return ArrayT(len(e.elems), t)
+
+    def e_ArrayRep(self, e, exp):
+        et = exp.elem if isinstance(exp, ArrayT) else None
+        if e.count <= 0:
+            self.d.err("E0202", e, "array length must be positive")
+        return ArrayT(e.count, self.check(e.elem, et))
+
+    # ---------- calls
+    def e_Call(self, e, exp):
+        f = e.fn
+        if isinstance(f, A.Field):
+            if isinstance(f.base, A.Name) and self.lookup(f.base.id) is None and f.base.id in self.unions:
+                e.kind = "variant"
+                return self.variant(e, f.base.id, f.name, e.args)
+            if f.name in self.fns or f.name in BUILTINS:
+                e.args = [f.base] + e.args
+                e.fn = f = A.Name(f.name, at=f)
+            else:
+                self.d.err("E0204", f, f"no function named '{f.name}'")
+                for a in e.args:
+                    self.check(a)
+                return ERR
+        if not isinstance(f, A.Name):
+            self.d.err("E0204", e, "only named functions can be called")
+            return ERR
+        name = f.id
+        if self.lookup(name) is not None:
+            self.d.err("E0204", f, f"'{name}' is a variable, not a function")
+            return ERR
+        if name in self.fns:
+            return self.user_call(e, self.fns[name])
+        if name in BUILTINS:
+            return self.builtin(e, name, exp)
+        s = _sugg(name, list(self.fns) + list(BUILTINS))
+        self.d.err("E0201", f, f"unknown function '{name}'" + (f"; did you mean '{s}'?" if s else ""),
+                   {"kind": "rename", "line": f.line, "col": f.col, "old": name, "new": s} if s else None)
+        for a in e.args:
+            self.check(a)
+        return ERR
+
+    def user_call(self, e, sig):
+        e.kind, e.sig = "user", sig
+        if len(e.args) != len(sig.params):
+            self.d.err("E0203", e, f"{sig.name} takes {len(sig.params)} argument(s), not {len(e.args)}")
+        for i, a in enumerate(e.args):
+            if i >= len(sig.params):
+                self.check(a)
+                continue
+            pn, pt, pm = sig.params[i]
+            at = self.check(a, pt)
+            if not same(at, pt):
+                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+            if pm:
+                self.check_mut_arg(a, pt, sig.name)
+        self.use_effects(sig.uses, e, sig.name)
+        return sig.ret or VOID
+
+    def list_builtin(self, e, name, args, want):
+        if name == "list":
+            if e.type_arg is None or len(e.type_arg) != 1:
+                self.d.err("E0203", e, "list needs an element type: list(i64)")
+                return ERR
+            want([], None)
+            return ListT(self.resolve(e.type_arg[0]))
+        if name == "map":
+            if e.type_arg is None or len(e.type_arg) != 2:
+                self.d.err("E0203", e, "map needs a key and a value type: map(str, i64)")
+                return ERR
+            want([], None)
+            return self.resolve(A.TGeneric("Map", e.type_arg, at=e))
+        if not args:
+            self.d.err("E0203", e, f"{name} needs a list or map as its first argument")
+            return ERR
+        lt = self.check(args[0])
+        if isinstance(lt, MapT):
+            return self.map_builtin(e, name, args, want, lt)
+        if name in ("set", "get", "get_or", "has", "remove", "keys", "values"):
+            if lt != ERR:
+                self.d.err("E0202", args[0], f"{name} needs a Map, not {lt}")
+            for a in args[1:]:
+                self.check(a)
+            return ERR
+        if name == "sort" and isinstance(lt, SliceT):
+            if not self.writable(args[0]):
+                self.d.err("E0310", args[0], "sort writes to this slice, but it is read-only here")
+            elif not (is_num(lt.elem) or lt.elem == STR):
+                self.d.err("E0202", args[0], f"sort works on numbers and str, not {lt.elem}")
+            want([lt], None)
+            return VOID
+        if name == "list_of":
+            if not isinstance(lt, SliceT):
+                if lt != ERR:
+                    self.d.err("E0202", args[0], f"list_of copies a slice into a new list, not {lt}")
+                return ERR
+            want([lt], None)
+            return ListT(lt.elem)
+        if not isinstance(lt, ListT):
+            if lt != ERR:
+                self.d.err("E0202", args[0], f"{name} needs a List, not {lt}")
+            for a in args[1:]:
+                self.check(a)
+            return ERR
+        el = lt.elem
+        sig = {
+            "push": ([lt, el], None), "pop": ([lt], el), "last": ([lt], el), "clear": ([lt], None),
+            "insert": ([lt, I64, el], None), "remove_at": ([lt, I64], el),
+            "to_slice": ([lt], SliceT(el)), "extend": ([lt, SliceT(el)], None), "sort": ([lt], None),
+        }[name]
+        want(*sig)
+        if name in ("push", "pop", "clear", "insert", "remove_at", "extend", "sort"):
+            self.mut_handle(args[0], name, el if name in ("push", "insert", "extend") else None)
+        if name == "sort" and not (is_num(el) or el == STR or el == ERR):
+            self.d.err("E0202", args[0], f"sort works on lists of numbers and str, not {lt}")
+        return sig[1] or VOID
+
+    def map_builtin(self, e, name, args, want, mt):
+        K, V = mt.key, mt.val
+        sig = {
+            "set": ([mt, K, V], None), "get": ([mt, K], V), "get_or": ([mt, K, V], V),
+            "has": ([mt, K], BOOL), "remove": ([mt, K], BOOL), "clear": ([mt], None),
+            "keys": ([mt], ListT(K)), "values": ([mt], ListT(V)),
+        }.get(name)
+        if sig is None:
+            self.d.err("E0202", args[0], f"{name} does not work on a Map; maps have set, get, get_or, has, remove, keys, values, clear and len")
+            for a in args[1:]:
+                self.check(a)
+            return ERR
+        want(*sig)
+        if name in ("set", "remove", "clear"):
+            esc = V if self.carries_slice(V) else K
+            self.mut_handle(args[0], name, esc if name == "set" else None)
+        return sig[1] or VOID
+
+    def builtin(self, e, name, exp):
+        e.kind, e.bname = "builtin", name
+        args = e.args
+
+        def want(types, ret):
+            if len(args) != len(types):
+                self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
+            for a, t in zip(args, types):
+                at = self.check(a, t)
+                if not same(at, t):
+                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}")
+            for a in args[len(types):]:
+                self.check(a)
+            return ret
+
+        self.use_effects(BUILTIN_EFFECTS.get(name, set()), e, name)
+        if name in LIST_FNS:
+            return self.list_builtin(e, name, args, want)
+        if name == "make":
+            if e.type_arg is None:
+                self.d.err("E0203", e, "make needs a type and a length: make(f64, n)")
+                return ERR
+            t = self.resolve(e.type_arg[0])
+            want([I64], None)
+            return SliceT(t)
+        if name in ("copy", "fill"):
+            if len(args) != 2:
+                self.d.err("E0203", e, f"{name} takes 2 arguments")
+                return VOID
+            dt = self.check(args[0])
+            if not isinstance(dt, SliceT):
+                if dt != ERR:
+                    self.d.err("E0202", args[0], f"{name} needs a slice to write into, not {dt}")
+                return VOID
+            st = self.check(args[1], dt if name == "copy" else dt.elem)
+            want_t = dt if name == "copy" else dt.elem
+            if not same(st, want_t):
+                self.d.err("E0202", args[1], f"{name} expects {want_t} here, not {st}")
+            self.check_mut_arg(args[0], dt, name)
+            return VOID
+        if name in ("print", "println"):
+            if name == "println" and not args:
+                return VOID
+            if len(args) != 1:
+                self.d.err("E0203", e, f"{name} takes one argument")
+                return VOID
+            t = self.check(args[0])
+            if not (t in (STR, BOOL, ERR) or is_int(t)):
+                self.d.err("E0202", args[0], f"{name} prints str, bool or integers; use print_f64(x, digits) for {t}")
+            return VOID
+        if name == "print_f64":
+            return want([F64, I64], VOID)
+        if name in ("eprintln", "write_bytes", "panic"):
+            return want([STR], VOID)
+        if name in ("arg_count", "now_ns"):
+            return want([], I64)
+        if name == "arg_i64":
+            return want([I64], I64)
+        if name == "rand_u64":
+            return want([], U64)
+        if name == "rand_seed":
+            return want([U64], VOID)
+        if name in MATH1:
+            return want([F64], F64)
+        if name == "fma":
+            return want([F64, F64, F64], F64)
+        if name in ("wrap_add", "wrap_sub", "wrap_mul"):
+            if len(args) != 2:
+                self.d.err("E0203", e, f"{name} takes 2 arguments")
+                return ERR
+            lt, rt = self.operands(args[0], args[1], exp)
+            if not same(lt, rt) or not (is_int(lt) or lt == ERR):
+                self.d.err("E0202", e, f"{name} needs two integers of the same type, not {lt} and {rt}",
+                           fix=None)
+            return lt
+        if name in ("min", "max"):
+            if len(args) != 2:
+                self.d.err("E0203", e, f"{name} takes 2 arguments")
+                return ERR
+            lt, rt = self.operands(args[0], args[1], exp)
+            if not same(lt, rt) or not (is_num(lt) or lt == ERR):
+                self.d.err("E0202", e, f"{name} needs two numbers of the same type, not {lt} and {rt}")
+            return lt
+        if name == "abs":
+            if len(args) != 1:
+                self.d.err("E0203", e, "abs takes 1 argument")
+                return ERR
+            t = self.check(args[0], exp)
+            if not (is_num(t) or t == ERR):
+                self.d.err("E0202", e, f"abs needs a number, not {t}")
+            return t
+        if name in STD:
+            ps, ret, _, _ = STD[name]
+            return want(ps, ret or VOID)
+        return ERR

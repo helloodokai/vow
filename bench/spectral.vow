@@ -1,0 +1,57 @@
+// spectral norm - the worked example from spec section 17
+fn eval_a(i: i64, j: i64) -> f64 {
+    let ij = i + j;
+    return 1.0 / ((ij * (ij + 1) / 2 + i + 1) as f64);
+}
+
+fn mul_av(v: []f64, mut out: []f64)
+  uses Par
+  requires v.len == out.len
+{
+    let n = v.len;
+    par for i in 0..n {
+        var sum = 0.0;
+        for j in 0..n { sum += eval_a(i, j) * v[j]; }
+        out[i] = sum;
+    }
+}
+
+fn mul_atv(v: []f64, mut out: []f64)
+  uses Par
+  requires v.len == out.len
+{
+    let n = v.len;
+    par for i in 0..n {
+        var sum = 0.0;
+        for j in 0..n { sum += eval_a(j, i) * v[j]; }
+        out[i] = sum;
+    }
+}
+
+fn mul_atav(v: []f64, mut tmp: []f64, mut out: []f64)
+  uses Par
+  requires v.len == tmp.len and v.len == out.len
+{
+    mul_av(v, tmp);
+    mul_atv(tmp, out);
+}
+
+fn main() {
+    let n = arg_i64(1);
+    let u = make(f64, n);
+    let v = make(f64, n);
+    let tmp = make(f64, n);
+    fill(u, 1.0);
+    for k in 0..10 {
+        mul_atav(u, tmp, v);
+        mul_atav(v, tmp, u);
+    }
+    var vbv = 0.0;
+    var vv = 0.0;
+    for i in 0..n {
+        vbv += u[i] * v[i];
+        vv += v[i] * v[i];
+    }
+    print_f64(sqrt(vbv / vv), 9);
+    println();
+}

@@ -1,0 +1,4 @@
+// expect E0310
+fn zero(xs: []f64) {
+    xs[0] = 0.0;
+}

@@ -1,0 +1,11 @@
+// a library file: no main, imported by tests/ok/imports.vow
+struct Pt { x: f64, y: f64, }
+
+fn dist2(a: Pt, b: Pt) -> f64
+  ensures result >= 0.0
+  example dist2(Pt { x: 0.0, y: 0.0 }, Pt { x: 3.0, y: 4.0 }) == 25.0
+{
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    return dx * dx + dy * dy;
+}

@@ -1,0 +1,22 @@
+// calling C library functions directly
+link "m";
+extern fn cos(x: f64) -> f64;
+extern fn abs(x: i32) -> i32;
+extern fn getenv(name: ptr) -> ptr;
+extern fn strlen(s: ptr) -> u64;
+extern fn atoi(s: ptr) -> i32;
+
+fn env_or(name: str, fallback: str) -> str uses Alloc, Ffi {
+    let p = getenv(cstr(name));
+    if is_null(p) { return fallback; }
+    return from_cstr(p);
+}
+
+fn main() {
+    println(abs(-5i32));
+    print_f64(cos(0.0), 3);
+    println();
+    println(strlen(cstr("hello")));
+    println(atoi(cstr("1234")) + 1i32);
+    println(env_or("VOW_SURELY_UNSET_VAR", "fallback used"));
+}

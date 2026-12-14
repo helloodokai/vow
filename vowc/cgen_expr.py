@@ -1,0 +1,417 @@
+"""Expression lowering to C (mixed into CGen)."""
+from . import ast as A
+from .types import *
+from .stdlib import STD
+from .check_expr import LIST_FNS
+
+CPRIM = {"bool": "bool", "i32": "int32_t", "i64": "int64_t", "u8": "uint8_t", "u32": "uint32_t",
+         "u64": "uint64_t", "f32": "float", "f64": "double", "void": "void", "ptr": "void *"}
+WIDTH = {"i32": 32, "i64": 64, "u8": 8, "u32": 32, "u64": 64}
+MATH = {"sqrt": "sqrt", "sin": "sin", "cos": "cos", "exp": "exp", "log": "log", "floor": "floor",
+        "ceil": "ceil", "fabs": "fabs"}
+
+
+def c_str(b):
+    out = []
+    for ch in b:
+        if ch in (34, 92):
+            out.append("\\" + chr(ch))
+        elif 32 <= ch < 127 and ch != 63:
+            out.append(chr(ch))
+        else:
+            out.append("\\%03o" % ch)
+    return "".join(out)
+
+
+class ExprGen:
+    def g(self, e):
+        return getattr(self, "g_" + type(e).__name__)(e)
+
+    def loc(self, e):
+        return f'"{getattr(e, "file", "?")}", {getattr(e, "line", 0)}'
+
+    def tmp(self):
+        self.tmpn += 1
+        return f"t_{self.tmpn}"
+
+    # ----- variable access
+    def is_split(self, info):
+        return info.split or info.uid in self.split_override
+
+    def whole(self, info):
+        if isinstance(info.ty, SliceT) and self.is_split(info):
+            et = self.cty(info.ty.elem)
+            return f"(({self.cty(info.ty)}){{({et} *){info.cname}_ptr, {info.cname}_len}})"
+        if info.by_ptr:
+            return f"(*{info.cname})"
+        return info.cname
+
+    def simple(self, e):
+        if isinstance(e, A.Name):
+            return True
+        if isinstance(e, A.Field):
+            return self.simple(e.base)
+        if isinstance(e, A.Index):
+            return self.simple(e.base) and isinstance(e.idx, (A.Name, A.Int))
+        return False
+
+    def ptr_len(self, e):
+        """For a simple slice expression, C expressions for its pointer and length."""
+        if isinstance(e, A.Name) and getattr(e, "var", None) and self.is_split(e.var):
+            return f"{e.var.cname}_ptr", f"{e.var.cname}_len"
+        s = self.g(e)
+        return f"{s}.ptr", f"{s}.len"
+
+    def with_slice(self, e, body):
+        """body(ptr, len) -> C expression; hoists e into a temporary if it is not simple."""
+        if self.simple(e):
+            return body(*self.ptr_len(e))
+        t = self.tmp()
+        return f"({{ {self.cty(e.ty)} {t} = {self.g(e)}; {body(t + '.ptr', t + '.len')}; }})"
+
+    # ----- leaves
+    def g_Int(self, e):
+        t, v = e.ty.name, e.val
+        if t == "i64":
+            return f"INT64_C({v})" if v < 2 ** 63 else "INT64_MIN"
+        if t == "u64":
+            return f"UINT64_C({v})"
+        if t == "i32":
+            return f"((int32_t){v})" if v < 2 ** 31 else "INT32_MIN"
+        if t == "u32":
+            return f"((uint32_t){v}u)"
+        if t == "u8":
+            return f"((uint8_t){v})"
+        return repr(float(v)) + ("f" if t == "f32" else "")
+
+    def g_Float(self, e):
+        r = repr(float(e.val))
+        if r in ("inf", "-inf", "nan"):
+            r = {"inf": "INFINITY", "-inf": "(-INFINITY)", "nan": "NAN"}[r]
+        return r + ("f" if e.ty.name == "f32" and r[0].isdigit() else "")
+
+    def g_Str(self, e):
+        return f'((VS_u8){{(uint8_t *)"{c_str(e.val)}", {len(e.val)}}})'
+
+    def g_Bool(self, e):
+        return "true" if e.val else "false"
+
+    def g_Name(self, e):
+        if getattr(e, "const", False):
+            return f"v_{e.id}"
+        return self.whole(e.var)
+
+    def g_ResultE(self, e):
+        return self.result_name
+
+    # ----- operators
+    def arith(self, op, a, b, t, e):
+        ct = self.cty(t)
+        if is_float(t):
+            return f"({a} {op} {b})"
+        if op == "/":
+            return f"VOW_DIV({a}, {b}, {self.loc(e)})"
+        if op == "%":
+            return f"VOW_REM({a}, {b}, {self.loc(e)})"
+        if op in ("<<", ">>"):
+            return f"(({ct})({a} {op} ({b} & {WIDTH[t.name] - 1})))"
+        if op in ("&", "|", "^"):
+            return f"(({ct})({a} {op} {b}))"
+        if self.debug and not self.in_const:
+            m = {"+": "VOW_ADD", "-": "VOW_SUBI", "*": "VOW_MUL"}[op]
+            return f"{m}(({ct})({a}), ({ct})({b}), {self.loc(e)})"
+        return f"(({ct})({a} {op} {b}))"
+
+    def g_Unary(self, e):
+        a = self.g(e.e)
+        if e.op == "not":
+            return f"(!{a})"
+        if is_float(e.ty):
+            return f"(-{a})"
+        if e.op == "-" and isinstance(e.e, A.Int) and a in ("INT64_MIN", "INT32_MIN"):
+            return a
+        return f"(({self.cty(e.ty)})({e.op}{a}))"
+
+    def g_FString(self, e):
+        b = self.tmp()
+        out = [f"VowSB {b} = vow_sb_new();"]
+        for p in e.parts:
+            if isinstance(p, bytes):
+                out.append(f'vow_sb_add(&{b}, (const uint8_t *)"{c_str(p)}", {len(p)});')
+                continue
+            x, digits = p
+            t, v = x.ty, self.g(x)
+            if t == STR:
+                out.append(f"vow_sb_str(&{b}, {v});")
+            elif t == BOOL:
+                out.append(f"vow_sb_bool(&{b}, {v});")
+            elif is_float(t):
+                out.append(f"vow_sb_f64(&{b}, (double)({v}), {-1 if digits is None else digits});")
+            elif is_signed(t):
+                out.append(f"vow_sb_i64(&{b}, (int64_t)({v}));")
+            else:
+                out.append(f"vow_sb_u64(&{b}, (uint64_t)({v}));")
+        out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
+        return "({ " + " ".join(out) + " })"
+
+    def g_Binary(self, e):
+        op = e.op
+        if op in ("and", "or"):
+            return f"({self.g(e.l)} {'&&' if op == 'and' else '||'} {self.g(e.r)})"
+        if getattr(e, "slice_eq", False):
+            ta, tb = self.tmp(), self.tmp()
+            st = self.cty(e.l.ty)
+            r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; " \
+                f"vow_slice_eq({ta}.ptr, {ta}.len, {tb}.ptr, {tb}.len, sizeof(*{ta}.ptr)); }})"
+            return r if op == "==" else f"(!{r})"
+        if op in ("==", "!=", "<", "<=", ">", ">="):
+            return f"({self.g(e.l)} {op} {self.g(e.r)})"
+        return self.arith(op, self.g(e.l), self.g(e.r), e.ty, e)
+
+    def g_Cast(self, e):
+        return f"(({self.cty(e.ty)})({self.g(e.e)}))"
+
+    # ----- places
+    def g_Index(self, e):
+        bt = e.base.ty
+        idx = self.g(e.idx)
+        if e.idx.ty != I64:
+            idx = f"(int64_t)({idx})"
+        safe = getattr(e, "safe", False)
+        if isinstance(bt, ListT):
+            t, et = self.tmp(), self.cty(bt.elem)
+            return (f"(*({{ VowList *{t} = {self.g(e.base)}; "
+                    f"&(({et} *){t}->ptr)[vow_bi({idx}, {t}->len, {self.loc(e)})]; }}))")
+        if isinstance(bt, ArrayT):
+            i = idx if safe else f"vow_bi({idx}, {bt.n}, {self.loc(e)})"
+            return f"{self.g(e.base)}.e[{i}]"
+        if self.simple(e.base):
+            p, l = self.ptr_len(e.base)
+            i = idx if safe else f"vow_bi({idx}, {l}, {self.loc(e)})"
+            return f"{p}[{i}]"
+        t = self.tmp()
+        i = idx if safe else f"vow_bi({idx}, {t}.len, {self.loc(e)})"
+        return f"(*({{ {self.cty(bt)} {t} = {self.g(e.base)}; &{t}.ptr[{i}]; }}))"
+
+    def g_SliceE(self, e):
+        st, et = self.cty(e.ty), self.cty(e.ty.elem)
+        lo, hi, loc = self.g(e.lo), self.g(e.hi), self.loc(e)
+        bt = e.base.ty
+        if isinstance(bt, ArrayT):
+            return f"VOW_SUB({st}, ({et} *){self.g(e.base)}.e, {bt.n}, {lo}, {hi}, {loc})"
+        return self.with_slice(e.base, lambda p, l: f"VOW_SUB({st}, ({et} *){p}, {l}, {lo}, {hi}, {loc})")
+
+    def g_Field(self, e):
+        if getattr(e, "variant", None):
+            u, k = e.variant
+            return f"((U_{u}){{.tag = {k}}})"
+        bt = e.base.ty
+        if isinstance(bt, (ListT, MapT)):
+            return f"(({self.g(e.base)})->len)"
+        if isinstance(bt, ArrayT):
+            return f"INT64_C({bt.n})"
+        if isinstance(bt, SliceT):
+            if self.simple(e.base):
+                return self.ptr_len(e.base)[1]
+            return f"({self.g(e.base)}).len"
+        return f"{self.g(e.base)}.{e.name}"
+
+    def g_StructLit(self, e):
+        fs = ", ".join(f".{n} = {self.g(v)}" for n, v in e.fields)
+        return f"((S_{e.name}){{{fs}}})"
+
+    def g_ArrayLit(self, e):
+        return f"(({self.cty(e.ty)}){{{{{', '.join(self.g(x) for x in e.elems)}}}}})"
+
+    def g_ArrayRep(self, e):
+        ct = self.cty(e.ty)
+        if isinstance(e.elem, (A.Int, A.Float)) and e.elem.val == 0:
+            return f"(({ct}){{0}})"
+        t, v, k = self.tmp(), self.tmp(), self.tmp()
+        return (f"({{ {ct} {t}; {self.cty(e.ty.elem)} {v} = {self.g(e.elem)}; "
+                f"for (int64_t {k} = 0; {k} < {e.count}; {k}++) {t}.e[{k}] = {v}; {t}; }})")
+
+    # ----- calls
+    def g_Call(self, e):
+        if e.kind == "variant":
+            u, k = e.variant
+            vname = self.ck.unions[u][k][0]
+            if not e.args:
+                return f"((U_{u}){{.tag = {k}}})"
+            return f"((U_{u}){{.tag = {k}, .u.{vname} = {{{', '.join(self.g(a) for a in e.args)}}}}})"
+        if e.kind == "builtin":
+            return self.builtin(e)
+        sig = e.sig
+        parts, pre = [], []
+        if "Alloc" in sig.uses:
+            parts.append("arena")
+        for a, (pn, pt, pm) in zip(e.args, sig.params):
+            if isinstance(pt, SliceT):
+                if self.simple(a):
+                    parts.extend(self.ptr_len(a))
+                else:
+                    t = self.tmp()
+                    pre.append(f"{self.cty(pt)} {t} = {self.g(a)};")
+                    parts.extend([t + ".ptr", t + ".len"])
+            elif pm:
+                parts.append(f"&{self.g(a)}")
+            else:
+                parts.append(self.g(a))
+        call = f"v_{sig.name}({', '.join(parts)})"
+        if pre:
+            return f"({{ {' '.join(pre)} {call}; }})"
+        return call
+
+    def map_key(self, kt, expr):
+        t = self.tmp()
+        if kt == STR:
+            return t, f"VS_u8 {t} = {expr};"
+        return t, f"int64_t {t} = (int64_t)({expr});"
+
+    def map_builtin(self, e, n, a, loc):
+        mt = a[0].ty
+        M, V = self.tmp(), self.cty(mt.val)
+        h = f"VowMap *{M} = {self.g(a[0])};"
+        if n in ("clear",):
+            return f"({{ {h} vow_map_clear({M}); }})"
+        if n == "keys":
+            return f"({{ {h} vow_map_keys(arena, {M}, {loc}); }})"
+        if n == "values":
+            return f"({{ {h} vow_map_values(arena, {M}, {loc}); }})"
+        k, kd = self.map_key(mt.key, self.g(a[1]))
+        if n == "set":
+            v = self.tmp()
+            return f"({{ {h} {kd} {V} {v} = {self.g(a[2])}; *({V} *)vow_map_slot({M}, &{k}) = {v}; }})"
+        if n == "get":
+            return f"({{ {h} {kd} *({V} *)vow_map_get({M}, &{k}, {loc}); }})"
+        if n == "get_or":
+            v, i = self.tmp(), self.tmp()
+            return (f"({{ {h} {kd} {V} {v} = {self.g(a[2])}; int64_t {i} = vow_map_find({M}, &{k}); "
+                    f"{i} < 0 ? {v} : *({V} *)VOW_MAP_VAL({M}, {i}); }})")
+        if n == "has":
+            return f"({{ {h} {kd} vow_map_find({M}, &{k}) >= 0; }})"
+        if n == "remove":
+            return f"({{ {h} {kd} vow_map_remove({M}, &{k}); }})"
+        raise NotImplementedError(n)
+
+    def list_builtin(self, e, n, a, loc):
+        if n == "map":
+            mt = e.ty
+            kind = 1 if mt.key == STR else 0
+            return f"vow_map_new(arena, {kind}, sizeof({self.cty(mt.val)}), {loc})"
+        if a and isinstance(a[0].ty, MapT):
+            return self.map_builtin(e, n, a, loc)
+        if n == "list":
+            return f"vow_list_new(arena, {loc})"
+        if n == "list_of":
+            et = self.cty(a[0].ty.elem)
+            return self.with_slice(a[0], lambda p, l: f"vow_list_from(arena, {p}, {l}, sizeof({et}), {loc})")
+        if n == "sort":
+            t = a[0].ty
+            fn = "vow_sort_" + ("str" if t.elem == STR else t.elem.name)
+            if isinstance(t, SliceT):
+                return self.with_slice(a[0], lambda p, l: f"{fn}({p}, {l})")
+            L = self.tmp()
+            return f"({{ VowList *{L} = {self.g(a[0])}; {fn}({L}->ptr, {L}->len); }})"
+        L, et = self.tmp(), self.cty(a[0].ty.elem)
+        h = f"VowList *{L} = {self.g(a[0])};"
+        P = f"(({et} *){L}->ptr)"
+        if n == "push":
+            v = self.tmp()
+            return (f"({{ {h} {et} {v} = {self.g(a[1])}; vow_list_reserve({L}, {L}->len + 1, sizeof({et})); "
+                    f"{P}[{L}->len++] = {v}; }})")
+        if n == "pop":
+            return f"({{ {h} vow_list_nonempty({L}, \"pop\", {loc}); {P}[--{L}->len]; }})"
+        if n == "last":
+            return f"({{ {h} vow_list_nonempty({L}, \"last\", {loc}); {P}[{L}->len - 1]; }})"
+        if n == "clear":
+            return f"({{ {h} {L}->len = 0; }})"
+        if n == "insert":
+            i, v = self.tmp(), self.tmp()
+            return (f"({{ {h} int64_t {i} = {self.g(a[1])}; {et} {v} = {self.g(a[2])}; "
+                    f"vow_list_open({L}, {i}, sizeof({et}), {loc}); {P}[{i}] = {v}; }})")
+        if n == "remove_at":
+            i, v = self.tmp(), self.tmp()
+            return (f"({{ {h} int64_t {i} = vow_bi({self.g(a[1])}, {L}->len, {loc}); {et} {v} = {P}[{i}]; "
+                    f"vow_list_close({L}, {i}, sizeof({et})); {v}; }})")
+        if n == "to_slice":
+            st = self.cty(e.ty)
+            return (f"({{ {h} {st} s_ = {{({et} *)vow_arena_alloc(arena, {L}->len, sizeof({et}), {loc}), {L}->len}}; "
+                    f"if ({L}->len) memcpy(s_.ptr, {L}->ptr, (size_t){L}->len * sizeof({et})); s_; }})")
+        if n == "extend":
+            return f"({{ {h} " + self.with_slice(a[1], lambda p, l: f"vow_list_append({L}, {p}, {l}, sizeof({et}))") + "; })"
+        raise NotImplementedError(n)
+
+    def builtin(self, e):
+        n, a, loc = e.bname, e.args, self.loc(e)
+        if n in LIST_FNS:
+            return self.list_builtin(e, n, a, loc)
+        if n == "make":
+            et, st, t = self.cty(e.ty.elem), self.cty(e.ty), self.tmp()
+            return (f"({{ int64_t {t} = {self.g(a[0])}; "
+                    f"({st}){{({et} *)vow_arena_alloc(arena, {t}, sizeof({et}), {loc}), {t}}}; }})")
+        if n == "copy":
+            return self.with_slice(a[0], lambda dp, dl: self.with_slice(
+                a[1], lambda sp, sl: f"memmove({dp}, {sp}, (size_t)({dl} < {sl} ? {dl} : {sl}) * sizeof(*{dp}))"))
+        if n == "fill":
+            v, k = self.tmp(), self.tmp()
+            et = self.cty(a[0].ty.elem)
+            return self.with_slice(a[0], lambda p, l: f"({{ {et} {v} = {self.g(a[1])}; "
+                                   f"for (int64_t {k} = 0; {k} < {l}; {k}++) {p}[{k}] = {v}; }})")
+        if n in ("print", "println"):
+            nl = 'vow_out_bytes((const uint8_t *)"\\n", 1)'
+            if not a:
+                return nl
+            x, t = a[0], a[0].ty
+            if t == STR:
+                if isinstance(x, A.Str):
+                    s = f'vow_out_bytes((const uint8_t *)"{c_str(x.val)}", {len(x.val)})'
+                else:
+                    s = self.with_slice(x, lambda p, l: f"vow_out_bytes({p}, {l})")
+            elif t == BOOL:
+                s = f"vow_out_bool({self.g(x)})"
+            elif is_signed(t):
+                s = f"vow_out_i64((int64_t)({self.g(x)}))"
+            else:
+                s = f"vow_out_u64((uint64_t)({self.g(x)}))"
+            return f"({{ {s}; {nl}; }})" if n == "println" else s
+        if n == "print_f64":
+            return f"vow_out_f64({self.g(a[0])}, {self.g(a[1])})"
+        if n == "write_bytes":
+            return self.with_slice(a[0], lambda p, l: f"vow_out_bytes({p}, {l})")
+        if n == "eprintln":
+            return self.with_slice(a[0], lambda p, l: f'({{ vow_flush(); fprintf(stderr, "%.*s\\n", (int)({l}), (const char *)({p})); }})')
+        if n == "panic":
+            return self.with_slice(a[0], lambda p, l: f"vow_panic_s({p}, {l}, {loc})")
+        if n == "arg_count":
+            return "vow_arg_count()"
+        if n == "arg_i64":
+            return f"vow_arg_i64({self.g(a[0])}, {loc})"
+        if n == "now_ns":
+            return "vow_now_ns()"
+        if n == "rand_u64":
+            return "vow_rand_u64()"
+        if n == "rand_seed":
+            return f"vow_rand_seed({self.g(a[0])})"
+        if n in MATH:
+            return f"{MATH[n]}({self.g(a[0])})"
+        if n == "fma":
+            return f"fma({self.g(a[0])}, {self.g(a[1])}, {self.g(a[2])})"
+        if n in ("wrap_add", "wrap_sub", "wrap_mul"):
+            ct = self.cty(e.ty)
+            ut = "uint64_t" if ct in ("int64_t", "uint64_t") else "uint32_t" if ct in ("int32_t", "uint32_t") else "uint8_t"
+            op = {"wrap_add": "+", "wrap_sub": "-", "wrap_mul": "*"}[n]
+            return f"(({ct})(({ut})({self.g(a[0])}) {op} ({ut})({self.g(a[1])})))"
+        if n in ("min", "max"):
+            ct, x, y = self.cty(e.ty), self.tmp(), self.tmp()
+            return f"({{ {ct} {x} = {self.g(a[0])}, {y} = {self.g(a[1])}; {x} {'<' if n == 'min' else '>'} {y} ? {x} : {y}; }})"
+        if n == "abs":
+            if is_float(e.ty):
+                return f"{'fabsf' if e.ty == F32 else 'fabs'}({self.g(a[0])})"
+            ct, x = self.cty(e.ty), self.tmp()
+            return f"({{ {ct} {x} = {self.g(a[0])}; {x} < 0 ? ({ct})(-{x}) : {x}; }})"
+        if n in STD:
+            ps, ret, eff, cfn = STD[n]
+            args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a] + [loc]
+            return f"{cfn}({', '.join(args)})"
+        raise NotImplementedError(n)

@@ -1,0 +1,586 @@
+"""Name resolution, type checking, mutability, effects, par rules and the escape rule."""
+import difflib
+from . import ast as A
+from .types import *
+from .check_expr import ExprMixin
+
+
+def suggest(name, options):
+    m = difflib.get_close_matches(name, list(options), n=1)
+    return m[0] if m else None
+
+
+class Checker(ExprMixin):
+    def __init__(self, items, diags):
+        self.items, self.d = items, diags
+        self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
+        self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
+
+    # ---------- declarations
+    def run(self):
+        seen = {}
+        for it in self.items:
+            if it.name in seen:
+                self.d.err("E0206", it, f"'{it.name}' is already defined at line {seen[it.name].line}")
+                continue
+            seen[it.name] = it
+            {A.Struct: self.struct_decls, A.Union: self.union_decls,
+             A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
+        for s in self.struct_decls:
+            self.structs[s.name] = None
+        for u in self.union_decls:
+            self.unions[u.name] = None
+        for s in self.struct_decls:
+            names, fields = set(), []
+            for fname, tyx, tok in s.fields:
+                if fname in names:
+                    self.d.err("E0206", tok, f"field '{fname}' appears twice in struct {s.name}")
+                names.add(fname)
+                fields.append((fname, self.resolve(tyx)))
+            self.structs[s.name] = fields
+        for u in self.union_decls:
+            self.unions[u.name] = [(v, [self.resolve(t) for t in tys]) for v, tys in u.variants]
+        self.check_recursive()
+        for f in self.fn_decls:
+            self.declare_fn(f)
+        for c in self.const_decls:
+            self.scopes, self.ctx, self.fn = [{}], "const", None
+            t = self.resolve(c.tyx)
+            if not (isinstance(t, Prim) and t != VOID):
+                self.d.err("E0202", c, "constants must have a scalar type")
+            vt = self.check(c.value, t)
+            if not same(vt, t):
+                self.d.err("E0202", c, f"constant {c.name} is {t} but its value is {vt}")
+            self.consts[c.name] = t
+            c.ty = t
+        for f in self.fn_decls:
+            self.check_fn(f)
+        return self
+
+    def resolve(self, tyx):
+        if isinstance(tyx, A.TGeneric):
+            args = [self.resolve(x) for x in tyx.args]
+            if tyx.name == "List" and len(args) == 1:
+                return ListT(args[0])
+            if tyx.name == "Map" and len(args) == 2:
+                k = args[0]
+                if k not in (STR, I64, ERR):
+                    self.d.err("E0202", tyx, f"map keys must be str or i64, not {k}" + (" (convert with 'as i64')" if is_int(k) else ""))
+                return MapT(k, args[1])
+            self.d.err("E0201", tyx, f"type '{tyx.name}' is not available")
+            return ERR
+        if isinstance(tyx, A.TSlice):
+            return SliceT(self.resolve(tyx.elem))
+        if isinstance(tyx, A.TArray):
+            if tyx.n <= 0:
+                self.d.err("E0202", tyx, "array length must be positive")
+            return ArrayT(tyx.n, self.resolve(tyx.elem))
+        n = tyx.name
+        if n in PRIMS:
+            return PRIMS[n]
+        if n == "str":
+            return STR
+        if n in self.structs:
+            return StructT(n)
+        if n in self.unions:
+            return UnionT(n)
+        s = suggest(n, list(PRIMS) + ["str"] + list(self.structs) + list(self.unions))
+        self.d.err("E0201", tyx, f"unknown type '{n}'",
+                   {"kind": "rename", "line": tyx.line, "col": tyx.col, "old": n, "new": s} if s else None)
+        return ERR
+
+    def contained(self, t):
+        if isinstance(t, ArrayT):
+            return self.contained(t.elem)
+        if isinstance(t, StructT):
+            return [t.name]
+        if isinstance(t, UnionT):
+            return [t.name]
+        return []
+
+    def check_recursive(self):
+        graph = {}
+        for name, fields in self.structs.items():
+            graph[name] = [n for _, t in fields for n in self.contained(t)]
+        for name, vs in self.unions.items():
+            graph[name] = [n for _, tys in vs for t in tys for n in self.contained(t)]
+        state = {}
+
+        def dfs(n):
+            state[n] = 1
+            for m in graph.get(n, []):
+                if state.get(m) == 1:
+                    return True
+                if m not in state and dfs(m):
+                    return True
+            state[n] = 2
+            return False
+        decl = {d.name: d for d in self.struct_decls + self.union_decls}
+        for n in graph:
+            if n not in state and dfs(n):
+                self.d.err("E0230", decl[n], f"'{n}' contains itself by value; use indices into a slice instead")
+                for k in graph:
+                    graph[k] = []
+
+    def carries_slice(self, t, seen=None):
+        seen = seen or set()
+        if isinstance(t, (SliceT, ListT, MapT)):
+            return True
+        if isinstance(t, ArrayT):
+            return self.carries_slice(t.elem, seen)
+        if isinstance(t, (StructT, UnionT)) and t.name not in seen:
+            seen.add(t.name)
+            if isinstance(t, StructT):
+                return any(self.carries_slice(ft, seen) for _, ft in self.structs.get(t.name) or [])
+            return any(self.carries_slice(x, seen) for _, tys in self.unions.get(t.name) or [] for x in tys)
+        return False
+
+    def declare_fn(self, f):
+        params, names = [], set()
+        for p in f.params:
+            if p.name in names:
+                self.d.err("E0206", p, f"parameter '{p.name}' appears twice")
+            names.add(p.name)
+            params.append((p.name, self.resolve(p.tyx), p.mut))
+        ret = self.resolve(f.ret) if f.ret else None
+        uses = set()
+        for eff, tok in f.uses:
+            if eff not in EFFECTS:
+                s = suggest(eff, EFFECTS)
+                self.d.err("E0201", tok, f"unknown effect '{eff}'; the effects are {', '.join(EFFECTS)}",
+                           {"kind": "rename", "line": tok.line, "col": tok.col, "old": eff, "new": s} if s else None)
+            uses.add(eff)
+        if getattr(f, "extern", None):
+            uses.add("Ffi")
+            for name, t, mut in params:
+                if not isinstance(t, Prim) or t == VOID or mut:
+                    self.d.err("E0250", f, f"extern fn {f.name}: parameter '{name}' is {t}; C functions take only "
+                               "numbers, bool and ptr (pass text with cstr(s))")
+            if ret is not None and not isinstance(ret, Prim):
+                self.d.err("E0250", f, f"extern fn {f.name} returns {ret}; C functions return only numbers, bool "
+                           "and ptr (read C text with from_cstr(p))")
+        if f.name == "main":
+            if params or ret:
+                self.d.err("E0203", f, "fn main takes no parameters and returns nothing")
+            uses = set(EFFECTS)
+        for name, t, mut in params:
+            if mut and not (is_aggregate(t) or isinstance(t, (ListT, MapT))):
+                self.d.err("E0202", f, f"only slices, arrays, lists, maps, structs and unions can be 'mut' parameters ('{name}' is {t})")
+        if isinstance(ret, SliceT) and "Alloc" not in uses:
+            self.d.err("E0311", f, f"fn {f.name} returns a slice, so it must use Alloc",
+                       {"kind": "add_clause", "fn": f.name, "text": "uses Alloc"})
+        self.fns[f.name] = FnSig(f.name, params, ret, uses, f)
+        f.sig = self.fns[f.name]
+
+    # ---------- scopes
+    def lookup(self, name):
+        for s in reversed(self.scopes):
+            if name in s:
+                return s[name]
+        return None
+
+    def declare(self, name, ty, kind, node):
+        if name in self.scopes[-1]:
+            self.d.err("E0206", node, f"'{name}' is already declared in this block")
+        k = self.cname_counts.get(name, 0) + 1
+        self.cname_counts[name] = k
+        info = VarInfo(name, ty, kind, node, f"v_{name}" if k == 1 else f"v_{name}_{k}")
+        info.arena_depth, info.par_level = self.arena_depth, len(self.par_stack)
+        self.scopes[-1][name] = info
+        self.fn_vars.append(info)
+        return info
+
+    def use_effects(self, effects, where, callee):
+        for eff in sorted(effects):
+            if self.ctx in ("requires", "ensures"):
+                self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
+            elif self.ctx == "example":
+                if eff != "Alloc":
+                    self.d.err("E0540", where, f"examples may only call functions that use Alloc; {callee} uses {eff}")
+            elif self.ctx == "const":
+                self.d.err("E0202", where, "constant initialisers cannot call functions")
+            else:
+                if self.par_stack:
+                    self.d.err("E0520", where, f"{callee} uses {eff}, which is not allowed inside 'par for'")
+                self.used.setdefault(eff, (where, callee))
+
+    # ---------- functions
+    def check_fn(self, f):
+        sig = f.sig
+        self.fn, self.scopes, self.cname_counts, self.fn_vars = sig, [{}], {}, []
+        self.arena_depth, self.par_stack, self.loop_depth, self.par_base = 0, [], 0, 0
+        self.used, self.ctx = {}, "body"
+        for p, (name, t, mut) in zip(f.params, sig.params):
+            info = self.declare(name, t, "param", p)
+            info.mut, info.writable = mut, mut
+            info.split = isinstance(t, SliceT)
+            info.by_ptr = mut and not isinstance(t, SliceT)
+            sig.infos.append(info)
+        for kind, clauses in (("requires", f.requires), ("ensures", f.ensures)):
+            for c in clauses:
+                self.ctx = kind
+                if not same(self.check(c.e, BOOL), BOOL):
+                    self.d.err("E0202", c, f"a {kind} clause must be a bool")
+        self.ctx = "body"
+        if getattr(f, "extern", None):
+            f.vars = self.fn_vars
+            return
+        self.block(f.body)
+        if sig.ret and not self.returns(f.body):
+            self.d.err("E0207", f, f"fn {f.name} must end with a return of {sig.ret}")
+        f.vars = self.fn_vars
+        if f.name != "main":
+            for eff, (where, callee) in sorted(self.used.items()):
+                if eff not in sig.uses:
+                    self.d.err("E0501", where,
+                               f"fn {f.name} calls {callee}, which uses {eff}, but {f.name} does not declare {eff}",
+                               {"kind": "add_clause", "fn": f.name, "text": f"uses {eff}"})
+            for eff in sorted(sig.uses - set(self.used)):
+                self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
+        for c in f.examples:
+            self.scopes, self.ctx = [{}], "example"
+            if not same(self.check(c.e, BOOL), BOOL):
+                self.d.err("E0202", c, "an example must be a bool expression")
+        self.ctx = "body"
+
+    def returns(self, s):
+        if isinstance(s, A.Return):
+            return True
+        if isinstance(s, A.Block):
+            return any(self.returns(x) for x in s.stmts)
+        if isinstance(s, A.If):
+            return s.els is not None and self.returns(s.then) and self.returns(s.els)
+        if isinstance(s, A.Match):
+            return getattr(s, "exhaustive", False) and all(self.returns(a.body) for a in s.arms)
+        if isinstance(s, A.ExprStmt):
+            return isinstance(s.e.fn, A.Name) and s.e.fn.id == "panic"
+        if isinstance(s, A.While):
+            return isinstance(s.cond, A.Bool) and s.cond.val and not self.has_break(s.body)
+        return False
+
+    def has_break(self, s):
+        if isinstance(s, A.Break):
+            return True
+        if isinstance(s, (A.While, A.For, A.ParFor)):
+            return False
+        for k in ("stmts", "then", "els", "body"):
+            v = getattr(s, k, None)
+            if isinstance(v, list) and any(self.has_break(x) for x in v):
+                return True
+            if isinstance(v, A.Node) and self.has_break(v):
+                return True
+        if isinstance(s, A.Match):
+            return any(self.has_break(a.body) for a in s.arms)
+        return False
+
+    # ---------- statements
+    def block(self, b, pre=None):
+        self.scopes.append({})
+        if pre:
+            pre()
+        for s in b.stmts:
+            self.stmt(s)
+        self.scopes.pop()
+
+    def stmt(self, s):
+        getattr(self, "s_" + type(s).__name__)(s)
+
+    def s_Block(self, s):
+        self.block(s)
+
+    def s_ExprStmt(self, s):
+        self.check(s.e)
+
+    def s_Let(self, s):
+        dt = self.resolve(s.tyx) if s.tyx else None
+        t = self.check(s.init, dt)
+        if dt and not same(t, dt):
+            self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}")
+        ty = dt or t
+        if ty == VOID or isinstance(ty, TypeRef):
+            self.d.err("E0202", s, f"'{s.name}' cannot be bound to a value of type {ty}")
+            ty = ERR
+        if isinstance(s.init, A.Str) and s.is_var:
+            self.d.err("E0310", s, "a string literal is read-only and cannot be bound with 'var'",
+                       {"kind": "change_binding", "line": s.line, "col": s.col, "old": "var", "new": "let"})
+        info = self.declare(s.name, ty, "var" if s.is_var else "let", s)
+        if isinstance(ty, SliceT):
+            info.writable = self.writable(s.init)
+        if self.par_stack and self.carries_slice(ty):
+            r = self.root_info(s.init)
+            if r is not None and r.par_level < len(self.par_stack):
+                if self.is_row_view(s.init):
+                    info.writable = self.writable(s.init)
+                else:
+                    info.par_level = r.par_level
+        s.var = info
+
+    def is_row_view(self, e):
+        if not isinstance(e, A.SliceE) or not isinstance(e.base, A.Name):
+            return False
+        loop = self.par_stack[-1]
+
+        def is_k(k):
+            if isinstance(k, A.Int):
+                return ("int", k.val)
+            if isinstance(k, A.Name) and getattr(k, "var", None) and k.var.kind in ("let", "param") \
+                    and k.var.par_level < len(self.par_stack):
+                return ("var", k.var.uid)
+            return None
+
+        def mul(x):
+            if isinstance(x, A.Binary) and x.op == "*" and isinstance(x.l, A.Name) and getattr(x.l, "var", None) is loop:
+                return is_k(x.r)
+            return None
+        lo = mul(e.lo)
+        if lo is None or not (isinstance(e.hi, A.Binary) and e.hi.op == "+"):
+            return False
+        return mul(e.hi.l) == lo and is_k(e.hi.r) == lo
+
+    def s_Assign(self, s):
+        tt = self.check(s.target)
+        vt = self.check(s.value, tt)
+        if not same(vt, tt):
+            self.d.err("E0202", s.value, f"cannot assign {vt} to a place of type {tt}")
+        if s.op != "=" and not is_num(tt) and tt != ERR:
+            self.d.err("E0202", s, f"'{s.op}' needs a number, but the target is {tt}")
+        root = self.root_info(s.target)
+        if root is None:
+            self.d.err("E0301", s.target, "this value cannot be assigned to")
+            return
+        if isinstance(s.target, A.Field) and isinstance(s.target.base.ty, (SliceT, ArrayT, ListT, MapT)):
+            self.d.err("E0301", s.target, "'len' is read-only")
+            return
+        if not self.place_mutable(s.target):
+            code = "E0310" if self.slice_index_in(s.target) else "E0301"
+            fix = None
+            if root.kind == "let":
+                fix = {"kind": "change_binding", "line": root.node.line, "col": root.node.col, "old": "let", "new": "var"}
+            self.d.err(code, s.target, f"cannot assign through '{root.name}', which is not mutable"
+                       + (" (its slice is read-only)" if code == "E0310" else ""), fix)
+        if self.par_stack and root.par_level < len(self.par_stack):
+            t = s.target
+            loop = self.par_stack[-1]
+            ok = (isinstance(t, A.Index) and isinstance(t.base, A.Name) and t.base.var is root
+                  and isinstance(t.base.ty, SliceT) and isinstance(t.idx, A.Name) and getattr(t.idx, "var", None) is loop)
+            if not ok:
+                if self.slice_index_in(t):
+                    self.d.err("E0522", t, f"inside 'par for', outer slice '{root.name}' may only be written at [{loop.name}] "
+                               f"or through a row view 'let row = {root.name}[{loop.name} * K .. {loop.name} * K + K];'")
+                else:
+                    self.d.err("E0521", t, f"'{root.name}' is declared outside the 'par for' and is read-only inside it")
+        if self.arena_depth and self.carries_slice(vt) and root.arena_depth < self.arena_depth:
+            self.d.err("E0420", s, f"a slice made inside this arena block would escape into '{root.name}'")
+
+    def mut_handle(self, a, callee, value_t=None):
+        """a list/map argument that callee changes: it must be reachable through a var or mut param."""
+        root = self.root_info(a)
+        if root is None:
+            return
+        if not self.root_mutable(a):
+            fix = None
+            if root.kind == "let":
+                fix = {"kind": "change_binding", "line": root.node.line, "col": root.node.col, "old": "let", "new": "var"}
+            how = "declare it with 'var'" if root.kind != "param" else "mark the parameter 'mut'"
+            self.d.err("E0301", a, f"{callee} changes '{root.name}', which is not mutable here; {how}", fix)
+        if self.par_stack and root.par_level < len(self.par_stack):
+            self.d.err("E0522", a, f"inside 'par for', '{root.name}' is shared between threads and cannot be changed")
+        if value_t is not None and self.arena_depth and self.carries_slice(value_t) and root.arena_depth < self.arena_depth:
+            self.d.err("E0420", a, f"a value made inside this arena block would escape into '{root.name}'")
+
+    def slice_index_in(self, e):
+        while isinstance(e, (A.Field, A.Index, A.SliceE)):
+            if isinstance(e, (A.Index, A.SliceE)) and isinstance(e.base.ty, SliceT):
+                return e
+            e = e.base
+        return None
+
+    def root_info(self, e):
+        while isinstance(e, (A.Field, A.Index, A.SliceE)):
+            e = e.base
+        return getattr(e, "var", None) if isinstance(e, A.Name) else None
+
+    def root_mutable(self, e):
+        r = self.root_info(e)
+        return r is not None and (r.kind == "var" or (r.kind == "param" and r.mut))
+
+    def writable(self, e):
+        if isinstance(e, A.Str):
+            return False
+        if isinstance(e, A.Name):
+            return bool(getattr(e, "var", None) and e.var.writable)
+        if isinstance(e, A.SliceE):
+            return self.writable(e.base) if isinstance(e.base.ty, SliceT) else self.root_mutable(e.base)
+        if isinstance(e, A.Call):
+            return True
+        if isinstance(e, (A.Field, A.Index)):
+            return self.root_mutable(e)
+        return False
+
+    def place_mutable(self, t):
+        si = self.slice_index_in(t)
+        if si is not None:
+            return self.writable(si.base)
+        r = self.root_info(t)
+        if r is None:
+            return False
+        if r.kind == "var":
+            return True
+        return r.kind == "param" and r.mut and not isinstance(r.ty, SliceT)
+
+    def check_mut_arg(self, a, pt, callee):
+        if not isinstance(a, (A.Name, A.Field, A.Index, A.SliceE)):
+            self.d.err("E0310", a, f"an argument passed to a 'mut' parameter of {callee} must be a variable, field, element or slice")
+            return
+        root = self.root_info(a)
+        if isinstance(pt, SliceT):
+            if not self.writable(a):
+                self.d.err("E0310", a, f"{callee} writes to this slice, but it is read-only here")
+        elif not self.place_mutable(a):
+            self.d.err("E0301", a, f"{callee} modifies this argument, but it is not mutable here")
+        if root and self.par_stack and root.par_level < len(self.par_stack):
+            self.d.err("E0522", a, f"inside 'par for', '{root.name}' cannot be passed to a 'mut' parameter")
+        content = pt.elem if isinstance(pt, SliceT) else pt
+        if root and self.arena_depth and root.arena_depth < self.arena_depth and self.carries_slice(content):
+            self.d.err("E0420", a, f"passing '{root.name}' as mut inside an arena block could let a slice escape")
+
+    def s_If(self, s):
+        if not same(self.check(s.cond, BOOL), BOOL):
+            self.d.err("E0202", s.cond, "an 'if' condition must be a bool")
+        self.block(s.then)
+        if s.els is not None:
+            self.stmt(s.els)
+
+    def s_While(self, s):
+        if not same(self.check(s.cond, BOOL), BOOL):
+            self.d.err("E0202", s.cond, "a 'while' condition must be a bool")
+        self.loop_depth += 1
+        self.block(s.body)
+        self.loop_depth -= 1
+
+    def range_types(self, lo, hi):
+        lt, ht = self.operands(lo, hi, None)
+        if not (same(lt, ht) and (is_int(lt) or lt == ERR)):
+            self.d.err("E0202", lo, f"a range needs two integers of the same type, not {lt} and {ht}")
+        return lt
+
+    def s_For(self, s):
+        if s.iter is None:
+            vt = self.range_types(s.lo, s.hi)
+            writable = False
+        else:
+            it = self.check(s.iter)
+            if isinstance(it, (SliceT, ArrayT, ListT)):
+                vt = it.elem
+            elif isinstance(it, MapT):
+                vt = it.key
+            else:
+                if it != ERR:
+                    self.d.err("E0202", s.iter, f"cannot loop over a value of type {it}")
+                vt = ERR
+            writable = self.writable(s.iter)
+        self.loop_depth += 1
+
+        def pre():
+            info = self.declare(s.var, vt, "loop", s)
+            info.writable = writable
+            s.info = info
+        self.block(s.body, pre)
+        self.loop_depth -= 1
+
+    def s_ParFor(self, s):
+        if self.par_stack:
+            self.d.err("E0520", s, "'par for' cannot be nested")
+        self.use_effects({"Par"}, s, "par for")
+        vt = self.range_types(s.lo, s.hi)
+        saved = (self.loop_depth, self.par_base)
+
+        def pre():
+            info = self.declare(s.var, vt, "loop", s)
+            self.par_stack.append(info)
+            info.par_level = len(self.par_stack)
+            s.info = info
+        self.loop_depth += 1
+        self.par_base = self.loop_depth
+        self.block(s.body, pre)
+        self.par_stack.pop()
+        self.loop_depth, self.par_base = saved
+
+    def s_ArenaB(self, s):
+        if "Alloc" not in self.fn.uses:
+            self.d.err("E0410", s, f"an arena block needs fn {self.fn.name} to use Alloc",
+                       {"kind": "add_clause", "fn": self.fn.name, "text": "uses Alloc"})
+        self.use_effects({"Alloc"}, s, "arena")
+        self.arena_depth += 1
+        self.block(s.body)
+        self.arena_depth -= 1
+
+    def s_Match(self, s):
+        st = self.check(s.subject)
+        if not isinstance(st, UnionT):
+            if st != ERR:
+                self.d.err("E0202", s.subject, f"'match' needs a union value, not {st}")
+            for a in s.arms:
+                self.block(a.body)
+            return
+        variants = self.unions[st.name]
+        names = [v for v, _ in variants]
+        seen, has_default = set(), False
+        for a in s.arms:
+            tys = []
+            if a.variant is None:
+                has_default = True
+                a.idx = None
+            elif a.variant not in names:
+                sg = suggest(a.variant, names)
+                self.d.err("E0602", a, f"{st.name} has no variant '{a.variant}'",
+                           {"kind": "rename", "line": a.line, "col": a.col, "old": a.variant, "new": sg} if sg else None)
+                a.idx = None
+            else:
+                if a.variant in seen:
+                    self.d.err("E0602", a, f"variant '{a.variant}' is matched twice")
+                seen.add(a.variant)
+                a.idx = names.index(a.variant)
+                tys = variants[a.idx][1]
+                if len(a.binds) != len(tys):
+                    self.d.err("E0603", a, f"{a.variant} has {len(tys)} payload value(s) but the pattern binds {len(a.binds)}")
+            a.bind_infos = []
+
+            def pre(a=a, tys=tys):
+                for i, b in enumerate(a.binds):
+                    info = self.declare(b, tys[i] if i < len(tys) else ERR, "bind", a)
+                    info.writable = self.writable(s.subject)
+                    a.bind_infos.append(info)
+            self.block(a.body, pre)
+        s.exhaustive = has_default or seen == set(names)
+        if not s.exhaustive:
+            missing = [n for n in names if n not in seen]
+            self.d.err("E0601", s, f"match on {st.name} does not cover {', '.join(missing)}; add those arms or '_ => {{ }}'")
+
+    def s_Return(self, s):
+        if self.par_stack:
+            self.d.err("E0523", s, "'return' cannot leave a 'par for' body")
+        ret = self.fn.ret
+        if s.e is None:
+            if ret:
+                self.d.err("E0202", s, f"fn {self.fn.name} must return a {ret}")
+            return
+        t = self.check(s.e, ret)
+        if not ret:
+            self.d.err("E0202", s, f"fn {self.fn.name} has no return type, so 'return' takes no value")
+        elif not same(t, ret):
+            self.d.err("E0202", s.e, f"fn {self.fn.name} returns {ret} but this value is {t}")
+        if self.arena_depth and self.carries_slice(t):
+            self.d.err("E0420", s, "a slice cannot be returned from inside an arena block")
+
+    def s_Break(self, s):
+        self.loop_exit(s, "break")
+
+    def s_Continue(self, s):
+        self.loop_exit(s, "continue")
+
+    def loop_exit(self, s, word):
+        if self.loop_depth == 0:
+            self.d.err("E0101", s, f"'{word}' outside a loop")
+        elif self.par_stack and self.loop_depth == self.par_base:
+            self.d.err("E0523", s, f"'{word}' cannot leave a 'par for' body")

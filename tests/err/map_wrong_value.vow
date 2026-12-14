@@ -1,0 +1,5 @@
+// expect E0202
+fn main() uses Alloc {
+    var m = map(str, i64);
+    m.set("a", "one");
+}

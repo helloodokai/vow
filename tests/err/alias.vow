@@ -1,0 +1,9 @@
+// expect E0701
+fn add_into(mut dst: []f64, src: []f64) {
+    for i in 0..min(dst.len, src.len) { dst[i] += src[i]; }
+}
+fn main() {
+    let a = make(f64, 8);
+    let b = a[0..4];
+    add_into(a, b);
+}

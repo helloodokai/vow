@@ -1,0 +1,6 @@
+// expect E0520
+fn f(mut xs: []i64) uses Par, Io {
+    par for i in 0..xs.len {
+        println(i);
+    }
+}

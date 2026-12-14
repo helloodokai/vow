@@ -1,0 +1,4 @@
+// expect E0202
+fn main() uses Alloc {
+    var m = map(i32, i64);
+}

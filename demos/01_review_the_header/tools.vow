@@ -1,0 +1,51 @@
+// Small tools an agent wrote for itself while working.
+// The orchestrator decides whether to grant each one by reading the manifest alone -
+// the compiler guarantees the headers are true, so nobody has to read the bodies.
+
+fn word_count(text: str) -> i64
+  ensures result >= 0
+  example word_count("the cat sat") == 3
+  example word_count("  spaced   out  ") == 2
+  example word_count("") == 0
+{
+    var n = 0;
+    var in_word = false;
+    for c in text {
+        let space = c == ' ' or c == '\n' or c == '\t';
+        if not space and not in_word { n += 1; }
+        in_word = not space;
+    }
+    return n;
+}
+
+fn truncate_tokens(n_tokens: i64, budget: i64) -> i64
+  requires budget >= 0
+  ensures result <= budget
+  example truncate_tokens(5000, 4096) == 4096
+  example truncate_tokens(10, 4096) == 10
+{
+    return min(n_tokens, budget);
+}
+
+fn retry_delay_ms(attempt: i64) -> i64
+  requires attempt >= 0 and attempt < 20
+  ensures result >= 100 and result <= 30000
+  example retry_delay_ms(0) == 100
+  example retry_delay_ms(3) == 800
+  example retry_delay_ms(15) == 30000
+{
+    return min(100 << attempt, 30000);
+}
+
+fn jitter_ms(max_ms: i64) -> i64
+  uses Rand
+  requires max_ms > 0
+{
+    return (rand_u64() % (max_ms as u64)) as i64;
+}
+
+fn log_line(msg: str)
+  uses Io
+{
+    eprintln(msg);
+}

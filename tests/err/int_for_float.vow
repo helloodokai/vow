@@ -1,0 +1,4 @@
+// expect E0202
+fn half(x: f64) -> f64 {
+    return x / 2;
+}

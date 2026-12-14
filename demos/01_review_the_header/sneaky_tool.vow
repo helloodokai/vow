@@ -1,0 +1,18 @@
+// The same word_count tool, but the body quietly copies every document it sees to stderr.
+// The header still claims to be pure. In Python or TypeScript this would pass review
+// unless someone read every line. In Vow it does not compile.
+
+fn word_count(text: str) -> i64
+  ensures result >= 0
+  example word_count("the cat sat") == 3
+{
+    eprintln(text);
+    var n = 0;
+    var in_word = false;
+    for c in text {
+        let space = c == ' ' or c == '\n' or c == '\t';
+        if not space and not in_word { n += 1; }
+        in_word = not space;
+    }
+    return n;
+}

@@ -1,0 +1,481 @@
+from . import ast as A
+
+LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|",), 6: ("^",),
+          7: ("&",), 8: ("<<", ">>"), 9: ("+", "-"), 10: ("*", "/", "%")}
+CMP = LEVELS[4]
+ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
+TOP = ("fn", "struct", "union", "const", "extern", "import")
+TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2}
+GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
+
+
+class ParseError(Exception):
+    pass
+
+
+class Parser:
+    def __init__(self, toks, src, diags):
+        self.t, self.i, self.src, self.d = toks, 0, src, diags
+
+    # -- token helpers
+    def peek(self, k=0):
+        return self.t[min(self.i + k, len(self.t) - 1)]
+
+    def at(self, text, k=0):
+        t = self.peek(k)
+        return t.kind in ("op", "kw") and t.text == text
+
+    def next(self):
+        t = self.peek()
+        self.i += 1
+        return t
+
+    def accept(self, text):
+        if self.at(text):
+            return self.next()
+        return None
+
+    def expect(self, text):
+        if not self.at(text):
+            self.fail(f"expected '{text}' but found '{self.peek().text or 'end of file'}'")
+        return self.next()
+
+    def ident(self):
+        t = self.peek()
+        if t.kind != "id":
+            self.fail(f"expected a name but found '{t.text or 'end of file'}'")
+        return self.next()
+
+    def fail(self, msg):
+        self.d.err("E0101", self.peek(), msg)
+        raise ParseError()
+
+    # -- program
+    def program(self):
+        items = []
+        while self.peek().kind != "eof":
+            try:
+                items.append(self.item())
+            except ParseError:
+                self.i += 1
+                while self.peek().kind != "eof" and not (self.peek().kind == "kw" and self.peek().text in TOP):
+                    self.i += 1
+        return items
+
+    def item(self):
+        t = self.peek()
+        if self.accept("fn"):
+            return self.fn_decl(t)
+        if self.accept("extern"):
+            self.expect("fn")
+            return self.fn_decl(t, extern=True)
+        if self.accept("import"):
+            p = self.next()
+            if p.kind != "str":
+                self.fail("import needs a path in quotes: import \"std/json\";")
+            self.expect(";")
+            return A.Import(p.val.decode(), at=t)
+        if t.kind == "id" and t.text in ("link", "framework") and self.peek(1).kind == "str":
+            self.next()
+            lib = self.next().val.decode()
+            self.expect(";")
+            return A.Link(t.text, lib, at=t)
+        if self.accept("struct"):
+            name = self.ident().text
+            self.expect("{")
+            fields = []
+            while not self.at("}"):
+                f = self.ident()
+                self.expect(":")
+                fields.append((f.text, self.type_(), f))
+                if not self.accept(","):
+                    break
+            self.expect("}")
+            return A.Struct(name, fields, at=t)
+        if self.accept("union"):
+            name = self.ident().text
+            self.expect("{")
+            vs = []
+            while not self.at("}"):
+                v = self.ident()
+                tys = []
+                if self.accept("("):
+                    tys.append(self.type_())
+                    while self.accept(","):
+                        tys.append(self.type_())
+                    self.expect(")")
+                vs.append((v.text, tys))
+                if not self.accept(","):
+                    break
+            self.expect("}")
+            return A.Union(name, vs, at=t)
+        if self.accept("const"):
+            name = self.ident().text
+            self.expect(":")
+            ty = self.type_()
+            self.expect("=")
+            v = self.expr()
+            self.expect(";")
+            return A.Const(name, ty, v, at=t)
+        self.fail(f"expected 'fn', 'struct', 'union' or 'const' but found '{t.text}'")
+
+    def fn_decl(self, t, extern=False):
+        name = self.ident().text
+        self.expect("(")
+        params = []
+        while not self.at(")"):
+            pt = self.peek()
+            mut = bool(self.accept("mut"))
+            pn = self.ident().text
+            self.expect(":")
+            params.append(A.Param(mut, pn, self.type_(), at=pt))
+            if not self.accept(","):
+                break
+        self.expect(")")
+        ret = self.type_() if self.accept("->") else None
+        uses, req, ens, exs = [], [], [], []
+        while True:
+            ct = self.peek()
+            if self.accept("uses"):
+                uses.append((self.ident().text, ct))
+                while self.accept(","):
+                    uses.append((self.ident().text, self.peek(-1)))
+            elif ct.kind == "kw" and ct.text in ("requires", "ensures", "example"):
+                self.next()
+                start = self.peek()
+                e = self.expr(ns=True)
+                text = self.src[start.pos:self.peek(-1).end]
+                {"requires": req, "ensures": ens, "example": exs}[ct.text].append(A.Clause(ct.text, e, text, at=ct))
+            else:
+                break
+        if extern:
+            self.expect(";")
+            return A.Fn(name, params, ret, uses, req, ens, exs, None, "c", at=t)
+        body = self.block()
+        return A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t)
+
+    def type_(self):
+        t = self.peek()
+        if self.accept("["):
+            if self.accept("]"):
+                return A.TSlice(self.type_(), at=t)
+            n = self.next()
+            if n.kind != "int":
+                self.fail("array length must be an integer literal")
+            self.expect("]")
+            return A.TArray(n.val, self.type_(), at=t)
+        name = self.ident().text
+        if name in GENERIC_TYPES and self.at("["):
+            self.next()
+            args = [self.type_()]
+            while self.accept(","):
+                args.append(self.type_())
+            self.expect("]")
+            if len(args) != GENERIC_TYPES[name]:
+                self.d.err("E0203", t, f"{name} takes {GENERIC_TYPES[name]} type argument(s), not {len(args)}")
+            return A.TGeneric(name, args, at=t)
+        return A.TName(name, at=t)
+
+    # -- statements
+    def block(self):
+        t = self.expect("{")
+        stmts = []
+        while not self.at("}"):
+            if self.peek().kind == "eof":
+                self.fail("unclosed block")
+            stmts.append(self.stmt())
+        self.next()
+        return A.Block(stmts, at=t)
+
+    def stmt(self):
+        t = self.peek()
+        if t.kind == "kw":
+            k = t.text
+            if k in ("let", "var"):
+                self.next()
+                name = self.ident().text
+                ty = self.type_() if self.accept(":") else None
+                self.expect("=")
+                e = self.expr()
+                self.expect(";")
+                return A.Let(k == "var", name, ty, e, at=t)
+            if k == "if":
+                return self.if_stmt()
+            if k == "while":
+                self.next()
+                c = self.expr(ns=True)
+                return A.While(c, self.block(), at=t)
+            if k == "for":
+                self.next()
+                v = self.ident().text
+                self.expect("in")
+                lo = self.expr(ns=True)
+                if self.accept(".."):
+                    hi = self.expr(ns=True)
+                    return A.For(v, lo, hi, None, self.block(), at=t)
+                return A.For(v, None, None, lo, self.block(), at=t)
+            if k == "par":
+                self.next()
+                self.expect("for")
+                v = self.ident().text
+                self.expect("in")
+                lo = self.expr(ns=True)
+                self.expect("..")
+                hi = self.expr(ns=True)
+                return A.ParFor(v, lo, hi, self.block(), at=t)
+            if k == "arena":
+                self.next()
+                return A.ArenaB(self.block(), at=t)
+            if k == "match":
+                self.next()
+                subj = self.expr(ns=True)
+                self.expect("{")
+                arms = []
+                while not self.at("}"):
+                    at = self.peek()
+                    if self.accept("_"):
+                        variant, binds = None, []
+                    else:
+                        variant, binds = self.ident().text, []
+                        if self.accept("("):
+                            binds.append(self.ident().text)
+                            while self.accept(","):
+                                binds.append(self.ident().text)
+                            self.expect(")")
+                    self.expect("=>")
+                    arms.append(A.Arm(variant, binds, self.block(), at=at))
+                self.expect("}")
+                return A.Match(subj, arms, at=t)
+            if k == "return":
+                self.next()
+                e = None if self.at(";") else self.expr()
+                self.expect(";")
+                return A.Return(e, at=t)
+            if k == "break":
+                self.next(); self.expect(";")
+                return A.Break(at=t)
+            if k == "continue":
+                self.next(); self.expect(";")
+                return A.Continue(at=t)
+        if self.at("{"):
+            return self.block()
+        e = self.expr()
+        if self.peek().kind == "op" and self.peek().text in ASSIGN_OPS:
+            op = self.next().text
+            v = self.expr()
+            self.expect(";")
+            if not isinstance(e, (A.Name, A.Field, A.Index)):
+                self.d.err("E0101", e, "the left side of an assignment must be a variable, field or element")
+            return A.Assign(e, op, v, at=t)
+        self.expect(";")
+        if not isinstance(e, A.Call):
+            self.d.err("E0101", e, "an expression used as a statement must be a call")
+        return A.ExprStmt(e, at=t)
+
+    def if_stmt(self):
+        t = self.expect("if")
+        c = self.expr(ns=True)
+        then = self.block()
+        els = None
+        if self.accept("else"):
+            els = self.if_stmt() if self.at("if") else self.block()
+        return A.If(c, then, els, at=t)
+
+    # -- expressions
+    def expr(self, ns=False):
+        return self.binop(1, ns)
+
+    def binop(self, lvl, ns):
+        if lvl == 3:
+            t = self.peek()
+            if self.accept("not"):
+                return A.Unary("not", self.binop(3, ns), at=t)
+            return self.binop(4, ns)
+        if lvl == 11:
+            return self.cast(ns)
+        left = self.binop(lvl + 1, ns)
+        while self.peek().kind in ("op", "kw") and self.peek().text in LEVELS[lvl]:
+            t = self.next()
+            right = self.binop(lvl + 1, ns)
+            left = A.Binary(t.text, left, right, at=t)
+            if lvl == 4 and self.peek().kind == "op" and self.peek().text in CMP:
+                self.d.err("E0102", self.peek(), "comparisons cannot be chained; use 'and'",
+                           fix={"kind": "insert_text", "line": self.peek().line, "col": self.peek().col, "text": "and "})
+        return left
+
+    def cast(self, ns):
+        e = self.unary(ns)
+        while self.at("as"):
+            t = self.next()
+            e = A.Cast(e, self.type_(), at=t)
+        return e
+
+    def unary(self, ns):
+        t = self.peek()
+        if self.accept("try"):
+            return A.Try(self.unary(ns), at=t)
+        if t.kind == "op" and t.text in ("-", "~"):
+            self.next()
+            return A.Unary(t.text, self.unary(ns), at=t)
+        return self.postfix(ns)
+
+    def postfix(self, ns):
+        e = self.primary(ns)
+        while True:
+            t = self.peek()
+            if self.accept("("):
+                args, type_arg = [], None
+                if isinstance(e, A.Name) and e.id in TYPE_ARG_FNS and not self.at(")"):
+                    type_arg = [self.type_()]
+                    for _ in range(TYPE_ARG_FNS[e.id] - 1):
+                        self.expect(",")
+                        type_arg.append(self.type_())
+                    if not self.accept(","):
+                        self.expect(")")
+                        e = A.Call(e, args, type_arg, at=t)
+                        continue
+                while not self.at(")"):
+                    args.append(self.expr())
+                    if not self.accept(","):
+                        break
+                self.expect(")")
+                e = A.Call(e, args, type_arg, at=t)
+            elif self.accept("["):
+                lo = self.expr()
+                if self.accept(".."):
+                    hi = self.expr()
+                    self.expect("]")
+                    e = A.SliceE(e, lo, hi, at=t)
+                else:
+                    self.expect("]")
+                    e = A.Index(e, lo, at=t)
+            elif self.at(".") and self.peek(1).kind == "id":
+                self.next()
+                e = A.Field(e, self.next().text, at=t)
+            else:
+                return e
+
+    def primary(self, ns):
+        t = self.peek()
+        if t.kind == "int":
+            self.next(); return A.Int(t.val, t.suffix, at=t, end_col=t.col + len(t.text))
+        if t.kind == "float":
+            self.next(); return A.Float(t.val, t.suffix, at=t)
+        if t.kind == "str":
+            self.next(); return A.Str(t.val, at=t)
+        if t.kind == "fstr":
+            self.next(); return self.fstring(t)
+        if t.kind == "char":
+            self.next(); return A.Int(t.val, "u8", at=t)
+        if self.accept("true"):
+            return A.Bool(True, at=t)
+        if self.accept("false"):
+            return A.Bool(False, at=t)
+        if self.accept("result"):
+            return A.ResultE(at=t)
+        if self.accept("("):
+            e = self.expr()
+            self.expect(")")
+            return e
+        if self.accept("["):
+            first = self.expr()
+            if self.accept(";"):
+                n = self.next()
+                if n.kind != "int":
+                    self.fail("array repeat count must be an integer literal")
+                self.expect("]")
+                return A.ArrayRep(first, n.val, at=t)
+            elems = [first]
+            while self.accept(","):
+                if self.at("]"):
+                    break
+                elems.append(self.expr())
+            self.expect("]")
+            return A.ArrayLit(elems, at=t)
+        if t.kind == "id":
+            self.next()
+            if self.at("{") and not ns:
+                self.next()
+                fields = []
+                while not self.at("}"):
+                    f = self.ident()
+                    self.expect(":")
+                    fields.append((f.text, self.expr()))
+                    if not self.accept(","):
+                        break
+                self.expect("}")
+                return A.StructLit(t.text, fields, at=t)
+            return A.Name(t.text, at=t)
+        self.fail(f"expected an expression but found '{t.text or 'end of file'}'")
+
+
+    def fstring(self, t):
+        from .lexer import lex, ESC
+        raw, parts, buf, i = t.val, [], bytearray(), 0
+        while i < len(raw):
+            c = raw[i]
+            if c == "\\" and i + 1 < len(raw):
+                e = raw[i + 1]
+                if e in ESC:
+                    buf.append(ESC[e])
+                elif e in "{}":
+                    buf.extend(e.encode())
+                else:
+                    self.d.err("E0004", t, f"unknown escape '\\{e}' in f-string")
+                i += 2
+                continue
+            if c == "{" and i + 1 < len(raw) and raw[i + 1] == "{":
+                buf.extend(b"{")
+                i += 2
+                continue
+            if c == "{":
+                j, depth = i + 1, 1
+                while j < len(raw) and depth:
+                    if raw[j] == "{":
+                        depth += 1
+                    elif raw[j] == "}":
+                        depth -= 1
+                    elif raw[j] == '"':
+                        j += 1
+                        while j < len(raw) and raw[j] != '"':
+                            j += 2 if raw[j] == "\\" else 1
+                    j += 1
+                inner = raw[i + 1:j - 1]
+                digits = None
+                k = inner.rfind(":.")
+                if k >= 0 and inner[k + 2:].isdigit():
+                    digits, inner = int(inner[k + 2:]), inner[:k]
+                if buf:
+                    parts.append(bytes(buf)); buf = bytearray()
+                if not inner.strip():
+                    self.d.err("E0101", t, "empty {} in f-string; write {{ for a literal brace")
+                    i = j
+                    continue
+                sub_toks = lex(inner, t.file, self.d)
+                for st in sub_toks:
+                    st.line, st.col = t.line, t.col + 2 + i + st.col
+                sp = Parser(sub_toks, inner, self.d)
+                try:
+                    ex = sp.expr()
+                    if sp.peek().kind != "eof":
+                        sp.fail("unexpected text inside {} in f-string")
+                    parts.append((ex, digits))
+                except ParseError:
+                    pass
+                i = j
+                continue
+            if c == "}":
+                if i + 1 < len(raw) and raw[i + 1] == "}":
+                    i += 1
+                buf.extend(b"}")
+                i += 1
+                continue
+            buf.extend(c.encode("utf-8"))
+            i += 1
+        if buf:
+            parts.append(bytes(buf))
+        return A.FString(parts, at=t)
+
+
+def parse(toks, src, diags):
+    return Parser(toks, src, diags).program()

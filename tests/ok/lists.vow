@@ -1,0 +1,56 @@
+// growable lists
+struct Task { name: str, cost: i64, }
+
+fn evens(n: i64) -> List[i64] uses Alloc
+  example evens(5).len == 3
+  example evens(5)[2] == 4
+{
+    var out = list(i64);
+    for i in 0..n {
+        if i % 2 == 0 { out.push(i); }
+    }
+    return out;
+}
+
+fn total(xs: List[i64]) -> i64 {
+    var t = 0;
+    for x in xs { t += x; }
+    return t;
+}
+
+fn add_task(mut tasks: List[Task], name: str, cost: i64) uses Alloc {
+    tasks.push(Task { name: name, cost: cost });
+}
+
+fn main() {
+    let e = evens(10);
+    println(f"evens: {e.len} items, total {total(e)}");
+    var xs = list(i64);
+    for i in 0..1000000 { xs.push(i * 3 % 7); }
+    println(f"pushed {xs.len}, last {xs.last()}");
+    xs.sort();
+    println(f"sorted: first {xs[0]}, last {xs[xs.len - 1]}");
+    xs.clear();
+    xs.extend(e.to_slice());
+    xs.insert(0, 99);
+    let removed = xs.remove_at(1);
+    xs[0] = xs[0] + 1;
+    println(f"{xs[0]} {removed} {xs.pop()} len={xs.len}");
+
+    var tasks = list(Task);
+    add_task(tasks, "write spec", 3);
+    add_task(tasks, "build compiler", 8);
+    tasks[1].cost = 5;
+    for t in tasks { println(f"- {t.name}: {t.cost}"); }
+
+    let parts = split("a,b,,c", ",");
+    println(f"{parts.len} parts: {join(parts, "|")}");
+    var names = words("  pear apple   fig ");
+    names.sort();
+    println(names.join(" < "));
+    let ls = lines("one\ntwo\r\nthree");
+    println(f"{ls.len} lines, last={ls[2]}");
+    let arr = [5, 1, 4];
+    let fixed = list_of(arr[0..3]);
+    println(fixed.len);
+}

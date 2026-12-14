@@ -1,0 +1,2 @@
+// expect E0250
+extern fn puts(s: str) -> i32;

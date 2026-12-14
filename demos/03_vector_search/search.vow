@@ -1,0 +1,79 @@
+// Brute-force semantic search: score every document embedding against a query and keep the top 5.
+// This is the inner loop of retrieval-augmented agents. Run: vowc run search.vow --release -- 200000
+
+struct Hit { doc: i64, score: f32, }
+
+fn dot(a: []f32, b: []f32) -> f32
+  requires a.len == b.len
+{
+    var s: f32 = 0.0;
+    for i in 0..a.len { s += a[i] * b[i]; }
+    return s;
+}
+
+fn random_unit(mut v: []f32)
+  uses Rand
+{
+    var norm: f32 = 0.0;
+    for i in 0..v.len {
+        let x = (((rand_u64() >> 11) as f64) / 9007199254740992.0 * 2.0 - 1.0) as f32;
+        v[i] = x;
+        norm += x * x;
+    }
+    let inv = 1.0 / (sqrt(norm as f64) as f32);
+    for i in 0..v.len { v[i] = v[i] * inv; }
+}
+
+fn score_all(docs: []f32, q: []f32, d: i64, mut scores: []f32)
+  uses Par
+  requires q.len == d
+{
+    par for i in 0..scores.len {
+        scores[i] = dot(docs[i * d .. i * d + d], q);
+    }
+}
+
+fn top5(scores: []f32) -> [5]Hit {
+    var best: [5]Hit = [Hit { doc: -1, score: -2.0, }; 5];
+    for i in 0..scores.len {
+        let s = scores[i];
+        if s > best[4].score {
+            var j = 4;
+            while j > 0 and best[j - 1].score < s {
+                best[j] = best[j - 1];
+                j -= 1;
+            }
+            best[j] = Hit { doc: i, score: s, };
+        }
+    }
+    return best;
+}
+
+fn main() {
+    let n = arg_i64(1);
+    let d = 256;
+    let docs = make(f32, n * d);
+    for i in 0..n { random_unit(docs[i * d .. i * d + d]); }
+    let q = make(f32, d);
+    random_unit(q);
+    let scores = make(f32, n);
+    let t0 = now_ns();
+    score_all(docs, q, d, scores);
+    let t1 = now_ns();
+    let hits = top5(scores);
+    println("top 5 matches:");
+    for h in hits {
+        print("  doc ");
+        print(h.doc);
+        print("  score ");
+        print_f64(h.score as f64, 4);
+        println();
+    }
+    print("scored ");
+    print(n);
+    print(" docs x ");
+    print(d);
+    print(" dims in ");
+    print_f64(((t1 - t0) as f64) / 1000000.0, 2);
+    println(" ms");
+}

@@ -1,0 +1,5 @@
+// expect E0301
+fn main() uses Alloc {
+    let xs = list(i64);
+    xs.push(1);
+}

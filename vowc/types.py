@@ -1,0 +1,132 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Prim:
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+@dataclass(frozen=True)
+class SliceT:
+    elem: object
+
+    def __str__(self):
+        return "str" if self.elem == U8 else f"[]{self.elem}"
+
+
+@dataclass(frozen=True)
+class ArrayT:
+    n: int
+    elem: object
+
+    def __str__(self):
+        return f"[{self.n}]{self.elem}"
+
+
+@dataclass(frozen=True)
+class StructT:
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+@dataclass(frozen=True)
+class UnionT:
+    name: str
+
+    def __str__(self):
+        return self.name
+
+
+@dataclass(frozen=True)
+class ListT:
+    elem: object
+
+    def __str__(self):
+        return f"List[{self.elem}]"
+
+
+@dataclass(frozen=True)
+class MapT:
+    key: object
+    val: object
+
+    def __str__(self):
+        return f"Map[{self.key}, {self.val}]"
+
+
+@dataclass(frozen=True)
+class TypeRef:          # a union's name used as a prefix: Shape.Circle
+    ty: object
+
+    def __str__(self):
+        return f"type {self.ty}"
+
+
+VOID, BOOL, ERR = Prim("void"), Prim("bool"), Prim("<error>")
+I32, I64, U8, U32, U64, F32, F64 = (Prim(n) for n in ("i32", "i64", "u8", "u32", "u64", "f32", "f64"))
+PTR = Prim("ptr")
+PRIMS = {p.name: p for p in (BOOL, I32, I64, U8, U32, U64, F32, F64, PTR)}
+INTS = {"i32", "i64", "u8", "u32", "u64"}
+FLOATS = {"f32", "f64"}
+STR = SliceT(U8)
+EFFECTS = ("Io", "Fs", "Net", "Proc", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui")
+INT_RANGE = {"i32": (-(2 ** 31), 2 ** 31 - 1), "i64": (-(2 ** 63), 2 ** 63 - 1), "u8": (0, 255),
+             "u32": (0, 2 ** 32 - 1), "u64": (0, 2 ** 64 - 1)}
+
+
+def is_int(t):
+    return isinstance(t, Prim) and t.name in INTS
+
+
+def is_float(t):
+    return isinstance(t, Prim) and t.name in FLOATS
+
+
+def is_num(t):
+    return is_int(t) or is_float(t)
+
+
+def is_signed(t):
+    return is_int(t) and t.name.startswith("i")
+
+
+def same(a, b):
+    return a == b or a == ERR or b == ERR
+
+
+def is_aggregate(t):
+    return isinstance(t, (SliceT, ArrayT, StructT, UnionT))
+
+
+def is_handle(t):
+    return isinstance(t, (ListT, MapT))
+
+
+class VarInfo:
+    _uid = 0
+
+    def __init__(self, name, ty, kind, node, cname):
+        VarInfo._uid += 1
+        self.uid = VarInfo._uid
+        self.name, self.ty, self.kind, self.node, self.cname = name, ty, kind, node, cname
+        self.mut = False            # mut parameter
+        self.writable = False       # slice elements may be written
+        self.arena_depth = 0
+        self.par_level = 0
+        self.split = False          # slice passed as _ptr/_len pair
+        self.by_ptr = False         # mut aggregate parameter passed by pointer
+
+    @property
+    def immutable(self):
+        return self.kind in ("let", "param", "loop", "bind")
+
+
+class FnSig:
+    def __init__(self, name, params, ret, uses, decl):
+        self.name, self.params, self.ret, self.uses, self.decl = name, params, ret, uses, decl
+        self.infos = []             # VarInfo per parameter, filled by the checker

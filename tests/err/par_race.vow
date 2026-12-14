@@ -1,0 +1,6 @@
+// expect E0522
+fn f(mut xs: []i64) uses Par {
+    par for i in 0..xs.len {
+        xs[0] = i;
+    }
+}

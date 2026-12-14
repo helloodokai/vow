@@ -1,0 +1,8 @@
+// expect E0420
+fn main() uses Alloc {
+    var keep = list(str);
+    arena {
+        let parts = split("a,b", ",");
+        keep.push(parts[0]);
+    }
+}

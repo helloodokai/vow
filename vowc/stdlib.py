@@ -1,0 +1,41 @@
+"""Table-driven standard library (spec section 16).
+
+Each entry: name -> (param types, return type or None, effects, C function).
+The C function is called as  cfn([arena,] args..., file, line)  where slices are
+passed as their struct value (VS_u8 for str). Functions that use Alloc get the arena.
+Adding a library function = one line here + one C function in runtime/vow_std.h.
+"""
+from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT
+
+A = {"Alloc"}
+STD = {
+    # ---- C interop
+    "cstr":       ([STR], PTR, A, "vow_cstr"),
+    "from_cstr":  ([PTR], STR, A, "vow_from_cstr"),
+    "null_ptr":   ([], PTR, set(), "vow_null_ptr"),
+    "is_null":    ([PTR], BOOL, set(), "vow_is_null"),
+
+    # ---- text (str is []u8 holding UTF-8; positions are byte offsets)
+    "concat":      ([STR, STR], STR, A, "vow_concat"),
+    "contains":    ([STR, STR], BOOL, set(), "vow_contains"),
+    "find":        ([STR, STR], I64, set(), "vow_find"),
+    "starts_with": ([STR, STR], BOOL, set(), "vow_starts_with"),
+    "ends_with":   ([STR, STR], BOOL, set(), "vow_ends_with"),
+    "trim":        ([STR], STR, set(), "vow_trim"),
+    "to_upper":    ([STR], STR, A, "vow_to_upper"),
+    "to_lower":    ([STR], STR, A, "vow_to_lower"),
+    "replace":     ([STR, STR, STR], STR, A, "vow_replace"),
+    "repeat":      ([STR, I64], STR, A, "vow_repeat"),
+    "compare":     ([STR, STR], I64, set(), "vow_compare"),
+    "parse_i64":   ([STR, I64], I64, set(), "vow_parse_i64"),
+    "parse_f64":   ([STR, F64], F64, set(), "vow_parse_f64"),
+    "is_i64":      ([STR], BOOL, set(), "vow_is_i64"),
+    "byte_str":    ([U8], STR, A, "vow_byte_str"),
+    "is_digit":    ([U8], BOOL, set(), "vow_is_digit"),
+    "is_alpha":    ([U8], BOOL, set(), "vow_is_alpha"),
+    "is_space":    ([U8], BOOL, set(), "vow_is_space"),
+    "split":       ([STR, STR], ListT(STR), A, "vow_str_split"),
+    "lines":       ([STR], ListT(STR), A, "vow_lines"),
+    "words":       ([STR], ListT(STR), A, "vow_words"),
+    "join":        ([ListT(STR), STR], STR, A, "vow_join"),
+}

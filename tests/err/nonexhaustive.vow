@@ -1,0 +1,9 @@
+// expect E0601
+union Light { Red, Amber, Green, }
+fn go(l: Light) -> bool {
+    match l {
+        Green => { return true; }
+        Red => { return false; }
+    }
+    return false;
+}

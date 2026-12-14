@@ -1,0 +1,62 @@
+// fannkuch-redux (single-threaded, Benchmarks Game algorithm)
+struct Res { checksum: i64, maxflips: i64, }
+
+fn fannkuch(n: i64) -> Res
+  requires n >= 3 and n <= 16
+  example fannkuch(7).maxflips == 16
+  example fannkuch(7).checksum == 228
+{
+    var perm: [16]i64 = [0; 16];
+    var perm1: [16]i64 = [0; 16];
+    var count: [16]i64 = [0; 16];
+    for i in 0..n { perm1[i] = i; }
+    var maxflips = 0;
+    var checksum = 0;
+    var permcount = 0;
+    var r = n;
+    while true {
+        while r != 1 {
+            count[r - 1] = r;
+            r -= 1;
+        }
+        perm = perm1;
+        var flips = 0;
+        var k = perm[0];
+        while k != 0 {
+            var i = 0;
+            var j = k;
+            while i < j {
+                let t = perm[i];
+                perm[i] = perm[j];
+                perm[j] = t;
+                i += 1;
+                j -= 1;
+            }
+            flips += 1;
+            k = perm[0];
+        }
+        maxflips = max(maxflips, flips);
+        if permcount % 2 == 0 { checksum += flips; } else { checksum -= flips; }
+        while true {
+            if r == n { return Res { checksum: checksum, maxflips: maxflips, }; }
+            let p0 = perm1[0];
+            for i in 0..r { perm1[i] = perm1[i + 1]; }
+            perm1[r] = p0;
+            count[r] -= 1;
+            if count[r] > 0 { break; }
+            r += 1;
+        }
+        permcount += 1;
+    }
+    panic("unreachable");
+}
+
+fn main() {
+    let n = arg_i64(1);
+    let res = fannkuch(n);
+    println(res.checksum);
+    print("Pfannkuchen(");
+    print(n);
+    print(") = ");
+    println(res.maxflips);
+}

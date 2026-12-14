@@ -1,0 +1,4 @@
+// expect E0301
+fn add(xs: List[i64]) uses Alloc {
+    xs.push(1);
+}

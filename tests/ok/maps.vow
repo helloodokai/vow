@@ -1,0 +1,39 @@
+// maps: insertion-ordered hash maps with str or i64 keys
+fn word_counts(text: str) -> Map[str, i64] uses Alloc
+  example word_counts("a b a").get("a") == 2
+  example word_counts("").len == 0
+{
+    var counts = map(str, i64);
+    for w in words(text) {
+        counts.set(w, counts.get_or(w, 0) + 1);
+    }
+    return counts;
+}
+
+struct Price { pence: i64, currency: str, }
+
+fn main() {
+    let c = word_counts("the cat and the hat and the bat");
+    for w in c { print(f"{w}={c.get(w)} "); }
+    println();
+    println(f"has dog? {c.has("dog")}, unique words: {c.len}");
+
+    var squares = map(i64, i64);
+    for i in 0..200000 { squares.set(i, i * i); }
+    var removed = 0;
+    for i in 0..200000 {
+        if i % 3 != 0 { if squares.remove(i) { removed += 1; } }
+    }
+    println(f"left {squares.len}, removed {removed}, 9999^2={squares.get(9999)}");
+    for i in 0..1000 { squares.set(i * 7 + 1000000, 1); }
+    println(f"after more inserts {squares.len}, first key {squares.keys()[0]}");
+
+    var prices = map(str, Price);
+    prices.set("tea", Price { pence: 250, currency: "GBP" });
+    prices.set("cake", Price { pence: 395, currency: "GBP" });
+    prices.set("tea", Price { pence: 275, currency: "GBP" });
+    let vs = prices.values();
+    println(f"{prices.keys().join(",")} -> {vs[0].pence} {vs[1].pence}");
+    prices.clear();
+    println(prices.len);
+}

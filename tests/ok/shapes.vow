@@ -1,0 +1,67 @@
+// unions, match, structs, slices, arena blocks, for-each, method syntax
+union Shape {
+    Circle(f64),
+    Rect(f64, f64),
+    Empty,
+}
+
+struct Point { x: i64, y: i64, }
+
+fn area(s: Shape) -> f64 {
+    match s {
+        Circle(r) => { return 3.0 * r * r; }
+        Rect(w, h) => { return w * h; }
+        Empty => { return 0.0; }
+    }
+}
+
+fn total(xs: []Shape) -> f64 {
+    var t = 0.0;
+    for s in xs { t += area(s); }
+    return t;
+}
+
+fn squares(n: i64) -> []i64
+  uses Alloc
+  requires n >= 0
+  ensures result.len == n
+  example squares(4)[3] == 9
+  example squares(0).len == 0
+{
+    let out = make(i64, n);
+    for i in 0..n { out[i] = i * i; }
+    return out;
+}
+
+fn shift(mut p: Point, d: i64) {
+    p.x += d;
+    p.y -= d;
+}
+
+fn main() {
+    let shapes = make(Shape, 3);
+    shapes[0] = Shape.Circle(1.0);
+    shapes[1] = Shape.Rect(2.0, 3.0);
+    shapes[2] = Shape.Empty;
+    print_f64(shapes.total(), 2);
+    println();
+    var sum = 0;
+    for k in 0..100 {
+        arena {
+            let sq = squares(10);
+            for v in sq { sum += v; }
+        }
+    }
+    println(sum);
+    var p = Point { x: 1, y: 2, };
+    shift(p, 5);
+    print(p.x);
+    print(",");
+    println(p.y);
+    let word = "vow";
+    println(word.len);
+    var a: [4]u32 = [1u32, 2u32, 3u32, 4u32];
+    var acc: u32 = 0;
+    for x in a { acc += x * x; }
+    println(acc);
+}

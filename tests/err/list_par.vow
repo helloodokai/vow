@@ -1,0 +1,7 @@
+// expect E0520
+fn main() uses Alloc, Par {
+    var xs = list(i64);
+    par for i in 0..10 {
+        xs.push(i);
+    }
+}

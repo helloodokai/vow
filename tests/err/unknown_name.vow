@@ -1,0 +1,4 @@
+// expect E0201
+fn f(count: i64) -> i64 {
+    return cuont + 1;
+}

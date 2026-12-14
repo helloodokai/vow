@@ -1,0 +1,26 @@
+// What an agent typically writes first when asked to "make it parallel":
+// track the best match in a shared variable. That is a data race.
+// Vow refuses it at compile time (E0521); the fix is to write scores[i] and pick the best afterwards.
+
+fn dot(a: []f32, b: []f32) -> f32
+  requires a.len == b.len
+{
+    var s: f32 = 0.0;
+    for i in 0..a.len { s += a[i] * b[i]; }
+    return s;
+}
+
+fn best_match(docs: []f32, q: []f32, d: i64, n: i64) -> i64
+  uses Par
+{
+    var best: f32 = -2.0;
+    var best_doc = -1;
+    par for i in 0..n {
+        let s = dot(docs[i * d .. i * d + d], q);
+        if s > best {
+            best = s;
+            best_doc = i;
+        }
+    }
+    return best_doc;
+}
