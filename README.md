@@ -33,6 +33,8 @@ vowc test FILES               run every `example` clause
 vowc run FILES -- ARGS        build in debug mode and run
 vowc build FILES -o OUT --release
 vowc doc [WORD]               every library function with its effects
+vowc run tools/explain.vow -- FILE.vow   plain-English header cards (written in Vow)
+vowc run tools/highlight.vow -- FILE.vow  colourised HTML of Vow source (written in Vow)
 vowc manifest FILES           JSON of each function's header, for review tools
 ```
 

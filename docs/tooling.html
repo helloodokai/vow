@@ -10,11 +10,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="syntax.css">
 </head>
 <body>
 <nav class="top"><div class="nav-in">
   <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
   <div class="navlinks">
+    <a href="./start.html">Start here</a>
     <a href="./why-agents.html">Why agents</a>
     <a href="./language.html">Language</a>
     <a href="./tooling.html" aria-current="page">Tools</a>
@@ -136,6 +138,12 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
     <a class="btn sec" href="./stdlib.html">Browse the library</a>
   </div>
 </section>
+
+  <h2 class="section-title">Written in Vow itself: the highlighter and the explainer.</h2>
+  <p>Two tools in the repository are not part of the compiler &mdash; they are ordinary Vow programs. Vow&rsquo;s own tooling, written in the language, is the standing proof that an agent can be useful in Vow without an ecosystem.</p>
+  <pre class="code">vowc run tools/highlight.vow -- path/to/file.vow   <span class="c"># emits colourised HTML</span>
+vowc run tools/explain.vow -- path/to/file.vow    <span class="c"># plain-English header cards</span></pre>
+  <p>The <strong>explainer</strong> reads any Vow file and prints, for every function, what it may do, what it must be given, what it promises, and how many examples prove it &mdash; the same card a human reviewer would read, produced by a short Vow program that scans the headers directly. The <strong>highlighter</strong> renders Vow source as colourised HTML; the code samples on the <a href="./start.html">start page</a> were produced by it. Both run with <code>vowc run</code> and no installation beyond the compiler you already have.</p>
 
 </main>
 <footer><div class="foot-in">

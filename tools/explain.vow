@@ -1,0 +1,139 @@
+// Vow header explainer — written in Vow itself.
+// usage: vowc run tools/explain.vow -- path/to/file.vow
+// For every function in the file, prints what it may do, what it must be
+// given, what it promises, and its proof — in plain English.
+
+fn eff_english(e: str) uses Io {
+    if e == "Io" { write_bytes("prints to the terminal"); return; }
+    if e == "Fs(read)" { write_bytes("reads files"); return; }
+    if e == "Fs(write)" { write_bytes("writes, creates or deletes files"); return; }
+    if e == "Fs" { write_bytes("reads and writes files"); return; }
+    if e == "Db(read)" { write_bytes("reads the database"); return; }
+    if e == "Db(write)" { write_bytes("changes the database"); return; }
+    if e == "Db" { write_bytes("reads and changes the database"); return; }
+    if starts_with(e, "Net") { write_bytes("talks to the network"); return; }
+    if e == "Clock" { write_bytes("reads the clock"); return; }
+    if e == "Rand" { write_bytes("uses randomness"); return; }
+    if e == "Par" { write_bytes("runs code in parallel"); return; }
+    if e == "Proc" { write_bytes("runs other programs"); return; }
+    if e == "Ffi" { write_bytes("calls C code"); return; }
+    if e == "Ui" { write_bytes("opens a user interface"); return; }
+    if e == "Model" { write_bytes("calls an AI model"); return; }
+    if e == "Alloc" { write_bytes("allocates memory"); return; }
+    write_bytes(e);
+}
+
+fn explain_effects(clause: str) -> bool uses Io, Alloc {
+    // prints the real permissions, skipping Alloc (memory is not a permission);
+    // returns true if any real permission was printed
+    let effs = split(clause, ", ");
+    var first = true;
+    for e in 0..effs.len {
+        let t = trim(effs[e]);
+        if t == "Alloc" { continue; }
+        if first == false { write_bytes("; "); }
+        eff_english(t);
+        first = false;
+    }
+    return first == false;
+}
+
+fn main() uses Io, Fs(read), Alloc {
+    if arg_count() < 2 {
+        println("usage: vowc run tools/explain.vow -- file.vow");
+        return;
+    }
+    let lines = split(read_file(arg(1)), "\n");
+    var in_fn = false;
+    var saw_uses = false;
+    var n_ex = 0;
+    var n_fn = 0;
+    var n_pure = 0;
+    for k in 0..lines.len {
+        let ln = trim(lines[k]);
+        if starts_with(ln, "fn ") or starts_with(ln, "pub fn ") {
+            let p = find(ln, "fn ") + 3;
+            var q = find(ln, "(");
+            if q < 0 { q = ln.len; }
+            println("");
+            println("====================================================");
+            write_bytes("  ");
+            write_bytes(ln[p..q]);
+            println("");
+            println("----------------------------------------------------");
+            in_fn = true;
+            saw_uses = false;
+            n_ex = 0;
+            n_fn += 1;
+            // a uses clause may sit on the fn line itself
+            let u = find(ln, " uses ");
+            if u >= 0 {
+                var uend = ln.len;
+                if ends_with(ln, " {") { uend = ln.len - 2; }
+                if ends_with(ln, ";") { uend = ln.len - 1; }
+                saw_uses = true;
+                write_bytes("  may do: ");
+                if explain_effects(ln[u+6..uend]) == false {
+                    write_bytes("nothing — it is pure");
+                    n_pure += 1;
+                }
+                println("");
+            }
+            if ends_with(ln, "{") or ends_with(ln, ";") {
+                // whole header on one line
+                if saw_uses == false {
+                    println("  may do: nothing — it is pure");
+                    n_pure += 1;
+                }
+                if ends_with(ln, ";") {
+                    println("  body: none — provided from C (extern)");
+                } else {
+                    println("  body: written by an agent, checked against the above");
+                }
+                in_fn = false;
+            }
+        } else if in_fn {
+            if starts_with(ln, "uses") {
+                write_bytes("  may do: ");
+                if explain_effects(ln[5..ln.len]) == false {
+                    write_bytes("nothing — it is pure");
+                    n_pure += 1;
+                }
+                println("");
+                saw_uses = true;
+            } else if starts_with(ln, "requires") {
+                write_bytes("  must be true first: ");
+                write_bytes(ln[9..ln.len]);
+                println("");
+            } else if starts_with(ln, "ensures") {
+                write_bytes("  promises: ");
+                write_bytes(ln[8..ln.len]);
+                println("");
+            } else if starts_with(ln, "example") {
+                n_ex += 1;
+            } else if ends_with(ln, "{") {
+                if saw_uses == false {
+                    println("  may do: nothing — it is pure");
+                    n_pure += 1;
+                }
+                if n_ex > 0 {
+                    write_bytes("  proof: ");
+                    print(n_ex);
+                    println(" worked example(s), run by the compiler");
+                } else {
+                    println("  proof: no examples — add one so the compiler can check");
+                }
+                println("  body: written by an agent, checked against the above");
+                in_fn = false;
+            }
+        }
+    }
+    println("");
+    println("====================================================");
+    write_bytes("  ");
+    print(n_fn);
+    println(" function(s) explained");
+    write_bytes("  ");
+    print(n_pure);
+    println(" pure — needing no permissions at all");
+}
