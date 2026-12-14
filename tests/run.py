@@ -1,5 +1,6 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +43,24 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
+
+# The project starter must always produce a project that checks, tests and runs.
+import tempfile, shutil
+_tmp = tempfile.mkdtemp()
+try:
+    _v = [sys.executable, "-m", "vowc"]
+    _env = dict(os.environ, PYTHONPATH=str(ROOT))
+    _ok = subprocess.run(_v + ["new", os.path.join(_tmp, "starter")], env=_env, capture_output=True).returncode == 0
+    _main = os.path.join(_tmp, "starter", "main.vow")
+    for _cmd in (["check"], ["test"], ["run"]):
+        if _ok:
+            _ok = subprocess.run(_v + _cmd + [_main], env=_env, capture_output=True, cwd=_tmp).returncode == 0
+    if _ok:
+        passed += 1; print("PASS vowc new: starter project checks, tests and runs")
+    else:
+        failed += 1; print("FAIL vowc new: starter project does not check, test and run")
+finally:
+    shutil.rmtree(_tmp, ignore_errors=True)
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

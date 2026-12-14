@@ -237,6 +237,8 @@ class Checker(ExprMixin):
                                f"fn {f.name} calls {callee}, which uses {eff}, but {f.name} does not declare {eff}",
                                {"kind": "add_clause", "fn": f.name, "text": f"uses {eff}"})
             for eff in sorted(sig.uses - set(self.used)):
+                if eff == "Alloc" and isinstance(sig.ret, SliceT):
+                    continue  # required by E0311 for any fn returning a slice
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
         for c in f.examples:
             self.scopes, self.ctx = [{}], "example"
