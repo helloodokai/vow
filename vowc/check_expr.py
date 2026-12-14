@@ -357,7 +357,7 @@ class ExprMixin:
                 return self.variant(e, f.base.id, f.name, e.args)
             if f.name in self.fns or f.name in BUILTINS:
                 e.args = [f.base] + e.args
-                e.fn = f = A.Name(f.name, at=f)
+                e.fn = f = A.Name(f.name, at=f, name_at=getattr(f, "name_at", None))
             elif f.name == "len" and not e.args:
                 self.d.err("E0204", f, "'len' is a field, not a method: write '.len' without '()'",
                            {"kind": "rename", "line": f.name_at[0], "col": f.name_at[1], "old": "len()", "new": "len"})
@@ -543,7 +543,12 @@ class ExprMixin:
 
         def want(types, ret):
             if len(args) != len(types):
-                self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
+                if name == "get" and len(args) == 3:
+                    at = getattr(e.fn, "name_at", None)
+                    self.d.err("E0203", e, "get takes a key only; for a default when the key is missing use get_or(key, default)",
+                               {"kind": "rename", "line": at[0], "col": at[1], "old": "get", "new": "get_or"} if at else None)
+                else:
+                    self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
             for a, t in zip(args, types):
                 at = self.check(a, t)
                 if not same(at, t):

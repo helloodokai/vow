@@ -1,0 +1,6 @@
+// expect E0203 "get_or"
+fn main() uses Alloc {
+    var m = map(str, i64);
+    m.set("a", 1);
+    let v = m.get("a", 0);
+}
