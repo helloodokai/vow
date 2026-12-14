@@ -140,10 +140,10 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
 </section>
 
   <h2 class="section-title">Written in Vow itself: the highlighter and the explainer.</h2>
-  <p>Two tools in the repository are not part of the compiler &mdash; they are ordinary Vow programs. Vow&rsquo;s own tooling, written in the language, is the standing proof that an agent can be useful in Vow without an ecosystem.</p>
+  <p>Two tools in the repository are not part of the compiler. They are ordinary Vow programs, and they show what the language can build on its own, with no ecosystem to help.</p>
   <pre class="code">vowc run tools/highlight.vow -- path/to/file.vow   <span class="c"># emits colourised HTML</span>
 vowc run tools/explain.vow -- path/to/file.vow    <span class="c"># plain-English header cards</span></pre>
-  <p>The <strong>explainer</strong> reads any Vow file and prints, for every function, what it may do, what it must be given, what it promises, and how many examples prove it &mdash; the same card a human reviewer would read, produced by a short Vow program that scans the headers directly. The <strong>highlighter</strong> renders Vow source as colourised HTML; the code samples on the <a href="./start.html">start page</a> were produced by it. Both run with <code>vowc run</code> and no installation beyond the compiler you already have.</p>
+  <p>The <strong>explainer</strong> reads any Vow file and prints, for every function, what it may do, what it must be given, what it promises, and how many examples prove it. It is the same card a human reviewer would read, produced by a short Vow program that scans the headers directly. The <strong>highlighter</strong> renders Vow source as colourised HTML; the code samples on the <a href="./start.html">start page</a> were produced by it. Both run with <code>vowc run</code> and no installation beyond the compiler you already have.</p>
 
 </main>
 <footer><div class="foot-in">

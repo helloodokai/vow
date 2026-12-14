@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Start here — Vow</title>
+<title>Start here &middot; Vow</title>
 <link rel="stylesheet" href="./site.css">
 <link rel="stylesheet" href="./syntax.css">
 </head>
@@ -21,7 +21,7 @@
 </div></nav>
 <main>
   <h1>Start here.<br>The whole idea, in plain words.</h1>
-  <p class="lede">Vow is a programming language built for a world where <strong>agents write the code, and you decide whether to trust it</strong>. It works by making every function start with a short, readable header &mdash; and by making the compiler <em>enforce</em> that header, so trusting it is safe.</p>
+  <p class="lede">Vow is a programming language for a world where AI agents write most of the code. Every function starts with a short header that says what the code is allowed to do and what it promises. The compiler checks both. So you can decide whether to trust a program by reading a few lines, not all of it.</p>
 
   <h2 class="section-title">A real function, line by line.</h2>
   <p>This is a complete Vow function. It joins two names together. Everything above the brace is the <strong>header</strong>; everything below it is the <strong>body</strong>.</p>
@@ -32,33 +32,33 @@
 {
     <span class=k>return</span> concat(first, concat(<span class=s>" "</span>, last));
 }</pre>
-  <p>Read the header line by line and you have read the whole contract:</p>
+  <p>Read the header line by line and you have read the whole deal:</p>
   <ul>
-    <li><strong>The first line</strong> gives the function a name (<code>full_name</code>), says what it takes (two bits of text) and what it gives back (text). The <code>uses Alloc</code> at the end says it needs memory to build the answer in &mdash; that is all it is allowed to use.</li>
-    <li><strong><code>requires</code></strong> &mdash; what must be true before anyone calls it. Here: no empty names. If someone tries anyway, the program stops with a clear error. It never carries on and produce a half-made answer.</li>
-    <li><strong><code>ensures</code></strong> &mdash; what the function promises will be true afterwards. Here: the answer is at least as long as both names put together. The compiler turns this promise into a check it can run.</li>
-    <li><strong><code>example</code></strong> &mdash; proof. A worked case the compiler <em>actually runs</em>, on every build. If a change ever breaks it, the build fails and names the example.</li>
-    <li><strong>The body in braces</strong> &mdash; the machine part. In real programs this is the part you never read. An agent wrote it; the header above is your guarantee about what it can and cannot do.</li>
+    <li><strong>The first line</strong> gives the function a name (<code>full_name</code>), says what goes in (two pieces of text) and what comes out (text). The <code>uses Alloc</code> at the end says it needs memory to build the answer in. That is all it is allowed to use.</li>
+    <li><strong><code>requires</code></strong> says what must be true before anyone calls it. Here: no empty names. If someone tries anyway, the program stops with a clear error. It never carries on and hands back a half-made answer.</li>
+    <li><strong><code>ensures</code></strong> says what the function promises will be true afterwards. Here: the answer is at least as long as both names put together. The compiler turns this promise into a check it can run.</li>
+    <li><strong><code>example</code></strong> is proof. A worked case the compiler <em>actually runs</em>, on every build. If a change ever breaks it, the build fails and names the example.</li>
+    <li><strong>The body in braces</strong> is the machine part. In real programs this is the part you never read. An agent wrote it. The header above is your guarantee about what it can and cannot do.</li>
   </ul>
 
   <h2 class="section-title">The four words that matter.</h2>
   <p>Every Vow function header is built from the same four clauses. Learn these four words and you can read any Vow program's safety story without being a programmer:</p>
   <table class="clauses">
     <tr><th>In the header</th><th>In plain words</th></tr>
-    <tr><td><code>uses</code></td><td>What the function is <strong>allowed to touch</strong>. Files? The network? The database? Nothing at all? It says so, and the compiler refuses anything it does not list. A function with no <code>uses</code> is <strong>pure</strong> &mdash; it can only compute an answer.</td></tr>
+    <tr><td><code>uses</code></td><td>What the function is <strong>allowed to touch</strong>. Files? The network? The database? Nothing at all? It says so, and the compiler refuses anything it does not list. A function with no <code>uses</code> is <strong>pure</strong>: it can only work out an answer.</td></tr>
     <tr><td><code>requires</code></td><td>What must already be true <strong>before</strong> anyone calls it.</td></tr>
     <tr><td><code>ensures</code></td><td>What the function <strong>promises</strong> will be true afterwards.</td></tr>
     <tr><td><code>example</code></td><td><strong>Proof</strong>: a worked example the compiler runs on every build.</td></tr>
   </table>
 
   <h2 class="section-title">Why this changes things when the writer is an AI.</h2>
-  <p><strong>You do not read the code. You read the promises.</strong> Agents write code quickly, but checking it is the bottleneck. In Vow the checking is already done and written down: the header says what a function may do, and the body cannot exceed it.</p>
-  <p><strong>The header is a cage.</strong> If the agent's code reaches for anything the header does not allow &mdash; a file, a network call, the database &mdash; the program does not build. The scary failure mode of AI-written code, an agent quietly doing something you never asked for, becomes a plain build error.</p>
-  <p><strong>The header is also the prompt.</strong> When you ask an agent for a Vow function, you write or approve the header &mdash; name, permissions, promises, one example &mdash; and the agent fills in the body. You speak in promises; it speaks in code; the compiler referees.</p>
+  <p><strong>You do not read the code. You read the promises.</strong> Agents write code quickly, but checking it is the slow part. In Vow the checking is already done and written down. The header says what a function may do, and the body cannot go beyond it.</p>
+  <p><strong>The rules are enforced, not just written down.</strong> If the agent's code reaches for anything the header does not allow, such as a file, a network call or the database, the program does not build. The scary failure of AI-written code, an agent quietly doing something you never asked for, becomes a plain build error.</p>
+  <p><strong>The header is also how you ask.</strong> When you want an agent to write a Vow function, you write or approve the header: the name, the permissions, the promises, one example. The agent fills in the body. The compiler makes sure the code matches the header.</p>
 
   <h2 class="section-title">The whole program, coloured by Vow itself.</h2>
-  <p>This is a complete, compiling Vow program &mdash; and the colours were produced by a program <em>written in Vow</em> (the repository's own highlighter, one ordinary Vow file):</p>
-  <pre class="code"><span class=c>// A first Vow program — small, but it shows every part of a header.</span>
+  <p>This is a complete, working Vow program. The colours were made by a program written in Vow itself, one ordinary file in the repository:</p>
+  <pre class="code"><span class=c>// A first Vow program. Small, but it shows every part of a header.</span>
 <span class=c>// Run it:   vowc run examples/intro.vow</span>
 <span class=c>// Check it: vowc test examples/intro.vow   (runs the examples below)</span>
 
@@ -87,19 +87,19 @@
   <ol>
     <li>Download the release zip from <a href="https://github.com/helloodokai/vow/releases">GitHub</a> and open a terminal in it.</li>
     <li>Check the bundled example compiles: <code>vowc check examples/intro.vow</code>.</li>
-    <li>Scaffold a project: <code>vowc new myproject</code> &mdash; it writes a starter file and an <code>AGENTS.md</code>.</li>
-    <li>Open that folder in your coding agent and ask for a tool. The <code>AGENTS.md</code> teaches it the whole language &mdash; every rule and every library function &mdash; in one short file.</li>
+    <li>Scaffold a project: <code>vowc new myproject</code>. It writes a starter file and an <code>AGENTS.md</code>.</li>
+    <li>Open that folder in your coding agent and ask for a tool. The <code>AGENTS.md</code> teaches it the whole language: every rule and every library function, in one short file.</li>
     <li>When the agent is done, run <code>vowc review myproject</code> and read one card per function: what each may do, in plain English.</li>
   </ol>
 
   <h2 class="section-title">Where to go next.</h2>
   <ul>
-    <li><a href="./why-agents.html">Why agents</a> &mdash; the full case: token cost, trust, and why Vow has no ecosystem on purpose.</li>
-    <li><a href="./language.html">The language</a> &mdash; a guided tour of the whole grammar, which is small enough to actually finish.</li>
-    <li><a href="./tooling.html">The tools</a> &mdash; every command the compiler offers, including the ones that explain and repair code.</li>
-    <li><a href="./stdlib.html">The library</a> &mdash; every function, one line each.</li>
+    <li><a href="./why-agents.html">Why agents</a>: the full case, including token cost, trust, and why Vow deliberately has no ecosystem.</li>
+    <li><a href="./language.html">The language</a>: a guided tour of the whole grammar, which is small enough to actually finish.</li>
+    <li><a href="./tooling.html">The tools</a>: every command the compiler offers, including the ones that explain and repair code.</li>
+    <li><a href="./stdlib.html">The library</a>: every function, one line each.</li>
   </ul>
 </main>
-<footer><div class="foot-in">Vow &mdash; an Odokai language. <a href="https://github.com/helloodokai/vow">github.com/helloodokai/vow</a></div></footer>
+<footer><div class="foot-in">Vow &middot; an Odokai language. <a href="https://github.com/helloodokai/vow">github.com/helloodokai/vow</a></div></footer>
 </body>
 </html>
