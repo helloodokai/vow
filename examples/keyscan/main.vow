@@ -1,0 +1,154 @@
+// keyscan: find leaked API keys, tokens and private keys in a folder before you push it.
+//
+//   keyscan [--json] [PATH...]      (default: the current folder)
+//
+// Prints one line per finding and exits 1 if there were any, so it can gate a commit or CI.
+// Add "keyscan:allow" to a line to accept what is on it.
+//
+// The point: you run a scanner over your most sensitive files, so you should be able to see
+// that it cannot send them anywhere. `vowc review` shows every function's effects: nothing
+// here uses Net or Proc, only Fs(read) and Io.
+import "rules";
+
+// Folders that are never source: version control and installed packages.
+fn skipped(name: str) -> bool
+  example skipped(".git")
+  example skipped("node_modules")
+  example not skipped("src")
+{
+    return name == ".git" or name == "node_modules";
+}
+
+// Every file under `path`, depth first.
+fn walk(path: str, mut files: List[str]) uses Fs(read), Alloc {
+    if not is_dir(path) {
+        files.push(path);
+        return;
+    }
+    for name in list_dir(path) {
+        if not skipped(name) {
+            walk(f"{path}/{name}", files);
+        }
+    }
+}
+
+// Text files only: a NUL byte near the start means binary.
+fn binary(text: str) -> bool
+  example binary("ab\0cd")
+  example not binary("plain text")
+{
+    var n = text.len;
+    if n > 8000 { n = 8000; }
+    for i in 0..n {
+        if text[i] == 0u8 { return true; }
+    }
+    return false;
+}
+
+// The token a finding points at: the rule's match, or the quoted value for GENERIC.
+fn token(text: str, at: i64, ri: i64, rs: List[Rule]) -> str uses Alloc {
+    if ri == GENERIC {
+        let k = text[at..text.len].find(text[at - 1..at]);
+        return text[at..at + k];
+    }
+    return text[at..at + token_at(rs[ri], text, at)];
+}
+
+fn shown_path(p: str) -> str uses Alloc
+  example shown_path("./a/b") == "a/b"
+  example shown_path("a") == "a"
+{
+    if p.starts_with("./") { return p[2..p.len]; }
+    return p;
+}
+
+// Scan every file under `roots`, print the findings, return how many there were.
+fn scan(roots: List[str], json: bool) -> i64 uses Fs(read), Io, Alloc {
+    var files = list(str);
+    for r in roots { walk(r, files); }
+    let rs = rules();
+    let words = secret_words();
+    let table = starts_table(rs, words);
+    var found = 0;
+    var flagged = 0;
+    for p in files {
+        arena {
+            let text = try_read_file(p, "");
+            if not binary(text) {
+                let hits = scan_text(text, rs, words, table);
+                var line = 1;
+                var line_start = 0;
+                var last_at = -1;
+                var here = 0;
+                for h in hits {
+                    let at = h / 64;
+                    let ri = h % 64;
+                    if at != last_at {
+                        for i in last_at + 1..at {
+                            if text[i] == 10u8 {
+                                line += 1;
+                                line_start = i + 1;
+                            }
+                        }
+                        last_at = at;
+                        if not text[line_start..line_end(text, line_start)].contains("keyscan:allow") {
+                            here += 1;
+                            var kind = "generic-secret";
+                            if ri != GENERIC { kind = rs[ri].kind; }
+                            let col = at - line_start + 1;
+                            if json {
+                                println(f"{{\"file\": {json_quote(shown_path(p))}, \"line\": {line}, \"col\": {col}, \"kind\": \"{kind}\"}}");
+                            } else {
+                                println(f"{shown_path(p)}:{line}:{col}  {kind}  {redact(token(text, at, ri, rs))}");
+                            }
+                        }
+                    }
+                }
+                found += here;
+                if here > 0 { flagged += 1; }
+            }
+        }
+    }
+    eprintln(f"keyscan: {found} finding(s) in {flagged} of {files.len} file(s)");
+    return found;
+}
+
+fn main() {
+    var json = false;
+    var roots = list(str);
+    for i in 1..arg_count() {
+        let a = arg(i);
+        if a == "--json" { json = true; } else { roots.push(a); }
+    }
+    if roots.len == 0 { roots.push("."); }
+    if scan(roots, json) > 0 { exit(1); }
+}
+
+example "finds keys in nested folders, skips .git, node_modules and binary files" {
+    make_dir("app/config");
+    make_dir(".git");
+    make_dir("node_modules/pkg");
+    let gh = f"{"ghp"}_{"0123456789abcdefghijklmnopqrstuvwxyz"}";
+    write_file("app/config/deploy.yml", f"name: web\ntoken: {gh}\n");
+    write_file(".git/config", gh);
+    write_file("node_modules/pkg/index.js", gh);
+    write_file("logo.png", f"\0{gh}");
+    check scan(list_of(["."]), false) == 1;
+    check printed() == "app/config/deploy.yml:2:8  github-token  ghp_01… (40 chars)\n";
+}
+
+example "a secret-named value, a private key, and an accepted line" {
+    let pw = f"{"q8Fz2LmR"}{"7vXk1PwT"}";
+    write_file("settings.py", f"DEBUG = True\nDB_PASSWORD = \"{pw}\"\nAPI_KEY = \"${{API_KEY}}\"\n");
+    write_file("id_rsa", f"-----BEGIN OPENSSH {"PRIVATE"} KEY-----\nb3BlbnNzaA\n");
+    write_file("test.py", f"token = \"{pw}\"  # keyscan:allow\n");
+    check scan(list_of(["."]), false) == 2;
+    check printed().contains("settings.py:2:16  generic-secret  q8Fz2L… (16 chars)");
+    check printed().contains("id_rsa:1:1  private-key");
+}
+
+example "json lines for CI" {
+    write_file("a.env", f"KEY={"AKIA"}{"IOSFODNN7EXAMPLE"}\n");
+    check scan(list_of(["a.env"]), true) == 1;
+    check printed() == "{\"file\": \"a.env\", \"line\": 1, \"col\": 5, \"kind\": \"aws-access-key\"}\n";
+}

@@ -73,8 +73,13 @@ static inline VS_u8 vow_concat(VowArena *a, VS_u8 x, VS_u8 y, VOW_LOCP) {
 }
 static inline int64_t vow_find(VS_u8 s, VS_u8 sub, VOW_LOCP) {
     if (sub.len == 0) return 0;
-    for (int64_t i = 0; i + sub.len <= s.len; i++)
-        if (s.ptr[i] == sub.ptr[0] && memcmp(s.ptr + i, sub.ptr, (size_t)sub.len) == 0) return i;
+    const uint8_t *p = s.ptr, *end = s.ptr + s.len - sub.len + 1;   /* last place a match can start, plus one */
+    while (sub.len <= s.len && p < end) {
+        p = (const uint8_t *)memchr(p, sub.ptr[0], (size_t)(end - p));
+        if (!p) return -1;
+        if (memcmp(p, sub.ptr, (size_t)sub.len) == 0) return p - s.ptr;
+        p++;
+    }
     return -1;
 }
 static inline bool vow_contains(VS_u8 s, VS_u8 sub, VOW_LOCP) { return vow_find(s, sub, vf_, vl_) >= 0; }
