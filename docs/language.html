@@ -106,6 +106,7 @@ fn area(s: Shape) -> f64 {
     <tr><td class="code">struct</td><td>Record with named fields: <code>Item { name: str, pence: i64, }</code>.</td></tr>
     <tr><td class="code">union</td><td>Tagged union with payloads, taken apart with <code>match</code>.</td></tr>
     <tr><td class="code">ptr</td><td>Raw C pointer, for <code>extern fn</code> interop.</td></tr>
+    <tr><td class="code">type UserId = i64;</td><td>A named type: its own type, not interchangeable with <code>i64</code> or an <code>OrderId</code>. Convert on purpose with <code>as</code>. Free at run time.</td></tr>
   </table>
 </section>
 

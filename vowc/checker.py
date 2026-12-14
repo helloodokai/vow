@@ -20,6 +20,7 @@ class Checker(ExprMixin):
         self.items, self.d = items, diags
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
+        self.named = {}                 # type UserId = i64;  name -> its type, i64 with the name attached
         self.scenario_decls = []        # top-level `example "title" { ... }`: checked like fns, never callable
         self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
         # generics
@@ -57,6 +58,17 @@ class Checker(ExprMixin):
         return True
 
     # ---------- declarations
+    def declare_named(self, d):
+        """type UserId = i64; gives a distinct type with i64's values and operations. Mixing it with
+        i64 or another named type is an error until converted with 'as'."""
+        n = d.tyx
+        if not (isinstance(n, A.TName) and (n.name in PRIMS or n.name == "str") and n.name != "ptr"):
+            self.d.err("E0202", d, f"type {d.name} must be built on a number type, bool or str, "
+                                   f"such as type {d.name} = i64; (use a struct to group values)")
+            return
+        base = STR if n.name == "str" else PRIMS[n.name]
+        self.named[d.name] = replace(base, alias=d.name)
+
     def run(self):
         seen = {}
         for it in self.items:
@@ -69,6 +81,9 @@ class Checker(ExprMixin):
             self.decl_node[it.name] = it
             if getattr(it, "scenario", None) is not None:
                 self.scenario_decls.append(it)
+                continue
+            if isinstance(it, A.TypeDecl):
+                self.declare_named(it)
                 continue
             {A.Struct: self.struct_decls, A.Union: self.union_decls,
              A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
@@ -110,7 +125,7 @@ class Checker(ExprMixin):
                 self.d.err("E0202", c, "constants must have a scalar type")
             vt = self.check(c.value, t)
             if not same(vt, t):
-                self.d.err("E0202", c, f"constant {c.name} is {t} but its value is {vt}")
+                self.d.err("E0202", c, f"constant {c.name} is {t} but its value is {vt}" + self.cast_hint(t, vt))
             self.consts[c.name] = t
             c.ty = t
         for f in self.fn_decls:
@@ -176,7 +191,7 @@ class Checker(ExprMixin):
                 return ListT(args[0])
             if tyx.name == "Map" and len(args) == 2:
                 k = args[0]
-                if k not in (STR, I64, ERR):
+                if plain(k) not in (STR, I64, ERR):
                     self.d.err("E0202", tyx, f"map keys must be str or i64, not {k}" + (" (convert with 'as i64')" if is_int(k) else ""))
                 return MapT(k, args[1])
             if tyx.name in self.struct_tparams:
@@ -200,6 +215,9 @@ class Checker(ExprMixin):
             return STR
         if n in self.tvars:
             return self.tvars[n]
+        if n in self.named:
+            self._vis(n, tyx)
+            return self.named[n]
         if n in self.structs:
             self._vis(n, tyx)
             if n in self.struct_tparams:
@@ -209,7 +227,7 @@ class Checker(ExprMixin):
         if n in self.unions:
             self._vis(n, tyx)
             return UnionT(n)
-        s = suggest(n, list(PRIMS) + ["str"] + list(self.structs) + list(self.unions))
+        s = suggest(n, list(PRIMS) + ["str"] + list(self.named) + list(self.structs) + list(self.unions))
         self.d.err("E0201", tyx, f"unknown type '{n}'",
                    {"kind": "rename", "line": tyx.line, "col": tyx.col, "old": n, "new": s} if s else None)
         return ERR
@@ -465,7 +483,7 @@ class Checker(ExprMixin):
         dt = self.resolve(s.tyx) if s.tyx else None
         t = self.check(s.init, dt)
         if dt and not same(t, dt):
-            self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}")
+            self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}" + self.cast_hint(dt, t))
         ty = dt or t
         if ty == VOID or isinstance(ty, TypeRef):
             self.d.err("E0202", s, f"'{s.name}' cannot be bound to a value of type {ty}")
@@ -743,7 +761,7 @@ class Checker(ExprMixin):
         if not ret:
             self.d.err("E0202", s, f"fn {self.fn.name} has no return type, so 'return' takes no value")
         elif not same(t, ret):
-            self.d.err("E0202", s.e, f"fn {self.fn.name} returns {ret} but this value is {t}")
+            self.d.err("E0202", s.e, f"fn {self.fn.name} returns {ret} but this value is {t}" + self.cast_hint(ret, t))
         if self.arena_depth and self.carries_slice(t):
             self.d.err("E0420", s, "a slice cannot be returned from inside an arena block")
 

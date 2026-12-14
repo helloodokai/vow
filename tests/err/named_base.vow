@@ -1,0 +1,4 @@
+// expect E0202 "a number type, bool or str"
+type Ids = List[i64];
+fn main() {
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Named types: `type UserId = i64;`, `type Email = str;`. A `UserId` can't be passed where an
+  `OrderId` or a plain `i64` is wanted; convert on purpose with `as`. They cost nothing at run time.
 - Tests with steps: a top-level `example "title" { ...; check x == 1; }` builds state, calls
   several functions and checks along the way. It may use files, a database and printing, each in
   its own empty folder; `printed()` returns what it printed.
