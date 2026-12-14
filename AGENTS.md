@@ -95,6 +95,10 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite
 suffix `5i32`, `7u8` for others. No tuples: return a struct. A fixed array (stored or a literal) passes straight to a `[]T`
 parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 
+Name the values that mean something: `type UserId = i64;` `type Pence = i64;` `type Email = str;`.
+A `UserId` is not an `i64` or an `OrderId`: mixing them is an error. Literals fit (`let u: UserId = 7;`),
+and `as` converts on purpose (`n as UserId`, `e as str` to use text functions). No run-time cost.
+
 ```
 struct Item { name: str, pence: i64, }
 union Shape { Circle(f64), Rect(f64, f64), Empty, }

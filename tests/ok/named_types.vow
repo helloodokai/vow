@@ -1,0 +1,59 @@
+// Named types: a UserId is not an OrderId, though both are i64 underneath, and cost nothing at run time.
+type UserId = i64;
+type OrderId = i64;
+type Pence = i64;
+type Email = str;
+type Verified = bool;
+
+struct Account { email: Email, verified: Verified, }
+
+fn verify(a: Account) -> Account
+  example verify(Account { email: "a@b.c", verified: false, }) == Account { email: "a@b.c", verified: true, }
+{
+    return Account { email: a.email, verified: true, };
+}
+
+struct Order { id: OrderId, buyer: UserId, total: Pence, }
+
+fn spent(orders: List[Order], who: UserId) -> Pence
+  example spent(list_of([Order { id: 1, buyer: 7, total: 250, }]), 7) == 250
+  example spent(list_of([Order { id: 1, buyer: 7, total: 250, }]), 8) == 0
+{
+    var t: Pence = 0;
+    for o in orders {
+        if o.buyer == who { t += o.total; }
+    }
+    return t;
+}
+
+fn domain(e: Email) -> str uses Alloc
+  example domain("ann@example.com") == "example.com"
+{
+    let s = e as str;
+    return s[s.find("@") + 1..s.len];
+}
+
+fn main() uses Io, Alloc {
+    let u: UserId = 7;
+    var orders = list(Order);
+    orders.push(Order { id: 1, buyer: u, total: 250, });
+    orders.push(Order { id: 2, buyer: u, total: 1005, });
+    let t = spent(orders, u);
+    println(f"user {u} spent {t / 100}.{t % 100}");
+    let id = 42 as OrderId;
+    println(f"order {id}, as a plain number {(id as i64) + 1}");
+    var by_user = map(UserId, Pence);
+    by_user.set(u, t);
+    println(f"{by_user.get(u)}");
+    let e: Email = "ann@example.com";
+    println(domain(e));
+    if e == "ann@example.com" { println("same address"); }
+    println(e);
+    var seen = map(Email, i64);
+    seen.set(e, 2);
+    var emails = list(Email);
+    emails.push("zed@example.com");
+    emails.push(e);
+    emails.sort();
+    println(f"{emails[0]} first, seen {seen.get(e)} times, verified {verify(Account { email: e, verified: false, }).verified}");
+}

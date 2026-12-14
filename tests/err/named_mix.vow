@@ -1,0 +1,8 @@
+// expect E0202 "as OrderId"
+type UserId = i64;
+type OrderId = i64;
+fn ship(o: OrderId) -> OrderId { return o; }
+fn main() {
+    let u: UserId = 7;
+    let o = ship(u);
+}

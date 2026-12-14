@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Named types: `type UserId = i64;`, `type Email = str;`. A `UserId` can't be passed where an
+  `OrderId` or a plain `i64` is wanted; convert on purpose with `as`. They cost nothing at run time.
 - Tests with steps: a top-level `example "title" { ...; check x == 1; }` builds state, calls
   several functions and checks along the way. It may use files, a database and printing, each in
   its own empty folder; `printed()` returns what it printed.
@@ -12,10 +14,11 @@
 - A fixed array passes to a `[]T` parameter; `result` is an ordinary name outside `ensures`.
 - Clearer errors for what models write (tuples, `if` as an expression, `.len()`, `m.get(k, d)`,
   clauses after the body...), most with a fix `vowc fix` applies.
+- `examples/keyscan`: a secret scanner whose review cards show it only reads files and prints.
 - `examples/madge`: `madge --circular` for TypeScript, same output as madge on a 6,000-file monorepo,
   16 to 24 times faster; its review cards show it only reads files and prints.
 - `real_path(p)`: the absolute path with symlinks followed, "" if missing (`Fs(read)`).
-- `exit` uses `Io`, not `Proc`: ending with a status is talking to the caller.
+- `exit` uses `Io`, not `Proc`: ending with a status is talking to the caller. Text `find` uses `memchr`.
 - `examples/viewer`: browse a folder of Vow code in the browser, highlighted, each function's
   review card beside its code. `tools/highlight.vow` now shares its highlighter.
 - `tcp_listen` in a function that `uses Net("127.0.0.1")` binds only to that address, so a local

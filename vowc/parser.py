@@ -4,7 +4,7 @@ LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|
           7: ("&",), 8: ("<<", ">>"), 9: ("+", "-"), 10: ("*", "/", "%")}
 CMP = LEVELS[4]
 ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
-TOP = ("fn", "struct", "union", "const", "extern", "import", "pub")
+TOP = ("fn", "struct", "union", "const", "type", "extern", "import", "pub")
 TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2}
 GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
 
@@ -202,7 +202,13 @@ class Parser:
             v = self.expr()
             self.expect(";")
             return A.Const(name, ty, v, at=t)
-        self.fail(f"expected 'fn', 'struct', 'union' or 'const' but found '{t.text}'")
+        if self.accept("type"):
+            name = self.ident().text
+            self.expect("=")
+            ty = self.type_()
+            self.expect(";")
+            return A.TypeDecl(name, ty, at=t)
+        self.fail(f"expected 'fn', 'struct', 'union', 'const' or 'type' but found '{t.text}'")
 
     def tparams(self):
         """Optional generic parameters: <T, U> after a declaration name."""
