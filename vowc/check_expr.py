@@ -54,7 +54,7 @@ class ExprMixin:
             t = exp
         elif is_float(exp):
             self.d.err("E0202", e, f"integer literal {e.val} where {exp} is expected; write {e.val}.0",
-                       {"kind": "insert_text", "line": e.line, "col": getattr(e, "end_col", e.col + len(str(e.val))), "text": ".0"})
+                       {"kind": "insert_text", "line": e.line, "col": e.col + len(str(e.val)), "text": ".0"})
             return exp
         else:
             t = I64

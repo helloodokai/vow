@@ -1,0 +1,7 @@
+fn greet(name: str) {
+    println(f"Hello, {name}!");
+}
+
+fn main() uses Io {
+    greet("Ada");
+}

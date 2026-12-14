@@ -8,6 +8,7 @@ The full spec is `vow-language-spec.md`; this guide is what you need day to day.
 
 ```
 vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
+vow fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
 vow test main.vow         # runs every `example` clause
 vow run main.vow -- args  # build and run (debug: overflow and bounds checks on)
 vow build main.vow -o app --release
@@ -15,7 +16,7 @@ vow doc [word]            # every library function with its exact signature and 
 vow new NAME              # start a project folder
 ```
 
-Always: write, `vow check`, apply the `fix` field when present, repeat, then `vow test`.
+Always: write, `vow check`, `vow fix` when errors carry a fix, repeat, then `vow test`.
 Never guess a library function: run `vow doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
@@ -45,6 +46,8 @@ Never guess a library function: run `vow doc word` first.
 - An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.
 - Passing an expression to a `mut` parameter -> store it in a `var` first.
 - `f"{{"` is one literal `{`; quotes and `\"` are fine inside f-strings; strings may span lines.
+- A chained comparison like `0 < x < 10` -> Vow does not chain; `vow fix` rewrites it to `0 < x and x < 10`.
+- An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vow fix` appends `.0`.
 
 ## Types
 

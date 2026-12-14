@@ -19,6 +19,7 @@ from . import ast as A
 RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
 USAGE = """usage:
   vowc check    FILES... [--pretty]
+  vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES...
@@ -176,9 +177,12 @@ def main(argv=None):
         i += 1
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
-    if cmd not in ("check", "build", "run", "test", "manifest") or not files:
+    if cmd not in ("check", "build", "run", "test", "manifest", "fix") or not files:
         print(USAGE, file=sys.stderr)
         return 2
+    if cmd == "fix":
+        from .fix import fix_files
+        return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
     d = Diags()
     ck = front_end(files, d)
     if ck and cmd in ("build", "run") and "main" not in ck.fns:

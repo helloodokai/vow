@@ -46,6 +46,24 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
 
+# vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file.
+import tempfile, shutil
+_fixdir = os.path.join(ROOT, "tests", "fix")
+if os.path.isdir(_fixdir):
+    _tmp = tempfile.mkdtemp()
+    try:
+        for _name in sorted(os.listdir(_fixdir)):
+            if not _name.endswith(".vow"):
+                continue
+            _work = os.path.join(_tmp, _name)
+            shutil.copy(os.path.join(_fixdir, _name), _work)
+            _r1 = subprocess.run(VOWC + ["fix", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+            _r2 = subprocess.run(VOWC + ["check", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+            _ok = _r1.returncode == 0 and _r2.returncode == 0 and "fixed" in _r1.stdout
+            result(_ok, f"vowc fix {_name}", (_r1.stdout + _r1.stderr + _r2.stderr)[-300:])
+    finally:
+        shutil.rmtree(_tmp, ignore_errors=True)
+
 # The project starter must always produce a project that checks, tests and runs.
 import tempfile, shutil
 _tmp = tempfile.mkdtemp()

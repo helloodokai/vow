@@ -1,0 +1,8 @@
+fn first_line(s: str) -> str {
+    let parts = str_split(s, "\n");
+    return parts[0];
+}
+
+fn main() uses Io {
+    println(first_line("a\nb"));
+}

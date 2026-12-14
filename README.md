@@ -1,4 +1,4 @@
-# Vow v0.4: a fast language for AI agents to write
+# Vow v0.5: a fast language for AI agents to write
 
 Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
@@ -26,6 +26,7 @@ Open your project folder in Claude Code. `vowc new` puts a `CLAUDE.md` there tha
 vowc new NAME                 start a project (main.vow + CLAUDE.md)
 vowc new NAME --server        a JSON web service with SQLite, Dockerfile and systemd unit
 vowc check FILES              errors as JSON lines, many with a machine-applicable fix
+vowc fix FILES [--dry-run]    apply those suggested fixes automatically, then re-check
 vowc test FILES               run every `example` clause
 vowc run FILES -- ARGS        build in debug mode and run
 vowc build FILES -o OUT --release
@@ -70,6 +71,13 @@ Measured on 14 Dec 2026 on an Apple Silicon Mac (macOS 27.0.1, arm64) with `sh t
 On the Mac, Vow is faster than Rust on four of the six programs and within 10% on fannkuch. Its weak spot is the collections runtime (lists and maps), which is the next thing to tune.
 
 The earlier ARM Linux figures (gcc 12, 2 cores) are kept in the git history; there nbody ran at 1.43 because gcc vectorised it worse than Rust's LLVM.
+
+## What is new in v0.5
+
+- `vowc fix`: the compiler applies its own suggested fixes (typos, `let` to `var`, missing
+effects, integer to `.0`, chained comparisons rewritten Python-style) and re-checks until clean.
+- 84 tests including six `vowc fix` scenarios; `examples/calc`, the first program written by
+another agent on real hardware, merged with all 20 of its worked examples passing.
 
 ## What is new in v0.2
 

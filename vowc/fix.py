@@ -1,0 +1,182 @@
+"""vowc fix: apply the compiler's suggested fixes to the source files.
+
+The checker already attaches a machine-readable `fix` to many diagnostics
+(rename a typo, let -> var, add a missing uses clause, insert text).
+This command applies them, re-checks, and repeats until nothing changes
+(at most `rounds` times). Only diagnostics that carry a fix are touched;
+everything else is left alone and reported.
+
+Fixes are only applied where the source still matches what the fix expects,
+so a fix that no longer applies is skipped, not guessed.
+"""
+import re
+import sys
+from pathlib import Path
+
+from .diag import Diags
+
+
+def _line_starts(text):
+    starts = [0]
+    for i, c in enumerate(text):
+        if c == "\n":
+            starts.append(i + 1)
+    return starts
+
+
+def _find_body_brace(text, fn):
+    """Offset of the `{` that opens fn's body, or None. Skips strings."""
+    m = re.search(rf"(?m)^fn\s+{re.escape(fn)}\b", text)
+    if not m:
+        return None
+    i, n = m.end(), len(text)
+    depth = 0
+    instr = False
+    while i < n:
+        c = text[i]
+        if instr:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                instr = False
+        elif c == '"':
+            instr = True
+        elif c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif c == "{" and depth <= 0:
+            return i
+        i += 1
+    return None
+
+
+def _plan_add_clause(text, starts, fn, effs):
+    """Insert a fresh `uses A, B` clause just before the body `{`.
+
+    The parser accepts any number of uses clauses in any order, so this is
+    always valid however the header is written.
+    """
+    body = _find_body_brace(text, fn)
+    if body is None:
+        return None
+    prev = text[body - 1] if body > 0 else "\n"
+    if prev in " \t\n":
+        ins = f"uses {effs} "
+    else:
+        ins = f" uses {effs} "
+    line = sum(1 for s in starts if s <= body)
+    col = body - starts[line - 1] + 1
+    return (line, col, 0, ins, f"added `uses {effs}` to fn {fn}")
+
+
+def plan_round(text, fixes):
+    """Turn one file's fix dicts into concrete edits.
+
+    Returns (edits, skipped): edits are (line, col, delete_len, insert_text,
+    note) sorted for bottom-up application, duplicates removed.
+    """
+    starts = _line_starts(text)
+    edits, skipped = [], []
+    clause_by_fn = {}
+    for x in fixes:
+        f = x.fix
+        if f.get("kind") == "add_clause":
+            eff = f["text"][len("uses "):]
+            clause_by_fn.setdefault(f["fn"], []).append(eff)
+    for fn, effs in clause_by_fn.items():
+        effs = ", ".join(dict.fromkeys(effs))
+        e = _plan_add_clause(text, starts, fn, effs)
+        if e is None:
+            skipped.append(f"fn {fn}: could not find its header to add uses {effs}")
+        else:
+            edits.append(e)
+    for x in fixes:
+        f = x.fix
+        kind = f.get("kind")
+        if kind == "add_clause":
+            continue
+        line = f.get("line", x.line)
+        col = f.get("col", x.col)
+        if line - 1 >= len(starts):
+            skipped.append(f"{x.file}:{line}: line vanished, did not apply")
+            continue
+        i = starts[line - 1] + col - 1
+        if kind in ("rename", "change_binding"):
+            old, new = f["old"], f["new"]
+            if text[i:i + len(old)] != old:
+                skipped.append(f"{x.file}:{line}:{col}: source changed, did not apply")
+                continue
+            verb = "renamed" if kind == "rename" else "changed"
+            edits.append((line, col, len(old), new, f"{verb} `{old}` to `{new}`"))
+        elif kind == "insert_text":
+            edits.append((line, col, 0, f["text"], f"inserted {f['text']!r}"))
+        else:
+            skipped.append(f"unknown fix kind {kind!r}")
+    edits.sort(key=lambda e: (-e[0], -e[1]))
+    seen, out = set(), []
+    for e in edits:
+        k = (e[0], e[1], e[2], e[3])
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(e)
+    return out, skipped
+
+
+def apply_round(path, fixes, dry=False):
+    """Apply one file's fixes. Returns (notes, skipped)."""
+    p = Path(path)
+    text = p.read_text()
+    lines = text.split("\n")
+    edits, skipped = plan_round(text, fixes)
+    notes = []
+    for line, col, dl, ins, note in edits:
+        if line - 1 >= len(lines):
+            skipped.append(f"{path}:{line}: line vanished, did not apply")
+            continue
+        s = lines[line - 1]
+        i = col - 1
+        if i > len(s) or (dl and s[i:i + dl] == ""):
+            skipped.append(f"{path}:{line}:{col}: position moved, did not apply")
+            continue
+        lines[line - 1] = s[:i] + ins + s[i + dl:]
+        notes.append(f"{path}:{line}: {note}")
+    if notes and not dry:
+        p.write_text("\n".join(lines))
+    return notes, skipped
+
+
+def fix_files(files, front_end, pretty=False, dry=False, rounds=8):
+    applied = 0
+    for _ in range(rounds):
+        d = Diags()
+        front_end(files, d)
+        by_file = {}
+        for x in d.items:
+            if x.fix and x.file and Path(x.file).exists():
+                by_file.setdefault(x.file, []).append(x)
+        if not by_file:
+            break
+        changed = False
+        for path, xs in by_file.items():
+            notes, skipped = apply_round(path, xs, dry=dry)
+            for n in notes:
+                print("fixed " + n)
+            for s in skipped:
+                print("skipped " + s, file=sys.stderr)
+            if notes:
+                applied += len(notes)
+                changed = True
+        if not changed:
+            break
+        if dry:
+            break
+    d = Diags()
+    front_end(files, d)
+    for x in d.items:
+        print(x.pretty() if pretty else x.to_json(), file=sys.stderr)
+    verb = "would have applied" if dry else "applied"
+    print(f"{verb} {applied} fix(es)", file=sys.stderr)
+    return 0 if not d.has_errors else 1

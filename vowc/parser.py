@@ -303,8 +303,15 @@ class Parser:
             right = self.binop(lvl + 1, ns)
             left = A.Binary(t.text, left, right, at=t)
             if lvl == 4 and self.peek().kind == "op" and self.peek().text in CMP:
-                self.d.err("E0102", self.peek(), "comparisons cannot be chained; use 'and'",
-                           fix={"kind": "insert_text", "line": self.peek().line, "col": self.peek().col, "text": "and "})
+                mid = left.r if isinstance(left, A.Binary) else None
+                mid_txt = None
+                if isinstance(mid, A.Name):
+                    mid_txt = f"and {mid.id} "
+                elif isinstance(mid, (A.Int, A.Float)):
+                    mid_txt = f"and {mid.val} "
+                fix = ({"kind": "insert_text", "line": self.peek().line, "col": self.peek().col, "text": mid_txt}
+                       if mid_txt else None)
+                self.d.err("E0102", self.peek(), "comparisons cannot be chained; use 'and'", fix=fix)
         return left
 
     def cast(self, ns):
