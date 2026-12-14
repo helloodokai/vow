@@ -248,14 +248,23 @@ def new(name, server=False, web=False):
     return 0
 
 
+def fs_in_english(e):
+    from .types import fs_parts
+    modes, scopes = fs_parts(e)
+    what = {frozenset({"read"}): "reads files", frozenset({"write"}): "writes, creates or deletes files"}.get(
+        frozenset(modes), "reads and writes files")
+    if not scopes:
+        return what
+    where = ["paths given on the command line" if s == "args" else s for s in sorted(scopes)]
+    return f"{what} only under {' or '.join(where)}"
+
+
 def effects_in_english(effs):
     parts = []
     for e in sorted(effs):
         if e == "Alloc":
             continue
-        if e == "Fs": parts.append("reads and writes files")
-        elif e == "Fs(read)": parts.append("reads files")
-        elif e == "Fs(write)": parts.append("writes, creates or deletes files")
+        if e.split("(")[0] == "Fs": parts.append(fs_in_english(e))
         elif e == "Db": parts.append("full database access")
         elif e == "Db(read)": parts.append("reads the database")
         elif e == "Db(write)": parts.append("changes the database")
@@ -307,7 +316,7 @@ def review_cards(ck):
         effs = r["uses"]
         if r["name"] == "main" and r.get("used"):
             # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
-            effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.rstrip("*")) for u in r["used"]]
+            effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.replace("*", "")) for u in r["used"]]
         parts = effects_in_english(set(effs))
         card = f"{head} | {'; '.join(parts)}"
         counts = []
@@ -318,4 +327,7 @@ def review_cards(ck):
             card += " | " + ", ".join(counts)
         card += f" | {r['file']}:{r['line']}"
         cards.append(card)
+    for kind, lib in getattr(ck, "links", []):
+        name = f"framework {lib}" if kind == "framework" else lib
+        cards.append(f"link {name} | loads C library code, which vowc cannot check")
     return cards

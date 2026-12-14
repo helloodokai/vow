@@ -32,6 +32,9 @@ Never guess a library function: run `vow doc word` first.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts in http_get/http_post).
    Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
+   File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
+   `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
+   file outside them, and a function with a folder limit may only call functions limited the same way.
    - `Alloc` is needed to create a slice, list, map or new text (f-strings, concat, split...).
    - A function that **returns** `str`, a slice, list or map must use `Alloc`.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.

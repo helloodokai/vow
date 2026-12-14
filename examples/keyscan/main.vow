@@ -7,7 +7,7 @@
 //
 // The point: you run a scanner over your most sensitive files, so you should be able to see
 // that it cannot send them anywhere. `vowc review` shows every function's effects: nothing
-// here uses Net or Proc, only Fs(read) and Io.
+// here uses Net or Proc, only Fs(read, args, ".") and Io.
 import "rules";
 
 // Folders that are never source: version control and installed packages.
@@ -20,7 +20,7 @@ fn skipped(name: str) -> bool
 }
 
 // Every file under `path`, depth first.
-fn walk(path: str, mut files: List[str]) uses Fs(read), Alloc {
+fn walk(path: str, mut files: List[str]) uses Fs(read, args, "."), Alloc {
     if not is_dir(path) {
         files.push(path);
         return;
@@ -63,7 +63,7 @@ fn shown_path(p: str) -> str uses Alloc
 }
 
 // Scan every file under `roots`, print the findings, return how many there were.
-fn scan(roots: List[str], json: bool) -> i64 uses Fs(read), Io, Alloc {
+fn scan(roots: List[str], json: bool) -> i64 uses Fs(read, args, "."), Io, Alloc {
     var files = list(str);
     for r in roots { walk(r, files); }
     let rs = rules();

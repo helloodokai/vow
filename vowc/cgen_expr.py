@@ -30,6 +30,24 @@ class ExprGen:
     def loc(self, e):
         return f'"{getattr(e, "file", "?")}", {getattr(e, "line", 0)}'
 
+    def fs_scopes(self, eff):
+        """The calling function's declared folders for this kind of file access, as a C string body:
+        entries split by \\n, '*args' for paths given on the command line. "" means anywhere."""
+        from .types import fs_parts
+        need = fs_parts(next(x for x in eff if x.startswith("Fs")))[0]
+        found = []
+        for u, _ in getattr(getattr(self, "fn", None), "uses", []):
+            if not u.startswith("Fs"):
+                continue
+            modes, scopes = fs_parts(u)
+            if not need <= modes:
+                continue
+            if not scopes:
+                return ""
+            found += ["*args" if s == "args" else s.strip('"') for s in sorted(scopes)]
+        esc = [s.replace("\\", "\\\\").replace('"', '\\"') for s in found]
+        return "\\n".join(esc)
+
     def tmp(self):
         self.tmpn += 1
         return f"t_{self.tmpn}"
@@ -459,5 +477,10 @@ class ExprGen:
                         break
                 args.append(f'"{hosts}"')
             args.append(loc)
+            scopes = self.fs_scopes(eff) if any(x.startswith("Fs") for x in eff) else ""
+            if scopes:
+                p, i = self.tmp(), 1 if "Alloc" in eff else 0
+                first, args[i] = args[i], p
+                return f'({{ VS_u8 {p} = {first}; vow_fs_check({p}, "{scopes}", {loc}); {cfn}({", ".join(args)}); }})'
             return f"{cfn}({', '.join(args)})"
         raise NotImplementedError(n)

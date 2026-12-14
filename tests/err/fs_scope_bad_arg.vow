@@ -1,0 +1,4 @@
+// expect E0504
+fn f() uses Fs(read, home) { }
+
+fn main() { f(); }
