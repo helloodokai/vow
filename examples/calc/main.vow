@@ -1,0 +1,241 @@
+// calc: a small calculator with variables.
+//   vowc run examples/calc/main.vow -- "2 * (3 + 4)" "x = 2^10" "x / 4"
+//   printf 'r = 3\npi * r^2\n' | vowc run examples/calc/main.vow
+// Supports + - * / % ^, parentheses, unary minus, sqrt/abs/floor/ceil/exp/ln,
+// pi, e, `ans` (the last result) and `name = expr` assignments.
+
+struct Parser { toks: List[str], pos: i64, err: str, vars: Map[str, f64], }
+
+fn is_num_byte(c: u8) -> bool {
+    return is_digit(c) or c == 46u8;
+}
+
+fn is_ident_byte(c: u8) -> bool {
+    return is_alpha(c) or is_digit(c) or c == 95u8;
+}
+
+fn tokenize(s: str) -> List[str]
+  uses Alloc
+  example tokenize("2*(x1 + 3.5)").len == 7
+  example tokenize("  ").len == 0
+  example tokenize("10^-2")[2] == "-"
+{
+    var out = list(str);
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if is_space(c) {
+            i += 1;
+        } else if is_num_byte(c) {
+            let start = i;
+            while i < s.len and is_num_byte(s[i]) { i += 1; }
+            out.push(s[start..i]);
+        } else if is_alpha(c) or c == 95u8 {
+            let start = i;
+            while i < s.len and is_ident_byte(s[i]) { i += 1; }
+            out.push(s[start..i]);
+        } else {
+            out.push(byte_str(c));
+            i += 1;
+        }
+    }
+    return out;
+}
+
+fn peek(p: Parser) -> str uses Alloc {
+    if p.pos < p.toks.len { return p.toks[p.pos]; }
+    return "";
+}
+
+fn fail(mut p: Parser, msg: str) -> f64 {
+    if p.err == "" { p.err = msg; }
+    return 0.0;
+}
+
+// a^b: exact repeated multiplication for whole exponents, exp/log otherwise
+fn power_of(a: f64, b: f64) -> f64
+  example power_of(2.0, 10.0) == 1024.0
+  example power_of(2.0, -2.0) == 0.25
+  example fabs(power_of(9.0, 0.5) - 3.0) < 0.000000001
+{
+    if floor(b) == b and fabs(b) <= 1024.0 {
+        var r = 1.0;
+        let n = fabs(b) as i64;
+        for i in 0..n { r *= a; }
+        if b < 0.0 { return 1.0 / r; }
+        return r;
+    }
+    return exp(b * log(a));
+}
+
+fn call_fn(mut p: Parser, name: str, x: f64) -> f64 uses Alloc {
+    if name == "sqrt" { return sqrt(x); }
+    if name == "abs" { return fabs(x); }
+    if name == "floor" { return floor(x); }
+    if name == "ceil" { return ceil(x); }
+    if name == "exp" { return exp(x); }
+    if name == "ln" { return log(x); }
+    return fail(p, f"unknown function '{name}'");
+}
+
+fn primary(mut p: Parser) -> f64 uses Alloc {
+    let t = peek(p);
+    if t == "" { return fail(p, "unexpected end of input"); }
+    p.pos += 1;
+    if t == "(" {
+        let v = expr(p);
+        if peek(p) != ")" { return fail(p, "missing ')'"); }
+        p.pos += 1;
+        return v;
+    }
+    if is_num_byte(t[0]) {
+        return parse_f64(t, 0.0);
+    }
+    if is_alpha(t[0]) or t[0] == 95u8 {
+        if peek(p) == "(" {
+            p.pos += 1;
+            let arg = expr(p);
+            if peek(p) != ")" { return fail(p, "missing ')'"); }
+            p.pos += 1;
+            return call_fn(p, t, arg);
+        }
+        if p.vars.has(t) { return p.vars.get(t); }
+        return fail(p, f"unknown name '{t}'");
+    }
+    return fail(p, f"unexpected '{t}'");
+}
+
+fn unary(mut p: Parser) -> f64 uses Alloc {
+    if peek(p) == "-" {
+        p.pos += 1;
+        return -unary(p);
+    }
+    return pow_expr(p);
+}
+
+// ^ binds tighter than unary minus on its left and is right-associative: -2^2 == -4
+fn pow_expr(mut p: Parser) -> f64 uses Alloc {
+    let base = primary(p);
+    if peek(p) == "^" {
+        p.pos += 1;
+        return power_of(base, unary(p));
+    }
+    return base;
+}
+
+fn term(mut p: Parser) -> f64 uses Alloc {
+    var v = unary(p);
+    while true {
+        let op = peek(p);
+        if op == "*" {
+            p.pos += 1;
+            v *= unary(p);
+        } else if op == "/" {
+            p.pos += 1;
+            let d = unary(p);
+            if d == 0.0 { return fail(p, "division by zero"); }
+            v /= d;
+        } else if op == "%" {
+            p.pos += 1;
+            let d = unary(p);
+            if d == 0.0 { return fail(p, "division by zero"); }
+            v = v - d * floor(v / d);
+        } else {
+            break;
+        }
+    }
+    return v;
+}
+
+fn expr(mut p: Parser) -> f64 uses Alloc {
+    var v = term(p);
+    while true {
+        let op = peek(p);
+        if op == "+" {
+            p.pos += 1;
+            v += term(p);
+        } else if op == "-" {
+            p.pos += 1;
+            v -= term(p);
+        } else {
+            break;
+        }
+    }
+    return v;
+}
+
+fn fmt_num(x: f64) -> str
+  uses Alloc
+  example fmt_num(14.0) == "14"
+  example fmt_num(-0.25) == "-0.25"
+  example fmt_num(1.0 / 3.0) == "0.3333333333"
+{
+    if floor(x) == x and fabs(x) < 1000000000000000.0 {
+        return f"{x as i64}";
+    }
+    var s = f"{x:.10}";
+    while s.ends_with("0") { s = s[0..s.len - 1]; }
+    if s.ends_with(".") { s = s[0..s.len - 1]; }
+    return s;
+}
+
+fn new_vars() -> Map[str, f64] uses Alloc {
+    var vars = map(str, f64);
+    vars.set("pi", 3.141592653589793);
+    vars.set("e", 2.718281828459045);
+    return vars;
+}
+
+// Evaluates one line, updating `vars` on success. Returns the text to print.
+fn eval_line(line: str, mut vars: Map[str, f64]) -> str uses Alloc {
+    var toks = tokenize(line);
+    var target = "ans";
+    if toks.len >= 2 and toks[1] == "=" {
+        target = toks[0];
+        if not (is_alpha(target[0]) or target[0] == 95u8) {
+            return f"error: can't assign to '{target}'";
+        }
+        toks = list_of(toks.to_slice()[2..toks.len]);
+    }
+    var p = Parser { toks: toks, pos: 0, err: "", vars: vars, };
+    let v = expr(p);
+    if p.err == "" and p.pos < toks.len {
+        p.err = f"unexpected '{toks[p.pos]}'";
+    }
+    if p.err != "" { return f"error: {p.err}"; }
+    vars.set("ans", v);
+    if target != "ans" {
+        vars.set(target, v);
+        return f"{target} = {fmt_num(v)}";
+    }
+    return fmt_num(v);
+}
+
+fn calc(line: str) -> str
+  uses Alloc
+  example calc("2 + 3 * 4") == "14"
+  example calc("(2 + 3) * 4") == "20"
+  example calc("-2^2") == "-4"
+  example calc("2^3^2") == "512"
+  example calc("7 % 3") == "1"
+  example calc("sqrt(16) + abs(-1)") == "5"
+  example calc("1 / 0") == "error: division by zero"
+  example calc("2 +") == "error: unexpected end of input"
+  example calc("(1 + 2") == "error: missing ')'"
+  example calc("foo + 1") == "error: unknown name 'foo'"
+  example calc("x = 5") == "x = 5"
+{
+    var vars = new_vars();
+    return eval_line(line, vars);
+}
+
+fn main() uses Io, Alloc {
+    var vars = new_vars();
+    if arg_count() > 1 {
+        for i in 1..arg_count() { println(eval_line(arg(i), vars)); }
+        return;
+    }
+    for line in lines(read_stdin()) {
+        if line.trim() != "" { println(eval_line(line, vars)); }
+    }
+}
