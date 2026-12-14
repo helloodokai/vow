@@ -1,0 +1,2 @@
+// expect E0560 "does not allow Proc"
+fn main() { println(run("id")); }

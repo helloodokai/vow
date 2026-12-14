@@ -1,0 +1,5 @@
+// expect ok darwin
+extern fn fopen(path: ptr, mode: ptr) -> ptr;
+fn main() {
+    if is_null(fopen(cstr("../allowed/data/in.txt"), cstr("r"))) { println("blocked"); } else { println("read"); }
+}

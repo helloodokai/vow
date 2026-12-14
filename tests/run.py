@@ -76,6 +76,44 @@ if os.path.isdir(_fixdir):
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
 
+# tests/policy/CASE: a vow.policy next to main.vow; the first line says what must happen:
+# `// expect ok` (stdout == main.out; `ok darwin` only where the OS sandbox exists),
+# `// expect CODE "words"` or `// expect trap "words"`. Each runs in its own folder.
+for case in sorted(p for p in (ROOT / "tests/policy").iterdir() if p.is_dir()):
+    want = (case / "main.vow").read_text().splitlines()[0].split("expect", 1)[1].strip()
+    kind, _, words = want.partition(" ")
+    words = words.strip().strip('"')
+    if kind == "ok":
+        if words == "darwin" and sys.platform != "darwin":
+            continue
+        r = subprocess.run(VOWC + ["run", "main.vow"], cwd=case, capture_output=True, text=True)
+        result(r.returncode == 0 and r.stdout == (case / "main.out").read_text(), f"policy/{case.name}",
+               r.stderr[-400:] or repr(r.stdout[:200]))
+    elif kind == "trap":
+        r = subprocess.run(VOWC + ["run", "main.vow"], cwd=case, capture_output=True, text=True)
+        result(r.returncode == 101 and words in r.stderr, f"policy/{case.name}", f"exit {r.returncode}: {r.stderr[-300:]}")
+    else:
+        r = subprocess.run(VOWC + ["check", "main.vow"], cwd=case, capture_output=True, text=True)
+        diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
+        result(any(d["code"] == kind and words in d["msg"] for d in diags), f"policy/{case.name} -> {kind}",
+               f"got {[(d['code'], d['msg']) for d in diags]}")
+
+# vowc review --base REF: only what changed in what the program may do
+_tmp = tempfile.mkdtemp()
+try:
+    shutil.copytree(ROOT / "tests/policy/allowed", _tmp, dirs_exist_ok=True)
+    _git = ["git", "-C", _tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", _tmp], check=True)
+    subprocess.run(_git + ["add", "-A"], check=True)
+    subprocess.run(_git + ["commit", "-qm", "base"], check=True)
+    with open(os.path.join(_tmp, "pay.vow"), "a") as fh:
+        fh.write('pub fn refund() -> str uses Net("api.example.com/v1/refunds") '
+                 '{ return http_get("https://api.example.com/v1/refunds"); }\n')
+    r = subprocess.run(VOWC + ["review", "main.vow", "--base", "HEAD"], cwd=_tmp, capture_output=True, text=True)
+    result(r.stdout == "+ fn refund: network only to api.example.com/v1/refunds\n", "vowc review --base", r.stdout + r.stderr[-300:])
+finally:
+    shutil.rmtree(_tmp, ignore_errors=True)
+
 # tests/trap: debug runs that must stop (exit 101) with the words on the first line: // trap "words"
 for f in sorted((ROOT / "tests/trap").glob("*.vow")):
     words = f.read_text().splitlines()[0].split("trap", 1)[1].strip().strip('"')

@@ -1,0 +1,4 @@
+pub fn fee(pence: i64) -> i64 uses Net("api.example.com/v1/fees") {
+    if pence < 0 { return http_get("https://api.example.com/v1/fees").len; }
+    return pence / 10;
+}

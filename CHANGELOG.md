@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `vow.policy` next to the entry file: what the whole program may ever do. Every function's uses must fit
+  inside it (E0560, bad lines E0561), `link` needs `allow link "lib"`, and on macOS the built program runs
+  in an OS sandbox made from the policy, which also binds child programs and C code. No policy, no change.
+- `vowc review main.vow --base REF`: only what changed in what the program may do since a git ref.
+- Finer scopes: `Db(read, "orders")` (enforced through SQLite's authorizer) and `Net("host/path")`.
+  Folder and path scopes now include what is below them (`Fs(read, "data")` covers `Fs(read, "data/in")`).
+- Fix: `tcp_connect` now honours a function's `Net("host")` list; it could connect anywhere before.
+- Fix: a file check could loop forever if the working folder could not be resolved.
+- examples/habits and examples/keyscan ship with a vow.policy; habits' headers are narrowed to fit it.
+
 - Fewer things trip up models writing Vow (measured with `bench/agent-writing`): `if` gives a value
   (`let x = if c { a } else { b };`), text compares with `<`/`>`, f-strings take Python-style widths
   (`{n:05}`, `{s:>8}`, `{x:8.2f}`), `+` and `+=` join text, `b as str` turns a byte into text, and `Alloc` is worked out by the

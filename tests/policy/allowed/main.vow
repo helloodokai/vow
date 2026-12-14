@@ -1,0 +1,7 @@
+// expect ok
+import "pay";
+fn load() -> str uses Fs(read, "data/in.txt") { return read_file("data/in.txt"); }
+fn main() {
+    println(load().trim());
+    println(f"{fee(100)}");
+}

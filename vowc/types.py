@@ -182,26 +182,49 @@ def eff_args(e):
     return tuple(e[e.index("(") + 1:-1].split(",")) if "(" in e else None
 
 FS_MODES = ("read", "write")
+SCOPE_MODES = {"Fs": FS_MODES, "Db": FS_MODES, "Net": ()}
 
 
-def fs_parts(e):
-    """Fs forms: modes (read/write, both if none named) and scopes (folders as "quoted" text, or args).
-    No scope means anywhere. Library calls require 'Fs*...': any scope, which the runtime then enforces."""
+def scope_parts(e):
+    """Scoped effects: modes (read/write, both if none named) and scopes. Fs scopes are "folders" or args,
+    Db scopes are "tables", Net scopes are hosts with an optional path (api.x.com/v1). No scope means anywhere.
+    Library calls require 'X*...': any scope, which the runtime then enforces."""
+    allm = SCOPE_MODES[eff_base(e)]
     args = eff_args(e) or ()
-    modes = {a for a in args if a in FS_MODES} or set(FS_MODES)
-    return modes, {a for a in args if a not in FS_MODES}
+    return {a for a in args if a in allm} or set(allm), {a for a in args if a not in allm}
 
 
-def fs_satisfies(required, declared):
-    any_scope = required.startswith("Fs*")
-    r_modes, r_scopes = fs_parts(required)
+fs_parts = scope_parts
+
+
+def covers(base, d, r):
+    """Does declared scope d include required scope r? Folders and URL paths include what is below them."""
+    if d == r:
+        return True
+    if base == "Db":
+        return False
+    if base == "Fs":
+        if not (d.startswith('"') and r.startswith('"')):
+            return False
+        d, r = d[1:-1].removeprefix("./"), r[1:-1].removeprefix("./")
+        if d in ("", "."):
+            return not r.startswith(("/", ".."))
+    return r.startswith(d.rstrip("/") + "/")
+
+
+def scoped_satisfies(required, declared):
+    base = eff_base(required)
+    if required == base + "*":
+        return any(eff_base(d) == base for d in declared)
+    any_scope = required.startswith(base + "*")
+    r_modes, r_scopes = scope_parts(required)
     for d in declared:
-        if eff_base(d) != "Fs":
+        if eff_base(d) != base:
             continue
-        d_modes, d_scopes = fs_parts(d)
+        d_modes, d_scopes = scope_parts(d)
         if not r_modes <= d_modes:
             continue
-        if not d_scopes or any_scope or (r_scopes and r_scopes <= d_scopes):
+        if not d_scopes or any_scope or (r_scopes and all(any(covers(base, x, y) for x in d_scopes) for y in r_scopes)):
             return True
     return False
 
@@ -213,8 +236,8 @@ def satisfies(required, declared):
     A parameterised requirement is met by the unrestricted declaration or by
     a declaration whose argument set is a superset. 'X*' is met by any 'X'.
     """
-    if eff_base(required) == "Fs":
-        return fs_satisfies(required, declared)
+    if eff_base(required) in SCOPE_MODES:
+        return scoped_satisfies(required, declared)
     if required in declared:
         return True
     b = eff_base(required)

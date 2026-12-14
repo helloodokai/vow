@@ -1,0 +1,3 @@
+// trap "not permitted"
+fn get() -> str uses Net("127.0.0.1/ok") { return http_get("http://127.0.0.1:1/secret"); }
+fn main() { println(get()); }

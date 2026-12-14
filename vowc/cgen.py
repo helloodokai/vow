@@ -135,8 +135,12 @@ class CGen(ExprGen):
         return "\n".join(head + self.type_defs() + ['#include "vow_std.h"', ""] + protos + [""] + consts + [""] + bodies + main) + "\n"
 
     def real_main(self):
+        from .policy import sandbox_profile
+        pol = getattr(self.ck, "policy", None)
+        prof = sandbox_profile(pol.sandbox_effects()) if pol is not None else None
+        sandbox = [] if prof is None else ['    vow_sandbox("' + prof.replace("\\", "\\\\").replace('"', '\\"') + '");']
         return ["int main(int argc, char **argv) {",
-                "    vow_argc = argc; vow_argv = argv;",
+                "    vow_argc = argc; vow_argv = argv;"] + sandbox + [
                 "    VowArena t_arena = vow_arena_new();",
                 "    VowArena *arena = &t_arena;",
                 "    v_main(arena);",

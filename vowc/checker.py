@@ -313,8 +313,8 @@ class Checker(ExprMixin):
                 if base == "Fs" and a is not None and not all(x in ("read", "write", "args") or x.startswith('"') for x in a):
                     self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line) '
                                'and "folder" scopes')
-                elif base == "Db" and a is not None and not (a and set(a) <= {"read", "write"}):
-                    self.d.err("E0504", tok, f"effect {base} takes arguments 'read' and 'write'")
+                elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
+                    self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
                 elif a is not None and base not in ("Fs", "Db", "Net"):
                     self.d.err("E0504", tok, f"effect {base} takes no arguments")
             uses.add(eff)
@@ -327,10 +327,19 @@ class Checker(ExprMixin):
             if ret is not None and not isinstance(ret, Prim):
                 self.d.err("E0250", f, f"extern fn {f.name} returns {ret}; C functions return only numbers, bool "
                            "and ptr (read C text with from_cstr(p))")
+        pol = getattr(self, "policy", None)
         if f.name == "main":
             if params or ret:
                 self.d.err("E0203", f, "fn main takes no parameters and returns nothing")
             uses = set(EFFECTS)
+            if pol is not None:
+                f.policy_uses = sorted(pol.allowed(f.file) | {"Alloc"})
+        elif pol is not None and not getattr(f, "scenario", None):
+            allowed = pol.allowed(f.file)
+            for eff in sorted(uses):
+                if eff != "Alloc" and not satisfies(eff, allowed):
+                    tok = next((t for u, t in f.uses if u == eff), f)
+                    self.d.err("E0560", tok, f"fn {f.name} uses {eff}, which vow.policy does not allow in this file")
         for name, t, mut in params:
             if mut and not (is_aggregate(t) or isinstance(t, (ListT, MapT))):
                 self.d.err("E0202", f, f"only slices, arrays, lists, maps, structs and unions can be 'mut' parameters ('{name}' is {t})")
@@ -417,6 +426,8 @@ class Checker(ExprMixin):
                 if self.par_stack:
                     self.d.err("E0520", where, f"{callee} uses {eff}, which is not allowed inside 'par for'")
                 self.used.setdefault(eff, (where, callee))
+                if callee_sig is None:
+                    self.used_direct.setdefault(eff, (where, callee))
 
     def check_invariants(self, s):
         """invariant clauses read the struct's fields by name; like contracts they may call only pure functions."""
@@ -425,7 +436,7 @@ class Checker(ExprMixin):
             return
         self.fn, self.scopes, self.cname_counts, self.fn_vars = None, [{}], {}, []
         self.arena_depth, self.par_stack, self.loop_depth, self.par_base = 0, [], 0, 0
-        self.used, self.ctx = {}, "invariant"
+        self.used, self.used_direct, self.ctx = {}, {}, "invariant"
         s.inv_fields = [(fname, self.declare(fname, ft, "param", s)) for fname, ft in self.structs[s.name]]
         for c in s.invariants:
             if not same(self.check(c.e, BOOL), BOOL):
@@ -438,7 +449,7 @@ class Checker(ExprMixin):
         sig = f.sig
         self.fn, self.scopes, self.cname_counts, self.fn_vars = sig, [{}], {}, []
         self.arena_depth, self.par_stack, self.loop_depth, self.par_base = 0, [], 0, 0
-        self.used, self.ctx = {}, "body"
+        self.used, self.used_direct, self.ctx = {}, {}, "body"
         for p, (name, t, mut) in zip(f.params, sig.params):
             info = self.declare(name, t, "param", p)
             info.mut, info.writable = mut, mut
@@ -464,6 +475,12 @@ class Checker(ExprMixin):
                     self.d.err("E0540", where, f"scenarios may use Alloc, Fs, Db and Io (in their own folder, with "
                                                f"output captured); {callee} uses {eff_base(eff)}",
                                "test a pure helper instead, or check this from main")
+        elif f.name == "main" and getattr(f, "policy_uses", None) is not None:
+            # functions main calls were checked against the policy for their own file
+            for eff, (where, callee) in sorted(self.used_direct.items()):
+                if eff != "Alloc" and not satisfies(eff, set(f.policy_uses)):
+                    shown = eff.replace("*", "")
+                    self.d.err("E0560", where, f"main calls {callee}, which uses {shown}, but vow.policy does not allow {shown}")
         elif f.name != "main":
             for eff, (where, callee) in sorted(self.used.items()):
                 if eff == "Alloc":

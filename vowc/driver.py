@@ -42,7 +42,9 @@ def import_path(spec, from_file):
 
 
 def front_end(paths, d, web=False):
+    from .policy import load as load_policy
     items, links, done = [], [], set()
+    policy = load_policy(paths[0], d) if paths else None
     mod_aliases = {}
     queue = [(Path(p), None) for p in paths]
     while queue:
@@ -63,6 +65,8 @@ def front_end(paths, d, web=False):
                 if al:
                     mod_aliases[al] = str(import_path(it.path, p))
             elif isinstance(it, A.Link):
+                if policy is not None and it.lib not in policy.links:
+                    d.err("E0560", it, f'link {it.lib} loads C code that vowc cannot check; vow.policy needs allow link "{it.lib}";')
                 if (it.kind, it.lib) not in links:
                     links.append((it.kind, it.lib))
             else:
@@ -70,6 +74,7 @@ def front_end(paths, d, web=False):
     if d.has_errors:
         return None
     ck = Checker(items, d, web=web)
+    ck.policy = policy
     ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
     ck.run()
     ck.links = links
@@ -139,7 +144,7 @@ def manifest(ck):
             "name": f.name, "file": f.file, "line": f.line,
             "params": [{"name": n, "type": str(t), "mut": m} for n, t, m in s.params],
             "returns": str(s.ret) if s.ret else None,
-            "uses": sorted(s.uses), "declared": [u for u, _ in getattr(f, "uses", [])],
+            "uses": sorted(s.uses), "declared": getattr(f, "policy_uses", None) or [u for u, _ in getattr(f, "uses", [])],
             "used": sorted(getattr(s, "used", [])), "pure": not s.uses, "extern": bool(getattr(f, "extern", None)),
             "requires": [c.text for c in f.requires],
             "ensures": [c.text for c in f.ensures],
@@ -168,8 +173,8 @@ def main(argv=None):
     if "--" in rest:
         k = rest.index("--")
         rest, run_args = rest[:k], rest[k + 1:]
-    flags = {a for a in rest if a.startswith("--") and a not in ("--emit-c",)}
-    out, emit_c, files, i = None, None, [], 0
+    flags = {a for a in rest if a.startswith("--") and a not in ("--emit-c", "--base")}
+    out, emit_c, base, files, i = None, None, None, [], 0
     while i < len(rest):
         a = rest[i]
         if a == "-o":
@@ -177,6 +182,9 @@ def main(argv=None):
             continue
         if a == "--emit-c":
             emit_c, i = rest[i + 1], i + 2
+            continue
+        if a == "--base":
+            base, i = rest[i + 1], i + 2
             continue
         if not a.startswith("-"):
             if cmd == "run" and files and not a.endswith(".vow"):
@@ -195,7 +203,7 @@ def main(argv=None):
         return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
     if cmd == "review":
         from .agent_cmds import review
-        return review(files)
+        return review(files, base)
     d = Diags()
     ck = front_end(files, d, web=web)
     if ck and cmd in ("build", "run") and "main" not in ck.fns:

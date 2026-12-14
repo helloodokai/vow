@@ -1,0 +1,2 @@
+allow Io;
+allow Fs(read, "data");

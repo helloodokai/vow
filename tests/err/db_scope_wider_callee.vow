@@ -1,0 +1,4 @@
+// expect E0501 "Db"
+fn count(db: i64) -> str uses Db(read, "orders", "users") { return db_query(db, "SELECT 1", list(str)); }
+fn report(db: i64) -> str uses Db(read, "orders") { return count(db); }
+fn main() { }

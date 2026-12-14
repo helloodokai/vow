@@ -1,0 +1,3 @@
+// expect E0504 "table"
+fn f() uses Db(read, orders) { }
+fn main() { }

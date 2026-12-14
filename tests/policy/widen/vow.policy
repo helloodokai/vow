@@ -1,0 +1,2 @@
+allow Io;
+allow Net("api.example.com");

@@ -30,13 +30,44 @@ class ExprGen:
     def loc(self, e):
         return f'"{getattr(e, "file", "?")}", {getattr(e, "line", 0)}'
 
+    def fn_uses(self):
+        """Effects the function being generated may use: its uses clause, or for main the policy."""
+        fn = getattr(self, "fn", None)
+        if fn is None:
+            return []
+        pol = getattr(fn, "policy_uses", None)
+        return pol if pol is not None else [u for u, _ in fn.uses]
+
+    def net_hosts(self):
+        """Comma-separated Net allow-list (host or host/path); "" means any host."""
+        found = []
+        for u in self.fn_uses():
+            if u == "Net":
+                return ""
+            if u.startswith("Net("):
+                found += u[4:-1].split(",")
+        return ",".join(found)
+
+    def db_scope(self):
+        """Db tables the function may touch, as "rw:orders,r:*"; "" when no Db effect names a table."""
+        from .types import scope_parts
+        entries, named = [], False
+        for u in self.fn_uses():
+            if u.split("(")[0] != "Db":
+                continue
+            modes, tables = scope_parts(u)
+            named = named or bool(tables)
+            m = "".join(x[0] for x in sorted(modes))
+            entries += [f"{m}:{t.strip(chr(34))}" for t in sorted(tables)] or [f"{m}:*"]
+        return ",".join(entries) if named else ""
+
     def fs_scopes(self, eff):
         """The calling function's declared folders for this kind of file access, as a C string body:
         entries split by \\n, '*args' for paths given on the command line. "" means anywhere."""
         from .types import fs_parts
         need = fs_parts(next(x for x in eff if x.startswith("Fs")))[0]
         found = []
-        for u, _ in getattr(getattr(self, "fn", None), "uses", []):
+        for u in self.fn_uses():
             if not u.startswith("Fs"):
                 continue
             modes, scopes = fs_parts(u)
@@ -487,13 +518,10 @@ class ExprGen:
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_get", "http_post", "tcp_listen"):
-                hosts = ""
-                for u, _ in getattr(getattr(self, "fn", None), "uses", []):
-                    if u.startswith("Net("):
-                        hosts = u[4:-1]
-                        break
-                args.append(f'"{hosts}"')
+            if n in ("http_get", "http_post", "tcp_listen", "tcp_connect"):
+                args.append(f'"{self.net_hosts()}"')
+            if n in ("db_exec", "db_query"):
+                args.append(f'"{self.db_scope()}"')
             args.append(loc)
             scopes = self.fs_scopes(eff) if any(x.startswith("Fs") for x in eff) else ""
             if scopes:

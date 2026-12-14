@@ -55,6 +55,40 @@ static void vow_sb_pad(VowSB *b, int64_t start, int64_t width, int fill, char al
     memset(b->p + at, fill, (size_t)before);
     if (extra > before) memset(b->p + start + n + before, fill, (size_t)(extra - before));
 }
+/* vow.policy: run inside an operating-system sandbox made from the policy (macOS; elsewhere a no-op for now).
+   tmpl is SBPL with @CWD@ for the working folder and @ARGS@ for the command-line paths. */
+#include <limits.h>
+static char vow_cwd[PATH_MAX];   /* set when a sandbox starts: inside it the working folder itself is not readable */
+#if defined(__APPLE__) && !defined(__wasm__)
+int sandbox_init(const char *profile, uint64_t flags, char **errorbuf);
+static void vow_sb_esc(VowSB *b, const char *s) {
+    for (; *s; s++) { if (*s == '"' || *s == '\\') vow_sb_add(b, (const uint8_t *)"\\", 1); vow_sb_add(b, (const uint8_t *)s, 1); }
+}
+static void vow_sandbox(const char *tmpl) {
+    char *cwd = vow_cwd;
+    if (!realpath(".", cwd)) { fprintf(stderr, "vow: cannot find the working folder for the sandbox\n"); exit(101); }
+    VowSB b = { NULL, 0, 0 };
+    for (const char *p = tmpl; *p; ) {
+        if (strncmp(p, "@CWD@", 5) == 0) { vow_sb_esc(&b, cwd); p += 5; continue; }
+        if (strncmp(p, "@ARGS@", 6) == 0) {
+            const char *none = "(literal \"/dev/null\")"; vow_sb_add(&b, (const uint8_t *)none, (int64_t)strlen(none));
+            for (int i = 1; i < vow_argc; i++) {
+                char r[PATH_MAX]; const char *a = vow_argv[i];
+                if (realpath(a, r)) a = r;
+                else if (a[0] != '/') { snprintf(r, sizeof r, "%s/%s", cwd, a); a = r; }
+                const char *sp = " (subpath \""; vow_sb_add(&b, (const uint8_t *)sp, (int64_t)strlen(sp)); vow_sb_esc(&b, a); vow_sb_add(&b, (const uint8_t *)"\")", 2);
+            }
+            p += 6; continue;
+        }
+        vow_sb_add(&b, (const uint8_t *)p, 1); p++;
+    }
+    vow_sb_add(&b, (const uint8_t *)"", 1);
+    char *err = NULL;
+    if (sandbox_init((const char *)b.p, 0, &err) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", err ? err : "?"); exit(101); }
+}
+#else
+static void vow_sandbox(const char *tmpl) { (void)tmpl; }
+#endif
 static inline void vow_sb_str(VowSB *b, VS_u8 s) { vow_sb_add(b, s.ptr, s.len); }
 static inline void vow_sb_bool(VowSB *b, bool v) { vow_sb_add(b, (const uint8_t *)(v ? "true" : "false"), v ? 4 : 5); }
 static inline void vow_sb_i64(VowSB *b, int64_t v) { char t[32]; int n = snprintf(t, sizeof t, "%lld", (long long)v); vow_sb_add(b, (uint8_t *)t, n); }
@@ -573,20 +607,27 @@ static inline VS_u8 vow_real_path(VowArena *a, VS_u8 p, VOW_LOCP) {
    \n-separated list; "*args" means any path given on the command line. A path that does not exist
    yet is resolved through its nearest existing parent. */
 static size_t vow_span(const char *s, char c) { size_t n = 0; while (s[n] && s[n] != c) n++; return n; }
+static const char *vow_fs_abs(const char *p, char *out, size_t cap) {
+    if (p[0] == '/' || !vow_cwd[0]) return p;
+    snprintf(out, cap, "%s/%s", vow_cwd, p);
+    return out;
+}
 static int vow_fs_inside(const char *real, const char *scope) {
-    char s[PATH_MAX];
-    if (!realpath(scope, s)) return 0;
+    char s[PATH_MAX], j[PATH_MAX];
+    if (!realpath(vow_fs_abs(scope, j, sizeof j), s)) return 0;
     size_t n = strlen(s);
     if (n == 1 && s[0] == '/') return 1;
     return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
 }
 static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
     char b[PATH_MAX], real[PATH_MAX], head[PATH_MAX];
-    const char *path = vow_cpath(p, b, sizeof b, vf_, vl_);
+    char j[PATH_MAX];
+    const char *path = vow_fs_abs(vow_cpath(p, b, sizeof b, vf_, vl_), j, sizeof j);
     snprintf(head, sizeof head, "%s", path);
     const char *rest = "";
     while (!realpath(head[0] ? head : ".", real)) {
         char *slash = 0; for (char *q = head; *q; q++) if (*q == '/') slash = q;
+        if (!head[0]) vow_panic("cannot resolve the working folder", vf_, vl_);
         if (!slash) { head[0] = 0; rest = path; continue; }
         if (slash == head) { snprintf(real, sizeof real, "/"); rest = path + 1; break; }
         *slash = 0; rest = path + (slash - head) + 1;
@@ -671,7 +712,8 @@ static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) 
     struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
     if (hosts && *hosts) {
-        char h[256]; size_t l = strcspn(hosts, ",");
+        char h[256]; size_t l = 0;
+        while (hosts[l] && hosts[l] != ',' && hosts[l] != '/') l++;
         if (l >= sizeof h) return -1;
         memcpy(h, hosts, l); h[l] = 0;
         struct addrinfo hints, *res; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET;
@@ -684,9 +726,12 @@ static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) 
     return fd;
 }
 static inline int64_t vow_tcp_accept(int64_t fd, VOW_LOCP) { vow_flush(); return accept((int)fd, NULL, NULL); }
-static inline int64_t vow_tcp_connect(VS_u8 host, int64_t port, VOW_LOCP) {
+static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts);
+static inline int64_t vow_tcp_connect(VS_u8 host, int64_t port, const char *hosts, VOW_LOCP) {
     signal(SIGPIPE, SIG_IGN);
     char h[256], ps[16]; vow_cpath(host, h, sizeof h, vf_, vl_); snprintf(ps, sizeof ps, "%lld", (long long)port);
+    if (hosts && *hosts && !vow_host_allowed(h, strlen(h), NULL, 0, hosts))
+        vow_panic("host not permitted by this function's uses Net(...) allow-list", vf_, vl_);
     struct addrinfo hints, *res; memset(&hints, 0, sizeof hints); hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(h, ps, &hints, &res) != 0) return -1;
     int fd = -1;
@@ -721,8 +766,27 @@ static inline bool vow_sock_write(int64_t fd, VS_u8 s, VOW_LOCP) {
     return true;
 }
 static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) close((int)fd); }
+/* fine-grained Net: hosts is a comma-separated allow-list of host or host/path; "" or NULL = unrestricted.
+   path is the URL's path ("/v1/x?a=b"), or NULL for a raw connection, which only a bare host entry permits. */
+static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts) {
+    const char *h = hosts;
+    while (*h) {
+        const char *c = strchr(h, ',');
+        size_t l = c ? (size_t)(c - h) : strlen(h);
+        const char *slash = memchr(h, '/', l);
+        size_t entry_host = slash ? (size_t)(slash - h) : l;
+        if (entry_host == hl && strncasecmp(h, host, hl) == 0) {
+            if (!slash) return true;
+            size_t el = l - entry_host;          /* "/v1" */
+            while (el > 1 && slash[el - 1] == '/') el--;
+            if (path && pl >= el && memcmp(path, slash, el) == 0 &&
+                (pl == el || path[el] == '/' || path[el] == '?' || path[el] == '#')) return true;
+        }
+        h += l; if (*h == ',') h++;
+    }
+    return false;
+}
 static void vow_check_host(const char *url, size_t ulen, const char *hosts, const char *vf_, int vl_) {
-    /* fine-grained Net: hosts is a comma-separated allow-list; "" or NULL = unrestricted */
     if (!hosts || !*hosts) return;
     const char *p = url;
     while (p < url + ulen && *p == ' ') p++;
@@ -735,14 +799,15 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
     char host[256];
     if (hl == 0 || hl >= sizeof host) vow_panic("URL has no host", vf_, vl_);
     memcpy(host, p, hl); host[hl] = 0;
-    const char *h = hosts;
-    while (*h) {
-        const char *c = strchr(h, ',');
-        size_t l = c ? (size_t)(c - h) : strlen(h);
-        if (l == hl && strncasecmp(h, host, l) == 0) return;
-        h += l; if (*h == ',') h++;
-    }
-    vow_panic("host not permitted by this function's uses Net(...) allow-list", vf_, vl_);
+    const char *path = e;
+    while (path < url + ulen && *path == ':') { path++; while (path < url + ulen && *path >= '0' && *path <= '9') path++; }
+    size_t pl = (size_t)(url + ulen - path);
+    if (pl == 0) { path = "/"; pl = 1; }
+    if (*path != '/') { path = "/"; pl = 1; }
+    for (size_t i = 0; i + 2 < pl; i++)
+        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.') vow_panic("URL path may not contain /..", vf_, vl_);
+    if (!vow_host_allowed(host, hl, path, pl, hosts))
+        vow_panic("URL not permitted by this function's uses Net(...) allow-list", vf_, vl_);
 }
 
 static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_LOCP) {
@@ -913,11 +978,54 @@ static inline sqlite3 *vow_db_get(int64_t h, VOW_LOCP) {
     if (h <= 0 || h >= VOW_DB_MAX || !vow_dbs[h]) vow_panic("invalid database handle (did db_open fail?)", vf_, vl_);
     return vow_dbs[h];
 }
+/* Db tables: while a statement runs, vow_db_scope is the calling function's "rw:orders,r:*" list
+   ("" = any table). SQLite's authorizer asks about every table a statement touches. */
+static const char *vow_db_scope, *vow_db_scope_f; static int vow_db_scope_l;
+static bool vow_db_table_ok(const char *scope, const char *table, char mode) {
+    size_t tl = strlen(table);
+    for (const char *s = scope; *s; ) {
+        const char *c = strchr(s, ','); size_t l = c ? (size_t)(c - s) : strlen(s);
+        const char *colon = memchr(s, ':', l);
+        if (colon && memchr(s, mode, (size_t)(colon - s))) {
+            const char *t = colon + 1; size_t n = l - (size_t)(t - s);
+            if ((n == 1 && *t == '*') || (n == tl && strncasecmp(t, table, n) == 0)) return true;
+        }
+        s += l; if (*s == ',') s++;
+    }
+    return false;
+}
+static int vow_db_auth(void *u, int action, const char *a1, const char *a2, const char *dbn, const char *trig) {
+    (void)u; (void)dbn; (void)trig;
+    const char *scope = vow_db_scope;
+    if (!scope || !*scope) return SQLITE_OK;
+    const char *table = NULL; char mode = 'w';
+    switch (action) {
+    case SQLITE_SELECT: case SQLITE_FUNCTION: case SQLITE_TRANSACTION: case SQLITE_SAVEPOINT:
+#ifdef SQLITE_RECURSIVE
+    case SQLITE_RECURSIVE:
+#endif
+        return SQLITE_OK;
+    case SQLITE_READ: table = a1; mode = 'r'; break;
+    case SQLITE_INSERT: case SQLITE_UPDATE: case SQLITE_DELETE: case SQLITE_CREATE_TABLE: case SQLITE_DROP_TABLE:
+        table = a1; break;
+    case SQLITE_CREATE_INDEX: case SQLITE_DROP_INDEX: case SQLITE_ALTER_TABLE: table = a2; break;
+    default: break;
+    }
+    if (table && strncmp(table, "sqlite_", 7) == 0) return SQLITE_OK;   /* the schema SQLite keeps for itself */
+    if (table && vow_db_table_ok(scope, table, mode)) return SQLITE_OK;
+    char m[300];
+    if (table) snprintf(m, sizeof m, "database access outside the declared Db tables: %s %s",
+                        mode == 'r' ? "read from" : "write to", table);
+    else snprintf(m, sizeof m, "database access outside the declared Db tables: this kind of statement needs plain Db");
+    vow_panic(m, vow_db_scope_f, vow_db_scope_l);
+    return SQLITE_DENY;
+}
 static inline int64_t vow_db_open(VS_u8 path, VOW_LOCP) {
     char p[4096]; vow_cpath(path, p, sizeof p, vf_, vl_);
     for (int i = 1; i < VOW_DB_MAX; i++) if (!vow_dbs[i]) {
         if (sqlite3_open(p, &vow_dbs[i]) != SQLITE_OK) { sqlite3_close(vow_dbs[i]); vow_dbs[i] = NULL; return -1; }
         sqlite3_busy_timeout(vow_dbs[i], 5000);
+        sqlite3_set_authorizer(vow_dbs[i], vow_db_auth, NULL);
         vow_db_errs[i][0] = 0;
         return i;
     }
@@ -943,7 +1051,12 @@ static sqlite3_stmt *vow_db_prep(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP
         sqlite3_bind_text(st, (int)i + 1, ps[i].len ? (const char *)ps[i].ptr : "", (int)ps[i].len, SQLITE_TRANSIENT);
     return st;
 }
-static inline bool vow_db_exec(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
+static inline bool vow_db_exec_(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP);
+static inline bool vow_db_exec(int64_t h, VS_u8 sql, VowList *params, const char *scope, VOW_LOCP) {
+    vow_db_scope = scope; vow_db_scope_f = vf_; vow_db_scope_l = vl_;
+    bool r = vow_db_exec_(h, sql, params, vf_, vl_); vow_db_scope = NULL; return r;
+}
+static inline bool vow_db_exec_(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
     sqlite3 *d = vow_db_get(h, vf_, vl_);
     if (params->len == 0) {             /* no params: allow several statements (schemas, migrations) */
         char *z = (char *)malloc((size_t)sql.len + 1); memcpy(z, sql.ptr ? (const char *)sql.ptr : "", (size_t)sql.len); z[sql.len] = 0;
@@ -973,7 +1086,12 @@ static void vow_dbb_q(VowDbBuf *b, const unsigned char *s, size_t n) {
     vow_dbb(b, "\"", 1);
 }
 /* rows as a JSON array of objects: [{"id":1,"title":"x"}, ...]; "" on error (see db_error) */
-static inline VS_u8 vow_db_query(VowArena *a, int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
+static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *params, VOW_LOCP);
+static inline VS_u8 vow_db_query(VowArena *a, int64_t h, VS_u8 sql, VowList *params, const char *scope, VOW_LOCP) {
+    vow_db_scope = scope; vow_db_scope_f = vf_; vow_db_scope_l = vl_;
+    VS_u8 r = vow_db_query_(a, h, sql, params, vf_, vl_); vow_db_scope = NULL; return r;
+}
+static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
     sqlite3 *d = vow_db_get(h, vf_, vl_); VS_u8 none = { NULL, 0 };
     sqlite3_stmt *st = vow_db_prep(h, sql, params, vf_, vl_); if (!st) return none;
     VowDbBuf b = { NULL, 0, 0 }; vow_dbb(&b, "[", 1);
