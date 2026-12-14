@@ -1,0 +1,9 @@
+// expect E0202 "old(xs.len)"
+fn f(mut xs: List[i64]) uses Alloc
+  ensures xs == old(xs)
+{
+    xs.push(1);
+}
+
+fn main() {
+}

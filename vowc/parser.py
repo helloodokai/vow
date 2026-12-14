@@ -82,16 +82,24 @@ class Parser:
                     self.stray_clauses(items[-1])
             except ParseError:
                 self.i += 1
-                while self.peek().kind != "eof" and not (self.peek().kind == "kw" and self.peek().text in TOP):
+                while self.peek().kind != "eof" and not (self.peek().kind == "kw" and self.peek().text in TOP) \
+                        and not self.at_scenario():
                     self.i += 1
         return items
+
+    def at_scenario(self):
+        return self.at("example") and self.peek(1).kind == "str"
+
+    def at_clause(self):
+        t = self.peek()
+        return t.kind == "kw" and t.text in ("requires", "ensures", "example") and not self.at_scenario()
 
     def stray_clauses(self, fn):
         """requires/ensures/example written after a body: report it with a fix that moves them into the header."""
         first = self.peek()
-        if not (first.kind == "kw" and first.text in ("requires", "ensures", "example")):
+        if not self.at_clause():
             return
-        while self.peek().kind == "kw" and self.peek().text in ("requires", "ensures", "example"):
+        while self.at_clause():
             self.clause(fn.requires, fn.ensures, fn.examples)
         last = self.peek(-1).line
         text = "\n".join(self.src.split("\n")[first.line - 1:last])
@@ -115,7 +123,20 @@ class Parser:
         node.pub = pub
         return node
 
+    def scenario(self, t):
+        """example "title" { ...; check e; ... }: a test with steps, run by vowc test like an example."""
+        self.next()
+        title = self.next().val.decode()
+        self.in_scenario = True
+        try:
+            body = self.block()
+        finally:
+            self.in_scenario = False
+        return A.Fn(f"scenario_{t.line}", [], None, [("Alloc", t)], [], [], [], body, None, at=t, scenario=title)
+
     def _item(self, t):
+        if self.at_scenario():
+            return self.scenario(t)
         if self.accept("fn"):
             return self.fn_decl(t)
         if self.accept("extern"):
@@ -223,10 +244,6 @@ class Parser:
         if exs + ens + req and not self.at("{"):
             self.fail(f"each requires/ensures/example clause is one Vow expression, and '{brace.text}' can't continue it; "
                       f"put explanations in a // comment")
-        if exs + ens + req and self.at("{") and self.peek(1).kind == "id" and self.peek(2).text == ":" \
-                and self.peek(-1).kind == "id" and self.peek(-1).text[:1].isupper():
-            self.fail(f"a struct literal can't end a requires/ensures/example clause (its '{{' reads as the body); "
-                      f"compare fields instead, e.g. f(x).min == 1")
         body = self.block()
         n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t, brace=brace)
         n.tparams = tps
@@ -277,6 +294,16 @@ class Parser:
 
     def stmt(self):
         t = self.peek()
+        if t.kind == "id" and t.text == "check" and self.peek(1).text not in ("(", ".", "[", "=", "+=", "-=", "*=", "/=", "%="):
+            if not getattr(self, "in_scenario", False):
+                self.fail("'check' works only inside a scenario: example \"what it shows\" { ...; check x == 1; }; "
+                          "in a function header write example f(1) == 2")
+            self.next()
+            start = self.peek()
+            e = self.expr()
+            text = self.src[start.pos:self.peek(-1).end]
+            self.expect(";")
+            return A.Check(e, text, at=t)
         if t.kind == "kw":
             k = t.text
             if k in ("let", "var"):
@@ -500,7 +527,9 @@ class Parser:
             return A.ArrayLit(elems, at=t)
         if t.kind == "id":
             self.next()
-            if self.at("{") and not ns:
+            # where '{' could open a block (headers, if/while/for), `Name { field: ...` is still a struct
+            # literal: no block can start with `name :`
+            if self.at("{") and (not ns or (self.peek(1).kind == "id" and self.peek(2).text == ":")):
                 self.next()
                 fields = []
                 while not self.at("}"):

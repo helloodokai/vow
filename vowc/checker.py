@@ -12,11 +12,15 @@ def suggest(name, options):
     return m[0] if m else None
 
 
+# what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
+SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
+
 class Checker(ExprMixin):
     def __init__(self, items, diags):
         self.items, self.d = items, diags
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
+        self.scenario_decls = []        # top-level `example "title" { ... }`: checked like fns, never callable
         self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
         # generics
         self.tvars = {}          # active substitution while checking (T -> concrete type)
@@ -63,6 +67,9 @@ class Checker(ExprMixin):
             self.decl_pub[it.name] = bool(getattr(it, "pub", False))
             self.decl_file[it.name] = it.file
             self.decl_node[it.name] = it
+            if getattr(it, "scenario", None) is not None:
+                self.scenario_decls.append(it)
+                continue
             {A.Struct: self.struct_decls, A.Union: self.union_decls,
              A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
         for s in self.struct_decls:
@@ -105,6 +112,11 @@ class Checker(ExprMixin):
             self._cfile = f.file
             if getattr(f, "tparams", None):
                 continue          # generic fns are checked per instantiation, below
+            self.check_fn(f)
+        for f in self.scenario_decls:
+            self._cfile = f.file
+            f.sig = FnSig(f.name, [], None, {"Alloc"}, f)
+            f.sig.scenario = f.scenario
             self.check_fn(f)
         # generic instantiations: check each body with concrete types until stable
         guard = 0
@@ -352,7 +364,13 @@ class Checker(ExprMixin):
         if sig.ret and not self.returns(f.body):
             self.d.err("E0207", f, f"fn {f.name} must end with a return of {sig.ret}")
         f.vars = self.fn_vars
-        if f.name != "main":
+        if getattr(f, "scenario", None) is not None:
+            for eff, (where, callee) in sorted(self.used.items()):
+                if eff_base(eff) not in SCENARIO_EFFECTS:
+                    self.d.err("E0540", where, f"scenarios may use Alloc, Fs, Db and Io (in their own folder, with "
+                                               f"output captured); {callee} uses {eff_base(eff)}",
+                               "test a pure helper instead, or check this from main")
+        elif f.name != "main":
             for eff, (where, callee) in sorted(self.used.items()):
                 if not satisfies(eff, sig.uses):
                     self.d.err("E0501", where,
@@ -415,6 +433,10 @@ class Checker(ExprMixin):
 
     def s_Block(self, s):
         self.block(s)
+
+    def s_Check(self, s):
+        if not same(self.check(s.e, BOOL), BOOL):
+            self.d.err("E0202", s, "check needs a bool, such as check total == 3")
 
     def s_ExprStmt(self, s):
         self.check(s.e)

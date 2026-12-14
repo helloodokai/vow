@@ -144,15 +144,14 @@ class ExprMixin:
             lt, rt = self.operands(e.l, e.r, None)
             if not same(lt, rt):
                 self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
-            elif op in ("==", "!=") and isinstance(lt, SliceT) and (self.ctx == "example" or lt == STR):
-                e.slice_eq = True
-            elif op in ("==", "!=") and isinstance(lt, ListT) and self.ctx == "example" \
-                    and (is_num(lt.elem) or lt.elem in (BOOL, STR)):
-                e.slice_eq = True
+            elif op in ("==", "!=") and (lt == STR or (self.testing() and self.comparable(lt))) \
+                    and not (is_num(lt) or lt == BOOL):
+                e.deep_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
                 hint = ""
-                if isinstance(lt, (ListT, SliceT, StructT)):
-                    hint = "; compare its .len and its elements or fields (examples may compare lists and slices of numbers, bools or text)"
+                if isinstance(lt, (ListT, SliceT, StructT, ArrayT)):
+                    hint = ("; compare its .len and its elements or fields (examples may compare structs, "
+                            "arrays, lists and slices made of numbers, bools and text)")
                 self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
             elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
                 self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
@@ -205,6 +204,21 @@ class ExprMixin:
         if bt != ERR:
             self.d.err("E0202", e, f"cannot slice a value of type {bt}")
         return ERR
+
+    def testing(self):
+        """In an example or a scenario, where == may compare whole structs and sequences."""
+        return self.ctx == "example" or getattr(self.fn, "scenario", None) is not None
+
+    def comparable(self, t):
+        """Can an example compare two values of type t with ==? Numbers, bools, text, and
+        structs, arrays, lists and slices built from them."""
+        if is_num(t) or t in (BOOL, STR):
+            return True
+        if isinstance(t, (SliceT, ListT, ArrayT)):
+            return self.comparable(t.elem)
+        if isinstance(t, StructT):
+            return all(self.comparable(ft) for _, ft in self.inst_fields(t))
+        return False
 
     def e_Field(self, e, exp):
         if isinstance(e.base, A.Name) and self.lookup(e.base.id) is None and e.base.id in self.unions:
@@ -373,6 +387,8 @@ class ExprMixin:
             self.d.err("E0204", e, "only named functions can be called")
             return ERR
         name = f.id
+        if name == "old" and name not in self.fns and self.lookup(name) is None:
+            return self.old(e)
         if self.lookup(name) is not None:
             self.d.err("E0204", f, f"'{name}' is a variable, not a function")
             return ERR
@@ -387,6 +403,26 @@ class ExprMixin:
         for a in e.args:
             self.check(a)
         return ERR
+
+    def old(self, e):
+        """old(x) in ensures: x's value when the call began (saved on entry in debug builds)."""
+        if self.ctx != "ensures" or getattr(self, "in_old", False):
+            self.d.err("E0201", e, "old(...) can be used only in ensures, and not inside another old(...): "
+                                   "it is a value from when the call began")
+            for a in e.args:
+                self.check(a)
+            return ERR
+        if len(e.args) != 1:
+            self.d.err("E0203", e, f"old takes 1 argument, not {len(e.args)}")
+            return ERR
+        self.in_old = True
+        t = self.check(e.args[0])
+        self.in_old = False
+        if not (is_num(t) or t in (BOOL, STR, ERR)):
+            self.d.err("E0202", e, f"old() keeps numbers, bools and text, not {t}; for a list or slice use old(xs.len)")
+            return ERR
+        e.kind = "old"
+        return t
 
     def user_call(self, e, sig):
         if getattr(sig, "generic", False):
@@ -636,6 +672,8 @@ class ExprMixin:
                 self.d.err("E0202", e, f"abs needs a number, not {t}")
             return t
         if name in STD:
+            if name == "printed" and getattr(self.fn, "scenario", None) is None:
+                self.d.err("E0540", e, "printed() works only in a scenario: example \"title\" { ...; check printed() == \"hi\\n\"; }")
             ps, ret, _, _ = STD[name]
             return want(ps, ret or VOID)
         return ERR

@@ -200,7 +200,7 @@ def find_facts(fn):
 
 
 def analyse(checker, d):
-    for fn in checker.fn_decls:
+    for fn in checker.fn_decls + checker.scenario_decls:
         if not hasattr(fn, "vars") or getattr(fn, "extern", None):
             continue
         check_aliasing(fn, checker, d)

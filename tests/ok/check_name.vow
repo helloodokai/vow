@@ -1,0 +1,9 @@
+// a function may still be called check
+fn check(n: i64) -> i64 {
+    return n + 1;
+}
+
+fn main() uses Io, Alloc {
+    let x = check(1);
+    println(f"{x}");
+}

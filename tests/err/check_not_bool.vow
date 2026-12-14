@@ -1,0 +1,7 @@
+// expect E0202 "check needs a bool"
+example "typed" {
+    check 1 + 1;
+}
+
+fn main() {
+}

@@ -103,6 +103,8 @@ class CGen(ExprGen):
     def program(self):
         fns = [f for f in self.ck.fn_decls if not getattr(f, "extern", None)
                and not getattr(f, "tparams", None)]
+        if self.test_mode:
+            fns += self.ck.scenario_decls
         insts = [r["node"] for r in getattr(self.ck, "inst_order", [])]
         protos, bodies = [], []
         for f in self.ck.fn_decls:
@@ -147,35 +149,62 @@ class CGen(ExprGen):
         self.fn_sig, self.result_name, self.lines, self.ind = None, None, [], 1
         fns = [f for f in self.ck.fn_decls if not getattr(f, "extern", None)
                and not getattr(f, "tparams", None)]
+        runs = []
         for f in fns + [r["node"] for r in getattr(self.ck, "inst_order", [])]:
             for c in f.examples:
                 self.tmpn = 0
                 label = c_str(f"{c.file}:{c.line}  {c.text}".encode())
-                out += ["    {",
-                        "        fflush(stdout); total++;",
-                        "        pid_t p = fork();",
-                        f"        if (p == 0) {{ bool ok = {self.g(c.e)}; {self.got(c.e, label)} _exit(ok ? 0 : 1); }}",
-                        "        waitpid(p, &st, 0);",
-                        "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
-                        f'        if (code == 0) printf("PASS %s\\n", "{label}");',
-                        f'        else if (code != 2) {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
-                        "        else fails++;",
-                        "    }"]
+                runs.append((label, " ".join(self.verdict(c.e, label, False)) + " _exit(ok ? 0 : 1);", False))
+        for s in self.ck.scenario_decls:
+            runs.append((self.scenario_label(s), f"vow_sandbox_enter(dir); v_{s.name}(arena); _exit(0);", True))
+        for label, child, sandbox in runs:
+            out += ["    {",
+                    "        fflush(stdout); total++;",
+                    "        char dir[1024];" if sandbox else "",
+                    "        vow_sandbox_dir(dir, sizeof dir);" if sandbox else "",
+                    "        pid_t p = fork();",
+                    f"        if (p == 0) {{ {child} }}",
+                    "        waitpid(p, &st, 0);",
+                    "        vow_sandbox_remove(dir);" if sandbox else "",
+                    "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
+                    f'        if (code == 0) printf("PASS %s\\n", "{label}");',
+                    f'        else if (code != 2) {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
+                    "        else fails++;",
+                    "    }"]
         out += ['    printf("%d of %d examples passed\\n", total - fails, total);',
                 "    return fails ? 1 : 0;", "}"]
         return out
 
-    def got(self, e, label):
-        """For a failing `left == right` example, print what left actually was (exit 2: reported).
+    def scenario_label(self, s):
+        return c_str(f'{s.file}:{s.line}  "{s.scenario}"'.encode())
 
-        Examples are pure, so evaluating the left side again is safe.
-        """
-        if not (isinstance(e, A.Binary) and e.op == "==" and (e.l.ty in (STR, BOOL) or is_num(e.l.ty))):
-            return ""
-        shown = A.FString([(e.l, None)], at=e)
-        q = '\\"' if e.l.ty == STR else ""
-        return (f'if (!ok) {{ VS_u8 g = {self.g(shown)}; '
-                f'printf("FAIL %s  (got {q}%.*s{q})\\n", "{label}", (int)g.len, (const char *)g.ptr); fflush(stdout); _exit(2); }}')
+    def verdict(self, e, label, report):
+        """C statements setting `ok` to the bool e. A failing `left == right` on numbers, bools or text
+        prints FAIL label (got left) and exits 2; any other failure does too when report is set.
+        Each side is evaluated once, so a check like `withdraw(a, 5) == Done` changes state once."""
+        if isinstance(e, A.Binary) and e.op == "==" and (e.l.ty in (STR, BOOL) or is_num(e.l.ty)):
+            t, a, b, sb = e.l.ty, self.tmp(), self.tmp(), self.tmp()
+            if t == STR:     # quoted and escaped, so a newline in the text stays on the FAIL line
+                shown = f"VS_u8 g = vow_json_quote(arena, {a}, {self.loc(e)});"
+            else:
+                shown = (f"VowSB {sb} = vow_sb_new(); {self.sb_add(sb, t, a)} "
+                         f"VS_u8 g = vow_sb_finish(&{sb}, arena, {self.loc(e)});")
+            return [f"{self.cty(t)} {a} = {self.g(e.l)};", f"{self.cty(t)} {b} = {self.g(e.r)};",
+                    f"bool ok = {self.equal(t, a, b)};",
+                    f"if (!ok) {{ {shown} "
+                    f'printf("FAIL %s  (got %.*s)\\n", "{label}", (int)g.len, (const char *)g.ptr); fflush(stdout); _exit(2); }}']
+        out = [f"bool ok = {self.g(e)};"]
+        if report:
+            out.append(f'if (!ok) {{ printf("FAIL %s\\n", "{label}"); fflush(stdout); _exit(2); }}')
+        return out
+
+    def s_Check(self, s):
+        sc = self.fn
+        label = c_str(f'{sc.file}:{s.line}  "{sc.scenario}": check {s.text}'.encode())
+        self.emit("{")
+        for line in self.verdict(s.e, label, True):
+            self.emit("    " + line)
+        self.emit("}")
 
     def signature(self, f):
         sig = f.sig
@@ -208,6 +237,11 @@ class CGen(ExprGen):
                 self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c.file}", {c.line});')
             else:
                 self.emit(f"VOW_ASSUME({self.g(c.e)});")
+        if self.debug:
+            olds = [n for c in f.ensures for n in walk(c.e) if isinstance(n, A.Call) and getattr(n, "kind", None) == "old"]
+            for k, n in enumerate(olds):
+                n.old_name = f"old_{k}"
+                self.emit(f"{self.cty(n.ty)} old_{k} = {self.g(n.args[0])};")
         for s in f.body.stmts:
             self.stmt(s)
         if not f.sig.ret and self.debug and f.ensures:

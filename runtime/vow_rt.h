@@ -24,6 +24,10 @@
 /* ---------- output ---------- */
 static uint8_t vow_obuf[65536];
 static size_t vow_olen;
+/* in a test scenario, output is kept here for printed() instead of going to stdout */
+static bool vow_capturing;
+static uint8_t *vow_cap;
+static size_t vow_cap_len, vow_cap_size;
 
 static void vow_flush(void) {
     size_t o = 0;
@@ -37,6 +41,16 @@ static void vow_flush(void) {
 
 static void vow_out_bytes(const uint8_t *p, int64_t n) {
     if (n <= 0) return;
+    if (vow_capturing) {
+        while (vow_cap_len + (size_t)n > vow_cap_size) {
+            vow_cap_size = vow_cap_size ? vow_cap_size * 2 : 4096;
+            vow_cap = (uint8_t *)realloc(vow_cap, vow_cap_size);
+            if (!vow_cap) { fprintf(stderr, "out of memory\n"); exit(101); }
+        }
+        memcpy(vow_cap + vow_cap_len, p, (size_t)n);
+        vow_cap_len += (size_t)n;
+        return;
+    }
     if ((size_t)n > sizeof vow_obuf - vow_olen) {
         vow_flush();
         if ((size_t)n >= sizeof vow_obuf) {
@@ -226,16 +240,6 @@ static void vow_rand_seed(uint64_t s) {
 
 static bool vow_slice_eq(const void *a, int64_t an, const void *b, int64_t bn, size_t elem) {
     return an == bn && (an == 0 || memcmp(a, b, (size_t)an * elem) == 0);
-}
-
-/* sequences of text compare by content, not by where each text lives */
-static bool vow_strs_eq(const void *a, int64_t an, const void *b, int64_t bn) {
-    typedef struct { const uint8_t *p; int64_t n; } T;
-    const T *x = (const T *)a, *y = (const T *)b;
-    if (an != bn) return false;
-    for (int64_t i = 0; i < an; i++)
-        if (x[i].n != y[i].n || (x[i].n && memcmp(x[i].p, y[i].p, (size_t)x[i].n) != 0)) return false;
-    return true;
 }
 
 /* ---------- par for ---------- */
