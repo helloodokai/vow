@@ -1,0 +1,13 @@
+// trap "ensures #1 of fn bump"
+struct C { n: i64, }
+
+fn bump(mut c: C)
+  ensures c.n == old(c.n) + 1
+{
+    c.n += 2;
+}
+
+fn main() {
+    var c = C { n: 1, };
+    bump(c);
+}

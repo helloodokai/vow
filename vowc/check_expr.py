@@ -383,6 +383,8 @@ class ExprMixin:
             self.d.err("E0204", e, "only named functions can be called")
             return ERR
         name = f.id
+        if name == "old" and name not in self.fns and self.lookup(name) is None:
+            return self.old(e)
         if self.lookup(name) is not None:
             self.d.err("E0204", f, f"'{name}' is a variable, not a function")
             return ERR
@@ -397,6 +399,26 @@ class ExprMixin:
         for a in e.args:
             self.check(a)
         return ERR
+
+    def old(self, e):
+        """old(x) in ensures: x's value when the call began (saved on entry in debug builds)."""
+        if self.ctx != "ensures" or getattr(self, "in_old", False):
+            self.d.err("E0201", e, "old(...) can be used only in ensures, and not inside another old(...): "
+                                   "it is a value from when the call began")
+            for a in e.args:
+                self.check(a)
+            return ERR
+        if len(e.args) != 1:
+            self.d.err("E0203", e, f"old takes 1 argument, not {len(e.args)}")
+            return ERR
+        self.in_old = True
+        t = self.check(e.args[0])
+        self.in_old = False
+        if not (is_num(t) or t in (BOOL, STR, ERR)):
+            self.d.err("E0202", e, f"old() keeps numbers, bools and text, not {t}; for a list or slice use old(xs.len)")
+            return ERR
+        e.kind = "old"
+        return t
 
     def user_call(self, e, sig):
         if getattr(sig, "generic", False):

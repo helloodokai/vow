@@ -252,6 +252,8 @@ class ExprGen:
 
     # ----- calls
     def g_Call(self, e):
+        if e.kind == "old":
+            return e.old_name
         if e.kind == "variant":
             u, k = e.variant
             vname = self.ck.unions[u][k][0]

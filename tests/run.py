@@ -71,6 +71,12 @@ if os.path.isdir(_fixdir):
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
 
+# tests/trap: debug runs that must stop (exit 101) with the words on the first line: // trap "words"
+for f in sorted((ROOT / "tests/trap").glob("*.vow")):
+    words = f.read_text().splitlines()[0].split("trap", 1)[1].strip().strip('"')
+    r = subprocess.run(VOWC + ["run", str(f)], capture_output=True, text=True)
+    result(r.returncode == 101 and words in r.stderr, f"trap/{f.name}", f"exit {r.returncode}: {r.stderr[-300:]}")
+
 # vowc test reports: a failing `left == right` example shows what left was.
 _repdir = os.path.join(ROOT, "tests", "report")
 for _name in sorted(os.listdir(_repdir)) if os.path.isdir(_repdir) else []:

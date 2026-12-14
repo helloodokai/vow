@@ -198,13 +198,13 @@ Reductions are written by hand: each iteration writes its partial result to `par
 ## 9. Contracts and examples
 
 ### 9.1 `requires` and `ensures`
-Both take a `bool` expression over the parameters. `ensures` can also use `result`, the return value; elsewhere `result` is an ordinary name, so `var result = 0;` is fine. Contract expressions may only call pure functions (E0530).
+Both take a `bool` expression over the parameters. `ensures` can also use `result`, the return value; elsewhere `result` is an ordinary name, so `var result = 0;` is fine. `ensures` can also use `old(x)`: the value of `x`, an expression over the parameters, when the call began. It must be a number, bool or text (use `old(xs.len)` for a list); debug builds save it on entry. `old` anywhere else is E0201. Contract expressions may only call pure functions (E0530).
 
 - **Debug build:** each `requires` is checked on entry, in order. Each `ensures` is checked at every `return`, against the value being returned. A failure prints `contract violated: requires #2 of fn mul_av (spectral.vow:12)` to stderr and exits with code 101.
 - **Release build:** each `requires` becomes an **optimiser assumption** (`VOW_ASSUME(e)`), and `ensures` clauses are removed. Breaking a `requires` in a release build is undefined behaviour. That is the deal: contracts are proven by debug runs and `vowc test`, then they pay for themselves in speed.
 
 ### 9.2 `example`
-`example f(1, 2) == 3` is a test. `vowc test` compiles every example into a test runner, in debug mode with contracts checked. It prints one line per example (`PASS file:line` or `FAIL file:line`) and exits with 1 if any example fails. An example's expression must be a `bool`. It may call functions that use `Alloc`; nothing else is allowed (E0540). Comparing two slices with `==` is allowed only inside examples, where it compares length and elements.
+`example f(1, 2) == 3` is a test. `vowc test` compiles every example into a test runner, in debug mode with contracts checked. It prints one line per example (`PASS file:line` or `FAIL file:line`) and exits with 1 if any example fails. An example's expression must be a `bool`. It may call functions that use `Alloc`; nothing else is allowed (E0540). Inside examples `==` and `!=` also compare structs, arrays, lists and slices made of numbers, bools and text: sequences by length and elements, structs field by field, text by content. A struct literal may end an example (`example f() == P { x: 1, }`): a `{` followed by `name :` is never a block. A failing `left == right` example on numbers, bools or text prints what `left` was: `(got 2)`.
 
 ### 9.3 Removing bounds checks (`facts.py`)
 Every index `xs[i]` and sub-slice `xs[i..j]` is bounds-checked: `(uint64_t)i >= (uint64_t)len` traps, with `__builtin_expect` marking the trap as unlikely. The check is left out when it can be proven unnecessary.
