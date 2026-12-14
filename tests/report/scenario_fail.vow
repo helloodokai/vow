@@ -1,0 +1,49 @@
+struct Counter { n: i64, name: str, }
+
+fn bump(mut c: Counter) {
+    c.n += 2;
+}
+
+fn label(c: Counter) -> str uses Alloc {
+    return f"{c.name}={c.n}";
+}
+
+fn set_to(mut c: Counter, n: i64)
+  requires n >= 0
+{
+    c.n = n;
+}
+
+example "bump adds one" {
+    var c = Counter { n: 0, name: "x", };
+    bump(c);
+    check c.n == 2;
+    bump(c);
+    check c.n == 3;
+    check c.n == 99;
+}
+
+example "label" {
+    var c = Counter { n: 4, name: "x", };
+    check label(c) == "x=5";
+}
+
+example "not equal" {
+    var c = Counter { n: 4, name: "x", };
+    check c != Counter { n: 4, name: "x", };
+}
+
+example "contract" {
+    var c = Counter { n: 4, name: "x", };
+    set_to(c, 0 - 1);
+    check c.n == 0;
+}
+
+example "passes" {
+    var c = Counter { n: 1, name: "y", };
+    bump(c);
+    check label(c) == "y=3";
+}
+
+fn main() {
+}

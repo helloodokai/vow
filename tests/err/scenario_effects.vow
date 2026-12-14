@@ -1,0 +1,12 @@
+// expect E0540 "scenarios may only call"
+fn show(n: i64) uses Io {
+    println(f"{n}");
+}
+
+example "prints" {
+    show(1);
+    check true;
+}
+
+fn main() {
+}

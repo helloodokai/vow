@@ -61,6 +61,7 @@ Arm = node("Arm", "variant binds body")            # variant None means "_"
 Return = node("Return", "e")
 Break = node("Break", "")
 Continue = node("Continue", "")
+Check = node("Check", "e text")          # `check e;` inside a scenario
 ExprStmt = node("ExprStmt", "e")
 Block = node("Block", "stmts")
 

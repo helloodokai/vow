@@ -1,0 +1,57 @@
+// Scenarios: top-level examples with steps. Build state, change it, check along the way.
+struct Account { owner: str, balance: i64, history: List[i64], }
+union Outcome { Done, Refused, }
+
+fn open(owner: str) -> Account uses Alloc {
+    return Account { owner: owner, balance: 0, history: list(i64), };
+}
+
+fn deposit(mut a: Account, pence: i64) uses Alloc
+  requires pence > 0
+  ensures a.balance == old(a.balance) + pence
+{
+    a.balance += pence;
+    a.history.push(pence);
+}
+
+fn withdraw(mut a: Account, pence: i64) -> Outcome uses Alloc
+  requires pence > 0
+{
+    if pence > a.balance { return Outcome.Refused; }
+    a.balance -= pence;
+    a.history.push(0 - pence);
+    return Outcome.Done;
+}
+
+fn refused(o: Outcome) -> bool {
+    match o {
+        Refused => { return true; }
+        Done => { return false; }
+    }
+}
+
+example "deposits and withdrawals" {
+    var acct = open("ada");
+    deposit(acct, 50);
+    check acct.balance == 50;
+    check refused(withdraw(acct, 80));
+    check acct.balance == 50;
+    check not refused(withdraw(acct, 20));
+    check acct.history == list_of([50, 0 - 20]);
+    check acct == Account { owner: "ada", balance: 30, history: list_of([50, 0 - 20]), };
+}
+
+example "many small deposits" {
+    var acct = open("bo");
+    for i in 1..11 {
+        deposit(acct, i);
+        check acct.balance == i * (i + 1) / 2;
+    }
+    check acct.history.len == 10;
+}
+
+fn main() uses Io, Alloc {
+    var a = open("cy");
+    deposit(a, 7);
+    println(f"{a.owner} {a.balance}");
+}

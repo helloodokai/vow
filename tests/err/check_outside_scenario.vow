@@ -1,0 +1,8 @@
+// expect E0101 "only inside a scenario"
+fn f(x: i64) -> i64 {
+    check x > 0;
+    return x;
+}
+
+fn main() {
+}
