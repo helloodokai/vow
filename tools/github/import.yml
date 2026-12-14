@@ -1,0 +1,30 @@
+# Publishing helper: Odokai pushes a branch named "import" containing
+# import/source.txt (three lines: bundle URL, sha256, head commit). This job
+# downloads the verified git bundle and makes it the new main.
+name: import-vow-history
+on:
+  push:
+    branches: [import]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: import }
+      - name: Download, verify and push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          url=$(sed -n 1p import/source.txt); sum=$(sed -n 2p import/source.txt); head=$(sed -n 3p import/source.txt)
+          curl -fsSL "$url" -o /tmp/vow.b64
+          echo "$sum  /tmp/vow.b64" | sha256sum -c -
+          base64 -d /tmp/vow.b64 > /tmp/vow.bundle
+          git init -q /tmp/repo && cd /tmp/repo
+          git fetch -q /tmp/vow.bundle main:main
+          test "$(git rev-parse main)" = "$head"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin main
+          git push origin --delete import || true

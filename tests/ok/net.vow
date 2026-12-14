@@ -1,0 +1,20 @@
+// a tiny HTTP server answering one request from curl, then a client connection
+fn main() uses Io, Net, Proc, Fs, Alloc {
+    let port = 18734;
+    let srv = tcp_listen(port);
+    println(srv >= 0);
+    run_status(f"(sleep 0.2; curl -s -X POST -d 'name=ada' http://127.0.0.1:{port}/hello > /tmp/vow_net_out.txt) &");
+    let c = tcp_accept(srv);
+    let req = sock_read(c);
+    let first = lines(req)[0];
+    println(trim(first));
+    let body = "{\"greeting\": \"hi ada\"}";
+    sock_write(c, f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.len}\r\nConnection: close\r\n\r\n{body}");
+    sock_close(c);
+    run_status("sleep 0.3");
+    let got = read_file("/tmp/vow_net_out.txt");
+    println(json_str(got, "greeting", "?"));
+    println(tcp_connect("127.0.0.1", 1) < 0);
+    sock_close(srv);
+    remove_file("/tmp/vow_net_out.txt");
+}

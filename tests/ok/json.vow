@@ -1,0 +1,21 @@
+// reading JSON by path, and writing it safely
+fn main() uses Io, Alloc {
+    let doc = "{\"name\": \"Ada \\\"the\\\" first\", \"age\": 36, \"ok\": true, \"pi\": 3.5, \"tags\": [\"math\", \"code\", {\"deep\": \"yes \\u00e9\"}], \"empty\": {}}";
+    println(json_valid(doc));
+    println(json_str(doc, "name", "?"));
+    println(json_i64(doc, "age", 0));
+    println(json_bool(doc, "ok", false));
+    println(f"{json_f64(doc, "pi", 0.0)}");
+    println(json_len(doc, "tags"));
+    println(json_str(doc, "tags.1", "?"));
+    println(json_str(doc, "tags.2.deep", "?"));
+    println(json_str(doc, "tags.9", "missing"));
+    println(json_has(doc, "empty"));
+    println(join(json_keys(doc, ""), ","));
+    println(json_raw(doc, "tags.0"));
+    println(json_valid("{\"a\": [1, 2,]}"));
+    let msg = "line one\n\"quoted\"";
+    let out = concat(concat("{\"msg\": ", json_quote(msg)), "}");
+    println(out);
+    println(json_str(out, "msg", "?") == msg);
+}

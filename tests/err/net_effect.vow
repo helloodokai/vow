@@ -1,0 +1,4 @@
+// expect E0501
+// Talking to the network must be declared: a reviewer sees "Net" in the header.
+fn fetch_price(url: str) -> str uses Alloc { return http_get(url); }
+fn main() uses Io, Net, Alloc { println(fetch_price("http://example.com")); }

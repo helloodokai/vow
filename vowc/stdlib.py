@@ -40,6 +40,28 @@ STD = {
     "exit":         ([I64], None, {"Proc"}, "vow_exit"),
     "shell_quote":  ([STR], STR, A, "vow_shell_quote"),
 
+    # ---- networking (Net). Sockets are i64 handles; -1 means failure.
+    "tcp_listen":   ([I64], I64, {"Net"}, "vow_tcp_listen"),
+    "tcp_accept":   ([I64], I64, {"Net"}, "vow_tcp_accept"),
+    "tcp_connect":  ([STR, I64], I64, {"Net"}, "vow_tcp_connect"),
+    "sock_read":    ([I64], STR, A | {"Net"}, "vow_sock_read"),
+    "sock_write":   ([I64, STR], BOOL, {"Net"}, "vow_sock_write"),
+    "sock_close":   ([I64], None, {"Net"}, "vow_sock_close"),
+    "http_get":     ([STR], STR, A | {"Net"}, "vow_http_get"),
+    "http_post":    ([STR, STR, STR], STR, A | {"Net"}, "vow_http_post"),
+
+    # ---- JSON. Paths look like "user.tags.0". Missing values give the default.
+    "json_raw":     ([STR, STR], STR, set(), "vow_json_raw"),
+    "json_str":     ([STR, STR, STR], STR, A, "vow_json_str"),
+    "json_i64":     ([STR, STR, I64], I64, set(), "vow_json_i64"),
+    "json_f64":     ([STR, STR, F64], F64, set(), "vow_json_f64"),
+    "json_bool":    ([STR, STR, BOOL], BOOL, set(), "vow_json_bool"),
+    "json_has":     ([STR, STR], BOOL, set(), "vow_json_has"),
+    "json_len":     ([STR, STR], I64, set(), "vow_json_len"),
+    "json_keys":    ([STR, STR], ListT(STR), A, "vow_json_keys"),
+    "json_quote":   ([STR], STR, A, "vow_json_quote"),
+    "json_valid":   ([STR], BOOL, set(), "vow_json_valid"),
+
     # ---- text (str is []u8 holding UTF-8; positions are byte offsets)
     "concat":      ([STR, STR], STR, A, "vow_concat"),
     "contains":    ([STR, STR], BOOL, set(), "vow_contains"),

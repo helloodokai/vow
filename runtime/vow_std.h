@@ -5,6 +5,8 @@
 #define VOW_STD_H
 
 #include <errno.h>
+#include <ctype.h>
+#include <strings.h>
 #define VOW_LOCP const char *vf_, int vl_
 
 /* ---------- C interop ---------- */
@@ -534,6 +536,213 @@ static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
     VS_u8 r = vow_str_new(a, n, vf_, vl_); int64_t k = 0; r.ptr[k++] = '\'';
     for (int64_t i = 0; i < s.len; i++) { if (s.ptr[i] == '\'') { memcpy(r.ptr + k, "'\\''", 4); k += 4; } else r.ptr[k++] = s.ptr[i]; }
     r.ptr[k++] = '\''; return r;
+}
+
+
+/* ---------- networking ---------- */
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <signal.h>
+static inline int64_t vow_tcp_listen(int64_t port, VOW_LOCP) {
+    signal(SIGPIPE, SIG_IGN);
+    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
+    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { close(fd); return -1; }
+    return fd;
+}
+static inline int64_t vow_tcp_accept(int64_t fd, VOW_LOCP) { vow_flush(); return accept((int)fd, NULL, NULL); }
+static inline int64_t vow_tcp_connect(VS_u8 host, int64_t port, VOW_LOCP) {
+    signal(SIGPIPE, SIG_IGN);
+    char h[256], ps[16]; vow_cpath(host, h, sizeof h, vf_, vl_); snprintf(ps, sizeof ps, "%lld", (long long)port);
+    struct addrinfo hints, *res; memset(&hints, 0, sizeof hints); hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(h, ps, &hints, &res) != 0) return -1;
+    int fd = -1;
+    for (struct addrinfo *r = res; r; r = r->ai_next) {
+        fd = socket(r->ai_family, r->ai_socktype, r->ai_protocol); if (fd < 0) continue;
+        if (connect(fd, r->ai_addr, r->ai_addrlen) == 0) break;
+        close(fd); fd = -1;
+    }
+    freeaddrinfo(res); return fd;
+}
+/* Reads what is available: for HTTP it reads until the headers end and the body
+   named by Content-Length has arrived, otherwise one read. */
+static inline VS_u8 vow_sock_read(VowArena *a, int64_t fd, VOW_LOCP) {
+    size_t cap = 8192, len = 0; char *t = (char *)malloc(cap);
+    for (;;) {
+        if (len == cap) { cap *= 2; t = (char *)realloc(t, cap); }
+        ssize_t k = recv((int)fd, t + len, cap - len, 0);
+        if (k <= 0) break; len += (size_t)k;
+        char *end = NULL;
+        for (size_t i = 3; i < len; i++) if (!memcmp(t + i - 3, "\r\n\r\n", 4)) { end = t + i + 1; break; }
+        if (!end) { if (len < 4 || memcmp(t, "GET", 3) && memcmp(t, "POS", 3) && memcmp(t, "PUT", 3) && memcmp(t, "DEL", 3) && memcmp(t, "HTT", 3)) break; else continue; }
+        size_t want = 0; char *cl = NULL;
+        for (char *q = t; q + 15 < end; q++) if (!strncasecmp(q, "content-length:", 15)) { cl = q + 15; break; }
+        if (cl) want = (size_t)strtoull(cl, NULL, 10);
+        if ((size_t)(end - t) + want <= len) break;
+    }
+    VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_); if (len) memcpy(r.ptr, t, len); free(t); return r;
+}
+static inline bool vow_sock_write(int64_t fd, VS_u8 s, VOW_LOCP) {
+    int64_t off = 0;
+    while (off < s.len) { ssize_t k = send((int)fd, s.ptr + off, (size_t)(s.len - off), 0); if (k <= 0) return false; off += k; }
+    return true;
+}
+static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) close((int)fd); }
+static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, VOW_LOCP) {
+    VS_u8 q = vow_shell_quote(a, url, vf_, vl_);
+    VS_u8 pre = { (uint8_t *)"curl -sSL --max-time 30 ", 24 };
+    return vow_run(a, vow_concat(a, pre, q, vf_, vl_), vf_, vl_);
+}
+static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, VOW_LOCP) {
+    char tmpl[] = "/tmp/vow_post_XXXXXX"; int fd = mkstemp(tmpl);
+    if (fd < 0) vow_panic("http_post: cannot make a temporary file", vf_, vl_);
+    if (body.len) { ssize_t w = write(fd, body.ptr, (size_t)body.len); (void)w; } close(fd);
+    char hdr[300]; int hn = snprintf(hdr, sizeof hdr, "Content-Type: %.*s", (int)ctype.len, (const char *)ctype.ptr);
+    VS_u8 hs = { (uint8_t *)hdr, hn };
+    char *cmd = (char *)malloc(64 + (size_t)url.len * 4 + 1200);
+    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_shell_quote(a, hs, vf_, vl_);
+    int n = sprintf(cmd, "curl -sSL --max-time 30 -X POST -H %.*s --data-binary @%s %.*s",
+        (int)qh.len, (const char *)qh.ptr, tmpl, (int)qu.len, (const char *)qu.ptr);
+    VS_u8 c = { (uint8_t *)cmd, n };
+    VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
+}
+
+/* ---------- JSON (read by path, no tree is built) ---------- */
+static const uint8_t *vj_ws(const uint8_t *p, const uint8_t *e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; return p; }
+static const uint8_t *vj_skip(const uint8_t *p, const uint8_t *e);
+static const uint8_t *vj_str_end(const uint8_t *p, const uint8_t *e) {
+    if (p >= e || *p != '"') return NULL; p++;
+    while (p < e && *p != '"') { if (*p == '\\') p++; p++; }
+    return p < e ? p + 1 : NULL;
+}
+static const uint8_t *vj_skip(const uint8_t *p, const uint8_t *e) {
+    p = vj_ws(p, e); if (p >= e) return NULL;
+    if (*p == '"') return vj_str_end(p, e);
+    if (*p == '{' || *p == '[') {
+        uint8_t close = *p == '{' ? '}' : ']'; bool obj = *p == '{'; p = vj_ws(p + 1, e);
+        if (p < e && *p == close) return p + 1;
+        for (;;) {
+            if (obj) { p = vj_str_end(vj_ws(p, e), e); if (!p) return NULL; p = vj_ws(p, e); if (p >= e || *p != ':') return NULL; p++; }
+            p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e);
+            if (p < e && *p == ',') { p++; continue; }
+            if (p < e && *p == close) return p + 1;
+            return NULL;
+        }
+    }
+    const uint8_t *s = p;
+    while (p < e && (isalnum(*p) || *p == '-' || *p == '+' || *p == '.')) p++;
+    return p > s ? p : NULL;
+}
+/* Finds the value at path; returns its [start,end) or NULL. */
+static const uint8_t *vj_find(VS_u8 j, VS_u8 path, const uint8_t **vend) {
+    const uint8_t *p = vj_ws(j.ptr, j.ptr + j.len), *e = j.ptr + j.len;
+    int64_t i = 0;
+    while (i < path.len) {
+        int64_t k = i; while (k < path.len && path.ptr[k] != '.') k++;
+        const uint8_t *seg = path.ptr + i; int64_t sl = k - i; i = k + 1;
+        p = vj_ws(p, e); if (p >= e) return NULL;
+        if (*p == '{') {
+            p = vj_ws(p + 1, e); bool found = false;
+            while (p < e && *p != '}') {
+                const uint8_t *ks = p, *ke = vj_str_end(p, e); if (!ke) return NULL;
+                bool match = (ke - ks - 2) == sl && !memcmp(ks + 1, seg, (size_t)sl);
+                p = vj_ws(ke, e); if (p >= e || *p != ':') return NULL; p = vj_ws(p + 1, e);
+                if (match) { found = true; break; }
+                p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e); if (p < e && *p == ',') p = vj_ws(p + 1, e);
+            }
+            if (!found) return NULL;
+        } else if (*p == '[') {
+            int64_t idx = 0; for (int64_t q = 0; q < sl; q++) { if (seg[q] < '0' || seg[q] > '9') return NULL; idx = idx * 10 + (seg[q] - '0'); }
+            p = vj_ws(p + 1, e);
+            for (int64_t n = 0; n < idx; n++) { p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e); if (p >= e || *p != ',') return NULL; p = vj_ws(p + 1, e); }
+            if (p >= e || *p == ']') return NULL;
+        } else return NULL;
+    }
+    p = vj_ws(p, e); const uint8_t *q = vj_skip(p, e); if (!q) return NULL;
+    *vend = q; return p;
+}
+static inline VS_u8 vow_json_raw(VS_u8 j, VS_u8 path, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return (VS_u8){ (uint8_t *)"", 0 };
+    return (VS_u8){ (uint8_t *)v, ve - v };
+}
+static inline bool vow_json_has(VS_u8 j, VS_u8 path, VOW_LOCP) { const uint8_t *ve; return vj_find(j, path, &ve) != NULL; }
+static inline bool vow_json_valid(VS_u8 j, VOW_LOCP) { const uint8_t *e = j.ptr + j.len, *p = vj_skip(j.ptr, e); return p && vj_ws(p, e) == e; }
+static int vj_hex(uint8_t c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
+static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || *v != '"') return dflt;
+    VS_u8 r = vow_str_new(a, ve - v, vf_, vl_); int64_t n = 0;
+    for (const uint8_t *p = v + 1; p < ve - 1; p++) {
+        if (*p != '\\') { r.ptr[n++] = *p; continue; }
+        p++;
+        switch (*p) {
+        case 'n': r.ptr[n++] = '\n'; break; case 't': r.ptr[n++] = '\t'; break;
+        case 'r': r.ptr[n++] = '\r'; break; case 'b': r.ptr[n++] = 8; break; case 'f': r.ptr[n++] = 12; break;
+        case 'u': {
+            unsigned cp = 0; for (int k = 1; k <= 4 && p + k < ve; k++) cp = cp * 16 + (unsigned)vj_hex(p[k]); p += 4;
+            if (cp >= 0xD800 && cp < 0xDC00 && p + 6 < ve && p[1] == '\\' && p[2] == 'u') {
+                unsigned lo = 0; for (int k = 3; k <= 6; k++) lo = lo * 16 + (unsigned)vj_hex(p[k]);
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00); p += 6; }
+            if (cp < 0x80) r.ptr[n++] = (uint8_t)cp;
+            else if (cp < 0x800) { r.ptr[n++] = (uint8_t)(0xC0 | cp >> 6); r.ptr[n++] = (uint8_t)(0x80 | (cp & 63)); }
+            else if (cp < 0x10000) { r.ptr[n++] = (uint8_t)(0xE0 | cp >> 12); r.ptr[n++] = (uint8_t)(0x80 | (cp >> 6 & 63)); r.ptr[n++] = (uint8_t)(0x80 | (cp & 63)); }
+            else { r.ptr[n++] = (uint8_t)(0xF0 | cp >> 18); r.ptr[n++] = (uint8_t)(0x80 | (cp >> 12 & 63)); r.ptr[n++] = (uint8_t)(0x80 | (cp >> 6 & 63)); r.ptr[n++] = (uint8_t)(0x80 | (cp & 63)); }
+            break; }
+        default: r.ptr[n++] = *p;
+        }
+    }
+    r.len = n; return r;
+}
+static inline double vow_json_f64(VS_u8 j, VS_u8 path, double d, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
+    char b[64]; int64_t n = ve - v; if (n >= 64) return d; memcpy(b, v, (size_t)n); b[n] = 0;
+    char *end; double x = strtod(b, &end); return *end ? d : x;
+}
+static inline int64_t vow_json_i64(VS_u8 j, VS_u8 path, int64_t d, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
+    char b[64]; int64_t n = ve - v; if (n >= 64) return d; memcpy(b, v, (size_t)n); b[n] = 0;
+    char *end; long long x = strtoll(b, &end, 10); return *end ? d : (int64_t)x;
+}
+static inline bool vow_json_bool(VS_u8 j, VS_u8 path, bool d, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
+    if (ve - v == 4 && !memcmp(v, "true", 4)) return true;
+    if (ve - v == 5 && !memcmp(v, "false", 5)) return false;
+    return d;
+}
+static inline int64_t vow_json_len(VS_u8 j, VS_u8 path, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || (*v != '[' && *v != '{')) return -1;
+    bool obj = *v == '{'; const uint8_t *p = vj_ws(v + 1, ve); int64_t n = 0;
+    while (p < ve && *p != ']' && *p != '}') {
+        if (obj) { p = vj_ws(vj_str_end(p, ve), ve) + 1; }
+        p = vj_ws(vj_skip(p, ve), ve); n++; if (p < ve && *p == ',') p = vj_ws(p + 1, ve);
+    }
+    return n;
+}
+static inline VowList *vow_json_keys(VowArena *a, VS_u8 j, VS_u8 path, VOW_LOCP) {
+    VowList *L = vow_list_new(a, vf_, vl_);
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || *v != '{') return L;
+    const uint8_t *p = vj_ws(v + 1, ve);
+    while (p < ve && *p == '"') {
+        const uint8_t *ke = vj_str_end(p, ve); VS_u8 k = { (uint8_t *)p + 1, ke - p - 2 };
+        vow_list_append(L, &k, 1, sizeof k);
+        p = vj_ws(vj_ws(ke, ve) + 1, ve); p = vj_ws(vj_skip(p, ve), ve); if (p < ve && *p == ',') p = vj_ws(p + 1, ve);
+    }
+    return L;
+}
+static inline VS_u8 vow_json_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
+    VS_u8 r = vow_str_new(a, s.len * 6 + 2, vf_, vl_); int64_t n = 0; r.ptr[n++] = '"';
+    for (int64_t i = 0; i < s.len; i++) {
+        uint8_t c = s.ptr[i];
+        if (c == '"' || c == '\\') { r.ptr[n++] = '\\'; r.ptr[n++] = c; }
+        else if (c == '\n') { r.ptr[n++] = '\\'; r.ptr[n++] = 'n'; }
+        else if (c == '\t') { r.ptr[n++] = '\\'; r.ptr[n++] = 't'; }
+        else if (c == '\r') { r.ptr[n++] = '\\'; r.ptr[n++] = 'r'; }
+        else if (c < 0x20) n += sprintf((char *)r.ptr + n, "\\u%04x", c);
+        else r.ptr[n++] = c;
+    }
+    r.ptr[n++] = '"'; r.len = n; return r;
 }
 
 #endif
