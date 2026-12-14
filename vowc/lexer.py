@@ -46,9 +46,12 @@ def lex(src, file, diags):
             # f-string: keep the raw text; the parser splits literal parts and {expressions}
             i += 2
             depth = 0
-            while i < n and src[i] != "\n":
+            while i < n:
                 ch = src[i]
                 if ch == "\\" and depth == 0:
+                    i += 2
+                    continue
+                if depth == 0 and src.startswith("{{", i) or depth == 0 and src.startswith("}}", i):
                     i += 2
                     continue
                 if ch == "{":
@@ -69,6 +72,9 @@ def lex(src, file, diags):
             else:
                 i += 1
                 tok("fstr", start, src[start + 2:i - 1])
+            k = src.rfind("\n", start, i)
+            if k >= 0:
+                line += src.count("\n", start, i); ls = k + 1
             continue
         if c.isalpha() or (c == "_" and i + 1 < n and (src[i + 1].isalnum() or src[i + 1] == "_")):
             while i < n and (src[i].isalnum() or src[i] == "_"):
@@ -124,7 +130,7 @@ def lex(src, file, diags):
             continue
         if c in "\"'":
             q, i, out = c, i + 1, bytearray()
-            while i < n and src[i] != q and src[i] != "\n":
+            while i < n and src[i] != q and (q == '"' or src[i] != "\n"):
                 if src[i] == "\\" and i + 1 < n:
                     e = src[i + 1]
                     if e in ESC:
@@ -144,6 +150,9 @@ def lex(src, file, diags):
                 i += 1
             if q == '"':
                 tok("str", start, bytes(out))
+                k = src.rfind("\n", start, i)
+                if k >= 0:
+                    line += src.count("\n", start, i); ls = k + 1
             else:
                 if len(out) != 1:
                     diags.err("E0005", (file, line, start - ls + 1), "character literal must be exactly one byte")

@@ -1,0 +1,10 @@
+fn main() uses Io, Alloc {
+    let name = "Ada";
+    println(f"{{\"name\": \"{name}\", \"n\": {name.len}}}");
+    let multi = "line one
+line two";
+    println(multi);
+    let page = f"<style>body {{ margin: 0 }}</style>
+<h1>{name}</h1>";
+    println(page);
+}
