@@ -1,0 +1,14 @@
+// reads, writes and lists files: run in tests/web/files natively and in a page, the output is the same
+fn main() uses Io, Alloc, Fs {
+    println(read_file("a.txt").trim());
+    println(f"{file_exists("notes/b.md")} {is_dir("notes")} {file_size("notes/b.md")} {try_read_file("nope", "-")}");
+    let _ = make_dir("out/deep");
+    write_file("out/deep/c.txt", "made");
+    append_file("out/deep/c.txt", " here");
+    println(read_file("out/deep/c.txt"));
+    println(join(list_dir("."), " "));
+    println(join(list_dir("out/deep"), " "));
+    println(f"{remove_file("out/deep/c.txt")} {file_exists("out/deep/c.txt")}");
+    println(f"{date_add_days("2024-02-28", 2)} {date_weekday("1969-12-31")} {date_days("1900-03-01")}");
+    println(f"{1.0 / 3.0} {2.5:.0} {0.125:.2} {1e21} {parse_f64(" 6.02e23 ", 0.0)} {parse_i64("-42", 0)}");
+}

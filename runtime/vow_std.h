@@ -4,9 +4,11 @@
 #ifndef VOW_STD_H
 #define VOW_STD_H
 
+#ifndef VOW_WASM
 #include <errno.h>
 #include <ctype.h>
 #include <strings.h>
+#endif
 #define VOW_LOCP const char *vf_, int vl_
 
 /* ---------- C interop ---------- */
@@ -436,10 +438,12 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
 
 
 /* ---------- files, processes, environment ---------- */
+#ifndef VOW_WASM
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
 #include <limits.h>
+#endif
 static int vow_last_status_v = 0;
 /* set in a test scenario's process: paths must stay inside its own folder */
 static bool vow_sandboxed;
@@ -468,6 +472,7 @@ static VS_u8 vow_printed(VowArena *a, VOW_LOCP) {
     if (vow_cap_len) memcpy(p, vow_cap, vow_cap_len);
     return (VS_u8){p, (int64_t)vow_cap_len};
 }
+#ifndef VOW_WASM   /* scenarios run under vowc test, never in a page */
 static void vow_sandbox_dir(char *dir, size_t n) {
     const char *t = getenv("TMPDIR");
     snprintf(dir, n, "%s/vow-scenario-XXXXXX", t && *t ? t : "/tmp");
@@ -491,6 +496,7 @@ static void vow_sandbox_remove(const char *dir) {
     }
     rmdir(dir);
 }
+#endif
 static void vow_fs_fail(const char *what, const char *path, VOW_LOCP) {
     char m[1400]; snprintf(m, sizeof m, "%s '%s': %s", what, path, strerror(errno));
     vow_panic(m, vf_, vl_);
@@ -560,6 +566,7 @@ static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {
     VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_); if (len) memcpy(r.ptr, t, len); free(t); return r;
 }
 static inline void vow_eprintln(VS_u8 s, VOW_LOCP) { vow_flush(); fwrite(s.ptr, 1, (size_t)s.len, stderr); fputc('\n', stderr); }
+#ifndef VOW_WASM   /* Proc: no processes in a page */
 static int vow_decode_status(int st) {
     if (st == -1) return -1;
     if (WIFEXITED(st)) return WEXITSTATUS(st);
@@ -578,6 +585,7 @@ static inline int64_t vow_run_status(VS_u8 cmd, VOW_LOCP) {
     vow_flush(); char *c = (char *)malloc((size_t)cmd.len + 1); memcpy(c, cmd.ptr, (size_t)cmd.len); c[cmd.len] = 0;
     vow_last_status_v = vow_decode_status(system(c)); free(c); return vow_last_status_v;
 }
+#endif
 static inline int64_t vow_last_status(VOW_LOCP) { return vow_last_status_v; }
 static inline VS_u8 vow_env(VowArena *a, VS_u8 name, VS_u8 dflt, VOW_LOCP) {
     char b[256]; const char *v = getenv(vow_cpath(name, b, sizeof b, vf_, vl_));
@@ -598,6 +606,7 @@ static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
 
 
 /* ---------- networking ---------- */
+#ifndef VOW_WASM   /* Net: a page cannot open sockets or block on a request */
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netdb.h>
@@ -702,6 +711,8 @@ static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 bod
     VS_u8 c = { (uint8_t *)cmd, n };
     VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
 }
+
+#endif
 
 /* ---------- JSON (read by path, no tree is built) ---------- */
 static const uint8_t *vj_ws(const uint8_t *p, const uint8_t *e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; return p; }
@@ -949,6 +960,7 @@ static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) { return sqlite3_chang
    request (e.g. {"reasoning_effort":"none"}). Record/replay: VOW_MODEL_CASSETTE=file replays
    recorded answers (no network); add VOW_MODEL_MODE=record to call live and append.
    ask and ask_system stop the program on failure; try_ask_system returns its default. */
+#ifndef VOW_WASM   /* Model: a page cannot block on a model call */
 #define vow_lit(s) ((VS_u8){ (uint8_t *)(s), (int64_t)(sizeof(s) - 1) })
 typedef struct { char *p; size_t n, cap; } VowMB;
 static void vmb_put(VowMB *b, const void *s, size_t n) {
@@ -1084,7 +1096,10 @@ static inline VS_u8 vow_ask(VowArena *a, VS_u8 prompt, VOW_LOCP) {
 
 
 
+#endif
+
 /* ---------- HTTP server helpers: no more hand-rolled requests ---------- */
+#ifndef VOW_WASM
 static VS_u8 vow_http_read(VowArena *a, int64_t fd, VOW_LOCP) {
     size_t cap = 8192, len = 0;
     char *buf = (char *)vow_arena_alloc(a, (int64_t)cap, 1, vf_, vl_);
@@ -1121,6 +1136,7 @@ static VS_u8 vow_http_read(VowArena *a, int64_t fd, VOW_LOCP) {
     VS_u8 r = { (uint8_t *)buf, (int64_t)len };
     return r;
 }
+#endif
 static VS_u8 vow_http_method(VowArena *a, VS_u8 r, VOW_LOCP) {
     size_t e = 0; while (e < (size_t)r.len && r.ptr[e] != ' ') e++;
     VS_u8 o = vow_str_new(a, (int64_t)e, vf_, vl_); if (e) memcpy(o.ptr, r.ptr, e); return o;
@@ -1159,6 +1175,7 @@ static VS_u8 vow_http_body(VowArena *a, VS_u8 r, VOW_LOCP) {
     }
     return vow_str_new(a, 0, vf_, vl_);
 }
+#ifndef VOW_WASM
 static void vow_http_reply(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
     char hdr[160];
     int n = snprintf(hdr, sizeof hdr,
@@ -1179,41 +1196,46 @@ static void vow_http_reply_json(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP
     off = 0; p = (const char *)body.ptr; left = (size_t)body.len;
     while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
 }
+#endif
 
-/* ---------- time and dates (UTC) ---------- */
-static VS_u8 vow_today_utc(VowArena *a, VOW_LOCP) {
-    time_t t = time(NULL); struct tm tm;
-    gmtime_r(&t, &tm);
-    char b[16];
-    snprintf(b, sizeof b, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-    { size_t l = strlen(b); VS_u8 o = vow_str_new(a, (int64_t)l, vf_, vl_); if (l) memcpy(o.ptr, b, l); return o; }
-}
-static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
-    int y = 0, m = 0, d = 0;
-    if (s.len != 10 || s.ptr[4] != '-' || s.ptr[7] != '-'
-        || sscanf((const char *)s.ptr, "%4d-%2d-%2d", &y, &m, &d) != 3
-        || m < 1 || m > 12 || d < 1 || d > 31)
-        vow_panic("invalid date: want YYYY-MM-DD", vf_, vl_);
-    struct tm tm; memset(&tm, 0, sizeof tm);
-    tm.tm_year = y - 1900; tm.tm_mon = m - 1; tm.tm_mday = d;
-    time_t t = timegm(&tm);
-    return (int64_t)(t / 86400);
+/* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */
+static int64_t vow_days_from_civil(int64_t y, int64_t m, int64_t d) {   /* H. Hinnant's algorithm */
+    y -= m <= 2;
+    int64_t era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
+    int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
 }
 static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
-    time_t t = (time_t)(days * 86400);
-    struct tm tm; gmtime_r(&t, &tm);
-    char b[16];
-    snprintf(b, sizeof b, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-    { size_t l = strlen(b); VS_u8 o = vow_str_new(a, (int64_t)l, vf_, vl_); if (l) memcpy(o.ptr, b, l); return o; }
+    int64_t z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097;
+    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    int64_t mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp + (mp < 10 ? 3 : -9);
+    char b[32];
+    int n = snprintf(b, sizeof b, "%04lld-%02lld-%02lld", (long long)(yoe + era * 400 + (m <= 2)), (long long)m, (long long)d);
+    VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, b, (size_t)n); return o;
+}
+static VS_u8 vow_today_utc(VowArena *a, VOW_LOCP) {
+    int64_t t = (int64_t)time(NULL);
+    return vow_date_from_days(a, (t >= 0 ? t : t - 86399) / 86400, vf_, vl_);
+}
+static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
+    int64_t v[3] = { 0, 0, 0 }, k = 0;
+    bool ok = s.len == 10 && s.ptr[4] == '-' && s.ptr[7] == '-';
+    for (int64_t i = 0; ok && i < 10; i++) {
+        if (i == 4 || i == 7) { k++; continue; }
+        if (!vow_is_digit(s.ptr[i], vf_, vl_)) ok = false; else v[k] = v[k] * 10 + (s.ptr[i] - '0');
+    }
+    if (!ok || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31) vow_panic("invalid date: want YYYY-MM-DD", vf_, vl_);
+    return vow_days_from_civil(v[0], v[1], v[2]);
 }
 static VS_u8 vow_date_add_days(VowArena *a, VS_u8 s, int64_t n, VOW_LOCP) {
     return vow_date_from_days(a, vow_date_days(s, vf_, vl_) + n, vf_, vl_);
 }
 static int64_t vow_date_weekday(VS_u8 s, VOW_LOCP) {
-    return (vow_date_days(s, vf_, vl_) + 4) % 7;   /* 0 = Sunday */
+    int64_t w = (vow_date_days(s, vf_, vl_) + 4) % 7;   /* 0 = Sunday */
+    return w < 0 ? w + 7 : w;
 }
 
-/* ---------- one line from stdin, "" at end of input ---------- */
+/* ---------- one line from stdin, "" at end of input (always the end, in a page) ---------- */
 static VS_u8 vow_stdin_line(VowArena *a, VOW_LOCP) {
     char *ln = NULL; size_t cap = 0;
     ssize_t r = getline(&ln, &cap, stdin);

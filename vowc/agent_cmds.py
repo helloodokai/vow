@@ -64,6 +64,54 @@ fn main() uses Io, Alloc {{
 }}
 
 '''
+WEB = r'''// __NAME__: counts the lines in every file of a folder. The same program runs in a terminal
+// and in a browser, where the folder is the one you drop on the page.
+//   vowc run main.vow -- some/folder      in the terminal
+//   vowc run main.vow --web               in the browser
+
+fn line_count(text: str) -> i64
+  example line_count("") == 0
+  example line_count("a\nb\n") == 2
+  example line_count("a\nb") == 2
+{
+    var n = 0;
+    for i in 0..text.len {
+        if text[i] == 10u8 { n += 1; }
+    }
+    if text.len > 0 and text[text.len - 1] != 10u8 { n += 1; }
+    return n;
+}
+
+fn join_path(dir: str, name: str) -> str uses Alloc
+  example join_path(".", "a.txt") == "a.txt"
+  example join_path("src", "a.txt") == "src/a.txt"
+{
+    if dir == "." { return f"{name}"; }
+    return f"{dir}/{name}";
+}
+
+// every file under `dir`, in name order
+fn files_under(dir: str, mut out: List[str]) uses Alloc, Fs(read) {
+    for name in list_dir(dir) {
+        let path = join_path(dir, name);
+        if is_dir(path) { files_under(path, out); } else { out.push(path); }
+    }
+}
+
+fn main() uses Io, Alloc, Fs(read) {
+    var dir = ".";
+    if arg_count() > 1 { dir = arg(1); }
+    var files = list(str);
+    files_under(dir, files);
+    var total = 0;
+    for f in files {
+        let n = line_count(read_file(f));
+        println(f"{n}  {f}");
+        total += n;
+    }
+    println(f"{total} lines in {files.len} files");
+}
+'''
 SERVER = r'''// __NAME__: a JSON web service with a SQLite store. Runs the same on Linux servers and Macs.
 //   vowc run main.vow                 serve on $PORT (default 8080), data in $DB_PATH
 //   vowc run main.vow -- 3            serve 3 requests then stop (used by tests)
@@ -172,13 +220,16 @@ WantedBy=multi-user.target
 '''
 
 
-def new(name, server=False):
+def new(name, server=False, web=False):
     if os.path.exists(name):
         print(f"{name} already exists", file=sys.stderr)
         return 1
     os.makedirs(name)
     base = os.path.basename(os.path.normpath(name))
-    if server:
+    if web:
+        with open(os.path.join(name, "main.vow"), "w") as f:
+            f.write(WEB.replace("__NAME__", base))
+    elif server:
         files = {"main.vow": SERVER, "Dockerfile": DOCKERFILE, f"{base}.service": SERVICE}
         for fname, text in files.items():
             with open(os.path.join(name, fname), "w") as f:
@@ -192,10 +243,12 @@ def new(name, server=False):
         with open(guide) as src, open(os.path.join(name, "AGENTS.md"), "w") as dst:
             dst.write(src.read())
     print(f"created {name}/main.vow and {name}/AGENTS.md")
+    if web:
+        print(f"next: cd {name} && vowc run main.vow --web")
     return 0
 
 
-def _eff_english(effs):
+def effects_in_english(effs):
     parts = []
     for e in sorted(effs):
         if e == "Alloc":
@@ -247,7 +300,7 @@ def review(files):
         if r["name"] == "main" and r.get("used"):
             # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
             effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.rstrip("*")) for u in r["used"]]
-        parts = _eff_english(set(effs))
+        parts = effects_in_english(set(effs))
         card = f"{head} | {'; '.join(parts)}"
         counts = []
         if r["requires"]: counts.append(f"{len(r['requires'])} requires")

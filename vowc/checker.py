@@ -15,9 +15,19 @@ def suggest(name, options):
 # what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
 SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
 
+# what a web page cannot do (vowc build --web), with what to do instead. Files work: they are
+# the ones the user drops on the page. Par runs on one core.
+WEB_HINTS = {
+    "Proc": "a page cannot run other programs; keep this in the native build",
+    "Net": "a page cannot open sockets or wait on a request; fetch in the page's JavaScript and pass the data in as a file",
+    "Db": "a page has no SQLite; read the data from a file the user drops on the page instead",
+    "Model": "a page cannot wait on a model call; keep this in the native build",
+    "Ffi": "a page cannot load C libraries; keep this in the native build",
+}
+
 class Checker(ExprMixin):
-    def __init__(self, items, diags):
-        self.items, self.d = items, diags
+    def __init__(self, items, diags, web=False):
+        self.items, self.d, self.web = items, diags, web
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
         self.named = {}                 # type UserId = i64;  name -> its type, i64 with the name attached
@@ -420,6 +430,12 @@ class Checker(ExprMixin):
                 if any(satisfies(u, {eff}) for u in self.used):
                     continue  # e.g. declared `Fs` covers a used `Fs(read)`
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
+        if self.web and getattr(f, "scenario", None) is None:
+            for eff, (where, callee) in sorted(self.used.items()):
+                user_fn = callee in self.fns and not getattr(self.fns[callee].decl, "extern", None)
+                if eff_base(eff) in WEB_HINTS and not user_fn:
+                    self.d.err("E0550", where, f"{callee} uses {eff_base(eff)}, which a web page cannot do",
+                               WEB_HINTS[eff_base(eff)])
         sig.used = set(self.used)
         for c in f.examples:
             self.scopes, self.ctx = [{}], "example"

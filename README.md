@@ -17,7 +17,8 @@ fn total(prices: []i64) -> i64
 }
 ```
 
-Vow compiles to a native program through C. It runs on Macs and Linux servers.
+Vow compiles to a native program through C. It runs on Macs and Linux servers, and the same
+program runs in a browser as WebAssembly.
 
 ## Install
 
@@ -33,6 +34,18 @@ vowc new hello
 cd hello
 vowc run main.vow -- you
 ```
+
+In the browser:
+
+```
+vowc new hello --web
+cd hello
+vowc run main.vow --web
+```
+
+The page opens; drop a folder on it and the program counts its lines, without the files leaving
+your machine. The first time, `--web` needs the WebAssembly linker: `brew install lld` on a Mac,
+`sudo apt install lld` on Linux.
 
 ## Use it with an agent
 

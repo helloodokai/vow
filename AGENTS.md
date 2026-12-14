@@ -313,6 +313,23 @@ dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
   (`uses Par`); each iteration may only write to `out[i]`-style places it owns.
 - Prefer slices (`make(f64, n)`) for numeric hot loops, lists/maps for general data.
 
+## In the browser (WebAssembly)
+
+```
+vowc run main.vow --web          # build, serve on 127.0.0.1 and open the browser
+vowc build main.vow --web        # the folder web/: index.html, app.wasm, vow.js; serve it anywhere
+vowc check main.vow --web        # what a page cannot do is an error (E0550) with what to do instead
+vowc new NAME --web              # a starter that runs the same in a terminal and a page
+```
+
+The same program runs unchanged: `println` and `eprintln` show on the page, `arg(i)` comes from
+its arguments box, and files are the folder the user drops on the page (in memory: writes stay in
+the page and appear as downloads; `node_modules` and `.git` are left out). Proc, Net, Db, Model
+and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.html` next to
+`main.vow` replaces the default page; it loads `vow.js` and calls
+`(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
+Needs `wasm-ld` once (Mac: `brew install lld`).
+
 ## Making a Mac app
 
 For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`tcp_listen`)

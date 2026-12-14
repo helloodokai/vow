@@ -1,0 +1,2 @@
+// expect E0550 "ask uses Model"
+fn main() uses Io, Alloc, Model { println(ask("hi")); }

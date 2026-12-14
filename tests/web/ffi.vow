@@ -1,0 +1,3 @@
+// expect E0550 "getpid uses Ffi"
+extern fn getpid() -> i32;
+fn main() uses Io, Ffi { let p = getpid(); println(f"{p}"); }

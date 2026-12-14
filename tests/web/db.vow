@@ -1,0 +1,2 @@
+// expect E0550 "db_open uses Db"
+fn main() uses Io, Db { let db = db_open(":memory:"); db_close(db); }
