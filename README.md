@@ -1,4 +1,4 @@
-# Vow v0.7: a fast language for AI agents to write
+# Vow v0.8: a fast language for AI agents to write
 
 Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
@@ -71,6 +71,16 @@ Measured on 14 Dec 2026 on an Apple Silicon Mac (macOS 27.0.1, arm64) with `sh t
 On the Mac, Vow is faster than Rust on four of the six programs and within 10% on fannkuch. Its weak spot is the collections runtime (lists and maps), which is the next thing to tune.
 
 The earlier ARM Linux figures (gcc 12, 2 cores) are kept in the git history; there nbody ran at 1.43 because gcc vectorised it worse than Rust's LLVM.
+
+## What is new in v0.8
+
+- Namespaced imports: `import "../lib/geometry" as geo;` then `geo.dist2(a, b)` — the alias
+exposes only that module's `pub` declarations (E0209 for a missing member, E0208 for a private one).
+- `vowc review FILES`: one review card per function — signature, effects in plain English
+("changes the database; network only to api.stripe.com; pure"), and contract counts. The
+reviewer reads the cards, not the bodies.
+- `main`'s card shows what it actually does — the entry point may use any effect, so the card
+reports its real callees.
 
 ## What is new in v0.7
 

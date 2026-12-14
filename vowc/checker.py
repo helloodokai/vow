@@ -1,5 +1,6 @@
 """Name resolution, type checking, mutability, effects, par rules and the escape rule."""
 import difflib
+import os
 from . import ast as A
 from .types import *
 from .check_expr import ExprMixin
@@ -28,6 +29,21 @@ class Checker(ExprMixin):
         self.d.err("E0208", node,
                    f"'{name}' is private to another file; add 'pub' to its declaration to use it here",
                    fix={"kind": "insert_text", "line": dn.line, "col": dn.col, "text": "pub ", "file": dn.file} if dn else None)
+
+    def module_ok(self, alias, name, node):
+        """E0209/E0208: 'geo.fn' must be a pub member of the module imported as geo."""
+        target = getattr(self, "module_aliases", {}).get(alias)
+        if name not in self.decl_file or os.path.normpath(
+                os.path.abspath(self.decl_file[name])) != target:
+            self.d.err("E0209", node, f"module '{alias}' has no pub '{name}'")
+            return False
+        if not self.decl_pub.get(name):
+            dn = self.decl_node.get(name)
+            self.d.err("E0208", node,
+                       f"'{name}' is private to module '{alias}'; add 'pub' to use it here",
+                       fix={"kind": "insert_text", "line": dn.line, "col": dn.col, "text": "pub ", "file": dn.file} if dn else None)
+            return False
+        return True
 
     # ---------- declarations
     def run(self):
@@ -275,6 +291,7 @@ class Checker(ExprMixin):
                 if any(satisfies(u, {eff}) for u in self.used):
                     continue  # e.g. declared `Fs` covers a used `Fs(read)`
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
+        sig.used = set(self.used)
         for c in f.examples:
             self.scopes, self.ctx = [{}], "example"
             if not same(self.check(c.e, BOOL), BOOL):

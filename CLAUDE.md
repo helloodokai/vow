@@ -202,6 +202,31 @@ fn helper() -> i64 { ... }                    // invisible outside this file
 ```
 
 Using another file's private declaration is E0208; `vowc fix` can add the `pub`.
+
+Namespaced imports keep call sites readable when several modules are in play:
+
+```
+import "../lib/geometry" as geo;
+fn main() uses Io {
+    let d = geo.dist2(a, b);   // resolves to geometry.vow's pub dist2
+}
+```
+
+The alias exposes only that file's `pub` declarations: a missing member is E0209, a private
+one is E0208. Struct and union type names stay global (`Pt`, not `geo.Pt`). `import "x";`
+without an alias still works and brings names in flat, as before.
+
+## Review cards
+
+`vowc review FILES...` prints one line per function: its signature, what it may do in plain
+English, and its contract counts. `main` shows what it actually does (it is the entry point
+and may use any effect). Read these before reading any body:
+
+```
+$ vowc review main.vow
+refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires, 2 ensures, 3 examples | main.vow:12
+dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
+```
 `pub` also works on struct, union and const. Top-level names must still be unique across the program.
 
 ## Speed

@@ -101,8 +101,11 @@ class Parser:
             p = self.next()
             if p.kind != "str":
                 self.fail("import needs a path in quotes: import \"std/json\";")
+            n = A.Import(p.val.decode(), at=t)
+            if self.accept("as"):
+                n.alias = self.ident().text
             self.expect(";")
-            return A.Import(p.val.decode(), at=t)
+            return n
         if t.kind == "id" and t.text in ("link", "framework") and self.peek(1).kind == "str":
             self.next()
             lib = self.next().val.decode()

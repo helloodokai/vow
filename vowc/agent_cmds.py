@@ -1,5 +1,6 @@
-"""Agent-facing commands: `vowc doc` (every library function, one per line) and
-`vowc new NAME` (a ready-to-build project folder)."""
+"""Agent-facing commands: `vowc doc` (every library function, one per line),
+`vowc new NAME` (a ready-to-build project folder) and `vowc review FILES`
+(one review card per function: what it may do, at a glance)."""
 import os
 import sys
 
@@ -191,4 +192,65 @@ def new(name, server=False):
         with open(guide) as src, open(os.path.join(name, "CLAUDE.md"), "w") as dst:
             dst.write(src.read())
     print(f"created {name}/main.vow and {name}/CLAUDE.md")
+    return 0
+
+
+def _eff_english(effs):
+    parts = []
+    for e in sorted(effs):
+        if e == "Alloc":
+            continue
+        if e == "Fs": parts.append("reads and writes files")
+        elif e == "Fs(read)": parts.append("reads files")
+        elif e == "Fs(write)": parts.append("writes, creates or deletes files")
+        elif e == "Db": parts.append("full database access")
+        elif e == "Db(read)": parts.append("reads the database")
+        elif e == "Db(write)": parts.append("changes the database")
+        elif e == "Net": parts.append("network access (any host)")
+        elif e.startswith("Net("): parts.append("network only to " + e[4:-1])
+        elif e == "Io": parts.append("terminal input and output")
+        elif e == "Proc": parts.append("runs other programs")
+        elif e == "Clock": parts.append("reads the clock")
+        elif e == "Rand": parts.append("randomness")
+        elif e == "Par": parts.append("parallel execution")
+        elif e == "Ffi": parts.append("calls C code")
+        elif e == "Model": parts.append("calls AI models")
+        elif e == "Ui": parts.append("user interface")
+        else: parts.append(e)
+    if not parts:
+        if "Alloc" in effs:
+            return ["allocates; otherwise pure"]
+        return ["pure"]
+    return parts
+
+
+def review(files):
+    """`vowc review FILES` — one review card per function, so a person can audit
+    what every function may do without reading any body."""
+    from .driver import front_end, manifest
+    from .diag import Diags
+    d = Diags()
+    ck = front_end(files, d)
+    if ck is None:
+        for x in d.items:
+            print(x.pretty(), file=sys.stderr)
+        return 1
+    for r in manifest(ck):
+        head = r["name"] + "(" + ", ".join(p["name"] for p in r["params"]) + ")"
+        if r["returns"]:
+            head += " -> " + str(r["returns"])
+        if r["extern"]:
+            print(f"{head} | extern (C) | {r['file']}:{r['line']}")
+            continue
+        effs = r["uses"] if r["name"] != "main" else (r.get("used") or r["uses"])
+        parts = _eff_english(set(effs))
+        card = f"{head} | {'; '.join(parts)}"
+        counts = []
+        if r["requires"]: counts.append(f"{len(r['requires'])} requires")
+        if r["ensures"]: counts.append(f"{len(r['ensures'])} ensures")
+        if r["examples"]: counts.append(f"{len(r['examples'])} examples")
+        if counts:
+            card += " | " + ", ".join(counts)
+        card += f" | {r['file']}:{r['line']}"
+        print(card)
     return 0

@@ -10,7 +10,7 @@ pub fn dist2(a: Pt, b: Pt) -> f64
     return dx * dx + dy * dy;
 }
 
-fn scale(p: Pt, k: f64) -> Pt
+pub fn scale(p: Pt, k: f64) -> Pt
   example scale(Pt { x: 1.0, y: 2.0 }, 2.0).x == 2.0
 {
     return Pt { x: p.x * k, y: p.y * k };

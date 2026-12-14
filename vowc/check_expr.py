@@ -282,6 +282,21 @@ class ExprMixin:
     def e_Call(self, e, exp):
         f = e.fn
         if isinstance(f, A.Field):
+            if (isinstance(f.base, A.Name) and self.lookup(f.base.id) is None
+                    and f.base.id in getattr(self, "module_aliases", {})):
+                if not self.module_ok(f.base.id, f.name, f):
+                    for a in e.args:
+                        self.check(a)
+                    return ERR
+                if f.name in self.fns:
+                    self._vis(f.name, f)
+                    nm = f.name
+                    e.fn = A.Name(nm, at=f)
+                    return self.user_call(e, self.fns[nm])
+                self.d.err("E0204", f, f"module '{f.base.id}' member '{f.name}' is not a function")
+                for a in e.args:
+                    self.check(a)
+                return ERR
             if isinstance(f.base, A.Name) and self.lookup(f.base.id) is None and f.base.id in self.unions:
                 self._vis(f.base.id, f.base)
                 e.kind = "variant"

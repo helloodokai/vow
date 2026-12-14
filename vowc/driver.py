@@ -41,6 +41,7 @@ def import_path(spec, from_file):
 
 def front_end(paths, d):
     items, links, done = [], [], set()
+    mod_aliases = {}
     queue = [(Path(p), None) for p in paths]
     while queue:
         p, at = queue.pop(0)
@@ -56,6 +57,9 @@ def front_end(paths, d):
         for it in parse(lex(src, str(p), d), src, d):
             if isinstance(it, A.Import):
                 queue.append((import_path(it.path, p), it))
+                al = getattr(it, "alias", None)
+                if al:
+                    mod_aliases[al] = str(import_path(it.path, p))
             elif isinstance(it, A.Link):
                 if (it.kind, it.lib) not in links:
                     links.append((it.kind, it.lib))
@@ -63,7 +67,9 @@ def front_end(paths, d):
                 items.append(it)
     if d.has_errors:
         return None
-    ck = Checker(items, d).run()
+    ck = Checker(items, d)
+    ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
+    ck.run()
     ck.links = links
     if d.has_errors:
         return None
@@ -131,7 +137,8 @@ def manifest(ck):
             "name": f.name, "file": f.file, "line": f.line,
             "params": [{"name": n, "type": str(t), "mut": m} for n, t, m in s.params],
             "returns": str(s.ret) if s.ret else None,
-            "uses": sorted(s.uses), "pure": not s.uses, "extern": bool(getattr(f, "extern", None)),
+            "uses": sorted(s.uses),
+                "used": sorted(getattr(s, "used", [])), "pure": not s.uses, "extern": bool(getattr(f, "extern", None)),
             "requires": [c.text for c in f.requires],
             "ensures": [c.text for c in f.ensures],
             "examples": [c.text for c in f.examples],
@@ -177,12 +184,15 @@ def main(argv=None):
         i += 1
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
-    if cmd not in ("check", "build", "run", "test", "manifest", "fix") or not files:
+    if cmd not in ("check", "build", "run", "test", "manifest", "fix", "review") or not files:
         print(USAGE, file=sys.stderr)
         return 2
     if cmd == "fix":
         from .fix import fix_files
         return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
+    if cmd == "review":
+        from .agent_cmds import review
+        return review(files)
     d = Diags()
     ck = front_end(files, d)
     if ck and cmd in ("build", "run") and "main" not in ck.fns:

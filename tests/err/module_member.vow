@@ -1,0 +1,7 @@
+// expect E0209
+// A module alias exposes only what that file declares and marks pub.
+import "lib/mod_lib" as m;
+
+fn main() uses Io {
+    println(m.nosuch(21));
+}

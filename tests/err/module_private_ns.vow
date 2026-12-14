@@ -1,0 +1,7 @@
+// expect E0208
+// Private functions stay hidden even through a namespaced import.
+import "lib/mod_lib" as m;
+
+fn main() uses Io {
+    println(m.hidden(21));
+}

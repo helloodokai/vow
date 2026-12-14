@@ -1,0 +1,15 @@
+// Namespaced imports: `import "path" as name;` then name.fn(...) calls only
+// that file's pub declarations. Struct types stay global (Pt, not geo.Pt).
+import "../lib/geometry" as geo;
+
+fn main() uses Io {
+    let a = Pt { x: 1.0, y: 2.0 };
+    let b = Pt { x: 4.0, y: 6.0 };
+    print_f64(geo.dist2(a, b), 2);
+    println(" ");
+    let s = geo.scale(a, 2.0);
+    print_f64(s.x, 1);
+    println(" ");
+    print_f64(s.y, 1);
+    println("");
+}
