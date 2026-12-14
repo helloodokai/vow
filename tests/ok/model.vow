@@ -9,4 +9,5 @@ fn main() uses Io, Model, Alloc {
     println(classify("I was charged twice this month"));
     println(classify("The app crashes when I log in"));
     println(ask("Say hello in two lines"));
+    println(try_ask_system("", "a prompt with no recorded answer", "fallback"));
 }

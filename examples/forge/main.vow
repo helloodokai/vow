@@ -1,0 +1,325 @@
+// forge: describe a program in English; a model writes it in Vow, and the Vow compiler
+// drives the repairs. Each attempt is checked (`vowc check`) and its examples run (`vowc test`);
+// the JSON errors and failing examples go back to the model until the program is clean.
+//
+// Generated code is never run unless the compiler proves the whole program only prints
+// (Io, Alloc, Clock, Rand, Par): see runnable and strict_copy. Examples are always safe to run: the compiler only
+// lets them call pure functions.
+//
+//   cd examples/forge && sh run.sh          (uses OLLAMA_API_KEY and GLM 5.3; opens the browser)
+// Env: PORT (default 8092), VOWC (default vowc), NO_OPEN=1.
+//
+// API, all JSON:
+//   POST /api/step {"job": "abc123", "task": "..."}  one write-or-fix attempt; repeat until "ok"
+//   POST /api/run  {"job": "abc123"}                  build and run a finished, print-only program
+
+const MAX_FEEDBACK: i64 = 6000;
+const MAX_OUTPUT: i64 = 20000;
+
+// ---- pure helpers -------------------------------------------------------------
+
+fn is_job_id(s: str) -> bool
+  example is_job_id("k3x9a2b1") == true
+  example is_job_id("../etc") == false
+  example is_job_id("abc") == false
+  example is_job_id("ABCDEF12") == false
+{
+    if s.len < 6 or s.len > 24 { return false; }
+    for c in s {
+        if not (is_digit(c) or (c >= 97u8 and c <= 122u8)) { return false; }
+    }
+    return true;
+}
+
+// The model is asked for one ```vow block; take the first fenced block, or the whole reply.
+fn extract_code(reply: str) -> str
+  uses Alloc
+  example extract_code("Here:\n```vow\nfn main() {}\n```\nDone") == "fn main() {}"
+  example extract_code("```\nfn main() {}\n```") == "fn main() {}"
+  example extract_code("fn main() {}") == "fn main() {}"
+{
+    let open = find(reply, "```");
+    if open < 0 { return trim(reply); }
+    let after = reply[open + 3..reply.len];
+    let nl = find(after, "\n");
+    if nl < 0 { return trim(reply); }
+    let body = after[nl + 1..after.len];
+    let close = find(body, "```");
+    if close < 0 { return trim(body); }
+    return trim(body[0..close]);
+}
+
+fn clip(s: str, n: i64) -> str
+  uses Alloc
+  requires n >= 0
+  example clip("abcdef", 3) == "abc\n[...cut]"
+  example clip("ab", 3) == "ab"
+{
+    if s.len <= n { return s; }
+    return f"{s[0..n]}\n[...cut]";
+}
+
+// "3 of 4 examples passed" -> (3, 4); anything else -> (0, 0)
+fn passed_count(log: str, total: bool) -> i64
+  uses Alloc
+  example passed_count("PASS a\n3 of 4 examples passed\n", false) == 3
+  example passed_count("PASS a\n3 of 4 examples passed\n", true) == 4
+  example passed_count("boom", true) == 0
+{
+    for line in lines(log) {
+        let w = words(line);
+        if w.len == 5 and w[1] == "of" and w[3] == "examples" and is_i64(w[0]) and is_i64(w[2]) {
+            if total { return parse_i64(w[2], 0); }
+            return parse_i64(w[0], 0);
+        }
+    }
+    return 0;
+}
+
+fn failing_lines(log: str) -> str
+  uses Alloc
+  example failing_lines("PASS a\nFAIL b == 2\n1 of 2 examples passed") == "FAIL b == 2\n1 of 2 examples passed"
+{
+    var keep = list(str);
+    for line in lines(log) {
+        if not starts_with(line, "PASS ") and trim(line) != "" { keep.push(line); }
+    }
+    return join(keep, "\n");
+}
+
+fn safe_effect(e: str) -> bool
+  example safe_effect("Io") == true
+  example safe_effect("Fs(read)") == false
+{
+    return e == "Io" or e == "Alloc" or e == "Clock" or e == "Rand" or e == "Par";
+}
+
+// `main` has every effect implicitly, so its header proves nothing. Forge checks a copy where
+// main is renamed `forge_main` (see strict_copy), which makes the compiler verify its effects too.
+// A program may be run only if that copy exists, nothing is extern, and every function in it
+// touches nothing beyond printing.
+fn runnable(manifest: str) -> bool
+  uses Alloc
+  example runnable("[{\"name\":\"forge_main\",\"uses\":[\"Io\",\"Alloc\"],\"extern\":false}]") == true
+  example runnable("[{\"name\":\"forge_main\",\"uses\":[\"Io\",\"Fs(write)\"],\"extern\":false}]") == false
+  example runnable("[{\"name\":\"f\",\"uses\":[],\"extern\":true},{\"name\":\"forge_main\",\"uses\":[],\"extern\":false}]") == false
+  example runnable("[{\"name\":\"main\",\"uses\":[\"Io\"],\"extern\":false}]") == false
+  example runnable("[{\"name\":\"forge_main\",\"uses\":[\"Io\"],\"extern\":false},{\"name\":\"main\",\"uses\":[\"Fs\",\"Net\"],\"extern\":false}]") == true
+{
+    var has_main = false;
+    for i in 0..json_len(manifest, "") {
+        let extern_key = f"{i}.extern";
+        if json_bool(manifest, extern_key, true) { return false; }
+        let name_key = f"{i}.name";
+        let name = json_str(manifest, name_key, "");
+        if name == "forge_main" { has_main = true; }
+        // the wrapper main only calls forge_main; it lists every effect because main has them implicitly
+        if name == "main" { continue; }
+        let uses_key = f"{i}.uses";
+        for j in 0..json_len(manifest, uses_key) {
+            let e_key = f"{i}.uses.{j}";
+            if not safe_effect(json_str(manifest, e_key, "")) { return false; }
+        }
+    }
+    return has_main;
+}
+
+fn strict_copy(code: str) -> str
+  uses Alloc
+  example strict_copy("fn main() uses Io { x(); }").starts_with("fn forge_main() uses Io { x(); }")
+  example strict_copy("fn main() uses Io { x(); }").ends_with("fn main() {\n    forge_main();\n}\n")
+{
+    return concat(replace(code, "fn main(", "fn forge_main("), "\n\nfn main() {\n    forge_main();\n}\n");
+}
+
+fn first_prompt(task: str) -> str
+  uses Alloc
+  example first_prompt("fizzbuzz").contains("fizzbuzz")
+{
+    return f"Write a complete Vow program for this task:\n\n{task}\n\nReply with the whole program in one ```vow block.";
+}
+
+fn fix_prompt(task: str, code: str, feedback: str) -> str
+  uses Alloc
+  example fix_prompt("t", "fn main() {}", "E0101 boom").contains("E0101 boom")
+{
+    return f"Task:\n{task}\n\nYour previous program:\n```vow\n{code}\n```\n\nThe Vow compiler reported:\n{feedback}\n\nApply every `fix` field the compiler gives, correct everything else it reports, and reply with the whole corrected program in one ```vow block.";
+}
+
+// ---- compiler, model and files (the edges) --------------------------------------
+
+fn vowc() -> str uses Proc, Alloc {
+    return env("VOWC", "vowc");
+}
+
+fn system_prompt() -> str uses Fs(read), Proc, Alloc {
+    let guide = try_read_file("../../AGENTS.md", "");
+    let docs = run(f"{vowc()} doc 2>&1");
+    let rules = "You write programs in Vow, a small compiled language. Reply with exactly one ```vow fenced block holding the whole program and nothing else. Rules for this task: include `fn main()`; the program takes no arguments and no input, so main demonstrates it by printing results; give every function except main at least two `example` clauses that check real behaviour (examples may only call pure functions; Alloc is allowed); do not use extern, link, Fs, Net, Proc, Db, Model or Ffi unless the task needs them. Only call library functions listed below.";
+    return f"{rules}\n\n# Vow guide\n{guide}\n\n# Library (vowc doc)\n{docs}";
+}
+
+fn job_dir(job: str) -> str
+  uses Alloc
+  requires is_job_id(job)
+{
+    return f"forge-work/{job}";
+}
+
+// Manifest of the strict copy, or "[]" if the copy doesn't compile (main used undeclared effects).
+fn strict_manifest(dir: str, code: str) -> str uses Fs(write), Proc, Alloc {
+    let file = f"{dir}/strict.vow";
+    write_file(file, strict_copy(code));
+    let q = shell_quote(file);
+    run(f"{vowc()} check {q} 2>&1");
+    if last_status() != 0 { return "[]"; }
+    let manifest = run(f"{vowc()} manifest {q} 2>/dev/null");
+    if not json_valid(manifest) { return "[]"; }
+    return manifest;
+}
+
+struct Attempt { ok: bool, stage: str, code: str, log: str, passed: i64, total: i64, manifest: str, }
+
+fn check_program(file: str) -> Attempt uses Proc, Alloc {
+    let q = shell_quote(file);
+    let checked = run(f"{vowc()} check {q} 2>&1");
+    if last_status() != 0 {
+        return Attempt { ok: false, stage: "check", code: "", log: checked, passed: 0, total: 0, manifest: "[]", };
+    }
+    let tested = run(f"{vowc()} test {q} 2>&1");
+    let passed = passed_count(tested, false);
+    let total = passed_count(tested, true);
+    let log = trim(f"{checked}\n{tested}");
+    if last_status() != 0 or total == 0 {
+        var why = log;
+        if total == 0 { why = f"{log}\nNo example clauses ran. Add at least two `example` clauses to every function except main."; }
+        return Attempt { ok: false, stage: "test", code: "", log: why, passed: passed, total: total, manifest: "[]", };
+    }
+    var manifest = run(f"{vowc()} manifest {q} 2>/dev/null");
+    if not json_valid(manifest) { manifest = "[]"; }
+    return Attempt { ok: true, stage: "done", code: "", log: log, passed: passed, total: total, manifest: manifest, };
+}
+
+fn step(job: str, task: str, system: str) -> str
+  uses Fs, Proc, Model, Clock, Alloc
+  requires is_job_id(job)
+{
+    let dir = job_dir(job);
+    make_dir(dir);
+    let file = f"{dir}/main.vow";
+    let feedback = try_read_file(f"{dir}/feedback.txt", "");
+    var prompt = first_prompt(task);
+    if feedback != "" { prompt = fix_prompt(task, try_read_file(file, ""), feedback); }
+
+    let started = now_ns();
+    let reply = try_ask_system(system, prompt, "");
+    let model_ms = (now_ns() - started) / 1000000;
+    if trim(reply) == "" { return "{\"error\":\"The model didn't answer (see the server log). Try again.\"}"; }
+    let code = extract_code(reply);
+    write_file(file, concat(code, "\n"));
+
+    let a = check_program(file);
+    if a.ok {
+        write_file(f"{dir}/feedback.txt", "");
+    } else {
+        write_file(f"{dir}/feedback.txt", clip(failing_lines(a.log), MAX_FEEDBACK));
+    }
+    var ok = "false";
+    if a.ok { ok = "true"; }
+    var can_run = "false";
+    if a.ok and runnable(strict_manifest(dir, code)) { can_run = "true"; }
+    return f"{{\"ok\":{ok},\"stage\":{json_quote(a.stage)},\"code\":{json_quote(code)},\"log\":{json_quote(clip(a.log, MAX_FEEDBACK))},\"passed\":{a.passed},\"total\":{a.total},\"model_ms\":{model_ms},\"runnable\":{can_run},\"manifest\":{a.manifest}}}";
+}
+
+fn run_program(job: str) -> str
+  uses Fs, Proc, Clock, Alloc
+  requires is_job_id(job)
+{
+    let dir = job_dir(job);
+    let file = f"{dir}/main.vow";
+    if try_read_file(file, "") == "" { return "{\"error\":\"Nothing to run yet\"}"; }
+    if not runnable(strict_manifest(dir, try_read_file(file, ""))) {
+        return "{\"error\":\"This program touches more than the screen, so Forge won't run it. Read it and run it yourself.\"}";
+    }
+    let bin = f"{dir}/app";
+    let built = run(f"{vowc()} build {shell_quote(file)} -o {shell_quote(bin)} --release 2>&1");
+    if last_status() != 0 { return f"{{\"error\":{json_quote(clip(built, 2000))}}}"; }
+    let started = now_ns();
+    let out = run(f"perl -e 'alarm 10; exec @ARGV' {shell_quote(bin)} < /dev/null 2>&1");
+    let status = last_status();
+    let ms = (now_ns() - started) / 1000000;
+    return f"{{\"output\":{json_quote(clip(out, MAX_OUTPUT))},\"status\":{status},\"ms\":{ms}}}";
+}
+
+// ---- server -------------------------------------------------------------------------
+
+fn send_html(fd: i64, html: str) uses Net, Alloc {
+    sock_write(fd, f"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {html.len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{html}");
+}
+
+fn handle(fd: i64, system: str) uses Net, Fs, Proc, Model, Clock, Alloc {
+    let req = http_read(fd);
+    let method = http_method(req);
+    let path = http_path(req);
+    let body = http_body(req);
+    if method == "GET" and path == "/" {
+        send_html(fd, try_read_file("index.html", "index.html is missing; run from examples/forge"));
+        return;
+    }
+    if method != "POST" {
+        http_reply_json(fd, 404, "{\"error\":\"Not found\"}");
+        return;
+    }
+    let job = json_str(body, "job", "");
+    if not is_job_id(job) {
+        http_reply_json(fd, 400, "{\"error\":\"Bad job id\"}");
+        return;
+    }
+    if path == "/api/step" {
+        let task = trim(json_str(body, "task", ""));
+        if task == "" or task.len > 4000 {
+            http_reply_json(fd, 400, "{\"error\":\"Describe the program in under 4000 characters\"}");
+            return;
+        }
+        let answer = step(job, task, system);
+        if json_has(answer, "error") {
+            http_reply_json(fd, 502, answer);
+        } else {
+            http_reply_json(fd, 200, answer);
+        }
+        return;
+    }
+    if path == "/api/run" {
+        let outcome = run_program(job);
+        if json_has(outcome, "error") {
+            http_reply_json(fd, 400, outcome);
+        } else {
+            http_reply_json(fd, 200, outcome);
+        }
+        return;
+    }
+    http_reply_json(fd, 404, "{\"error\":\"Not found\"}");
+}
+
+fn main() uses Io, Net, Fs, Proc, Model, Alloc {
+    let port_text = env("PORT", "8092");
+    var port = 8092;
+    if is_i64(port_text) { port = parse_i64(port_text, 8092); }
+    make_dir("forge-work");
+    let system = system_prompt();
+    let srv = tcp_listen(port);
+    if srv < 0 { panic(f"could not listen on {port}; is it in use?"); }
+    println(f"forge on http://127.0.0.1:{port} (model {env("VOW_MODEL", "default")})");
+    if env("NO_OPEN", "") == "" and run_status("test -x /usr/bin/open") == 0 {
+        run_status(f"/usr/bin/open http://127.0.0.1:{port}");
+    }
+    while true {
+        arena {
+            let fd = tcp_accept(srv);
+            if fd >= 0 {
+                handle(fd, system);
+                sock_close(fd);
+            }
+        }
+    }
+}
