@@ -1,0 +1,10 @@
+// expect E0530 "allocates"
+fn label(n: i64) -> str { return f"n{n}"; }
+
+fn check(n: i64) -> bool
+  requires label(n) != ""
+{
+    return true;
+}
+
+fn main() { println(f"{check(1)}"); }

@@ -1,0 +1,7 @@
+// expect E0520 "allocates"
+fn label(n: i64) -> str { return f"n{n}"; }
+
+fn main() uses Par {
+    var out = make(i64, 4);
+    par for i in 0..4 { out[i] = label(i).len; }
+}

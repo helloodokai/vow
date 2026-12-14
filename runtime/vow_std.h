@@ -43,6 +43,18 @@ static inline void vow_sb_add(VowSB *b, const uint8_t *s, int64_t n) {
     memcpy(b->p + b->len, s, (size_t)n);
     b->len += n;
 }
+/* pad what was added since start to width: '<' left, '>' right, '^' centre, '=' after a sign (zero fill) */
+static void vow_sb_pad(VowSB *b, int64_t start, int64_t width, int fill, char align) {
+    int64_t n = b->len - start, extra = width - n;
+    if (extra <= 0) return;
+    int64_t before = align == '<' ? 0 : align == '^' ? extra / 2 : extra;
+    int64_t at = start;
+    if (align == '=') { if (n > 0 && (b->p[start] == '-' || b->p[start] == '+')) at++; before = extra; }
+    for (int64_t i = 0; i < extra; i++) { uint8_t c = (uint8_t)fill; vow_sb_add(b, &c, 1); }
+    memmove(b->p + at + before, b->p + at, (size_t)(start + n - at));
+    memset(b->p + at, fill, (size_t)before);
+    if (extra > before) memset(b->p + start + n + before, fill, (size_t)(extra - before));
+}
 static inline void vow_sb_str(VowSB *b, VS_u8 s) { vow_sb_add(b, s.ptr, s.len); }
 static inline void vow_sb_bool(VowSB *b, bool v) { vow_sb_add(b, (const uint8_t *)(v ? "true" : "false"), v ? 4 : 5); }
 static inline void vow_sb_i64(VowSB *b, int64_t v) { char t[32]; int n = snprintf(t, sizeof t, "%lld", (long long)v); vow_sb_add(b, (uint8_t *)t, n); }

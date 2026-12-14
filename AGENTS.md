@@ -35,16 +35,16 @@ Never guess a library function: run `vow doc word` first.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
    file outside them, and a function with a folder limit may only call functions limited the same way.
-   - `Alloc` is needed to create a slice, list, map or new text (f-strings, concat, split...).
-   - A function that **returns** `str`, a slice, list or map must use `Alloc`.
+   - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
-   To choose between two texts, use `if`/`else` with separate calls, or build with an f-string.
+   To choose between two texts: `let s = if c { "a" } else { "b" };`.
 3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
    A `mut` argument may not share memory with another argument in the same call.
 4. **No null, no exceptions.** Missing values use unions, `has`/`get_or`, or `try_` functions with defaults.
    Fatal errors use `panic("message")` (exit code 101).
 5. **One way to write things.** Statements end in `;`. Blocks always use `{ }`. `if` has no parentheses.
-   No `++`; use `i += 1`. No ternary; use `if`/`else` statements.
+   No `++`; use `i += 1`. No `?:`; `if` gives a value: `let x = if c { a } else { b };` (one expression per
+   branch, `else` required). `match` is a statement only.
 6. **Integers don't silently overflow** (debug builds stop). Use `wrap_add/wrap_sub/wrap_mul` for hashes.
 7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
 8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate,
@@ -166,9 +166,10 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ## Text
 
-- f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`. Quotes are allowed inside braces:
+- f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`, widths as in Python:
+  `{n:05}`, `{s:>8}`, `{s:<8}`, `{x:8.2f}`. Quotes are allowed inside braces:
   `f"{join(xs, ", ")}"`. A plain string may not span lines; use `\n`.
-- Compare with `==`. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
+- Compare with `==`, `<`, `>=` ... (byte order, as `sort` uses). `b as str` turns a byte into text. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
   `s.replace(a, b)`, `s.to_upper()`, `s.find(x)` (-1 if absent), `s.starts_with(x)`, `s[i..j]`, `s[i]` is a `u8`.
 - Numbers: `is_i64(s)` then `parse_i64(s, default)`; `parse_f64(s, default)`.
 

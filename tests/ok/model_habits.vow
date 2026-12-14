@@ -1,24 +1,24 @@
-// Things models write that Vow accepts: a local named `result`, and a fixed array (stored or literal) passed where a slice is expected.
-fn largest(xs: []i64) -> i64
-  requires xs.len > 0
-  ensures result >= xs[0]
-  example largest([3, 9, 4]) == 9
-{
-    var result = xs[0];
-    for x in xs {
-        if x > result { result = x; }
-    }
-    return result;
+// Forms models reach for from other languages, all accepted.
+fn sign(x: i64) -> str {
+    return if x < 0 { "negative" } else if x == 0 { "zero" } else { "positive" };
 }
 
-fn bump(mut xs: []i64) {
-    for i in 0..xs.len { xs[i] += 1; }
+fn initials(s: str) -> str {
+    var out = "";
+    for w in s.words() { out = f"{out}{w[0] as str}"; }
+    return out;
 }
 
-fn main() uses Io {
-    let a = [3, 9, 4];
-    println(f"{largest(a)} {largest([5, 1])}");
-    var b = [1, 2];
-    bump(b);
-    println(f"{b[0]} {b[1]}");
+fn first_alpha(a: str, b: str) -> str {
+    return if a <= b { a } else { b };
+}
+
+fn main() {
+    println(sign(-3)); println(sign(0)); println(sign(8));
+    println(initials("ada lovelace byron"));
+    println(first_alpha("pear", "apple"));
+    let n = 7; let x = 2.5;
+    println(f"[{n:03}] [{-n:04}] [{x:6.2f}] [{"ab":>4}] [{"ab":<4}] [{"ab":^6}]");
+    let total = if n > 5 { n * 100 } else { 0 };
+    println(f"{total}");
 }

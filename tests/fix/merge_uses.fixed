@@ -1,4 +1,4 @@
-fn stamp() -> str uses Io, Alloc, Clock {
+fn stamp() -> str uses Io, Clock {
     println("x");
     return today_utc();
 }
