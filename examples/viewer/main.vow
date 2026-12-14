@@ -1,0 +1,96 @@
+// viewer: browse a folder of Vow code in the browser, highlighted, with each function's
+// review card beside it. It reads files and serves pages to this machine only: its own
+// review card says so, and the runtime binds the port to 127.0.0.1 because of Net("127.0.0.1").
+//
+//   vowc run examples/viewer/main.vow -- examples/madge     then open http://127.0.0.1:8095
+//   vowc run examples/viewer/main.vow -- . 9000             any folder, any port
+
+import "page";
+
+pub struct Reply { status: i64, body: str, }
+
+// every .vow file under dir, relative to it, sorted; hidden folders are skipped
+pub fn vow_files(dir: str) -> List[str] uses Fs(read), Alloc {
+    var out = list(str);
+    for name in list_dir(dir) {
+        if starts_with(name, ".") { continue; }
+        let path = f"{dir}/{name}";
+        if is_dir(path) {
+            for sub in vow_files(path) { out.push(f"{name}/{sub}"); }
+        } else if ends_with(name, ".vow") {
+            out.push(name);
+        }
+    }
+    out.sort();
+    return out;
+}
+
+fn listed(files: List[str], name: str) -> bool
+  example listed(list_of(["a.vow", "b/c.vow"]), "b/c.vow")
+  example not listed(list_of(["a.vow"]), "../secret.vow")
+{
+    for f in files {
+        if f == name { return true; }
+    }
+    return false;
+}
+
+// the page for a request path; only files found by vow_files are ever read
+pub fn respond(dir: str, files: List[str], path: str) -> Reply uses Fs(read), Alloc {
+    if path == "/" {
+        var srcs = list(str);
+        for f in files { srcs.push(read_file(f"{dir}/{f}")); }
+        return Reply { status: 200, body: index_page(dir, files, srcs), };
+    }
+    if starts_with(path, "/f/") {
+        let name = path[3..path.len];
+        if listed(files, name) {
+            return Reply { status: 200, body: file_page(name, read_file(f"{dir}/{name}")), };
+        }
+    }
+    return Reply { status: 404, body: "not found", };
+}
+
+fn main() uses Io, Fs(read), Net("127.0.0.1"), Alloc {
+    var dir = ".";
+    var port = 8095;
+    if arg_count() > 1 { dir = arg(1); }
+    if arg_count() > 2 { port = parse_i64(arg(2), port); }
+    if not is_dir(dir) {
+        eprintln(f"viewer: no such folder: {dir}");
+        exit(2);
+    }
+    let srv = tcp_listen(port);
+    if srv < 0 {
+        eprintln(f"viewer: could not listen on port {port}; is it in use?");
+        exit(1);
+    }
+    println(f"viewing {dir} on http://127.0.0.1:{port}");
+    while true {
+        arena {
+            let c = tcp_accept(srv);
+            let r = respond(dir, vow_files(dir), http_path(http_read(c)));
+            sock_write(c, f"HTTP/1.1 {r.status} OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {r.body.len}\r\nConnection: close\r\n\r\n{r.body}");
+            sock_close(c);
+        }
+    }
+}
+
+example "serves the folder's Vow files and nothing else" {
+    write_file("a.vow", "fn main() uses Io { println(\"hi\"); }\n");
+    make_dir("lib");
+    write_file("lib/b.vow", "pub fn twice(x: i64) -> i64\n  example twice(2) == 4\n{\n    return x * 2;\n}\n");
+    write_file("notes.txt", "not vow");
+    make_dir(".git");
+    write_file(".git/c.vow", "");
+    let files = vow_files(".");
+    check join(files, " ") == "a.vow lib/b.vow";
+    let index = respond(".", files, "/");
+    check index.status == 200;
+    check index.body.contains("<a href=\"/f/lib/b.vow\">lib/b.vow</a>");
+    let page = respond(".", files, "/f/lib/b.vow");
+    check page.body.contains("<b>twice</b>");
+    check page.body.contains("1 examples");
+    check respond(".", files, "/f/notes.txt").status == 404;
+    check respond(".", files, "/f/../a.vow").status == 404;
+}

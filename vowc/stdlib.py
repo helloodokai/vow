@@ -60,7 +60,7 @@ STD = {
 
     # ---- networking (Net). Sockets are i64 handles; -1 means failure.
     "tcp_listen":   ([I64], I64, {"Net*"}, "vow_tcp_listen"),
-    "tcp_accept":   ([I64], I64, {"Net"}, "vow_tcp_accept"),
+    "tcp_accept":   ([I64], I64, {"Net*"}, "vow_tcp_accept"),
     "tcp_connect":  ([STR, I64], I64, {"Net*"}, "vow_tcp_connect"),
     "sock_read":    ([I64], STR, A | {"Net*"}, "vow_sock_read"),
     "sock_write":   ([I64, STR], BOOL, {"Net*"}, "vow_sock_write"),

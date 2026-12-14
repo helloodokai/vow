@@ -1,118 +1,20 @@
-// Vow syntax highlighter — written in Vow itself.
+// Vow syntax highlighter, written in Vow. The highlighting lives in
+// examples/viewer/highlight.vow, shared with the code viewer.
 // usage:  vowc run tools/highlight.vow -- path/to/file.vow
 //          add any second argument to emit a bare <pre> fragment
 //          instead of a complete HTML page.
-// Emits the highlighted code to stdout.
 
-fn is_alpha(b: u8) -> bool {
-    return (b >= 0x61 and b <= 0x7A) or (b >= 0x41 and b <= 0x5A) or b == 0x5F;
-}
-
-fn is_digit(b: u8) -> bool {
-    return b >= 0x30 and b <= 0x39;
-}
-
-fn is_kw(s: str) -> bool {
-    return s == "fn" or s == "struct" or s == "union" or s == "const"
-        or s == "let" or s == "var" or s == "for" or s == "par"
-        or s == "if" or s == "else" or s == "while" or s == "match"
-        or s == "return" or s == "break" or s == "continue"
-        or s == "uses" or s == "requires" or s == "ensures" or s == "example"
-        or s == "pub" or s == "extern" or s == "import" or s == "as" or s == "in"
-        or s == "arena" or s == "safe" or s == "true" or s == "false";
-}
-
-fn is_tyname(s: str) -> bool {
-    return s == "bool" or s == "i32" or s == "i64" or s == "u8" or s == "u32"
-        or s == "u64" or s == "f32" or s == "f64" or s == "str" or s == "ptr"
-        or (s.len > 0 and s[0] >= 0x41 and s[0] <= 0x5A);
-}
-
-// write a text run, escaping & and < for HTML
-fn emit_text(s: str) uses Io {
-    var i = 0;
-    while i < s.len {
-        if s[i] == 0x26 {
-            write_bytes("&amp;");
-        } else if s[i] == 0x3C {
-            write_bytes("&lt;");
-        } else {
-            write_bytes(s[i..i+1]);
-        }
-        i += 1;
-    }
-}
-
-fn emit_span(cls: str, txt: str) uses Io {
-    write_bytes("<span class=");
-    write_bytes(cls);
-    write_bytes(">");
-    emit_text(txt);
-    write_bytes("</span>");
-}
+import "../examples/viewer/highlight";
 
 fn main() uses Io, Fs(read), Alloc {
     if arg_count() < 2 {
         println("usage: vowc run tools/highlight.vow -- file.vow [fragment]");
         return;
     }
-    let src = read_file(arg(1));
-    let frag = arg_count() > 2;
-    if frag == false {
-        write_bytes("<!doctype html><html><head><meta charset=utf-8><title>");
-        write_bytes(arg(1));
-        write_bytes("</title><style>body{background:#0d0d0d;color:#f4f4f2;font-family:'SFMono-Regular',Consolas,monospace;padding:32px;line-height:1.6}pre{font-size:13px}.k{color:#32CD32}.t{color:#7dd3fc}.n{color:#fbbf24}.s{color:#a3e635}.c{color:#6b7280}</style></head><body><pre>");
+    let code = f"<pre>{highlight(read_file(arg(1)))}</pre>";
+    if arg_count() > 2 {
+        write_bytes(code);
+        return;
     }
-    var i = 0;
-    while i < src.len {
-        let b = src[i];
-        if b == 0x2F and i + 1 < src.len and src[i+1] == 0x2F {
-            // line comment
-            var j = i;
-            while j < src.len and src[j] != 0x0A { j += 1; }
-            emit_span("c", src[i..j]);
-            i = j;
-        } else if b == 0x22 {
-            // string literal
-            var j = i + 1;
-            while j < src.len and src[j] != 0x22 { j += 1; }
-            if j < src.len { j += 1; }
-            emit_span("s", src[i..j]);
-            i = j;
-        } else if is_digit(b) {
-            // number
-            var j = i;
-            while j < src.len and (is_alpha(src[j]) or is_digit(src[j])) { j += 1; }
-            emit_span("n", src[i..j]);
-            i = j;
-        } else if is_alpha(b) {
-            // identifier, keyword or type name
-            var j = i;
-            while j < src.len and (is_alpha(src[j]) or is_digit(src[j])) { j += 1; }
-            let word = src[i..j];
-            if is_kw(word) {
-                emit_span("k", word);
-            } else if is_tyname(word) {
-                emit_span("t", word);
-            } else {
-                emit_text(word);
-            }
-            i = j;
-        } else {
-            // punctuation and whitespace, escaped
-            var j = i;
-            while j < src.len {
-                let c = src[j];
-                if is_alpha(c) or is_digit(c) { break; }
-                if c == 0x22 { break; }
-                if c == 0x2F and j + 1 < src.len and src[j+1] == 0x2F { break; }
-                j += 1;
-            }
-            emit_text(src[i..j]);
-            i = j;
-        }
-    }
-    if frag == false {
-        write_bytes("</pre></body></html>");
-    }
+    write_bytes(f"<!doctype html><html><head><meta charset=utf-8><title>{escape(arg(1))}</title><style>body{{background:#0d0d0d;color:#f4f4f2;font-family:'SFMono-Regular',Consolas,monospace;padding:32px;line-height:1.6}}pre{{font-size:13px}}.k{{color:#32CD32}}.t{{color:#7dd3fc}}.n{{color:#fbbf24}}.s{{color:#a3e635}}.c{{color:#6b7280}}</style></head><body>{code}</body></html>");
 }

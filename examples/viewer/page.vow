@@ -1,0 +1,83 @@
+// The viewer's two pages, as HTML text: the file list, and one file with its review cards.
+
+import "highlight";
+import "cards";
+
+fn style() -> str uses Alloc {
+    return "<style>body{margin:0;background:#0d0d0d;color:#e8e8e6;font:14px -apple-system,sans-serif}a{color:inherit}header{padding:14px 24px;border-bottom:1px solid #222}header a{text-decoration:none;color:#888}main{display:flex;gap:24px;padding:16px 24px}pre{margin:0;font:13px/1.55 'SFMono-Regular',Menlo,monospace}.code{display:flex;flex:1;min-width:0;overflow-x:auto}.gut{color:#555;text-align:right;padding-right:14px;user-select:none}.gut a{text-decoration:none}.gut a:target{color:#fbbf24}aside{width:320px;flex:none}.card{display:block;text-decoration:none;border:1px solid #262626;border-radius:6px;padding:8px 10px;margin-bottom:8px}.card:hover{border-color:#555}.card p{margin:4px 0 0;color:#aaa}.card code{color:#e8e8e6}.none{color:#f87171}li{padding:4px 0}.k{color:#32cd32}.t{color:#7dd3fc}.n{color:#fbbf24}.s{color:#a3e635}.c{color:#6b7280}</style>";
+}
+
+fn shell(title: str, body: str) -> str uses Alloc {
+    return f"<!doctype html><meta charset=utf-8><title>{escape(title)}</title>{style()}<header><a href=/>vow viewer</a> / {escape(title)}</header>{body}";
+}
+
+// everything the file's functions may do, each effect once
+fn all_effects(cs: List[Card]) -> List[str] uses Alloc
+  example all_effects(cards("fn a() uses Io { }\nfn b() uses Io, Alloc { }")) == list_of(["Io", "Alloc"])
+{
+    var seen = map(str, bool);
+    for c in cs {
+        for e in c.effects { seen.set(e, true); }
+    }
+    var out = list(str);
+    for e in seen { out.push(e); }
+    return out;
+}
+
+fn summary(cs: List[Card]) -> str uses Alloc
+  example summary(cards("fn a() { }\nfn b() uses Io { }")) == "2 functions, 1 pure; together they may do: terminal input and output"
+{
+    var pure = 0;
+    for c in cs {
+        let m = may_do(c.effects);
+        if m == "pure" or m == "allocates; otherwise pure" { pure += 1; }
+    }
+    return f"{cs.len} functions, {pure} pure; together they may do: {may_do(all_effects(cs))}";
+}
+
+fn card_html(c: Card) -> str uses Alloc
+  example card_html(cards("fn a() -> i64\n  requires 1 > 0\n{\n}")[0]) == "<a class=card href=#L1><b>a</b> <span class=c>line 1</span><p>pure</p><p>requires <code>1 &gt; 0</code></p><p class=none>no examples</p></a>"
+{
+    var does = may_do(c.effects);
+    if c.name == "main" and c.effects.len == 0 { does = "entry point: may use any effect"; }
+    var parts = list(str);
+    parts.push(f"<a class=card href=#L{c.line}><b>{escape(c.name)}</b> <span class=c>line {c.line}</span><p>{escape(does)}</p>");
+    for r in c.needs { parts.push(f"<p>requires <code>{escape(r)}</code></p>"); }
+    for e in c.promises { parts.push(f"<p>ensures <code>{escape(e)}</code></p>"); }
+    if c.examples == 0 {
+        parts.push("<p class=none>no examples</p>");
+    } else {
+        parts.push(f"<p>{c.examples} examples</p>");
+    }
+    parts.push("</a>");
+    return join(parts, "");
+}
+
+pub fn file_page(path: str, src: str) -> str uses Alloc {
+    let cs = cards(src);
+    var gutter = list(str);
+    for i in 1..lines(src).len + 1 { gutter.push(f"<a id=L{i} href=#L{i}>{i}</a>"); }
+    var side = list(str);
+    for c in cs { side.push(card_html(c)); }
+    let code = f"<div class=code><pre class=gut>{join(gutter, "\n")}</pre><pre>{highlight(src)}</pre></div>";
+    return shell(path, f"<main>{code}<aside><p>{escape(summary(cs))}</p>{join(side, "")}</aside></main>");
+}
+
+pub fn index_page(dir: str, files: List[str], srcs: List[str]) -> str uses Alloc
+  requires files.len == srcs.len
+{
+    var rows = list(str);
+    for i in 0..files.len {
+        rows.push(f"<li><a href=\"/f/{escape(files[i])}\">{escape(files[i])}</a> <span class=c>{escape(summary(cards(srcs[i])))}</span></li>");
+    }
+    return shell(dir, f"<main><ul>{join(rows, "")}</ul></main>");
+}
+
+example "a file page links each card to its line" {
+    let html = file_page("a.vow", "// hi\nfn twice(x: i64) -> i64\n  example twice(2) == 4\n{\n    return x * 2;\n}\n");
+    check html.contains("<a id=L6 href=#L6>6</a>");
+    check html.contains("<a class=card href=#L2><b>twice</b>");
+    check html.contains("<p>1 examples</p>");
+    check html.contains("<span class=c>// hi</span>");
+    check html.contains("1 functions, 1 pure");
+}
