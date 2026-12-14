@@ -83,7 +83,12 @@ def cc_flags(release, unchecked, fast_math):
     f = ["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{RUNTIME}",
          "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]
     if release:
-        cpu = "-march=native" if platform.machine() in ("x86_64", "AMD64") else "-mcpu=native"
+        if platform.machine() in ("x86_64", "AMD64"):
+            cpu = "-march=native"
+        elif sys.platform == "darwin":
+            cpu = "-mcpu=apple-m1"      # every Apple Silicon Mac; Apple clang accepts it
+        else:
+            cpu = "-mcpu=native"
         f += ["-O3", cpu, "-DNDEBUG"]
     else:
         f += ["-O1", "-g", "-DVOW_DEBUG=1"]

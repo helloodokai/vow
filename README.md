@@ -1,35 +1,47 @@
-# Vow v0.1: a working implementation
+# Vow v0.3: a fast language for AI agents to write
 
-This folder holds the compiler, runtime, tests, benchmarks and demo programs for the language described in [the Vow spec](../vow-language-spec.md).
+Vow compiles to native Apple Silicon programs through clang. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
-```
-vowc/        the compiler, about 2,900 lines of Python with no dependencies
-  lexer.py parser.py ast.py      source to syntax tree
-  checker.py check_expr.py       types, mutability, effects, arenas, par-for rules, contracts
-  analysis.py                    aliasing rule (E0701) and facts used to remove bounds checks
-  cgen.py cgen_expr.py           C11 code generation (restrict pointers, split slices, par-for outlining)
-  driver.py                      command line: check | build | run | test | manifest
-runtime/vow_rt.h                 header-only runtime: arenas, bounds traps, buffered output, thread pool
-tests/                           21 tests (ok/ programs with expected output, err/ programs with expected error code)
-bench/                           5 Benchmarks Game programs in Vow, plus Rust versions and run.sh
-demos/                           programs showing why this helps agents
-vowc.sh                          wrapper: sh vowc.sh run prog.vow --release -- args
-```
+## Install on a Mac
 
-## Using it
+1. Unzip `vow-mac.zip` and open Terminal in the `vow` folder.
+2. Run `./install.sh`. If Apple's command line tools are missing it starts their installer; run it again afterwards.
+3. Try it: `vowc new myapp && cd myapp && vowc run main.vow -- you`
 
-You need Python 3.9 or later and a C compiler. On a Mac, `xcode-select --install` provides clang.
+## Point Claude at it
+
+Open your project folder in Claude Code. `vowc new` puts a `CLAUDE.md` there that tells Claude the language rules, the write, check, fix loop and where to find every library function (`vowc doc`). Then just ask: "build a command-line tool that ...", or "a small web app on localhost that ...".
+
+## Commands
 
 ```
-sh vowc.sh run bench/nbody.vow --release -- 1000
-sh vowc.sh test demos/01_review_the_header/tools.vow      # runs every `example` clause
-sh vowc.sh manifest demos/01_review_the_header/tools.vow  # JSON: each function's params, uses, contracts, examples
-sh vowc.sh check demos/03_vector_search/racy_search.vow --pretty
-python3 tests/run.py                                      # 21 passed, 0 failed
-sh bench/run.sh                                           # needs rustc on PATH
+vowc new NAME                 start a project (main.vow + CLAUDE.md)
+vowc check FILES              errors as JSON lines, many with a machine-applicable fix
+vowc test FILES               run every `example` clause
+vowc run FILES -- ARGS        build in debug mode and run
+vowc build FILES -o OUT --release
+vowc doc [WORD]               every library function with its effects
+vowc manifest FILES           JSON of each function's header, for review tools
 ```
 
-Diagnostics go to stderr as one JSON object per line. Many of them include a `fix` that a tool can apply without a model, for example `rename`, `change_binding` or `insert_text`.
+## What it can do
+
+- Lists, ordered maps, text with f-strings, structs, unions, `match`, results
+- Files, folders, environment, running other programs
+- TCP servers and clients, HTTP requests, JSON
+- Any C library or Mac framework through `extern fn` and `link`
+- Arenas for very fast allocation, and `par for` across cores with data races rejected at compile time
+
+Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON).
+
+## Folder layout
+
+```
+bin/vowc       the command          vowc/      compiler (Python 3, no dependencies)
+runtime/       C runtime headers     CLAUDE.md  the agent guide
+examples/      tested example apps   tests/     python3 tests/run.py
+bench/         benchmarks vs Rust    demos/     why this helps agents
+```
 
 ## Benchmarks against Rust
 
@@ -59,6 +71,8 @@ Save work with `sh tools/checkpoint.sh "message"`. The checkpoint commits only w
 
 ## What is not built yet
 
-- Contracts are checked at run time in debug builds and act as optimiser hints in release builds. Nothing is proven statically yet.
-- There are no generics, modules, strings beyond `str` byte slices, or hash maps.
-- There is no foreign-function interface, so model calls happen in the host program. See demo 2.
+- Contracts are checked at run time in debug builds; nothing is proven statically yet.
+- No user-defined generics; `List[T]` and `Map[K, V]` are built in.
+- Native Mac windows are reachable only through C frameworks (`extern fn` + `link framework`); there is no UI library yet. For apps with a screen, the tested route is a local web app (see `examples/todo_web`).
+- HTTP client calls use the system `curl`.
+- Benchmarks above were measured on ARM Linux, not yet on Apple Silicon: run `sh bench/run.sh` on the Mac (needs Rust).
