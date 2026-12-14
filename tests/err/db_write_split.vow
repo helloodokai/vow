@@ -1,0 +1,11 @@
+// expect E0501
+// A read-only database function cannot change the database.
+fn wipe(db: i64) uses Db(read) {
+    let xs = list(str);
+    db_exec(db, "DELETE FROM t", xs);
+}
+
+fn main() uses Io {
+    let db = db_open(":memory:");
+    wipe(db);
+}

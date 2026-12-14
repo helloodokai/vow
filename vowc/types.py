@@ -75,6 +75,37 @@ INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
 EFFECTS = ("Io", "Fs", "Net", "Proc", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model")
+
+def eff_base(e):
+    b = e.split("(", 1)[0]
+    return b[:-1] if b.endswith("*") else b
+
+def eff_args(e):
+    return tuple(e[e.index("(") + 1:-1].split(",")) if "(" in e else None
+
+def satisfies(required, declared):
+    """True if the declared effect set covers this requirement.
+
+    Forms: 'Fs' unrestricted, 'Fs(read)' parameterised, 'Fs*' any form.
+    A parameterised requirement is met by the unrestricted declaration or by
+    a declaration whose argument set is a superset. 'X*' is met by any 'X'.
+    """
+    if required in declared:
+        return True
+    b = eff_base(required)
+    if required == b + "*":
+        return any(eff_base(d) == b for d in declared)
+    if required == b:
+        return False
+    a = eff_args(required)
+    for d in declared:
+        if eff_base(d) != b:
+            continue
+        da = eff_args(d)
+        if da is None or set(a) <= set(da):
+            return True
+    return False
+
 INT_RANGE = {"i32": (-(2 ** 31), 2 ** 31 - 1), "i64": (-(2 ** 63), 2 ** 63 - 1), "u8": (0, 255),
              "u32": (0, 2 ** 32 - 1), "u64": (0, 2 ** 64 - 1)}
 

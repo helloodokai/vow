@@ -591,14 +591,39 @@ static inline bool vow_sock_write(int64_t fd, VS_u8 s, VOW_LOCP) {
     return true;
 }
 static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) close((int)fd); }
-static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, VOW_LOCP) {
+static void vow_check_host(const char *url, size_t ulen, const char *hosts, const char *vf_, int vl_) {
+    /* fine-grained Net: hosts is a comma-separated allow-list; "" or NULL = unrestricted */
+    if (!hosts || !*hosts) return;
+    const char *p = url;
+    while (p < url + ulen && *p == ' ') p++;
+    if ((size_t)(url + ulen - p) > 7 && strncmp(p, "http://", 7) == 0) p += 7;
+    else if ((size_t)(url + ulen - p) > 8 && strncmp(p, "https://", 8) == 0) p += 8;
+    else vow_panic("URL must start with http:// or https://", vf_, vl_);
+    const char *e = p;
+    while (e < url + ulen && *e && *e != '/' && *e != ':' && *e != '?' && *e != '\\') e++;
+    size_t hl = (size_t)(e - p);
+    char host[256];
+    if (hl == 0 || hl >= sizeof host) vow_panic("URL has no host", vf_, vl_);
+    memcpy(host, p, hl); host[hl] = 0;
+    const char *h = hosts;
+    while (*h) {
+        const char *c = strchr(h, ',');
+        size_t l = c ? (size_t)(c - h) : strlen(h);
+        if (l == hl && strncasecmp(h, host, l) == 0) return;
+        h += l; if (*h == ',') h++;
+    }
+    vow_panic("host not permitted by this function's uses Net(...) allow-list", vf_, vl_);
+}
+
+static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_LOCP) {
+    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
     VS_u8 q = vow_shell_quote(a, url, vf_, vl_);
     VS_u8 pre = { (uint8_t *)"curl -sSL --max-time 30 ", 24 };
     return vow_run(a, vow_concat(a, pre, q, vf_, vl_), vf_, vl_);
 }
-static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, VOW_LOCP) {
+static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, const char *hosts, VOW_LOCP) {
+    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
     char tmpl[] = "/tmp/vow_post_XXXXXX"; int fd = mkstemp(tmpl);
-    if (fd < 0) vow_panic("http_post: cannot make a temporary file", vf_, vl_);
     if (body.len) { ssize_t w = write(fd, body.ptr, (size_t)body.len); (void)w; } close(fd);
     char hdr[300]; int hn = snprintf(hdr, sizeof hdr, "Content-Type: %.*s", (int)ctype.len, (const char *)ctype.ptr);
     VS_u8 hs = { (uint8_t *)hdr, hn };
@@ -953,4 +978,146 @@ static inline VS_u8 vow_ask(VowArena *a, VS_u8 prompt, VOW_LOCP) {
     VS_u8 e = { (uint8_t *)"", 0 }; return vow_ask_system(a, e, prompt, vf_, vl_);
 }
 
+
+
+/* ---------- HTTP server helpers: no more hand-rolled requests ---------- */
+static VS_u8 vow_http_read(VowArena *a, int64_t fd, VOW_LOCP) {
+    size_t cap = 8192, len = 0;
+    char *buf = (char *)vow_arena_alloc(a, (int64_t)cap, 1, vf_, vl_);
+    size_t hdr = 0; int64_t clen = -1;
+    for (;;) {
+        if (hdr == 0) {                              /* find end of headers */
+            for (size_t i = 0; i + 3 < len; i++) {
+                if (buf[i] == '\r' && buf[i+1] == '\n' && buf[i+2] == '\r' && buf[i+3] == '\n') {
+                    hdr = i + 4;
+                    char cl[32]; size_t k = 0; bool got = false;
+                    for (size_t j = 0; j + 15 < hdr; j++) {
+                        if (strncasecmp(buf + j, "Content-Length:", 15) == 0) {
+                            size_t s2 = j + 15;
+                            while (s2 < hdr && (buf[s2] == ' ' || buf[s2] == '\t')) s2++;
+                            while (s2 < hdr && buf[s2] >= '0' && buf[s2] <= '9' && k < sizeof cl - 1) cl[k++] = buf[s2++];
+                            cl[k] = 0; got = true; break;
+                        }
+                    }
+                    if (got) clen = (int64_t)strtoll(cl, NULL, 10);
+                    else clen = 0;
+                }
+            }
+        }
+        if (hdr && (int64_t)(len - hdr) >= clen) break;
+        if (len + 1 >= cap) {
+            char *nb = (char *)vow_arena_alloc(a, (int64_t)(cap * 2), 1, vf_, vl_);
+            memcpy(nb, buf, len); buf = nb; cap *= 2;
+        }
+        ssize_t n = recv((int)fd, buf + len, cap - len - 1, 0);
+        if (n <= 0) break;
+        len += (size_t)n;
+        buf[len] = 0;
+    }
+    VS_u8 r = { (uint8_t *)buf, (int64_t)len };
+    return r;
+}
+static VS_u8 vow_http_method(VowArena *a, VS_u8 r, VOW_LOCP) {
+    size_t e = 0; while (e < (size_t)r.len && r.ptr[e] != ' ') e++;
+    VS_u8 o = vow_str_new(a, (int64_t)e, vf_, vl_); if (e) memcpy(o.ptr, r.ptr, e); return o;
+}
+static VS_u8 vow_http_path(VowArena *a, VS_u8 r, VOW_LOCP) {
+    size_t s2 = 0; while (s2 < (size_t)r.len && r.ptr[s2] != ' ') s2++;
+    while (s2 < (size_t)r.len && r.ptr[s2] == ' ') s2++;
+    size_t e = s2; while (e < (size_t)r.len && r.ptr[e] != ' ') e++;
+    VS_u8 o = vow_str_new(a, (int64_t)(e - s2), vf_, vl_); if (e > s2) memcpy(o.ptr, r.ptr + s2, e - s2); return o;
+}
+static VS_u8 vow_http_header(VowArena *a, VS_u8 r, VS_u8 name, VOW_LOCP) {
+    size_t nl = (size_t)name.len;
+    for (size_t i = 0; i + 4 < (size_t)r.len; i++) {
+        if (r.ptr[i] == '\r' && r.ptr[i+1] == '\n') {
+            if (strncasecmp((const char *)r.ptr + i + 2, (const char *)name.ptr, nl) == 0
+                && r.ptr[i + 2 + nl] == ':') {
+                size_t s2 = i + 3 + nl;
+                while (s2 < (size_t)r.len && (r.ptr[s2] == ' ' || r.ptr[s2] == '\t')) s2++;
+                size_t e = s2;
+                while (e + 1 < (size_t)r.len && !(r.ptr[e] == '\r' && r.ptr[e+1] == '\n')) e++;
+                { VS_u8 o = vow_str_new(a, (int64_t)(e - s2), vf_, vl_); if (e > s2) memcpy(o.ptr, r.ptr + s2, e - s2); return o; }
+            }
+            if (r.ptr[i+2] == '\r' && r.ptr[i+3] == '\n') break;   /* end of headers */
+        }
+    }
+    VS_u8 empty = { (uint8_t *)"", 0 };
+    return empty;
+}
+static VS_u8 vow_http_body(VowArena *a, VS_u8 r, VOW_LOCP) {
+    for (size_t i = 0; i + 3 < (size_t)r.len; i++) {
+        if (r.ptr[i] == '\r' && r.ptr[i+1] == '\n' && r.ptr[i+2] == '\r' && r.ptr[i+3] == '\n') {
+            size_t s2 = i + 4;
+            size_t l = (size_t)r.len > s2 ? (size_t)r.len - s2 : 0;
+            { VS_u8 o = vow_str_new(a, (int64_t)l, vf_, vl_); if (l) memcpy(o.ptr, r.ptr + s2, l); return o; }
+        }
+    }
+    return vow_str_new(a, 0, vf_, vl_);
+}
+static void vow_http_reply(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
+    char hdr[160];
+    int n = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 %lld OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n",
+        (long long)status, (long long)body.len);
+    size_t off = 0; const char *p = hdr; size_t left = (size_t)n;
+    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+    off = 0; p = (const char *)body.ptr; left = (size_t)body.len;
+    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+}
+static void vow_http_reply_json(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
+    char hdr[160];
+    int n = snprintf(hdr, sizeof hdr,
+        "HTTP/1.1 %lld OK\r\nContent-Type: application/json\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n",
+        (long long)status, (long long)body.len);
+    size_t off = 0; const char *p = hdr; size_t left = (size_t)n;
+    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+    off = 0; p = (const char *)body.ptr; left = (size_t)body.len;
+    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+}
+
+/* ---------- time and dates (UTC) ---------- */
+static VS_u8 vow_today_utc(VowArena *a, VOW_LOCP) {
+    time_t t = time(NULL); struct tm tm;
+    gmtime_r(&t, &tm);
+    char b[16];
+    snprintf(b, sizeof b, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    { size_t l = strlen(b); VS_u8 o = vow_str_new(a, (int64_t)l, vf_, vl_); if (l) memcpy(o.ptr, b, l); return o; }
+}
+static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
+    int y = 0, m = 0, d = 0;
+    if (s.len != 10 || s.ptr[4] != '-' || s.ptr[7] != '-'
+        || sscanf((const char *)s.ptr, "%4d-%2d-%2d", &y, &m, &d) != 3
+        || m < 1 || m > 12 || d < 1 || d > 31)
+        vow_panic("invalid date: want YYYY-MM-DD", vf_, vl_);
+    struct tm tm; memset(&tm, 0, sizeof tm);
+    tm.tm_year = y - 1900; tm.tm_mon = m - 1; tm.tm_mday = d;
+    time_t t = timegm(&tm);
+    return (int64_t)(t / 86400);
+}
+static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
+    time_t t = (time_t)(days * 86400);
+    struct tm tm; gmtime_r(&t, &tm);
+    char b[16];
+    snprintf(b, sizeof b, "%04d-%02d-%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+    { size_t l = strlen(b); VS_u8 o = vow_str_new(a, (int64_t)l, vf_, vl_); if (l) memcpy(o.ptr, b, l); return o; }
+}
+static VS_u8 vow_date_add_days(VowArena *a, VS_u8 s, int64_t n, VOW_LOCP) {
+    return vow_date_from_days(a, vow_date_days(s, vf_, vl_) + n, vf_, vl_);
+}
+static int64_t vow_date_weekday(VS_u8 s, VOW_LOCP) {
+    return (vow_date_days(s, vf_, vl_) + 4) % 7;   /* 0 = Sunday */
+}
+
+/* ---------- one line from stdin, "" at end of input ---------- */
+static VS_u8 vow_stdin_line(VowArena *a, VOW_LOCP) {
+    char *ln = NULL; size_t cap = 0;
+    ssize_t r = getline(&ln, &cap, stdin);
+    if (r < 0) { free(ln); VS_u8 e = { (uint8_t *)"", 0 }; return e; }
+    if (r > 0 && ln[r - 1] == '\n') r--;
+    VS_u8 out = vow_str_new(a, r, vf_, vl_);
+    if (r) memcpy(out.ptr, ln, (size_t)r);
+    free(ln);
+    return out;
+}
 #endif

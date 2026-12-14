@@ -398,7 +398,9 @@ class ExprGen:
         if n == "rand_seed":
             return f"vow_rand_seed({self.g(a[0])})"
         if n in MATH:
-            return f"{MATH[n]}({self.g(a[0])})"
+            return f"{MATH[n]}({', '.join(self.g(x) for x in a)})"
+        if n == "pow_f64":
+            return f"pow({self.g(a[0])}, {self.g(a[1])})"
         if n == "fma":
             return f"fma({self.g(a[0])}, {self.g(a[1])}, {self.g(a[2])})"
         if n in ("wrap_add", "wrap_sub", "wrap_mul"):
@@ -416,6 +418,14 @@ class ExprGen:
             return f"({{ {ct} {x} = {self.g(a[0])}; {x} < 0 ? ({ct})(-{x}) : {x}; }})"
         if n in STD:
             ps, ret, eff, cfn = STD[n]
-            args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a] + [loc]
+            args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
+            if n in ("http_get", "http_post"):
+                hosts = ""
+                for u, _ in getattr(getattr(self, "fn", None), "uses", []):
+                    if u.startswith("Net("):
+                        hosts = u[4:-1]
+                        break
+                args.append(f'"{hosts}"')
+            args.append(loc)
             return f"{cfn}({', '.join(args)})"
         raise NotImplementedError(n)

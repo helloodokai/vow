@@ -1,0 +1,9 @@
+// expect E0501
+// Reading is not writing: a fn that only declares Fs(read) cannot write files.
+fn save(path: str, text: str) uses Fs(read) {
+    write_file(path, text);
+}
+
+fn main() uses Io {
+    save("/tmp/vow_no", "x");
+}

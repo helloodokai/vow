@@ -1,4 +1,4 @@
-# Vow v0.6: a fast language for AI agents to write
+# Vow v0.7: a fast language for AI agents to write
 
 Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
@@ -71,6 +71,16 @@ Measured on 14 Dec 2026 on an Apple Silicon Mac (macOS 27.0.1, arm64) with `sh t
 On the Mac, Vow is faster than Rust on four of the six programs and within 10% on fannkuch. Its weak spot is the collections runtime (lists and maps), which is the next thing to tune.
 
 The earlier ARM Linux figures (gcc 12, 2 cores) are kept in the git history; there nbody ran at 1.43 because gcc vectorised it worse than Rust's LLVM.
+
+## What is new in v0.7
+
+- Fine-grained effects: `Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)` and `Net("api.stripe.com")`.
+  A function that can only read cannot write; a function that may only talk to one host cannot
+talk to another (the runtime enforces it). A reviewer can rely on the header.
+- HTTP server helpers: `http_read`, `http_method`, `http_path`, `http_header`, `http_body`,
+  `http_reply`, `http_reply_json` - request parsing is no longer hand-rolled.
+- Dates: `today_utc`, `date_days`, `date_from_days`, `date_add_days`, `date_weekday`.
+- `pow_f64` and `stdin_line` (one line of input, empty at end of input).
 
 ## What is new in v0.6
 

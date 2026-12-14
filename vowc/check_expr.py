@@ -473,6 +473,8 @@ class ExprMixin:
             return want([U64], VOID)
         if name in MATH1:
             return want([F64], F64)
+        if name == "pow_f64":
+            return want([F64, F64], F64)
         if name == "fma":
             return want([F64, F64, F64], F64)
         if name in ("wrap_add", "wrap_sub", "wrap_mul"):

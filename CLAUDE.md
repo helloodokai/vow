@@ -21,8 +21,11 @@ Never guess a library function: run `vow doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model`.
    Callers must declare everything their callees use. Unused effects are a warning.
+   Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
+   `Net("api.stripe.com")` (only that host; the runtime refuses other hosts in http_get/http_post).
+   Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
    - `Alloc` is needed to create a slice, list, map or new text (f-strings, concat, split...).
    - A function that **returns** `str`, a slice, list or map must use `Alloc`.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
@@ -110,6 +113,32 @@ let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 let body = http_get("https://api.example.com/x"); // Net (uses curl)
+
+HTTP server (the fiddly parts are done for you):
+
+```
+let sock = tcp_listen(8080);                       // Net
+let fd = tcp_accept(sock);                         // Net
+let req = http_read(fd);                           // full request: headers + body
+if http_method(req) == "GET" { println(http_path(req)); }
+let agent = http_header(req, "User-Agent");        // "" if absent
+let data = http_body(req);                          // POST body
+http_reply(fd, 200, "hello");                      // text/plain
+http_reply_json(fd, 200, "{\"ok\":true}");        // application/json
+sock_close(fd); sock_close(sock);
+```
+
+Dates (pure, except today_utc which reads the clock):
+
+```
+let t = today_utc();                    // "2026-12-14" (Clock)
+let d = date_days("2026-12-14");        // days since 1970-01-01
+let s = date_from_days(20801);          // "2026-12-14"
+let s2 = date_add_days(t, 30);          // "2027-01-13"
+let w = date_weekday(t);                 // 0=Sunday..6=Saturday
+pow_f64(2.0, 10.0);                     // 1024.0
+stdin_line();                           // one line of input, "" at end of input
+```
 let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id", json_i64, json_len, json_keys
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
 let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); sock_write(c, resp);

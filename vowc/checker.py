@@ -171,10 +171,17 @@ class Checker(ExprMixin):
         ret = self.resolve(f.ret) if f.ret else None
         uses = set()
         for eff, tok in f.uses:
-            if eff not in EFFECTS:
-                s = suggest(eff, EFFECTS)
-                self.d.err("E0201", tok, f"unknown effect '{eff}'; the effects are {', '.join(EFFECTS)}",
-                           {"kind": "rename", "line": tok.line, "col": tok.col, "old": eff, "new": s} if s else None)
+            base = eff_base(eff)
+            if base not in EFFECTS:
+                s = suggest(base, EFFECTS)
+                self.d.err("E0201", tok, f"unknown effect '{base}'; the effects are {', '.join(EFFECTS)}",
+                           {"kind": "rename", "line": tok.line, "col": tok.col, "old": base, "new": s} if s else None)
+            else:
+                a = eff_args(eff)
+                if a is not None and base in ("Fs", "Db") and not (a and set(a) <= {"read", "write"}):
+                    self.d.err("E0504", tok, f"effect {base} takes arguments 'read' and 'write'")
+                elif a is not None and base not in ("Fs", "Db", "Net"):
+                    self.d.err("E0504", tok, f"effect {base} takes no arguments")
             uses.add(eff)
         if getattr(f, "extern", None):
             uses.add("Ffi")
@@ -258,13 +265,15 @@ class Checker(ExprMixin):
         f.vars = self.fn_vars
         if f.name != "main":
             for eff, (where, callee) in sorted(self.used.items()):
-                if eff not in sig.uses:
+                if not satisfies(eff, sig.uses):
                     self.d.err("E0501", where,
                                f"fn {f.name} calls {callee}, which uses {eff}, but {f.name} does not declare {eff}",
-                               {"kind": "add_clause", "fn": f.name, "text": f"uses {eff}"})
+                               {"kind": "add_clause", "fn": f.name, "text": f"uses {eff.rstrip('*')}"})
             for eff in sorted(sig.uses - set(self.used)):
                 if eff == "Alloc" and isinstance(sig.ret, SliceT):
                     continue  # required by E0311 for any fn returning a slice
+                if any(satisfies(u, {eff}) for u in self.used):
+                    continue  # e.g. declared `Fs` covers a used `Fs(read)`
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
         for c in f.examples:
             self.scopes, self.ctx = [{}], "example"

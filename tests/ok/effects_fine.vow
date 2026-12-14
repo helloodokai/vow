@@ -1,0 +1,39 @@
+// Fine-grained effects: Fs(read) vs Fs(write), Db(read) vs Db(write), Net(host).
+// Examples may only call pure functions, so the pure wrappers carry them.
+
+fn epoch_of(d: str) -> i64
+  example epoch_of("1970-01-01") == 0
+  example epoch_of("2026-12-14") == 20801
+{
+    return date_days(d);
+}
+
+fn weekday_of(d: str) -> i64
+  example weekday_of("1970-01-01") == 4
+  example weekday_of("2026-12-14") == 1
+{
+    return date_weekday(d);
+}
+
+fn shift(d: str, n: i64) -> str uses Alloc
+  example shift("2026-12-14", 30) == "2027-01-13"
+  example shift("2026-12-14", -14) == "2026-11-30"
+{
+    return date_add_days(d, n);
+}
+
+fn read_config(path: str) -> str uses Fs(read), Alloc {
+    return try_read_file(path, "missing");
+}
+
+fn open_read_db(path: str) -> i64 uses Db(read) {
+    return db_open(path);
+}
+
+fn main() uses Io, Clock, Fs(read), Net("example.com") {
+    println(read_config("/no-such-file"));
+    let db = open_read_db(":memory:");
+    println(f"db: {db > 0}");
+    println(f"today: {today_utc()}");
+    println(f"weekday today: {weekday_of(today_utc())}");
+}

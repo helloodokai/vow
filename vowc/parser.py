@@ -40,6 +40,26 @@ class Parser:
             self.fail(f"expected '{text}' but found '{self.peek().text or 'end of file'}'")
         return self.next()
 
+    def effect(self, ct):
+        name = self.ident().text
+        if self.accept("("):
+            args = []
+            while True:
+                t = self.peek()
+                if t.kind == "str":
+                    self.next()
+                    v = t.val
+                    args.append(v.decode() if isinstance(v, bytes) else v)
+                else:
+                    args.append(self.ident().text)
+                if not self.accept(","):
+                    break
+            self.expect(")")
+            if not args:
+                self.d.err("E0101", ct, "effect arguments cannot be empty")
+            return (f"{name}({','.join(args)})", ct)
+        return (name, ct)
+
     def ident(self):
         t = self.peek()
         if t.kind != "id":
@@ -145,9 +165,9 @@ class Parser:
         while True:
             ct = self.peek()
             if self.accept("uses"):
-                uses.append((self.ident().text, ct))
+                uses.append(self.effect(ct))
                 while self.accept(","):
-                    uses.append((self.ident().text, self.peek(-1)))
+                    uses.append(self.effect(self.peek(-1)))
             elif ct.kind == "kw" and ct.text in ("requires", "ensures", "example"):
                 self.next()
                 start = self.peek()
