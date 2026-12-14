@@ -138,7 +138,7 @@ example "deposits and withdrawals" {
     var acct = open("ada");
     deposit(acct, 50);
     check acct.balance == 50;
-    check withdraw(acct, 80) == Refused;
+    check not withdraw(acct, 80);          // refused: returns false
 }
 ```
 
