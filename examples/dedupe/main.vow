@@ -33,7 +33,7 @@ fn same_bytes(a: str, b: str) -> bool
 }
 
 fn main() uses Io, Fs, Alloc, Proc {
-    if arg_count() < 1 {
+    if arg_count() < 2 {
         eprintln("usage: dedupe DIR");
         exit(2);
     }

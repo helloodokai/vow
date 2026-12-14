@@ -83,13 +83,15 @@ def cc_flags(release, unchecked, fast_math):
     f = ["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{RUNTIME}",
          "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]
     if release:
-        if platform.machine() in ("x86_64", "AMD64"):
+        if os.environ.get("VOW_PORTABLE"):
+            cpu = ""                    # binary for any CPU of this architecture (servers, Docker)
+        elif platform.machine() in ("x86_64", "AMD64"):
             cpu = "-march=native"
         elif sys.platform == "darwin":
             cpu = "-mcpu=apple-m1"      # every Apple Silicon Mac; Apple clang accepts it
         else:
             cpu = "-mcpu=native"
-        f += ["-O3", cpu, "-DNDEBUG"]
+        f += ["-O3", "-DNDEBUG"] + ([cpu] if cpu else [])
     else:
         f += ["-O1", "-g", "-DVOW_DEBUG=1"]
     if unchecked:
@@ -147,10 +149,11 @@ def main(argv=None):
         return doc(rest[0] if rest else None)
     if cmd == "new":
         from .agent_cmds import new
-        if not rest:
-            print("usage: vowc new NAME", file=sys.stderr)
+        names = [a for a in rest if not a.startswith("--")]
+        if not names:
+            print("usage: vowc new NAME [--server]", file=sys.stderr)
             return 2
-        return new(rest[0])
+        return new(names[0], server="--server" in rest)
     run_args = []
     if "--" in rest:
         k = rest.index("--")

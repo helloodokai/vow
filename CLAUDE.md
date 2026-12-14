@@ -112,7 +112,41 @@ let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; 
 let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); sock_write(c, resp);
 ```
 
-Command line: `arg_count()`, `arg(i)` (text; index 0 is the program), `env("HOME", "")`, `exit(code)`.
+Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")`, `exit(code)`.
+
+## Database (SQLite, built in, Mac and Linux)
+
+```
+let db = db_open("app.db");                      // Db; ":memory:" for a scratch database
+db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)", list(str));
+db_exec(db, "INSERT INTO todo(title) VALUES (?)", list_of([title]));   // always bind with ?
+let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]));
+// rows is a JSON array of objects: json_len(rows, ""), json_str(rows, "0.title", "")
+if not db_exec(db, sql, args) { eprintln(db_error(db)); }
+db_last_id(db); db_changes(db); db_close(db);
+```
+
+Never build SQL with f-strings from user input; pass values in the list and use `?`.
+
+## AI model calls (the Model effect)
+
+```
+fn classify(email: str) -> str uses Model, Alloc {
+    return trim(ask_system("Reply with one word: billing, bug or other.", email));
+}
+```
+
+- `ask(prompt)` and `ask_system(system, prompt)` return the model's text. Any function that
+  calls them must say `uses Model`, so a reviewer can see every place a model is used.
+- Live: set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`); `VOW_MODEL` picks the model.
+- Tests: set `VOW_MODEL_CASSETTE=answers.cassette` to replay recorded answers with no
+  network. Record them once with `VOW_MODEL_MODE=record` and a key.
+
+## Servers (Linux or Mac)
+
+`vowc new myapi --server` makes a JSON web service with a SQLite store, a `Dockerfile` and a
+`myapi.service` file for systemd. Build with `vowc build main.vow -o myapi --release` and
+run it behind a reverse proxy; it reads `PORT` (default 8080) and `DB_PATH` from the environment.
 
 ## Calling C and macOS frameworks
 
@@ -139,6 +173,7 @@ Extern parameter types: primitives, `ptr`, `str` (passed as bytes; use `cstr(s)`
 
 For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`tcp_listen`)
 serving HTML, opened with `run("open http://127.0.0.1:PORT")`. See `examples/todo_web`.
+The same program runs unchanged as a server on Linux.
 
 ## Examples to copy
 

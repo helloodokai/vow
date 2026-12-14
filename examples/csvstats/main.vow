@@ -86,7 +86,7 @@ fn column_line(lines: List[str], j: i64, name: str) -> str uses Alloc
 }
 
 fn main() uses Io, Fs, Alloc, Proc {
-    if arg_count() < 1 {
+    if arg_count() < 2 {
         eprintln("usage: csvstats FILE.csv");
         exit(2);
     }

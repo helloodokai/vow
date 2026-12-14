@@ -194,7 +194,7 @@ static inline void vow_arena_reset(VowArena *a, VowMark m) {
 /* ---------- arguments, clock, random ---------- */
 static int vow_argc;
 static char **vow_argv;
-static int64_t vow_arg_count(void) { return vow_argc - 1; }
+static int64_t vow_arg_count(void) { return vow_argc; }  /* includes arg(0), the program */
 static int64_t vow_arg_i64(int64_t k, const char *f, int l) {
     if (k < 0 || k >= vow_argc) vow_panic("missing command-line argument", f, l);
     char *end; long long v = strtoll(vow_argv[k], &end, 10);

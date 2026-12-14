@@ -21,7 +21,7 @@ BUILTINS = [
     ("print(x) / println(x) / println()", "Io", "x: str, bool or integer; use f-strings for anything else"),
     ("print_f64(x: f64, digits: i64)", "Io", ""),
     ("write_bytes(s: []u8)", "Io", "raw bytes to stdout"),
-    ("arg_count() -> i64 / arg_i64(k) -> i64", "Io", "command-line arguments (arg(k) gives text)"),
+    ("arg_count() -> i64 / arg_i64(k) -> i64", "Io", "number of arguments INCLUDING arg(0), the program; first user argument is arg(1) when arg_count() > 1"),
     ("now_ns() -> i64", "Clock", "monotonic nanoseconds"),
     ("rand_u64() -> u64 / rand_seed(s: u64)", "Rand", ""),
     ("sqrt sin cos exp log floor ceil fabs (f64) -> f64", "", ""),
@@ -63,15 +63,128 @@ fn main() uses Io, Alloc {{
 }}
 
 '''
+SERVER = r'''// __NAME__: a JSON web service with a SQLite store. Runs the same on Linux servers and Macs.
+//   vowc run main.vow                 serve on $PORT (default 8080), data in $DB_PATH
+//   vowc run main.vow -- 3            serve 3 requests then stop (used by tests)
+// Endpoints: GET /health   GET /items   POST /items  {"title": "..."}
+
+fn status_line(code: i64) -> str
+  uses Alloc
+  example status_line(200) == "200 OK"
+  example status_line(404) == "404 Not Found"
+{
+    if code == 200 { return "200 OK"; }
+    if code == 201 { return "201 Created"; }
+    if code == 400 { return "400 Bad Request"; }
+    return "404 Not Found";
+}
+
+fn respond(c: i64, code: i64, body: str) uses Net, Alloc {
+    sock_write(c, f"HTTP/1.1 {status_line(code)}\r\nContent-Type: application/json\r\nContent-Length: {body.len}\r\nConnection: close\r\n\r\n{body}");
+    sock_close(c);
+}
+
+fn handle(db: i64, c: i64, req: str) uses Db, Net, Alloc {
+    if req.len == 0 { sock_close(c); return; }
+    let first = lines(req)[0];
+    let at = find(req, "\r\n\r\n");
+    var body = "";
+    if at >= 0 { body = req[at + 4..req.len]; }
+    if starts_with(first, "GET /health ") {
+        respond(c, 200, "{\"ok\": true}");
+        return;
+    }
+    if starts_with(first, "GET /items ") {
+        respond(c, 200, db_query(db, "SELECT id, title FROM items ORDER BY id", list(str)));
+        return;
+    }
+    if starts_with(first, "POST /items ") {
+        let title = trim(json_str(body, "title", ""));
+        if title.len == 0 {
+            respond(c, 400, "{\"error\": \"title is required\"}");
+            return;
+        }
+        let _ = db_exec(db, "INSERT INTO items(title) VALUES (?)", list_of([title]));
+        respond(c, 201, f"{{\"id\": {db_last_id(db)}, \"title\": {json_quote(title)}}}");
+        return;
+    }
+    respond(c, 404, "{\"error\": \"not found\"}");
+}
+
+fn main() uses Io, Net, Db, Proc, Alloc {
+    let port = parse_i64(env("PORT", "8080"), 8080);
+    let db = db_open(env("DB_PATH", "__NAME__.db"));
+    if db < 0 { panic("could not open the database"); }
+    let _ = db_exec(db, "CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, title TEXT NOT NULL)", list(str));
+    var limit = -1;
+    if arg_count() > 1 { limit = parse_i64(arg(1), -1); }
+    let srv = tcp_listen(port);
+    if srv < 0 { panic("could not listen; is the port in use?"); }
+    eprintln(f"__NAME__ listening on port {port}");
+    var served = 0;
+    while limit < 0 or served < limit {
+        arena {
+            let c = tcp_accept(srv);
+            handle(db, c, sock_read(c));
+        }
+        served += 1;
+    }
+    sock_close(srv);
+    db_close(db);
+}
+'''
+
+DOCKERFILE = '''# Build and run __NAME__ on any Linux server: docker build -t __NAME__ . && docker run -p 8080:8080 -v __NAME__-data:/data __NAME__
+FROM debian:bookworm-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends python3 gcc libc6-dev libsqlite3-dev git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 https://github.com/helloodokai/vow /opt/vow
+WORKDIR /src
+COPY . .
+ENV VOW_PORTABLE=1
+RUN sh /opt/vow/bin/vowc test main.vow && sh /opt/vow/bin/vowc build main.vow -o /src/app --release
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-0 curl ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/app /usr/local/bin/__NAME__
+ENV PORT=8080 DB_PATH=/data/__NAME__.db
+VOLUME /data
+EXPOSE 8080
+CMD ["/usr/local/bin/__NAME__"]
+'''
+
+SERVICE = '''# systemd unit: copy the built binary to /opt/__NAME__/__NAME__, then
+#   sudo cp __NAME__.service /etc/systemd/system/ && sudo systemctl enable --now __NAME__
+[Unit]
+Description=__NAME__ (Vow web service)
+After=network.target
+
+[Service]
+ExecStart=/opt/__NAME__/__NAME__
+Environment=PORT=8080
+Environment=DB_PATH=/var/lib/__NAME__/__NAME__.db
+StateDirectory=__NAME__
+DynamicUser=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+'''
 
 
-def new(name):
+def new(name, server=False):
     if os.path.exists(name):
         print(f"{name} already exists", file=sys.stderr)
         return 1
     os.makedirs(name)
-    with open(os.path.join(name, "main.vow"), "w") as f:
-        f.write(MAIN.format(name=os.path.basename(name)))
+    base = os.path.basename(os.path.normpath(name))
+    if server:
+        files = {"main.vow": SERVER, "Dockerfile": DOCKERFILE, f"{base}.service": SERVICE}
+        for fname, text in files.items():
+            with open(os.path.join(name, fname), "w") as f:
+                f.write(text.replace("__NAME__", base))
+    else:
+        with open(os.path.join(name, "main.vow"), "w") as f:
+            f.write(MAIN.format(name=base))
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     guide = os.path.join(here, "CLAUDE.md")
     if os.path.exists(guide):

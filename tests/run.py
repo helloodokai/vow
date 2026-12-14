@@ -64,5 +64,54 @@ try:
 finally:
     shutil.rmtree(_tmp, ignore_errors=True)
 
+# The server starter must build and answer real HTTP requests, with SQL kept as data.
+import socket, time, urllib.request, urllib.error
+_tmp = tempfile.mkdtemp()
+_srv = None
+try:
+    _v = [sys.executable, "-m", "vowc"]
+    _env = dict(os.environ, PYTHONPATH=str(ROOT))
+    _dir = os.path.join(_tmp, "api")
+    _ok = subprocess.run(_v + ["new", _dir, "--server"], env=_env, capture_output=True).returncode == 0
+    _ok = _ok and all(os.path.exists(os.path.join(_dir, f)) for f in ("Dockerfile", "api.service", "CLAUDE.md"))
+    _bin = os.path.join(_dir, "api")
+    for _cmd in (["test", "main.vow"], ["build", "main.vow", "-o", _bin]):
+        if _ok:
+            _ok = subprocess.run(_v + _cmd, env=_env, capture_output=True, cwd=_dir, timeout=120).returncode == 0
+    _got = []
+    if _ok:
+        _s = socket.socket(); _s.bind(("127.0.0.1", 0)); _port = _s.getsockname()[1]; _s.close()
+        _senv = dict(os.environ, PORT=str(_port), DB_PATH=os.path.join(_dir, "t.db"))
+        _srv = subprocess.Popen([_bin, "5"], env=_senv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _base = f"http://127.0.0.1:{_port}"
+        def _req(path, body=None):
+            for _ in range(50):
+                try:
+                    r = urllib.request.urlopen(urllib.request.Request(_base + path, data=body), timeout=5)
+                    return r.status, r.read().decode()
+                except urllib.error.HTTPError as e:
+                    return e.code, e.read().decode()
+                except (ConnectionError, urllib.error.URLError):
+                    time.sleep(0.1)
+            return 0, ""
+        _got = [_req("/health"),
+                _req("/items", b'{"title":"Buy milk"}'),
+                _req("/items", b'{"title":"x\'); DROP TABLE items;--"}'),
+                _req("/items", b'{}'),
+                _req("/items")]
+        _srv.wait(timeout=10)
+    _ok = _ok and [c for c, _ in _got] == [200, 201, 201, 400, 200] \
+        and json.loads(_got[4][1]) == [{"id": 1, "title": "Buy milk"}, {"id": 2, "title": "x'); DROP TABLE items;--"}]
+    if _ok:
+        passed += 1; print("PASS vowc new --server: builds and serves real HTTP with a safe SQLite store")
+    else:
+        failed += 1; print(f"FAIL vowc new --server: got {_got}")
+except Exception as _e:
+    failed += 1; print(f"FAIL vowc new --server: {_e}")
+finally:
+    if _srv and _srv.poll() is None:
+        _srv.kill()
+    shutil.rmtree(_tmp, ignore_errors=True)
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
