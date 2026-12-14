@@ -324,6 +324,10 @@ class CGen(ExprGen):
         if s.op == "=":
             self.emit(f"{self.g(s.target)} = {self.g(s.value)};")
             return
+        if getattr(s, "concat", False):
+            tgt = self.g(s.target)
+            self.emit(f"{tgt} = vow_concat(arena, {tgt}, {self.g(s.value)}, {self.loc(s)});")
+            return
         op = s.op[0]
         if is_int(t) and (op == "/" or self.debug):
             p = self.tmp()

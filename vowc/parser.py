@@ -1,3 +1,4 @@
+import re
 from . import ast as A
 
 LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|",), 6: ("^",),
@@ -8,6 +9,9 @@ TOP = ("fn", "struct", "union", "const", "type", "extern", "import", "pub")
 TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2}
 GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
 
+
+# f-string format after the last ':', as in Python and Rust: {x:.2}, {x:.2f}, {n:05}, {s:>8}, {s:-<10}
+FMT_SPEC = re.compile(r"^(?:(.)?([<>^]))?(0)?(\d+)?(?:\.(\d+))?([dfs]?)$")
 
 class ParseError(Exception):
     pass
@@ -501,6 +505,23 @@ class Parser:
             else:
                 return e
 
+    def if_value(self, t):
+        """`if c { a } else { b }` as a value: each branch is one expression, and `else` is required."""
+        cond = self.expr(ns=True)
+        self.expect("{")
+        a = self.expr()
+        self.expect("}")
+        if not self.at("else"):
+            self.fail("an 'if' used as a value needs an 'else' branch")
+        self.next()
+        if self.at("if"):
+            b = self.if_value(self.next())
+        else:
+            self.expect("{")
+            b = self.expr()
+            self.expect("}")
+        return A.IfE(cond, a, b, at=t)
+
     def primary(self, ns):
         t = self.peek()
         if t.kind == "int":
@@ -554,8 +575,10 @@ class Parser:
                 self.expect("}")
                 return A.StructLit(t.text, fields, at=t)
             return A.Name(t.text, at=t)
-        if t.kind == "kw" and t.text in ("if", "match"):
-            self.fail(f"'{t.text}' is a statement in Vow, not an expression: declare 'var x = ...;' first, then assign x in each branch")
+        if self.accept("if"):
+            return self.if_value(t)
+        if t.kind == "kw" and t.text == "match":
+            self.fail("'match' is a statement in Vow, not an expression: declare 'var x = ...;' first, then assign x in each branch")
         self.fail(f"expected an expression but found '{t.text or 'end of file'}'")
 
 
@@ -591,10 +614,15 @@ class Parser:
                             j += 2 if raw[j] == "\\" else 1
                     j += 1
                 inner = raw[i + 1:j - 1]
-                digits = None
-                k = inner.rfind(":.")
-                if k >= 0 and inner[k + 2:].isdigit():
-                    digits, inner = int(inner[k + 2:]), inner[:k]
+                digits, pad = None, None
+                k = inner.rfind(":")
+                m = FMT_SPEC.match(inner[k + 1:]) if k >= 0 else None
+                if m and inner[k + 1:]:
+                    fill, align, zero, width, prec, _ = m.groups()
+                    inner = inner[:k]
+                    digits = int(prec) if prec is not None else None
+                    if width:
+                        pad = (int(width), fill or ("0" if zero else " "), align or ("=" if zero else ""))
                 if buf:
                     parts.append(bytes(buf)); buf = bytearray()
                 if not inner.strip():
@@ -609,7 +637,7 @@ class Parser:
                     ex = sp.expr()
                     if sp.peek().kind != "eof":
                         sp.fail("unexpected text inside {} in f-string")
-                    parts.append((ex, digits))
+                    parts.append((ex, digits, pad))
                 except ParseError:
                     pass
                 i = j

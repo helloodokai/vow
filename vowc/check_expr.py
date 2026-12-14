@@ -124,7 +124,7 @@ class ExprMixin:
         for p in e.parts:
             if isinstance(p, bytes):
                 continue
-            x, digits = p
+            x, digits, pad = p
             t = plain(self.check(x))
             if not (t in (STR, BOOL, ERR) or is_num(t)):
                 self.d.err("E0202", x, f"f-strings can show str, bool and numbers, not {t}")
@@ -153,16 +153,21 @@ class ExprMixin:
                     hint = ("; compare its .len and its elements or fields (examples may compare structs, "
                             "arrays, lists and slices made of numbers, bools and text)")
                 self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
+            elif op not in ("==", "!=") and plain(lt) == STR:
+                e.str_cmp = True          # byte order, the same order sort uses
             elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
-                self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
+                self.d.err("E0202", e, f"'{op}' works on numbers and text, not {lt}")
             return BOOL
         lt, rt = self.operands(e.l, e.r, exp)
         if not same(lt, rt):
             self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(*self.named_first(lt, rt)))
             return ERR
+        if op == "+" and plain(lt) == STR:
+            e.concat = True               # text joins, like concat(a, b)
+            self.use_effects({"Alloc"}, e, "+")
+            return lt
         if op in ARITH and not (is_num(lt) or lt == ERR):
-            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if plain(lt) == STR and op == "+" else ""
-            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}{hint}")
+            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt
@@ -179,13 +184,26 @@ class ExprMixin:
             return f"; convert one side with 'as', e.g. 'x as {want}'"
         return ""
 
+    def e_IfE(self, e, exp):
+        ct = self.check(e.cond, BOOL)
+        if not same(ct, BOOL):
+            self.d.err("E0202", e.cond, f"an if condition must be a bool, not {ct}")
+        ta = self.check(e.a, exp)
+        tb = self.check(e.b, ta if ta != ERR else exp)
+        if not (same(ta, tb) or ERR in (ta, tb)):
+            self.d.err("E0202", e.b, f"both branches of an if value must have the same type, not {ta} and {tb}")
+        return ta
+
     def e_Cast(self, e, exp):
         it = self.check(e.e)
         t = self.resolve(e.tyx)
-        if plain(it) == plain(t):
+        if plain(it) == U8 and plain(t) == STR:
+            e.byte_str = True         # one byte as one-character text, like byte_str(b)
+            self.use_effects({"Alloc"}, e, "as str")
+        elif plain(it) == plain(t):
             e.relabel = True          # same values under another name (UserId -> i64, str -> Email): no code
         elif not ((is_num(it) or it == ERR) and (is_num(t) or t == ERR)):
-            self.d.err("E0202", e, f"'as' converts between number types, or to and from a named type, not {it} to {t}")
+            self.d.err("E0202", e, f"'as' converts between number types, a byte to str, or to and from a named type, not {it} to {t}")
         return t
 
     def e_Index(self, e, exp):
@@ -449,7 +467,7 @@ class ExprMixin:
                 self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
             if pm:
                 self.check_mut_arg(a, pt, sig.name)
-        self.use_effects(sig.uses, e, sig.name)
+        self.use_effects(sig.uses, e, sig.name, sig)
         return sig.ret or VOID
 
     def whole_slice(self, e, i, at, pt):
@@ -500,7 +518,7 @@ class ExprMixin:
                 self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
             if pm:
                 self.check_mut_arg(a, pt, sig.name)
-        self.use_effects(sig2.uses, e, sig.name)
+        self.use_effects(sig2.uses, e, sig.name, sig2)
         return sig2.ret or VOID
 
     def list_builtin(self, e, name, args, want):

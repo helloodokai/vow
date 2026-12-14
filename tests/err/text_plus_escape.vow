@@ -1,0 +1,6 @@
+// expect E0420
+fn main() {
+    var keep = "";
+    for i in 0..3 { arena { keep += "x"; } }
+    println(keep);
+}

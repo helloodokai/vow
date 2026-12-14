@@ -1,0 +1,8 @@
+// expect E0202 "same type"
+fn pick(c: bool) -> i64 {
+    let x = if c { 1 } else { "two" };
+    return 0;
+}
+
+fn main() {
+}

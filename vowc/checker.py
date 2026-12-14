@@ -39,6 +39,7 @@ class Checker(ExprMixin):
         self.insts = {}           # (fn name, mangled arg types) -> record
         self.inst_order = []      # records in creation order (cgen emits these)
         self.inst_pending = []    # worklist of bodies still to check
+        self.alloc_direct, self.alloc_edges, self.alloc_deferred = set(), [], []  # Alloc is inferred
 
     def _vis(self, name, node):
         """E0208: a declaration of another file is visible only if pub."""
@@ -162,6 +163,7 @@ class Checker(ExprMixin):
             self._cfile = rec["node"].file
             self.check_fn(rec["node"])
             self.tvars = saved
+        self.infer_alloc()
         return self
 
     def inst_fields(self, t):
@@ -332,9 +334,6 @@ class Checker(ExprMixin):
         for name, t, mut in params:
             if mut and not (is_aggregate(t) or isinstance(t, (ListT, MapT))):
                 self.d.err("E0202", f, f"only slices, arrays, lists, maps, structs and unions can be 'mut' parameters ('{name}' is {t})")
-        if isinstance(ret, SliceT) and "Alloc" not in uses:
-            self.d.err("E0311", f, f"fn {f.name} returns a slice, so it must use Alloc",
-                       {"kind": "add_clause", "fn": f.name, "text": "uses Alloc"})
         self.fns[f.name] = FnSig(f.name, params, ret, uses, f)
         f.sig = self.fns[f.name]
         if tps:
@@ -360,8 +359,52 @@ class Checker(ExprMixin):
         self.fn_vars.append(info)
         return info
 
-    def use_effects(self, effects, where, callee):
+    def note_alloc(self, where, callee, callee_sig):
+        """Allocation is inferred, never declared: record who allocates and who calls whom, and defer
+        the context rules (pure contracts, no allocation in 'par for') for user calls until it is known."""
+        if self.ctx in ("requires", "ensures", "invariant"):
+            if callee_sig is None:
+                self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses Alloc")
+            else:
+                self.alloc_deferred.append((callee_sig, "E0530", where,
+                                            f"contracts may only call pure functions; {callee} allocates"))
+        elif self.ctx == "const":
+            self.d.err("E0202", where, "constant initialisers cannot call functions")
+        elif self.ctx == "body" and self.fn is not None:
+            if self.par_stack:
+                if callee_sig is None:
+                    self.d.err("E0520", where, f"{callee} allocates, which is not allowed inside 'par for'")
+                else:
+                    self.alloc_deferred.append((callee_sig, "E0520", where,
+                                                f"{callee} allocates, which is not allowed inside 'par for'"))
+            if callee_sig is None:
+                self.alloc_direct.add(self.fn)
+            else:
+                self.alloc_edges.append((self.fn, callee_sig))
+            self.used.setdefault("Alloc", (where, callee))
+
+    def infer_alloc(self):
+        sigs = list(self.fns.values()) + [r["sig"] for r in self.inst_order] + [f.sig for f in self.scenario_decls]
+        allocs = {s for s in sigs if "Alloc" in s.uses} | self.alloc_direct
+        changed = True
+        while changed:
+            changed = False
+            for caller, callee in self.alloc_edges:
+                if callee in allocs and caller not in allocs:
+                    allocs.add(caller)
+                    changed = True
+        for s in allocs:
+            s.uses.add("Alloc")
+        for callee, code, where, msg in self.alloc_deferred:
+            if callee in allocs:
+                self.d.err(code, where, msg)
+
+    def use_effects(self, effects, where, callee, callee_sig=None):
+        if callee_sig is not None or "Alloc" in effects:
+            self.note_alloc(where, callee, callee_sig)
         for eff in sorted(effects):
+            if eff == "Alloc":
+                continue
             if self.ctx in ("requires", "ensures", "invariant"):
                 self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
             elif self.ctx == "example":
@@ -423,14 +466,16 @@ class Checker(ExprMixin):
                                "test a pure helper instead, or check this from main")
         elif f.name != "main":
             for eff, (where, callee) in sorted(self.used.items()):
+                if eff == "Alloc":
+                    continue
                 if not satisfies(eff, sig.uses):
                     shown = eff.replace("*", "")
                     self.d.err("E0501", where,
                                f"fn {f.name} calls {callee}, which uses {shown}, but {f.name} does not declare {shown}",
                                {"kind": "add_clause", "fn": f.name, "text": f"uses {shown}"})
             for eff in sorted(sig.uses - set(self.used)):
-                if eff == "Alloc" and isinstance(sig.ret, SliceT):
-                    continue  # required by E0311 for any fn returning a slice
+                if eff == "Alloc":
+                    continue  # inferred; declaring it is allowed and never needed
                 if any(satisfies(u, {eff}) for u in self.used):
                     continue  # e.g. declared `Fs` covers a used `Fs(read)`
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
@@ -510,7 +555,7 @@ class Checker(ExprMixin):
             ty = ERR
         info = self.declare(s.name, ty, "var" if s.is_var else "let", s)
         # A var may start as a text literal: it can be reassigned, but its bytes stay read-only.
-        info.lit_ro = isinstance(s.init, A.Str) and s.is_var
+        info.lit_ro = s.is_var and self.has_text_literal(s.init)
         if isinstance(ty, SliceT):
             info.writable = self.writable(s.init)
         if self.par_stack and self.carries_slice(ty):
@@ -549,7 +594,10 @@ class Checker(ExprMixin):
         vt = self.check(s.value, tt)
         if not same(vt, tt):
             self.d.err("E0202", s.value, f"cannot assign {vt} to a place of type {tt}")
-        if s.op != "=" and not is_num(tt) and tt != ERR:
+        if s.op == "+=" and plain(tt) == STR:
+            s.concat = True
+            self.use_effects({"Alloc"}, s, "+=")
+        elif s.op != "=" and not is_num(tt) and tt != ERR:
             self.d.err("E0202", s, f"'{s.op}' needs a number, but the target is {tt}")
         root = self.root_info(s.target)
         if root is None:
@@ -614,6 +662,11 @@ class Checker(ExprMixin):
     def root_mutable(self, e):
         r = self.root_info(e)
         return r is not None and (r.kind == "var" or (r.kind == "param" and r.mut))
+
+    def has_text_literal(self, e):
+        if isinstance(e, A.IfE):
+            return self.has_text_literal(e.a) or self.has_text_literal(e.b)
+        return isinstance(e, A.Str)
 
     def writable(self, e):
         if isinstance(e, A.Str):
@@ -719,9 +772,6 @@ class Checker(ExprMixin):
         self.loop_depth, self.par_base = saved
 
     def s_ArenaB(self, s):
-        if "Alloc" not in self.fn.uses:
-            self.d.err("E0410", s, f"an arena block needs fn {self.fn.name} to use Alloc",
-                       {"kind": "add_clause", "fn": self.fn.name, "text": "uses Alloc"})
         self.use_effects({"Alloc"}, s, "arena")
         self.arena_depth += 1
         self.block(s.body)

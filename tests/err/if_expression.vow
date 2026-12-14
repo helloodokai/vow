@@ -1,6 +1,8 @@
 // expect E0101 "is a statement"
-fn pick(c: bool) -> i64 {
-    let x = if c { 1 } else { 2 };
+union Light { Red, Green, }
+
+fn pick(l: Light) -> i64 {
+    let x = match l { Red => { 1 } Green => { 2 } };
     return x;
 }
 

@@ -1,0 +1,5 @@
+// expect E0310 "read-only"
+fn main() {
+    var s = if arg_count() > 5 { "abc" } else { "xyz" };
+    s[0] = 65u8;
+}

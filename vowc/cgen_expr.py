@@ -156,8 +156,17 @@ class ExprGen:
             if isinstance(p, bytes):
                 out.append(f'vow_sb_add(&{b}, (const uint8_t *)"{c_str(p)}", {len(p)});')
                 continue
-            x, digits = p
+            x, digits, pad = p
+            if pad is None:
+                out.append(self.sb_add(b, x.ty, self.g(x), digits))
+                continue
+            width, fill, align = pad
+            if not align:
+                align = ">" if is_num(plain(x.ty)) else "<"
+            start = self.tmp()
+            out.append(f"int64_t {start} = {b}.len;")
             out.append(self.sb_add(b, x.ty, self.g(x), digits))
+            out.append(f"vow_sb_pad(&{b}, {start}, {width}, {ord(fill.encode()[:1] or b' ')}, '{align}');")
         out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
         return "({ " + " ".join(out) + " })"
 
@@ -183,6 +192,10 @@ class ExprGen:
             st = self.cty(e.l.ty)
             r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; {self.equal(e.l.ty, ta, tb)}; }})"
             return r if op == "==" else f"(!{r})"
+        if getattr(e, "concat", False):
+            return f"vow_concat(arena, {self.g(e.l)}, {self.g(e.r)}, {self.loc(e)})"
+        if getattr(e, "str_cmp", False):
+            return f'(vow_compare({self.g(e.l)}, {self.g(e.r)}, "", 0) {op} 0)'
         if op in ("==", "!=", "<", "<=", ">", ">="):
             return f"({self.g(e.l)} {op} {self.g(e.r)})"
         return self.arith(op, self.g(e.l), self.g(e.r), e.ty, e)
@@ -209,9 +222,14 @@ class ExprGen:
         return (f"({{ bool {ok} = {na} == {nb}; const {et} *{xa} = (const {et} *){pa}, *{xb} = (const {et} *){pb}; "
                 f"for (int64_t {i} = 0; {ok} && {i} < {na}; {i}++) {ok} = {self.equal(t.elem, f'{xa}[{i}]', f'{xb}[{i}]')}; {ok}; }})")
 
+    def g_IfE(self, e):
+        return f"({self.g(e.cond)} ? {self.g(e.a)} : {self.g(e.b)})"
+
     def g_Cast(self, e):
         if getattr(e, "relabel", False):
             return self.g(e.e)            # a named type and its base share one C type
+        if getattr(e, "byte_str", False):
+            return f"vow_byte_str(arena, {self.g(e.e)}, {self.loc(e)})"
         return f"(({self.cty(e.ty)})({self.g(e.e)}))"
 
     # ----- places

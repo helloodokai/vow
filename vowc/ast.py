@@ -39,6 +39,7 @@ Unary = node("Unary", "op e")
 Try = node("Try", "e")
 Binary = node("Binary", "op l r")
 Cast = node("Cast", "e tyx")
+IfE = node("IfE", "cond a b")                     # if c { a } else { b } as a value
 Call = node("Call", "fn args type_arg")          # type_arg: list of type args or None
 FString = node("FString", "parts")                # parts: bytes | (expr, digits)
 Index = node("Index", "base idx")
