@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habits</title>
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --card: #ffffff;
+    --ink: #1b1b1d;
+    --muted: #8b8a86;
+    --faint: #ebeae5;
+    --line: rgba(20, 20, 10, 0.07);
+    --shadow: 0 1px 2px rgba(20, 20, 10, 0.04), 0 8px 24px -12px rgba(20, 20, 10, 0.12);
+    --cell: 13px;
+    --gap: 4px;
+    --radius: 20px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d0d0f;
+      --card: #161619;
+      --ink: #f1f0ec;
+      --muted: #7d7c78;
+      --faint: #232327;
+      --line: rgba(255, 255, 255, 0.06);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -16px rgba(0, 0, 0, 0.6);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font: 15px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 72px 24px 96px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; background: none; border: 0; padding: 0; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 8px; }
+
+  /* header */
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 40px; }
+  .eyebrow { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  h1 { font-size: clamp(30px, 5vw, 40px); line-height: 1.05; letter-spacing: -0.025em; font-weight: 650; margin: 0; }
+  .summary { color: var(--muted); margin: 10px 0 0; min-height: 1.45em; transition: color .3s; }
+  .summary.all { color: var(--ink); }
+  .ring { width: 64px; height: 64px; flex: none; position: relative; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 5; }
+  .ring .track { stroke: var(--faint); }
+  .ring .fill { stroke: var(--ink); stroke-linecap: round; transition: stroke-dashoffset .7s var(--ease); }
+  .ring span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
+
+  /* habit card */
+  .list { display: grid; gap: 14px; }
+  .habit {
+    --c: #888;
+    position: relative;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 20px 22px 22px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "check info streak" "grid grid grid";
+    column-gap: 16px;
+    row-gap: 18px;
+    align-items: center;
+    animation: rise .5s var(--ease) both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+  .check {
+    grid-area: check;
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 2px solid var(--faint);
+    display: grid; place-items: center;
+    transition: background .25s var(--ease), border-color .25s var(--ease), transform .15s;
+  }
+  .check:hover { border-color: var(--c); }
+  .check:active { transform: scale(.92); }
+  .check svg { width: 20px; height: 20px; stroke: #fff; stroke-width: 2.6; fill: none; stroke-linecap: round; stroke-linejoin: round;
+               stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .35s var(--ease) .05s; }
+  .check.done { background: var(--c); border-color: var(--c); }
+  .check.done svg { stroke-dashoffset: 0; }
+  .check.pop { animation: pop .45s var(--ease); }
+  @keyframes pop { 40% { transform: scale(1.14); } }
+  .info { grid-area: info; min-width: 0; }
+  .info h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+  .streak { grid-area: streak; text-align: right; line-height: 1; }
+  .streak .num { display: block; font-size: 30px; font-weight: 650; letter-spacing: -0.03em; transition: color .3s; }
+  .streak .num.live { color: var(--c); }
+  .streak .unit { font-size: 11px; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+
+  /* year grid */
+  .grid { grid-area: grid; display: grid; gap: var(--gap); justify-content: start;
+          grid-auto-flow: column; grid-template-rows: 14px repeat(7, var(--cell)); }
+  .month { font-size: 11px; color: var(--muted); white-space: nowrap; line-height: 14px; }
+  .cell { width: var(--cell); height: var(--cell); border-radius: 4px; background: var(--faint);
+          transition: background .2s, transform .15s; }
+  button.cell:hover { transform: scale(1.25); }
+  .cell.on { background: var(--c); }
+  .cell.today { box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--c); }
+  .cell.future { visibility: hidden; }
+
+  /* delete */
+  .remove { position: absolute; top: 12px; right: 12px; height: 24px; min-width: 24px; padding: 0 8px; border-radius: 12px;
+            color: var(--muted); font-size: 13px; opacity: 0; transition: opacity .2s, background .2s, color .2s; }
+  .habit:hover .remove, .remove:focus-visible, .remove.confirm { opacity: 1; }
+  .habit:hover .streak { opacity: 0; }
+  .streak { transition: opacity .2s; }
+  .remove.confirm { background: #e5484d; color: #fff; }
+  @media (hover: none) { .remove { opacity: .6; } .habit:hover .streak { opacity: 1; } .streak { margin-right: 28px; } }
+
+  /* new habit */
+  .new { margin-top: 14px; border: 1.5px dashed var(--faint); border-radius: var(--radius); padding: 14px 16px 14px 22px;
+         display: flex; align-items: center; gap: 14px; flex-wrap: wrap; transition: border-color .2s, background .2s; }
+  .new:focus-within { border-style: solid; border-color: var(--line); background: var(--card); box-shadow: var(--shadow); }
+  .new input[type=text] { flex: 1 1 200px; border: 0; background: none; outline: none; padding: 6px 0; font-size: 16px; }
+  .new input::placeholder { color: var(--muted); }
+  .swatches { display: flex; gap: 8px; }
+  .swatches label { width: 22px; height: 22px; border-radius: 50%; background: var(--s); cursor: pointer;
+                    box-shadow: 0 0 0 2px var(--bg); transition: transform .15s, box-shadow .15s; }
+  .new:focus-within .swatches label { box-shadow: 0 0 0 2px var(--card); }
+  .swatches input { position: absolute; opacity: 0; pointer-events: none; }
+  .swatches input:checked + label { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--s); transform: scale(1.05); }
+  .swatches label:hover { transform: scale(1.12); }
+  .add { background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 14px;
+         transition: opacity .2s, transform .15s; }
+  .add:disabled { opacity: .25; cursor: default; }
+  .add:not(:disabled):active { transform: scale(.96); }
+  .error { color: #e5484d; font-size: 13px; width: 100%; margin: 0; }
+  .error:empty { display: none; }
+
+  .empty { text-align: center; color: var(--muted); padding: 48px 0 8px; }
+  .empty strong { display: block; color: var(--ink); font-size: 19px; font-weight: 600; margin-bottom: 4px; letter-spacing: -0.01em; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12px; text-align: center; }
+  kbd { font: inherit; border: 1px solid var(--faint); border-radius: 5px; padding: 0 5px; }
+
+  .tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: 12px; padding: 5px 9px;
+         border-radius: 8px; white-space: nowrap; opacity: 0; transform: translate(-50%, -4px); transition: opacity .12s, transform .12s; z-index: 10; }
+  .tip.show { opacity: 1; transform: translate(-50%, -10px); }
+
+  @media (max-width: 520px) {
+    main { padding-top: 40px; }
+    .habit { padding: 16px; column-gap: 12px; }
+    .streak .num { font-size: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="eyebrow">Today</p>
+      <h1 id="date"></h1>
+      <p class="summary" id="summary"></p>
+    </div>
+    <div class="ring" id="ring" hidden>
+      <svg viewBox="0 0 64 64" width="64" height="64"><circle class="track" cx="32" cy="32" r="27"/><circle class="fill" cx="32" cy="32" r="27"/></svg>
+      <span id="ring-label"></span>
+    </div>
+  </header>
+
+  <section class="list" id="list" aria-live="polite"></section>
+
+  <form class="new" id="new" autocomplete="off">
+    <input type="text" id="name" maxlength="40" placeholder="New habit" aria-label="New habit name">
+    <div class="swatches" id="swatches"></div>
+    <button class="add" id="add" disabled>Add</button>
+    <p class="error" id="error"></p>
+  </form>
+
+  <footer>Press <kbd>1</kbd>–<kbd>9</kbd> to tick off today. Served by Vow, stored in SQLite.</footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const COLORS = ['#e5603a', '#e3a33b', '#3d9e6a', '#2f86b0', '#6b62d8', '#d4487f'];
+const NAMES = ['Ember', 'Amber', 'Sage', 'Lagoon', 'Iris', 'Rose'];
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const noon = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); return x; };
+const shift = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+let today = noon(new Date());
+let state = { habits: [] };
+let popId = null;
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'style') n.style.cssText = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids) if (k != null) n.append(k);
+  return n;
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, today: iso(today) })
+  } : undefined);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+async function load() {
+  today = noon(new Date());
+  state = await api(`/api/state?today=${iso(today)}`);
+  render();
+}
+
+// ---- rendering ----
+
+function weeksThatFit() {
+  const width = $('list').clientWidth - (innerWidth <= 520 ? 34 : 46);
+  const cell = 13, gap = 4;
+  return Math.max(8, Math.min(53, Math.floor((width + gap) / (cell + gap))));
+}
+
+function yearGrid(habit, done) {
+  const weeks = weeksThatFit();
+  const mondayOffset = (today.getDay() + 6) % 7;
+  const start = shift(today, -mondayOffset - (weeks - 1) * 7);
+  const grid = el('div', { class: 'grid', role: 'group', 'aria-label': `${habit.name} history`, style: `grid-template-columns:repeat(${weeks}, var(--cell))` });
+  let lastMonth = -1;
+  for (let w = 0; w < weeks; w++) {
+    const weekStart = shift(start, w * 7);
+    const m = weekStart.getMonth();
+    const showMonth = m !== lastMonth && (w > 0 || weekStart.getDate() <= 7) && w < weeks - 1;
+    grid.append(el('span', { class: 'month', style: `grid-column:${w + 1};grid-row:1` },
+      showMonth ? weekStart.toLocaleDateString('en-GB', { month: 'short' }) : ''));
+    if (showMonth || w === 0) lastMonth = m;
+    for (let d = 0; d < 7; d++) {
+      const day = shift(weekStart, d);
+      const key = iso(day);
+      const future = day > today;
+      const on = done.has(key);
+      const cls = ['cell', on && 'on', key === iso(today) && 'today', future && 'future'].filter(Boolean).join(' ');
+      const label = `${day.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${on ? 'done' : 'not done'}`;
+      grid.append(future
+        ? el('span', { class: cls, style: `grid-column:${w + 1};grid-row:${d + 2}` })
+        : el('button', {
+            class: cls, style: `grid-column:${w + 1};grid-row:${d + 2}`, 'aria-label': label, 'data-tip': label,
+            onclick: () => toggle(habit, key)
+          }));
+    }
+  }
+  return grid;
+}
+
+function card(habit, index) {
+  const done = new Set(habit.days);
+  const doneToday = done.has(iso(today));
+  const check = el('button', {
+    class: `check${doneToday ? ' done' : ''}${popId === habit.id ? ' pop' : ''}`,
+    'aria-pressed': doneToday, 'aria-label': `${habit.name}: ${doneToday ? 'done' : 'not done'} today`,
+    'data-tip': index < 9 ? `Press ${index + 1}` : null,
+    onclick: () => toggle(habit, iso(today))
+  });
+  check.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  const meta = habit.total === 0 ? 'Not started yet'
+    : `Best ${plural(habit.best, 'day')} · ${habit.total} total`;
+  const remove = el('button', { class: 'remove', 'aria-label': `Delete ${habit.name}`, onclick: e => confirmDelete(e.currentTarget, habit) }, '✕');
+
+  return el('article', { class: 'habit', style: `--c:${COLORS[habit.color] || COLORS[0]};animation-delay:${index * 40}ms` },
+    check,
+    el('div', { class: 'info' }, el('h2', {}, habit.name), el('p', { class: 'meta' }, meta)),
+    el('div', { class: 'streak' },
+      el('span', { class: `num${habit.current > 0 ? ' live' : ''}` }, String(habit.current)),
+      el('span', { class: 'unit' }, 'day streak')),
+    remove,
+    yearGrid(habit, done));
+}
+
+function renderHeader() {
+  $('date').textContent = today.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const total = state.habits.length;
+  const done = state.habits.filter(h => h.days.includes(iso(today))).length;
+  const summary = $('summary');
+  summary.classList.toggle('all', total > 0 && done === total);
+  summary.textContent = total === 0 ? 'Small things, every day.'
+    : done === total ? 'All done. Nicely kept.'
+    : done === 0 ? `${plural(total, 'habit')} waiting for you.`
+    : `${done} of ${total} done, ${total - done} to go.`;
+  $('ring').hidden = total === 0;
+  const c = 2 * Math.PI * 27;
+  const fill = document.querySelector('.ring .fill');
+  fill.style.strokeDasharray = c;
+  fill.style.strokeDashoffset = total ? c * (1 - done / total) : c;
+  $('ring-label').textContent = `${done}/${total}`;
+}
+
+function render() {
+  renderHeader();
+  const list = $('list');
+  list.replaceChildren(...state.habits.map(card));
+  if (!state.habits.length) {
+    list.append(el('div', { class: 'empty' }, el('strong', {}, 'Start with one small thing.'), 'Name a habit below, pick a colour, and tick it off each day.'));
+  }
+  // only animate cards in on first paint
+  requestAnimationFrame(() => list.querySelectorAll('.habit').forEach(h => h.style.animation = 'none'));
+  popId = null;
+}
+
+// ---- actions ----
+
+async function toggle(habit, day) {
+  const days = new Set(habit.days);
+  days.has(day) ? days.delete(day) : days.add(day);
+  habit.days = [...days];
+  if (day === iso(today) && days.has(day)) popId = habit.id;
+  render();
+  try { state = await api('/api/toggle', { id: habit.id, day }); render(); }
+  catch (e) { showError(e.message); load(); }
+}
+
+function confirmDelete(btn, habit) {
+  if (btn.classList.contains('confirm')) {
+    api('/api/delete', { id: habit.id }).then(s => { state = s; render(); }, e => showError(e.message));
+    return;
+  }
+  btn.classList.add('confirm');
+  btn.textContent = 'Delete';
+  setTimeout(() => { if (btn.isConnected) { btn.classList.remove('confirm'); btn.textContent = '✕'; } }, 2500);
+}
+
+function showError(msg) {
+  $('error').textContent = msg;
+  setTimeout(() => $('error').textContent = '', 3000);
+}
+
+// ---- new habit form ----
+
+COLORS.forEach((c, i) => {
+  $('swatches').append(
+    el('input', { type: 'radio', name: 'color', id: `c${i}`, value: i, checked: i === 0 }),
+    el('label', { for: `c${i}`, style: `--s:${c}`, title: NAMES[i] }));
+});
+$('name').addEventListener('input', e => $('add').disabled = !e.target.value.trim());
+$('new').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('name').value.trim();
+  if (!name) return;
+  const color = Number(document.querySelector('input[name=color]:checked').value);
+  try {
+    state = await api('/api/habits', { name, color });
+    $('name').value = '';
+    $('add').disabled = true;
+    const next = document.getElementById(`c${(color + 1) % COLORS.length}`);
+    next.checked = true;
+    render();
+  } catch (err) { showError(err.message); }
+});
+
+// ---- keyboard, tooltips, resize, day change ----
+
+addEventListener('keydown', e => {
+  if (e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = Number(e.key);
+  if (n >= 1 && n <= 9 && state.habits[n - 1]) toggle(state.habits[n - 1], iso(today));
+});
+
+const tip = $('tip');
+document.addEventListener('pointerover', e => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.classList.remove('show'); return; }
+  const r = t.getBoundingClientRect();
+  tip.textContent = t.dataset.tip;
+  tip.style.left = `${r.left + r.width / 2}px`;
+  tip.style.top = `${r.top}px`;
+  tip.classList.add('show');
+});
+addEventListener('scroll', () => tip.classList.remove('show'), { passive: true });
+
+let resizeTimer;
+let lastWeeks = 0;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { const w = weeksThatFit(); if (w !== lastWeeks) { lastWeeks = w; render(); } }, 120);
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && iso(noon(new Date())) !== iso(today)) load();
+});
+
+load().then(() => lastWeeks = weeksThatFit()).catch(e => showError(e.message));
+</script>
+</body>
+</html>

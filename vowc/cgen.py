@@ -146,8 +146,8 @@ class CGen(ExprGen):
                         f"        if (p == 0) {{ bool ok = {self.g(c.e)}; _exit(ok ? 0 : 1); }}",
                         "        waitpid(p, &st, 0);",
                         "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
-                        f'        if (code == 0) printf("PASS {label}\\n");',
-                        f'        else {{ fails++; printf("FAIL {label}%s\\n", code == 101 ? "  (trapped)" : ""); }}',
+                        f'        if (code == 0) printf("PASS %s\\n", "{label}");',
+                        f'        else {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
                         "    }"]
         out += ['    printf("%d of %d examples passed\\n", total - fails, total);',
                 "    return fails ? 1 : 0;", "}"]

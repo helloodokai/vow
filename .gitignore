@@ -5,3 +5,4 @@ __pycache__/
 core.*
 /build/
 mac-report.txt
+*.db

@@ -1,0 +1,282 @@
+// habits: a habit tracker. Vow serves the page and a small JSON API, SQLite keeps the data,
+// and the streak maths lives here in pure functions with examples.
+//   cd examples/habits && vowc run main.vow        (opens http://127.0.0.1:8091)
+// Env: PORT (default 8091), DB_PATH (default habits.db), NO_OPEN=1 to skip opening the browser.
+//
+// API (every mutation answers with the full state, so the page needs one round trip):
+//   GET  /api/state?today=YYYY-MM-DD
+//   POST /api/habits  {"name": "...", "color": 0-5, "today": "..."}
+//   POST /api/toggle  {"id": 1, "day": "YYYY-MM-DD", "today": "..."}
+//   POST /api/delete  {"id": 1, "today": "..."}
+
+const COLORS: i64 = 6;
+const MAX_NAME: i64 = 40;
+
+struct Response { status: str, ctype: str, body: str, }
+struct Streaks { current: i64, best: i64, }
+
+// ---- dates ------------------------------------------------------------------
+
+fn is_day(s: str) -> bool
+  example is_day("2026-12-14") == true
+  example is_day("2026-13-01") == false
+  example is_day("2026-12-00") == false
+  example is_day("26-12-14") == false
+  example is_day("2026-12-1x") == false
+{
+    if s.len != 10 { return false; }
+    for i in 0..10 {
+        if i == 4 or i == 7 {
+            if s[i] != 45u8 { return false; }
+        } else if not is_digit(s[i]) {
+            return false;
+        }
+    }
+    let m = parse_i64(s[5..7], 0);
+    let d = parse_i64(s[8..10], 0);
+    return m >= 1 and m <= 12 and d >= 1 and d <= 31;
+}
+
+// Days since 1970-01-01 (Howard Hinnant's days_from_civil).
+fn day_number(day: str) -> i64
+  requires is_day(day)
+  example day_number("1970-01-01") == 0
+  example day_number("2000-03-01") == 11017
+  example day_number("2026-12-14") - day_number("2026-11-30") == 14
+  example day_number("2025-01-01") - day_number("2024-12-31") == 1
+{
+    var y = parse_i64(day[0..4], 0);
+    let m = parse_i64(day[5..7], 0);
+    let d = parse_i64(day[8..10], 0);
+    var mp = m - 3;
+    if m <= 2 {
+        y -= 1;
+        mp = m + 9;
+    }
+    let era = y / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+// `days` is ascending with no repeats. A streak stays alive until a whole day is missed,
+// so one that ended yesterday still counts as current.
+fn streaks(days: List[i64], today: i64) -> Streaks
+  ensures result.current <= result.best
+  example streaks(list_of([1, 2, 3, 5, 6]), 6).current == 2
+  example streaks(list_of([1, 2, 3, 5, 6]), 6).best == 3
+  example streaks(list_of([4, 5]), 6).current == 2
+  example streaks(list_of([3, 4]), 6).current == 0
+  example streaks(list_of([6]), 6).best == 1
+{
+    var best = 0;
+    var run = 0;
+    var prev = 0;
+    for d in days {
+        if run > 0 and d == prev + 1 {
+            run += 1;
+        } else {
+            run = 1;
+        }
+        if run > best { best = run; }
+        prev = d;
+    }
+    var current = 0;
+    if run > 0 and (prev == today or prev == today - 1) { current = run; }
+    return Streaks { current: current, best: best, };
+}
+
+// ---- HTTP -------------------------------------------------------------------
+
+fn content_length(head: str) -> i64
+  uses Alloc
+  example content_length("POST / HTTP/1.1\r\nContent-Length: 42\r\nHost: x") == 42
+  example content_length("GET / HTTP/1.1\r\nHost: x") == 0
+{
+    for line in lines(to_lower(head)) {
+        if starts_with(line, "content-length:") {
+            let v = trim(line[15..line.len]);
+            if is_i64(v) { return parse_i64(v, 0); }
+        }
+    }
+    return 0;
+}
+
+fn query_value(query: str, key: str) -> str
+  uses Alloc
+  example query_value("a=1&today=2026-12-14", "today") == "2026-12-14"
+  example query_value("a=1", "today") == ""
+{
+    for pair in split(query, "&") {
+        let eq = find(pair, "=");
+        if eq > 0 and pair[0..eq] == key { return pair[eq + 1..pair.len]; }
+    }
+    return "";
+}
+
+fn read_request(c: i64) -> str uses Net, Alloc {
+    var req = sock_read(c);
+    let head_end = find(req, "\r\n\r\n");
+    if head_end < 0 { return req; }
+    let want = content_length(req[0..head_end]);
+    var reads = 0;
+    while req.len - head_end - 4 < want and reads < 64 {
+        let more = sock_read(c);
+        if more.len == 0 { break; }
+        req = concat(req, more);
+        reads += 1;
+    }
+    return req;
+}
+
+fn reply(c: i64, r: Response) uses Net, Alloc {
+    sock_write(c, f"HTTP/1.1 {r.status}\r\nContent-Type: {r.ctype}\r\nContent-Length: {r.body.len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{r.body}");
+}
+
+fn json_response(body: str) -> Response {
+    return Response { status: "200 OK", ctype: "application/json", body: body, };
+}
+
+fn error_response(status: str, msg: str) -> Response uses Alloc {
+    return Response { status: status, ctype: "application/json", body: f"{{\"error\":{json_quote(msg)}}}", };
+}
+
+// ---- data -------------------------------------------------------------------
+
+fn open_store(path: str) -> i64 uses Db, Alloc {
+    let db = db_open(path);
+    if db < 0 { panic(f"could not open {path}"); }
+    let none = list(str);
+    db_exec(db, "PRAGMA foreign_keys = ON", none);
+    db_exec(db, "CREATE TABLE IF NOT EXISTS habits(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL DEFAULT 0)", none);
+    db_exec(db, "CREATE TABLE IF NOT EXISTS checks(habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE, day TEXT NOT NULL, PRIMARY KEY(habit_id, day))", none);
+    return db;
+}
+
+fn habit_json(db: i64, habits: str, i: i64, today_str: str) -> str uses Db, Alloc {
+    let id_key = f"{i}.id";
+    let name_key = f"{i}.name";
+    let color_key = f"{i}.color";
+    let id = json_i64(habits, id_key, 0);
+    let rows = db_query(db, "SELECT day FROM checks WHERE habit_id = ? AND day <= ? ORDER BY day", list_of([f"{id}", today_str]));
+    var nums = list(i64);
+    var quoted = list(str);
+    for j in 0..json_len(rows, "") {
+        let day_key = f"{j}.day";
+        let d = json_str(rows, day_key, "");
+        nums.push(day_number(d));
+        quoted.push(json_quote(d));
+    }
+    let s = streaks(nums, day_number(today_str));
+    let name = json_quote(json_str(habits, name_key, ""));
+    let color = json_i64(habits, color_key, 0);
+    let days = join(quoted, ",");
+    return f"{{\"id\":{id},\"name\":{name},\"color\":{color},\"current\":{s.current},\"best\":{s.best},\"total\":{nums.len},\"days\":[{days}]}}";
+}
+
+fn state_json(db: i64, today_str: str) -> str
+  uses Db, Alloc
+  requires is_day(today_str)
+{
+    let habits = db_query(db, "SELECT id, name, color FROM habits ORDER BY id", list(str));
+    var parts = list(str);
+    for i in 0..json_len(habits, "") { parts.push(habit_json(db, habits, i, today_str)); }
+    let all = join(parts, ",");
+    return f"{{\"today\":{json_quote(today_str)},\"habits\":[{all}]}}";
+}
+
+fn add_habit(db: i64, body: str) -> str uses Db, Alloc {
+    let name = trim(json_str(body, "name", ""));
+    let color = json_i64(body, "color", 0);
+    if name.len == 0 { return "Give the habit a name"; }
+    if name.len > MAX_NAME { return f"Keep the name under {MAX_NAME} characters"; }
+    if color < 0 or color >= COLORS { return "Unknown colour"; }
+    db_exec(db, "INSERT INTO habits(name, color) VALUES (?, ?)", list_of([name, f"{color}"]));
+    return "";
+}
+
+fn toggle_check(db: i64, body: str, today_str: str) -> str uses Db, Alloc {
+    let id = f"{json_i64(body, "id", -1)}";
+    let day = json_str(body, "day", "");
+    if not is_day(day) { return "Bad day"; }
+    if day_number(day) > day_number(today_str) { return "That day hasn't happened yet"; }
+    let found = db_query(db, "SELECT 1 AS hit FROM habits WHERE id = ?", list_of([id]));
+    if json_len(found, "") == 0 { return "No such habit"; }
+    db_exec(db, "DELETE FROM checks WHERE habit_id = ? AND day = ?", list_of([id, day]));
+    if db_changes(db) == 0 {
+        db_exec(db, "INSERT INTO checks(habit_id, day) VALUES (?, ?)", list_of([id, day]));
+    }
+    return "";
+}
+
+fn delete_habit(db: i64, body: str) -> str uses Db, Alloc {
+    let id = f"{json_i64(body, "id", -1)}";
+    db_exec(db, "DELETE FROM habits WHERE id = ?", list_of([id]));
+    if db_changes(db) == 0 { return "No such habit"; }
+    return "";
+}
+
+// ---- routes -----------------------------------------------------------------
+
+fn route(db: i64, method: str, target: str, body: str) -> Response uses Db, Fs, Alloc {
+    var path = target;
+    var query = "";
+    let q = find(target, "?");
+    if q >= 0 {
+        path = target[0..q];
+        query = target[q + 1..target.len];
+    }
+    if method == "GET" and (path == "/" or path == "/index.html") {
+        let html = try_read_file("index.html", "");
+        if html.len == 0 { return error_response("500 Internal Server Error", "index.html is missing; run from examples/habits"); }
+        return Response { status: "200 OK", ctype: "text/html; charset=utf-8", body: html, };
+    }
+    if method == "GET" and path == "/api/state" {
+        let today = query_value(query, "today");
+        if not is_day(today) { return error_response("400 Bad Request", "today must be YYYY-MM-DD"); }
+        return json_response(state_json(db, today));
+    }
+    if method != "POST" { return error_response("404 Not Found", "Not found"); }
+
+    let today = json_str(body, "today", "");
+    if not is_day(today) { return error_response("400 Bad Request", "today must be YYYY-MM-DD"); }
+    var problem = "Not found";
+    if path == "/api/habits" { problem = add_habit(db, body); }
+    if path == "/api/toggle" { problem = toggle_check(db, body, today); }
+    if path == "/api/delete" { problem = delete_habit(db, body); }
+    if problem != "" { return error_response("400 Bad Request", problem); }
+    return json_response(state_json(db, today));
+}
+
+fn handle(c: i64, db: i64) uses Net, Db, Fs, Alloc {
+    let req = read_request(c);
+    let head_end = find(req, "\r\n\r\n");
+    if head_end < 0 { return; }
+    let parts = split(trim(lines(req)[0]), " ");
+    if parts.len < 2 { return; }
+    let body = req[head_end + 4..req.len];
+    reply(c, route(db, parts[0], parts[1], body));
+}
+
+fn main() uses Io, Net, Fs, Proc, Db, Alloc {
+    let port_text = env("PORT", "8091");
+    var port = 8091;
+    if is_i64(port_text) { port = parse_i64(port_text, 8091); }
+    let db = open_store(env("DB_PATH", "habits.db"));
+    let srv = tcp_listen(port);
+    if srv < 0 { panic(f"could not listen on {port}; is it in use?"); }
+    println(f"habits on http://127.0.0.1:{port}");
+    if env("NO_OPEN", "") == "" and run_status("test -x /usr/bin/open") == 0 {
+        run_status(f"/usr/bin/open http://127.0.0.1:{port}");
+    }
+    while true {
+        arena {
+            let c = tcp_accept(srv);
+            if c >= 0 {
+                handle(c, db);
+                sock_close(c);
+            }
+        }
+    }
+}
