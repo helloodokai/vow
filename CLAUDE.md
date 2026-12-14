@@ -1,0 +1,137 @@
+# Writing Vow: guide for coding agents
+
+Vow is a small compiled language for agents to write and people to review.
+It compiles to C, then to a native binary with clang. Read this file fully before writing code.
+The full spec is `vow-language-spec.md`; this guide is what you need day to day.
+
+## The loop
+
+```
+vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
+vow test main.vow         # runs every `example` clause
+vow run main.vow -- args  # build and run (debug: overflow and bounds checks on)
+vow build main.vow -o app --release
+vow doc [word]            # every library function with its exact signature and effects
+vow new NAME              # start a project folder
+```
+
+Always: write, `vow check`, apply the `fix` field when present, repeat, then `vow test`.
+Never guess a library function: run `vow doc word` first.
+
+## Rules that the compiler enforces (learn these and you will rarely see errors)
+
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi`.
+   Callers must declare everything their callees use. Unused effects are a warning.
+   - `Alloc` is needed to create a slice, list, map or new text (f-strings, concat, split...).
+   - A function that **returns** `str`, a slice, list or map must use `Alloc`.
+2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
+   To choose between two texts, use `if`/`else` with separate calls, or build with an f-string.
+3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
+   A `mut` argument may not share memory with another argument in the same call.
+4. **No null, no exceptions.** Missing values use unions, `has`/`get_or`, or `try_` functions with defaults.
+   Fatal errors use `panic("message")` (exit code 101).
+5. **One way to write things.** Statements end in `;`. Blocks always use `{ }`. `if` has no parentheses.
+   No `++`; use `i += 1`. No ternary; use `if`/`else` statements.
+6. **Integers don't silently overflow** (debug builds stop). Use `wrap_add/wrap_sub/wrap_mul` for hashes.
+7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
+8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate,
+   wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape.
+
+## Types
+
+`bool i32 i64 u8 u32 u64 f32 f64 str ptr`, slices `[]T`, fixed arrays `[N]T`, `List[T]`, `Map[K, V]`
+(K = integer or str), `struct`, `union`. Integer literals are `i64`; float literals `f64`;
+suffix `5i32`, `7u8` for others.
+
+```
+struct Item { name: str, pence: i64, }
+union Shape { Circle(f64), Rect(f64, f64), Empty, }
+
+fn area(s: Shape) -> f64 {
+    match s {
+        Circle(r) => { return 3.14159 * r * r; }
+        Rect(w, h) => { return w * h; }
+        Empty => { return 0.0; }
+    }
+}
+```
+
+## Functions, contracts, examples
+
+Put the intent in the header. Reviewers read headers, not bodies.
+
+```
+fn total(items: List[Item]) -> i64
+  requires items.len > 0
+  ensures result >= 0
+  example total(list_of([Item { name: "a", pence: 2, }][0..1])) == 2
+{
+    var t = 0;
+    for it in items { t += it.pence; }
+    return t;
+}
+```
+
+Write at least one `example` per non-trivial function; `vow test` runs them.
+
+## Text
+
+- f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`. Quotes are allowed inside braces:
+  `f"{join(xs, ", ")}"`. A plain string may not span lines; use `\n`.
+- Compare with `==`. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
+  `s.replace(a, b)`, `s.to_upper()`, `s.find(x)` (-1 if absent), `s.starts_with(x)`, `s[i..j]`, `s[i]` is a `u8`.
+- Numbers: `is_i64(s)` then `parse_i64(s, default)`; `parse_f64(s, default)`.
+
+## Lists and maps
+
+```
+var xs = list(i64);   xs.push(3);  xs.sort();  for x in xs { ... }   xs[0] = 9;
+var m = map(str, i64);  m.set("a", m.get_or("a", 0) + 1);  if m.has("a") { ... }
+for k in m { println(f"{k}={m.get(k)}"); }   // insertion order
+```
+
+## Files, programs, network, JSON
+
+```
+let text = read_file("in.txt");                 // Fs; stops with a clear message if missing
+let maybe = try_read_file("x.txt", "");         // default instead of stopping
+write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
+let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
+let body = http_get("https://api.example.com/x"); // Net (uses curl)
+let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id", json_i64, json_len, json_keys
+let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
+let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); sock_write(c, resp);
+```
+
+Command line: `arg_count()`, `arg(i)` (text; index 0 is the program), `env("HOME", "")`, `exit(code)`.
+
+## Calling C and macOS frameworks
+
+```
+link "sqlite3";                 // -lsqlite3
+link framework "Cocoa";         // macOS frameworks
+extern fn sqlite3_libversion() -> ptr;
+fn main() uses Io, Ffi, Alloc { println(from_cstr(sqlite3_libversion())); }
+```
+
+Extern parameter types: primitives, `ptr`, `str` (passed as bytes; use `cstr(s)` for NUL-terminated).
+
+## Splitting code across files
+
+`import "util";` loads `util.vow` next to the importing file. Each file loads once.
+
+## Speed
+
+- `vow build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
+  (`uses Par`); each iteration may only write to `out[i]`-style places it owns.
+- Prefer slices (`make(f64, n)`) for numeric hot loops, lists/maps for general data.
+
+## Making a Mac app
+
+For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`tcp_listen`)
+serving HTML, opened with `run("open http://127.0.0.1:PORT")`. See `examples/todo_web`.
+
+## Examples to copy
+
+`examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app.
+`tests/ok/*.vow` show every feature with expected output.

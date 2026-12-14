@@ -300,10 +300,9 @@ class Checker(ExprMixin):
         if ty == VOID or isinstance(ty, TypeRef):
             self.d.err("E0202", s, f"'{s.name}' cannot be bound to a value of type {ty}")
             ty = ERR
-        if isinstance(s.init, A.Str) and s.is_var:
-            self.d.err("E0310", s, "a string literal is read-only and cannot be bound with 'var'",
-                       {"kind": "change_binding", "line": s.line, "col": s.col, "old": "var", "new": "let"})
         info = self.declare(s.name, ty, "var" if s.is_var else "let", s)
+        # A var may start as a text literal: it can be reassigned, but its bytes stay read-only.
+        info.lit_ro = isinstance(s.init, A.Str) and s.is_var
         if isinstance(ty, SliceT):
             info.writable = self.writable(s.init)
         if self.par_stack and self.carries_slice(ty):
@@ -350,6 +349,10 @@ class Checker(ExprMixin):
             return
         if isinstance(s.target, A.Field) and isinstance(s.target.base.ty, (SliceT, ArrayT, ListT, MapT)):
             self.d.err("E0301", s.target, "'len' is read-only")
+            return
+        if getattr(root, "lit_ro", False) and self.slice_index_in(s.target):
+            self.d.err("E0310", s.target, f"'{root.name}' started as a text literal, so its bytes are read-only; "
+                       "build new text with an f-string or concat, or start from make(u8, n)")
             return
         if not self.place_mutable(s.target):
             code = "E0310" if self.slice_index_in(s.target) else "E0301"

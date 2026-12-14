@@ -22,7 +22,9 @@ USAGE = """usage:
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES...
-  vowc manifest FILES..."""
+  vowc manifest FILES...
+  vowc doc [WORD]          every library function, optionally filtered
+  vowc new NAME            start a project folder with main.vow and CLAUDE.md"""
 
 
 STD = RUNTIME.parent / "std"
@@ -133,6 +135,15 @@ def main(argv=None):
         print(USAGE)
         return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "doc":
+        from .agent_cmds import doc
+        return doc(rest[0] if rest else None)
+    if cmd == "new":
+        from .agent_cmds import new
+        if not rest:
+            print("usage: vowc new NAME", file=sys.stderr)
+            return 2
+        return new(rest[0])
     run_args = []
     if "--" in rest:
         k = rest.index("--")

@@ -1,0 +1,41 @@
+// sysinfo: a small Mac/Linux status tool that runs system commands and prints JSON.
+//   vow run examples/sysinfo/main.vow
+
+fn first_line(s: str) -> str
+  uses Alloc
+  example first_line("a\nb") == "a"
+  example first_line("") == ""
+{
+    let i = find(s, "\n");
+    if i < 0 { return trim(s); }
+    return trim(s[0..i]);
+}
+
+fn field(name: str, value: str) -> str
+  uses Alloc
+  example field("os", "Darwin") == "\"os\": \"Darwin\""
+{
+    return f"{json_quote(name)}: {json_quote(value)}";
+}
+
+fn main() uses Io, Proc, Fs, Alloc {
+    var parts = list(str);
+    parts.push(field("os", first_line(run("uname -s"))));
+    parts.push(field("arch", first_line(run("uname -m"))));
+    parts.push(field("host", first_line(run("hostname"))));
+    parts.push(field("user", env("USER", "unknown")));
+    let df = lines(run("df -k / | tail -1"));
+    if df.len > 0 {
+        let cols = words(df[0]);
+        if cols.len >= 4 {
+            let free_gb = parse_i64(cols[3], 0) / 1048576;
+            parts.push(f"\"disk_free_gb\": {free_gb}");
+        }
+    }
+    var count = 0;
+    for e in list_dir(".") { count += 1; }
+    parts.push(f"\"files_here\": {count}");
+    let doc = f"{{{join(parts, ", ")}}}";
+    if not json_valid(doc) { panic("built invalid JSON"); }
+    println(doc);
+}

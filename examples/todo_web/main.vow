@@ -1,0 +1,129 @@
+// todo_web: a local web app. Run it, then open http://127.0.0.1:8090
+// Todos are saved to todos.txt next to where you run it.
+//   vow run examples/todo_web/main.vow            (opens the browser on a Mac)
+//   vow run examples/todo_web/main.vow -- 8090 1  (serve one request then stop; used by tests)
+
+const PORT: i64 = 8090;
+
+fn html_escape(s: str) -> str
+  uses Alloc
+  example html_escape("<a&b>") == "&lt;a&amp;b&gt;"
+{
+    return replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;");
+}
+
+fn url_decode(s: str) -> str
+  uses Alloc
+  example url_decode("buy+milk%21") == "buy milk!"
+{
+    var out = "";
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c == 43u8 {
+            out = concat(out, " ");
+        } else {
+            if c == 37u8 and i + 2 < s.len + 0 and is_hex(s[i + 1]) and is_hex(s[i + 2]) {
+                let v = hex(s[i + 1]) * 16 + hex(s[i + 2]);
+                out = concat(out, byte_str(v as u8));
+                i += 2;
+            } else {
+                out = concat(out, byte_str(c));
+            }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn is_hex(c: u8) -> bool {
+    return is_digit(c) or (c >= 97u8 and c <= 102u8) or (c >= 65u8 and c <= 70u8);
+}
+
+fn hex(c: u8) -> i64 {
+    if is_digit(c) { return (c - 48u8) as i64; }
+    if c >= 97u8 { return (c - 87u8) as i64; }
+    return (c - 55u8) as i64;
+}
+
+fn form_value(body: str, key: str) -> str
+  uses Alloc
+  example form_value("a=1&item=x+y", "item") == "x y"
+  example form_value("a=1", "item") == ""
+{
+    for pair in split(body, "&") {
+        let eq = find(pair, "=");
+        if eq > 0 and pair[0..eq] == key {
+            return url_decode(pair[eq + 1..pair.len]);
+        }
+    }
+    return "";
+}
+
+fn page(items: List[str]) -> str uses Alloc {
+    var rows = "";
+    var i = 0;
+    for it in items {
+        rows = concat(rows, f"<li><span>{html_escape(it)}</span><form method=post action=/done><input type=hidden name=i value={i}><button>Done</button></form></li>");
+        i += 1;
+    }
+    return f"<!doctype html><meta charset=utf-8><title>Vow todos</title><style>body{{font:16px -apple-system,sans-serif;max-width:480px;margin:40px auto}}li{{display:flex;justify-content:space-between;padding:6px 0}}input[type=text]{{width:75%;padding:6px}}</style><h1>Todos</h1><form method=post action=/add><input type=text name=item autofocus><button>Add</button></form><ul>{rows}</ul><p>{items.len} open</p>";
+}
+
+fn respond(c: i64, status: str, body: str) uses Net, Alloc {
+    sock_write(c, f"HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {body.len}\r\nConnection: close\r\n\r\n{body}");
+}
+
+fn load(path: str) -> List[str] uses Fs, Alloc {
+    var items = list(str);
+    for l in lines(try_read_file(path, "")) {
+        if trim(l).len > 0 { items.push(l); }
+    }
+    return items;
+}
+
+fn save(path: str, items: List[str]) uses Fs, Alloc {
+    write_file(path, concat(join(items, "\n"), "\n"));
+}
+
+fn main() uses Io, Net, Fs, Proc, Alloc {
+    var port = PORT;
+    var limit = -1;
+    if arg_count() > 1 { port = parse_i64(arg(1), PORT); }
+    if arg_count() > 2 { limit = parse_i64(arg(2), -1); }
+    let path = "todos.txt";
+    let srv = tcp_listen(port);
+    if srv < 0 { panic("could not listen; is the port in use?"); }
+    println(f"todo app on http://127.0.0.1:{port}");
+    if limit < 0 and run_status("test -x /usr/bin/open") == 0 {
+        run_status(f"/usr/bin/open http://127.0.0.1:{port}");
+    }
+    var served = 0;
+    while limit < 0 or served < limit {
+        arena {
+            let c = tcp_accept(srv);
+            let req = sock_read(c);
+            let first = lines(req)[0];
+            let split_at = find(req, "\r\n\r\n");
+            var body = "";
+            if split_at >= 0 { body = req[split_at + 4..req.len]; }
+            var items = load(path);
+            if starts_with(first, "POST /add") {
+                let item = trim(form_value(body, "item"));
+                if item.len > 0 { items.push(item); save(path, items); }
+                sock_write(c, "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            } else {
+                if starts_with(first, "POST /done") {
+                    let i = parse_i64(form_value(body, "i"), -1);
+                    if i >= 0 and i < items.len { items.remove_at(i); save(path, items); }
+                    sock_write(c, "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                } else {
+                    respond(c, "200 OK", page(items));
+                }
+            }
+            sock_close(c);
+        }
+        served += 1;
+    }
+    sock_close(srv);
+}

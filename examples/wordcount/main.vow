@@ -1,0 +1,45 @@
+// wordcount: count words in files (or stdin) and print the top N.
+// vow run examples/wordcount/main.vow -- 5 README.md
+
+fn top_words(text: str, n: i64) -> List[str]
+  uses Alloc
+  requires n >= 0
+  example top_words("b a b c b a", 2).len == 2
+  example top_words("b a b c b a", 2)[0] == "b"
+  example top_words("", 3).len == 0
+{
+    var counts = map(str, i64);
+    for w in words(to_lower(text)) {
+        counts.set(w, counts.get_or(w, 0) + 1);
+    }
+    // order by count (desc), then word: sort "inverted-count|word" keys
+    var keyed = list(str);
+    for w in counts {
+        let inv = 1000000000 - counts.get(w);
+        keyed.push(f"{inv}|{w}");
+    }
+    keyed.sort();
+    var out = list(str);
+    for k in keyed {
+        if out.len >= n { break; }
+        let bar = find(k, "|");
+        out.push(k[bar + 1..k.len]);
+    }
+    return out;
+}
+
+fn main() uses Io, Fs, Alloc {
+    var n = 10;
+    var text = "";
+    if arg_count() > 1 { n = parse_i64(arg(1), 10); }
+    if arg_count() > 2 {
+        for i in 2..arg_count() { text = concat(text, concat(read_file(arg(i)), "\n")); }
+    } else {
+        text = read_stdin();
+    }
+    var counts = map(str, i64);
+    for w in words(to_lower(text)) { counts.set(w, counts.get_or(w, 0) + 1); }
+    for w in top_words(text, n) {
+        println(f"{counts.get(w)}\t{w}");
+    }
+}

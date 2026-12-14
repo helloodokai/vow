@@ -34,5 +34,14 @@ for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glo
         r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
         result(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])
 
+# examples/: every example must type-check and pass its worked examples
+for f in sorted((ROOT / "examples").glob("*/main.vow")):
+    r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
+    result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
+
+# agent commands
+r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
+result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
