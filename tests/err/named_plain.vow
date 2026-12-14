@@ -1,0 +1,7 @@
+// expect E0202 "as Pence"
+type Pence = i64;
+fn main() {
+    let p: Pence = 250;
+    let n: i64 = 3;
+    let t = p + n;
+}

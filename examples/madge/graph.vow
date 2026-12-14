@@ -1,0 +1,103 @@
+// The import graph as madge reports it, and its cycles. Pure.
+
+import "paths";
+
+// madge's view of the graph: paths relative to `base`, files whose path contains any of
+// `excludes` left out (madge's -x, read as plain text alternatives), everything sorted
+pub fn madge_view(tree: Map[str, List[str]], base: str, excludes: List[str]) -> Map[str, List[str]] uses Alloc {
+    var ids = map(str, str);
+    for file in tree {
+        let id = relative(base, file);
+        if not excluded(id, excludes) { ids.set(id, file); }
+    }
+    var keys = ids.keys();
+    keys.sort();
+    var view = map(str, List[str]);
+    for id in keys {
+        var deps = list(str);
+        for dep in tree.get(ids.get(id)) {
+            let d = relative(base, dep);
+            if not excluded(d, excludes) { deps.push(d); }
+        }
+        deps.sort();
+        view.set(id, deps);
+    }
+    return view;
+}
+
+pub fn excluded(id: str, excludes: List[str]) -> bool
+  example excluded("router/pageLoaders.ts", list_of(["router/pageLoaders", "dist"]))
+  example not excluded("router/x.ts", list_of(["router/pageLoaders"]))
+{
+    for x in excludes {
+        if x != "" and id.contains(x) { return true; }
+    }
+    return false;
+}
+
+const UNSEEN: i64 = 0;
+const ON_PATH: i64 = 1;
+const DONE: i64 = 2;
+
+fn visit(id: str, tree: Map[str, List[str]], mut state: Map[str, i64], mut path: List[str], mut found: List[str]) uses Alloc {
+    state.set(id, ON_PATH);
+    path.push(id);
+    if tree.has(id) {
+        for dep in tree.get(id) {
+            let s = state.get_or(dep, UNSEEN);
+            if s == ON_PATH {
+                var start = path.len - 1;
+                while path[start] != dep { start -= 1; }
+                var chain = list(str);
+                for i in start..path.len { chain.push(path[i]); }
+                found.push(join(chain, " > "));
+            } else if s == UNSEEN {
+                visit(dep, tree, state, path, found);
+            }
+        }
+    }
+    path.pop();
+    state.set(id, DONE);
+}
+
+fn sample() -> Map[str, List[str]] uses Alloc {
+    var t = map(str, List[str]);
+    t.set("a.ts", list_of(["b.ts"]));
+    t.set("b.ts", list_of(["a.ts", "c.ts"]));
+    t.set("c.ts", list_of(["d.ts"]));
+    t.set("d.ts", list_of(["b.ts"]));
+    return t;
+}
+
+// madge's cycle search (lib/cyclic.js): depth first from each file in order, each file's
+// imports in order; a cycle reads from the file met again to the file that imports it
+pub fn cycles(tree: Map[str, List[str]]) -> List[str] uses Alloc
+  example cycles(sample()) == list_of(["a.ts > b.ts", "b.ts > c.ts > d.ts"])
+{
+    var state = map(str, i64);
+    var path = list(str);
+    var found = list(str);
+    for id in tree {
+        if state.get_or(id, UNSEEN) == UNSEEN { visit(id, tree, state, path, found); }
+    }
+    return found;
+}
+
+// the graph as `madge --json` prints it
+pub fn graph_json(view: Map[str, List[str]]) -> str uses Alloc
+  example graph_json(sample()) == "{\n  \"a.ts\": [\n    \"b.ts\"\n  ],\n  \"b.ts\": [\n    \"a.ts\",\n    \"c.ts\"\n  ],\n  \"c.ts\": [\n    \"d.ts\"\n  ],\n  \"d.ts\": [\n    \"b.ts\"\n  ]\n}"
+{
+    if view.len == 0 { return "{}"; }
+    var parts = list(str);
+    for id in view {
+        let deps = view.get(id);
+        if deps.len == 0 {
+            parts.push(f"  {json_quote(id)}: []");
+        } else {
+            var quoted = list(str);
+            for d in deps { quoted.push(f"    {json_quote(d)}"); }
+            parts.push(f"  {json_quote(id)}: [\n{join(quoted, ",\n")}\n  ]");
+        }
+    }
+    return f"{{\n{join(parts, ",\n")}\n}}";
+}

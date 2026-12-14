@@ -1,20 +1,22 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
 class Prim:
     name: str
+    alias: str = ""       # set for a named type such as `type UserId = i64;`
 
     def __str__(self):
-        return self.name
+        return self.alias or self.name
 
 
 @dataclass(frozen=True)
 class SliceT:
     elem: object
+    alias: str = ""       # set for a named text type such as `type Email = str;`
 
     def __str__(self):
-        return "str" if self.elem == U8 else f"[]{self.elem}"
+        return self.alias or ("str" if self.elem == U8 else f"[]{self.elem}")
 
 
 @dataclass(frozen=True)
@@ -112,9 +114,9 @@ def has_tvar(t):
 def mangle(t):
     """A short safe name for a type, for C identifiers."""
     if isinstance(t, Prim):
-        return t.name
+        return t.alias or t.name
     if isinstance(t, SliceT):
-        return "s" + mangle(t.elem)
+        return t.alias or "s" + mangle(t.elem)
     if isinstance(t, ArrayT):
         return f"a{t.n}_" + mangle(t.elem)
     if isinstance(t, ListT):
@@ -220,6 +222,13 @@ def is_num(t):
 
 def is_signed(t):
     return is_int(t) and t.name.startswith("i")
+
+
+def plain(t):
+    """The type underneath a named type: UserId -> i64, Email -> str. Other types are their own."""
+    if isinstance(t, (Prim, SliceT)) and t.alias:
+        return replace(t, alias="")
+    return t
 
 
 def same(a, b):

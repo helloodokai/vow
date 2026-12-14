@@ -439,6 +439,7 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
+#include <limits.h>
 static int vow_last_status_v = 0;
 /* set in a test scenario's process: paths must stay inside its own folder */
 static bool vow_sandboxed;
@@ -543,6 +544,12 @@ static inline VowList *vow_list_dir(VowArena *a, VS_u8 p, VOW_LOCP) {
     closedir(d);
     if (L->len > 1) qsort(L->ptr, (size_t)L->len, sizeof(VS_u8), vow_cmp_cstr); /* sorted: same output on every machine */
     return L;
+}
+static inline VS_u8 vow_real_path(VowArena *a, VS_u8 p, VOW_LOCP) {
+    char b[1024], r[PATH_MAX];
+    if (!realpath(vow_cpath(p, b, sizeof b, vf_, vl_), r)) return vow_str_new(a, 0, vf_, vl_);
+    int64_t n = (int64_t)strlen(r); VS_u8 s = vow_str_new(a, n, vf_, vl_);
+    memcpy(s.ptr, r, (size_t)n); return s;
 }
 static inline VS_u8 vow_read_stdin(VowArena *a, VOW_LOCP) { return vow_slurp(a, stdin, vf_, vl_); }
 static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {

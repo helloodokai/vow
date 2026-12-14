@@ -94,6 +94,10 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite
 suffix `5i32`, `7u8` for others. No tuples: return a struct. A fixed array (stored or a literal) passes straight to a `[]T`
 parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 
+Name the values that mean something: `type UserId = i64;` `type Pence = i64;` `type Email = str;`.
+A `UserId` is not an `i64` or an `OrderId`: mixing them is an error. Literals fit (`let u: UserId = 7;`),
+and `as` converts on purpose (`n as UserId`, `e as str` to use text functions). No run-time cost.
+
 ```
 struct Item { name: str, pence: i64, }
 union Shape { Circle(f64), Rect(f64, f64), Empty, }
@@ -178,6 +182,7 @@ for k in m { println(f"{k}={m.get(k)}"); }   // insertion order
 let text = read_file("in.txt");                 // Fs; stops with a clear message if missing
 let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
+real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 let body = http_get("https://api.example.com/x"); // Net (uses curl)
 

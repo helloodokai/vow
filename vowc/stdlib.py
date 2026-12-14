@@ -27,6 +27,7 @@ STD = {
     "remove_file":  ([STR], BOOL, {"Fs(write)"}, "vow_remove_file"),
     "make_dir":     ([STR], BOOL, {"Fs(write)"}, "vow_make_dir"),
     "list_dir":     ([STR], ListT(STR), A | {"Fs(read)"}, "vow_list_dir"),
+    "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),   # symlinks followed, absolute; "" if missing
     "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
     "stdin_line":   ([], STR, A | {"Io"}, "vow_stdin_line"),
     "printed":      ([], STR, A, "vow_printed"),       # scenarios only: what they have printed so far

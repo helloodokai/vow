@@ -1,0 +1,101 @@
+// Path text. Pure: these functions only look at strings. Paths use '/', and "." is the
+// folder the program was started in.
+
+// everything before the last '/'
+pub fn dir_name(p: str) -> str uses Alloc
+  example dir_name("a/b/c.ts") == "a/b"
+  example dir_name("c.ts") == "."
+  example dir_name("/c.ts") == "/"
+{
+    var i = p.len - 1;
+    while i >= 0 and p[i] != 47u8 { i -= 1; }
+    if i < 0 { return "."; }
+    if i == 0 { return "/"; }
+    return p[0..i];
+}
+
+// everything after the last '/'
+pub fn base_name(p: str) -> str uses Alloc
+  example base_name("a/b/c.ts") == "c.ts"
+  example base_name("c.ts") == "c.ts"
+{
+    var i = p.len - 1;
+    while i >= 0 and p[i] != 47u8 { i -= 1; }
+    return p[i + 1..p.len];
+}
+
+// the extension as Node's path.extname sees it: from the last '.' of the name, unless the
+// name starts with it
+pub fn ext_name(p: str) -> str uses Alloc
+  example ext_name("a/b.d.ts") == ".ts"
+  example ext_name("a/.env") == ""
+  example ext_name("a.b/c") == ""
+{
+    let name = base_name(p);
+    var i = name.len - 1;
+    while i > 0 and name[i] != 46u8 { i -= 1; }
+    if i <= 0 { return ""; }
+    return name[i..name.len];
+}
+
+fn segments(p: str) -> List[str] uses Alloc
+  example segments("/a/./b//c") == list_of(["a", "b", "c"])
+{
+    var out = list(str);
+    for s in p.split("/") {
+        if s != "" and s != "." { out.push(s); }
+    }
+    return out;
+}
+
+// removes "." and "x/.." steps
+pub fn normalize(p: str) -> str uses Alloc
+  example normalize("a/./b/../c") == "a/c"
+  example normalize("./x/") == "x"
+  example normalize("../a/../../b") == "../../b"
+  example normalize("/a/../../b") == "/b"
+  example normalize("a/..") == "."
+{
+    let abs = p.starts_with("/");
+    var out = list(str);
+    for s in segments(p) {
+        if s != ".." {
+            out.push(s);
+        } else if out.len > 0 and out.last() != ".." {
+            out.pop();
+        } else if not abs {
+            out.push(s);
+        }
+    }
+    let body = join(out, "/");
+    if abs { return f"/{body}"; }
+    if body == "" { return "."; }
+    return body;
+}
+
+// `rel` seen from the folder `dir`
+pub fn join_path(dir: str, rel: str) -> str uses Alloc
+  example join_path("a/b", "../c.ts") == "a/c.ts"
+  example join_path(".", "./x") == "x"
+  example join_path("a", "/x") == "/x"
+{
+    if rel.starts_with("/") { return normalize(rel); }
+    return normalize(f"{dir}/{rel}");
+}
+
+// the path from folder `from` to `to`; both relative to the same place, or both absolute
+pub fn relative(from: str, to: str) -> str uses Alloc
+  example relative("apps/fe/src", "apps/fe/src/a.ts") == "a.ts"
+  example relative("apps/fe/src", "packages/x/y.ts") == "../../../packages/x/y.ts"
+  example relative(".", "a/b") == "a/b"
+  example relative("/r", "/r/a") == "a"
+{
+    let a = segments(from);
+    let b = segments(to);
+    var i = 0;
+    while i < a.len and i < b.len and a[i] == b[i] { i += 1; }
+    var out = list(str);
+    for k in i..a.len { out.push(".."); }
+    for k in i..b.len { out.push(b[k]); }
+    return join(out, "/");
+}

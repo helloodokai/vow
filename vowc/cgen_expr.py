@@ -145,6 +145,7 @@ class ExprGen:
 
     def sb_add(self, b, t, v, digits=None):
         """C statement appending value v of type t to string builder b, as an f-string shows it."""
+        t = plain(t)
         if t == STR:
             return f"vow_sb_str(&{b}, {v});"
         if t == BOOL:
@@ -171,6 +172,7 @@ class ExprGen:
     def equal(self, t, a, b):
         """C bool expression: are the values at lvalues a and b equal? Text and sequences compare
         by content, structs field by field (what checker.comparable allows)."""
+        t = plain(t)
         if is_num(t) or t == BOOL:
             return f"({a} == {b})"
         if isinstance(t, StructT):
@@ -190,6 +192,8 @@ class ExprGen:
                 f"for (int64_t {i} = 0; {ok} && {i} < {na}; {i}++) {ok} = {self.equal(t.elem, f'{xa}[{i}]', f'{xb}[{i}]')}; {ok}; }})")
 
     def g_Cast(self, e):
+        if getattr(e, "relabel", False):
+            return self.g(e.e)            # a named type and its base share one C type
         return f"(({self.cty(e.ty)})({self.g(e.e)}))"
 
     # ----- places
@@ -292,7 +296,7 @@ class ExprGen:
 
     def map_key(self, kt, expr):
         t = self.tmp()
-        if kt == STR:
+        if plain(kt) == STR:
             return t, f"VS_u8 {t} = {expr};"
         return t, f"int64_t {t} = (int64_t)({expr});"
 
@@ -325,7 +329,7 @@ class ExprGen:
     def list_builtin(self, e, n, a, loc):
         if n == "map":
             mt = e.ty
-            kind = 1 if mt.key == STR else 0
+            kind = 1 if plain(mt.key) == STR else 0
             return f"vow_map_new(arena, {kind}, sizeof({self.cty(mt.val)}), {loc})"
         if a and isinstance(a[0].ty, MapT):
             return self.map_builtin(e, n, a, loc)
@@ -340,7 +344,7 @@ class ExprGen:
             return self.with_slice(a[0], lambda p, l: f"vow_list_from(arena, {p}, {l}, sizeof({et}), {loc})")
         if n == "sort":
             t = a[0].ty
-            fn = "vow_sort_" + ("str" if t.elem == STR else t.elem.name)
+            fn = "vow_sort_" + ("str" if plain(t.elem) == STR else t.elem.name)
             if isinstance(t, SliceT):
                 return self.with_slice(a[0], lambda p, l: f"{fn}({p}, {l})")
             L = self.tmp()
@@ -394,7 +398,7 @@ class ExprGen:
             nl = 'vow_out_bytes((const uint8_t *)"\\n", 1)'
             if not a:
                 return nl
-            x, t = a[0], a[0].ty
+            x, t = a[0], plain(a[0].ty)
             if t == STR:
                 if isinstance(x, A.Str):
                     s = f'vow_out_bytes((const uint8_t *)"{c_str(x.val)}", {len(x.val)})'
