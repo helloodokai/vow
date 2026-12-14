@@ -1,24 +1,29 @@
 # Publishing helper: Odokai pushes a branch named "import" containing
-# import/source.txt (three lines: bundle URL, sha256, head commit). This job
-# downloads the verified git bundle and makes it the new main.
+# import/source.txt (four lines: bundle URL, sha256, head commit, title).
+# This job verifies the bundle, pushes its main to the "checkpoint" branch
+# and opens a PR to main for review (main is protected). Merging the PR
+# triggers the docs deploy. It then cleans up the import and pages branches.
 name: import-vow-history
 on:
   push:
     branches: [import]
 permissions:
   contents: write
+  actions: write
+  pull-requests: write
 jobs:
   import:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { ref: import }
-      - name: Download, verify and push
+      - name: Verify bundle and open checkpoint PR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           url=$(sed -n 1p import/source.txt); sum=$(sed -n 2p import/source.txt); head=$(sed -n 3p import/source.txt)
+          msg=$(sed -n 4p import/source.txt); msg=${msg:-"Import checkpoint"}
           curl -fsSL "$url" -o /tmp/vow.b64
           echo "$sum  /tmp/vow.b64" | sha256sum -c -
           base64 -d /tmp/vow.b64 > /tmp/vow.bundle
@@ -26,5 +31,10 @@ jobs:
           git fetch -q /tmp/vow.bundle main:main
           test "$(git rev-parse main)" = "$head"
           git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git push --force origin main
+          git push --force origin main:checkpoint
+          GH_TOKEN="$TOKEN" gh pr create --base main --head checkpoint \
+            --title "$msg" \
+            --body "Verified bundle (sha256 ${sum:0:12}). Merge to publish; the docs site deploys automatically on merge." \
+            || echo "PR already open"
           git push origin --delete import || true
+          git push origin --delete pages || true
