@@ -97,6 +97,11 @@ class Checker(ExprMixin):
         for f in self.fn_decls:
             self._cfile = f.file
             self.declare_fn(f)
+        self.invariants = {}            # struct name -> its decl, for structs with invariants
+        for s in self.struct_decls:
+            if s.invariants:
+                self._cfile = s.file
+                self.check_invariants(s)
         for c in self.const_decls:
             self._cfile = c.file
             self.scopes, self.ctx, self.fn = [{}], "const", None
@@ -326,7 +331,7 @@ class Checker(ExprMixin):
 
     def use_effects(self, effects, where, callee):
         for eff in sorted(effects):
-            if self.ctx in ("requires", "ensures"):
+            if self.ctx in ("requires", "ensures", "invariant"):
                 self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
             elif self.ctx == "example":
                 if eff != "Alloc":
@@ -338,6 +343,21 @@ class Checker(ExprMixin):
                 if self.par_stack:
                     self.d.err("E0520", where, f"{callee} uses {eff}, which is not allowed inside 'par for'")
                 self.used.setdefault(eff, (where, callee))
+
+    def check_invariants(self, s):
+        """invariant clauses read the struct's fields by name; like contracts they may call only pure functions."""
+        if getattr(s, "tparams", None):
+            self.d.err("E0202", s.invariants[0], f"invariants on generic structs are not supported yet (struct {s.name})")
+            return
+        self.fn, self.scopes, self.cname_counts, self.fn_vars = None, [{}], {}, []
+        self.arena_depth, self.par_stack, self.loop_depth, self.par_base = 0, [], 0, 0
+        self.used, self.ctx = {}, "invariant"
+        s.inv_fields = [(fname, self.declare(fname, ft, "param", s)) for fname, ft in self.structs[s.name]]
+        for c in s.invariants:
+            if not same(self.check(c.e, BOOL), BOOL):
+                self.d.err("E0202", c, f"an invariant must be a bool, such as invariant lo <= hi")
+        self.ctx = "body"
+        self.invariants[s.name] = s
 
     # ---------- functions
     def check_fn(self, f):

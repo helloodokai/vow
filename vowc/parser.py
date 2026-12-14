@@ -170,6 +170,12 @@ class Parser:
             self.expect("}")
             n = A.Struct(name, fields, at=t)
             n.tparams = tps
+            n.invariants = []
+            while self.peek().kind == "id" and self.peek().text == "invariant":
+                it = self.next()
+                start = self.peek()
+                e = self.expr(ns=True)
+                n.invariants.append(A.Clause("invariant", e, self.src[start.pos:self.peek(-1).end], at=it))
             return n
         if self.accept("union"):
             name = self.ident().text

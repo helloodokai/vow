@@ -6,6 +6,8 @@
   several functions and checks along the way. It may use files, a database and printing, each in
   its own empty folder; `printed()` returns what it printed.
 - `ensures` can use `old(x)`: a value as it was when the call began.
+- Struct invariants: `struct Range { lo: i64, hi: i64, } invariant lo <= hi`, checked in debug
+  builds whenever a value is built, passed in, returned, or changed through `mut`.
 - Examples compare structs, arrays, lists and slices with `==`; a failing `a == b` shows what `a` was.
 - A fixed array passes to a `[]T` parameter; `result` is an ordinary name outside `ensures`.
 - Clearer errors for what models write (tuples, `if` as an expression, `.len()`, `m.get(k, d)`,

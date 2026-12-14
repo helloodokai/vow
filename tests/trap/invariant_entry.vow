@@ -1,0 +1,13 @@
+// trap "invariant #1 of struct Range"
+struct Range { lo: i64, hi: i64, }
+  invariant lo <= hi
+
+fn width(r: Range) -> i64 {
+    return r.hi - r.lo;
+}
+
+fn main() {
+    var r = Range { lo: 1, hi: 2, };
+    r.lo = 9;
+    let w = width(r);
+}

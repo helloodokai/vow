@@ -1,0 +1,6 @@
+// expect E0201 "unknown name"
+struct P { x: i64, }
+  invariant y > 0
+
+fn main() {
+}
