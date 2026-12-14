@@ -45,7 +45,19 @@ These were measured on 13 Dec 2026 on a 2-core ARM64 Linux sandbox. Vow was comp
 
 Vow is not faster than Rust everywhere. It wins clearly where the simplest way to write the program in Vow, an arena, is the fast way, while in Rust you would have to reach for a crate such as bumpalo. It roughly ties on loops over numbers. It loses on nbody, because LLVM's Rust frontend vectorises that loop better than either C compiler does. These figures have not been measured on Apple Silicon yet: rerun `sh bench/run.sh` on the Mac.
 
-## What is not built yet (v0.1)
+## What is new in v0.2
+
+- C libraries: `extern fn`, `link`, `import` and the `ptr` type
+- Text: f-strings, `==` on strings, and 24 text functions
+- Growable lists (`List[T]`) and insertion-ordered maps (`Map[K, V]`), with the same safety rules as slices
+- `wrap_add`, `wrap_sub` and `wrap_mul` for deliberate wrap-around
+- A new benchmark, `collections`, covering list building, map counting and sorting. It runs at 1.25 times Rust's time.
+
+All of this is set out in section 20 of [the spec](vow-language-spec.md).
+
+Save work with `sh tools/checkpoint.sh "message"`. The checkpoint commits only when every test passes.
+
+## What is not built yet
 
 - Contracts are checked at run time in debug builds and act as optimiser hints in release builds. Nothing is proven statically yet.
 - There are no generics, modules, strings beyond `str` byte slices, or hash maps.

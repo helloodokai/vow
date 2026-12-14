@@ -1,0 +1,507 @@
+# Vow — Language Specification v0.1
+
+**Audience:** an AI coding model that will build the compiler. Read section 18 (Rules for the implementer) before writing any code.
+
+**What Vow is:** a small, statically typed, compiled language. Every program becomes one C file, which `clang` compiles for Apple Silicon. People own the function *headers* (effects, contracts, examples). Models write the *bodies*. The compiler checks that each side kept its promise.
+
+## 0. Goals, in priority order
+
+1. **Buildable:** a mid-tier model can build the whole compiler from this document, one milestone at a time, without any design decisions of its own.
+2. **Fast:** on the benchmark suite in §15, compiled Vow runs as fast as or faster than equivalent optimised Rust on an Apple Silicon Mac.
+3. **Reviewable:** you can judge a function by reading its header.
+
+If two goals conflict, the lower number wins.
+
+## 1. Non-negotiables
+
+- The compiler is written in **Python 3.11+, standard library only**, as a package `vowc/`.
+- The backend emits **C11 plus clang extensions** and runs `clang`. No LLVM API and no other dependencies.
+- Target: **macOS 14+, arm64**.
+- No garbage collector, reference counting, exceptions or unwinding. The runtime is one header, `runtime/vow_rt.h`, under 400 lines.
+- **Whole-program compilation:** all source files become one C translation unit with every function `static`. This gives clang the same view that fat LTO gives Rust.
+- **Deterministic:** the same input always produces byte-identical C.
+- **No features beyond this document.** If something isn't specified, it isn't in the language.
+
+## 2. Pipeline
+
+Each stage is a pure function of the previous stage's output. Every stage adds to one list of diagnostics, and the compiler stops after any stage that reports an error.
+
+| # | Module | Input → output |
+|---|--------|----------------|
+| 1 | `lexer.py` | source text → tokens (kind, text, file, line, col) |
+| 2 | `parser.py` | tokens → AST (dataclasses in `ast.py`), recursive descent |
+| 3 | `resolve.py` | AST → every name bound to a declaration |
+| 4 | `typecheck.py` | annotates every expression with its type; checks mutability |
+| 5 | `effects.py` | checks `uses` clauses (§8) |
+| 6 | `alias.py` | checks the aliasing rule (§7), escape rule (§6.4) and par rules (§8.2) |
+| 7 | `facts.py` | works out length facts for removing bounds checks (§9.3) |
+| 8 | `cgen.py` | typed AST → C text (§11) |
+| 9 | `driver.py` | CLI; writes the `.c` file, runs clang, runs tests |
+
+## 3. Lexical structure
+
+- Source files are UTF-8. Newlines carry no meaning. Simple statements end with `;`.
+- Comments: `//` to the end of the line. There are no block comments.
+- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`.
+- Keywords: `fn struct union const let var mut if else while for in par arena match return break continue uses requires ensures example and or not true false as result`
+- Integer literals: `42`, `1_000_000`, `0xFF`, `0b1010`, with an optional suffix `i32 i64 u8 u32 u64` (e.g. `255u8`).
+- Float literals: `1.0`, `1e-9`, `2.5e3`, with an optional suffix `f32` or `f64`. A float literal must contain `.` or `e`.
+- Strings: `"..."`, with escapes `\n \t \r \\ \" \0 \xNN`. Character literals: `'a'`, typed `u8`, same escapes.
+- Operators and punctuation: `+ - * / % & | ^ ~ << >> == != < <= > >= = += -= *= /= -> => .. . , : ; ( ) [ ] { } _`
+
+**Literal typing:** an unsuffixed literal takes the expected type if that type is the same kind (integer or float). The expected type comes from a declared variable type, a parameter type, a return type, or the other operand of a binary operator. Otherwise integers default to `i64` and floats to `f64`.
+
+## 4. Grammar (EBNF)
+
+```ebnf
+program     = { item } ;
+item        = fn_decl | struct_decl | union_decl | const_decl ;
+const_decl  = "const" IDENT ":" type "=" expr ";" ;            (* scalar types only *)
+struct_decl = "struct" IDENT "{" { IDENT ":" type "," } "}" ;
+union_decl  = "union" IDENT "{" { IDENT [ "(" type { "," type } ")" ] "," } "}" ;
+fn_decl     = "fn" IDENT "(" [ param { "," param } ] ")" [ "->" type ] { clause } block ;
+param       = [ "mut" ] IDENT ":" type ;
+clause      = "uses" IDENT { "," IDENT }
+            | "requires" expr | "ensures" expr | "example" expr ;
+type        = IDENT | "[" "]" type | "[" INT "]" type ;
+
+block       = "{" { stmt } "}" ;
+stmt        = ( "let" | "var" ) IDENT [ ":" type ] "=" expr ";"
+            | place ( "=" | "+=" | "-=" | "*=" | "/=" ) expr ";"
+            | "if" expr_ns block [ "else" ( if_stmt | block ) ]
+            | "while" expr_ns block
+            | "for" IDENT "in" ( expr_ns ".." expr_ns | expr_ns ) block
+            | "par" "for" IDENT "in" expr_ns ".." expr_ns block
+            | "arena" block
+            | "match" expr_ns "{" { pattern "=>" block } "}"
+            | "return" [ expr ] ";" | "break" ";" | "continue" ";"
+            | call ";" | block ;
+place       = IDENT { "." IDENT | "[" expr "]" } ;
+pattern     = IDENT [ "(" IDENT { "," IDENT } ")" ] | "_" ;
+```
+
+`expr_ns` is an expression in which a struct literal may not appear at the top level. This avoids the `if x {` ambiguity: the parser carries a `no_struct` flag, as Rust does.
+
+**Expression precedence, lowest first.** All binary operators are left-associative, except comparisons, which don't chain (`a < b < c` is error E0102).
+
+| Level | Operators |
+|---|---|
+| 1 | `or` |
+| 2 | `and` |
+| 3 | `not` (prefix) |
+| 4 | `== != < <= > >=` |
+| 5 | `\|` |
+| 6 | `^` |
+| 7 | `&` |
+| 8 | `<< >>` |
+| 9 | `+ -` |
+| 10 | `* / %` |
+| 11 | unary `-` `~` |
+| 12 | `as T` (so `-x as f64` means `(-x) as f64`) |
+| 13 | postfix: call `f(a)`, index `a[i]`, slice `a[i..j]`, field `a.b` |
+
+**Primary expressions:** literals, `true`, `false`, identifiers, `result` (only allowed in `ensures`), `( expr )`, struct literals `Point { x: 1.0, y: 2.0, }`, array literals `[1, 2, 3]` and `[0.0; 16]`, and union constructors `Shape.Circle(2.0)`.
+
+**Method syntax:** `a.f(b)`, where `f` is not a field of `a`, means `f(a, b)`. This is the only form of method.
+
+**`make(T, n)`:** when the callee is the built-in `make`, the parser reads the first argument as a type.
+
+## 5. Types
+
+| Vow | C | Notes |
+|---|---|---|
+| `bool` | `bool` | `true`, `false` |
+| `i32` `i64` | `int32_t` `int64_t` | |
+| `u8` `u32` `u64` | `uint8_t` `uint32_t` `uint64_t` | |
+| `f32` `f64` | `float` `double` | IEEE 754 |
+| `[N]T` | `typedef struct { T e[N]; } VA_N_T;` | fixed-size value type, copied on assignment |
+| `[]T` | `typedef struct { T *ptr; int64_t len; } VS_T;` | a view: pointer and length |
+| `str` | same as `[]u8` | the only type alias |
+| `struct S` | `typedef struct {...} S_S;` | value type |
+| `union U` | tagged struct (§11.3) | value type |
+| (no return type) | `void` | |
+
+- **No implicit conversions.** `as` converts between numeric types only (C cast semantics; float→int truncates). Both sides of a binary operator, and both sides of an assignment, must have the same type.
+- `%` works on integers only. `& | ^ ~ << >>` work on integers only. `and or not` work on `bool` only.
+- **Integer overflow:** debug builds trap (exit 101). Release builds wrap; the generated C is compiled with `-fwrapv`. Shift counts are masked to the type's width (`x << (n & 63)` for 64-bit types).
+- **Integer division and `%`:** a zero divisor always traps. Dividing the minimum value by `-1` gives the minimum value in release builds and traps in debug builds.
+- **Floats:** strict IEEE unless `--fast-math` is passed. The C is always compiled with `-fno-math-errno`, so `sqrt` becomes one instruction, as in Rust.
+- `xs.len` is `i64`. The fields of a slice are read-only.
+- A struct can't contain itself, directly or indirectly (E0230), because there are no pointers. Build trees and graphs with indices into a slice.
+
+**Mutability.** `let` bindings can't be reassigned. Struct and array values bound by `let` are fully immutable. `var` bindings can be reassigned and changed.
+
+For slices, writing an element depends on whether the *binding* is writable, not on the type. A slice binding is writable if it came from:
+- `make(...)`
+- a `mut` parameter
+- a sub-slice `a[i..j]` of a writable slice
+- a function that returns a slice
+
+String literals are never writable. Writing through a binding that isn't writable is error E0310. A function may return a slice only if it `uses Alloc` (E0311).
+
+## 6. Memory model
+
+### 6.1 Where values live
+Scalars, structs, arrays, unions and slice headers live on the stack. Slice contents live in static memory (string literals) or in the arena. Nothing is ever freed one item at a time. There are no destructors.
+
+### 6.2 The arena
+A function that `uses Alloc` gets a hidden first C parameter, `VowArena *arena`, and passes it on to every callee that `uses Alloc`. `main` creates the arena. `make(T, n)` takes `n * sizeof(T)` bytes from the arena, aligned to 16 bytes and zeroed. Its type is `[]T`. If `n < 0`, it traps.
+
+The arena is a linked list of chunks. The first chunk is 1 MiB, and each new chunk is twice the size of the last (or big enough for the request, if that's larger). Allocation means rounding up the bump pointer and comparing it with the end of the chunk.
+
+### 6.3 `arena { ... }` blocks
+An `arena` block records the arena position on entry (`vow_arena_mark`) and restores it on exit (`vow_arena_reset`). That includes every early exit: the code generator emits the reset before any `return`, `break` or `continue` that leaves the block. Nested arena blocks reset in reverse order. An arena block is only allowed in a function that `uses Alloc` (E0410).
+
+### 6.4 Escape rule (E0420)
+A value "carries a slice" if it is a slice, or a struct, array or union that contains one at any depth. Inside an `arena` block:
+- you can't assign a value that carries a slice to a place whose root variable was declared outside the block;
+- you can't `return` a value that carries a slice.
+
+This check is syntactic and conservative. It is what makes resetting the arena safe.
+
+## 7. Aliasing rule (what makes `restrict` sound)
+
+Every slice parameter becomes two C parameters, `T *restrict x_ptr, int64_t x_len`. A non-`mut` slice uses `const T *restrict`. Every `mut` struct, array or union parameter becomes `T *restrict`.
+
+To make those `restrict` qualifiers sound, the **root** of every argument at a call site is checked:
+- The root of a place `a.b[i].c` or a sub-slice `a[i..j]` is `a`.
+- A slice local created by `let`/`var` from a place or sub-slice gets that place's root as its **origin**. A slice local created from `make` or from a function call is its own origin.
+- A `mut` parameter's origin is itself.
+
+**Rule (E0701):** at a call, if any argument is passed `mut`, its origin must differ from the origin of every other slice-, struct-, array- or union-typed argument in that call. Passing the same read-only data to two non-`mut` parameters is fine.
+
+The check is **flow-insensitive**. A `var` slice's origin set is the union of the origins of every value assigned to it anywhere in the function. Two arguments conflict if their origin sets overlap.
+
+## 8. Effects
+
+### 8.1 The effect check
+The built-in effects are:
+- `Io`: stdout, stderr, arguments
+- `Alloc`: the arena
+- `Clock`: time
+- `Rand`: random numbers
+- `Par`: parallel loops
+
+A function's `uses` set must include every effect of every function it calls, built-ins included (§10). A function with no `uses` clause is **pure**: it has no effects, and the same inputs always give the same output. `main` has every effect implicitly. If an effect is missing, the compiler reports E0501 with the fix `add "uses X" to fn f`. Declaring an effect the function never uses is warning W0502. There is no effect polymorphism.
+
+### 8.2 `par for`
+`par for i in a..b { body }` runs the iterations in any order across all CPU cores. It needs `uses Par`. Inside the body:
+- **No calls with effects except Par-free pure code (E0520).** Calling a function that uses `Io`, `Alloc`, `Clock`, `Rand` or `Par` is an error. Nested `par for` is not allowed.
+- **Outer scalars and structs are read-only (E0521).** The body gets copies of them.
+- **Outer slices may only be written in two forms (E0522):**
+  - `xs[i] = ...` or `xs[i] op= ...`, where `i` is exactly the loop variable;
+  - through a local view declared in the body as exactly `let row = xs[i * K .. i * K + K];`, where `K` is an integer literal, or a `let` binding or parameter declared outside the loop. `row` is then writable.
+- `break`, `continue` and `return` can't leave the body (E0523). `continue` inside an inner loop is fine.
+
+Reductions are written by hand: each iteration writes its partial result to `partial[i]`, and the program sums `partial` afterwards.
+
+## 9. Contracts and examples
+
+### 9.1 `requires` and `ensures`
+Both take a `bool` expression over the parameters. `ensures` can also use `result`. Contract expressions may only call pure functions (E0530).
+
+- **Debug build:** each `requires` is checked on entry, in order. Each `ensures` is checked at every `return`, against the value being returned. A failure prints `contract violated: requires #2 of fn mul_av (spectral.vow:12)` to stderr and exits with code 101.
+- **Release build:** each `requires` becomes an **optimiser assumption** (`VOW_ASSUME(e)`), and `ensures` clauses are removed. Breaking a `requires` in a release build is undefined behaviour. That is the deal: contracts are proven by debug runs and `vowc test`, then they pay for themselves in speed.
+
+### 9.2 `example`
+`example f(1, 2) == 3` is a test. `vowc test` compiles every example into a test runner, in debug mode with contracts checked. It prints one line per example (`PASS file:line` or `FAIL file:line`) and exits with 1 if any example fails. An example's expression must be a `bool`. It may call functions that use `Alloc`; nothing else is allowed (E0540). Comparing two slices with `==` is allowed only inside examples, where it compares length and elements.
+
+### 9.3 Removing bounds checks (`facts.py`)
+Every index `xs[i]` and sub-slice `xs[i..j]` is bounds-checked: `(uint64_t)i >= (uint64_t)len` traps, with `__builtin_expect` marking the trap as unlikely. The check is left out when it can be proven unnecessary.
+
+**Length facts.** For each function, put the following into a union-find of equal terms (a term is an immutable name, or `len(xs)` where `xs` is a `let` binding or a non-reassigned parameter):
+- `let n = xs.len` gives `n == len(xs)`
+- `let xs = make(T, n)`, where `n` is an immutable name, gives `len(xs) == n`
+- `requires xs.len == n` or `requires n == xs.len` gives `len(xs) == n`
+- `requires xs.len == ys.len` gives `len(xs) == len(ys)`
+
+Also record upper-bound facts: `requires n <= xs.len` or `requires xs.len >= n` gives `n ≤ len(xs)`.
+
+**Elision rule.** Leave out the check on `xs[i]` when all of these hold:
+- `xs` is a `let` binding or a non-reassigned parameter;
+- `i` is the variable of an enclosing `for i in 0..B` or `par for i in 0..B` (loop variables are immutable);
+- `B` is `ys.len` or an immutable name;
+- the term for `B` is in the same class as `len(xs)`, or has an upper-bound fact against a term in that class.
+
+`for x in xs` never needs a check. With `--unchecked`, every bounds check is removed. That option is for benchmarking only.
+
+## 10. Built-in functions
+
+| Function | Effect | Meaning |
+|---|---|---|
+| `make(T, n: i64) -> []T` | Alloc | zeroed arena slice |
+| `copy(mut dst: []T, src: []T)` | — | `memmove` of `min(len)` elements |
+| `fill(mut dst: []T, v: T)` | — | sets every element |
+| `print(x)` | Io | `x`: `str`, `bool` or any integer type; no newline |
+| `println(x)` | Io | `print` followed by `\n`; `println()` prints just a newline |
+| `print_f64(x: f64, digits: i64)` | Io | like `printf("%.*f")` |
+| `eprintln(s: str)` | Io | to stderr, unbuffered |
+| `write_bytes(s: []u8)` | Io | raw bytes to stdout |
+| `arg_count() -> i64`, `arg_i64(k: i64) -> i64` | Io | command-line arguments; `arg_i64` traps if the argument is missing or invalid |
+| `now_ns() -> i64` | Clock | monotonic nanoseconds |
+| `rand_u64() -> u64`, `rand_seed(s: u64)` | Rand | xoshiro256**, fixed default seed |
+| `sqrt sin cos exp log floor ceil fabs` on `f64` | — | `__builtin_*` |
+| `min(a, b)`, `max(a, b)`, `abs(a)` | — | any numeric type, both arguments the same type |
+| `fma(a, b, c: f64) -> f64` | — | fused multiply-add |
+| `panic(s: str)` | — | prints the message and exits with 101; allowed anywhere |
+
+Built-ins are the only overloaded functions. stdout goes through a 64 KiB buffer in the runtime. It is flushed when the buffer fills, at exit, and on `panic`.
+
+## 11. C code generation
+
+### 11.1 File layout (in this order)
+1. `#include "vow_rt.h"` (the driver passes `-I runtime/`)
+2. Typedefs: slice and array types for every element type used, then structs and unions, in dependency order (topological sort by value containment)
+3. Prototypes of every function
+4. Constants, as `#define v_NAME ((T)(expr))`, so that constants can refer to other constants
+5. Function definitions, in source order
+6. `int main(int argc, char **argv)`: sets up the runtime and the arena, calls `v_main`, flushes stdout, returns 0
+
+### 11.2 Naming
+- User functions, globals and locals: `v_<name>`.
+- Struct types: `S_<name>`. Union types: `U_<name>`.
+- Slice types: `VS_<m>`. Array types: `VA_<N>_<m>`. Here `<m>` is the mangled element type: `f64`, `u8`, `S_Point`, `VS_f64`, …
+- Temporaries: `t_<k>`, numbered per function.
+- A slice parameter `xs` becomes the C parameters `v_xs_ptr` and `v_xs_len`. In the body, refer to it as `(VS_T){v_xs_ptr, v_xs_len}` when it is used as a whole value, and as `v_xs_ptr[...]` / `v_xs_len` when it is indexed or its length is read.
+
+### 11.3 Unions
+```c
+typedef struct { uint32_t tag; union { struct { double f0; } Circle; struct { double f0, f1; } Rect; } u; } U_Shape;
+```
+Tags count from 0 in declaration order. `match` becomes a `switch (x.tag)`, where each arm binds its payload with `const T v_name = x.u.Variant.fK;`. A match must cover every variant or contain `_` (E0601).
+
+### 11.4 Statements
+- `for i in a..b`: `for (T v_i = a, t_k = b; v_i < t_k; v_i++)`. The end is evaluated once. Both bounds must be the same integer type.
+- `for x in xs`: an index loop with `const T v_x = base.ptr[t_k];`.
+- Compound assignment on integers in a debug build: `VOW_ADD_T(a, b)` etc. These macros use `__builtin_*_overflow`.
+- `arena { }`: `{ VowMark t_k = vow_arena_mark(arena); ... vow_arena_reset(arena, t_k); }`, plus a reset before any early exit (§6.3).
+
+### 11.5 `par for` lowering
+Lift the body into a static function. Pass the captured state in a context struct.
+```c
+typedef struct { int64_t lo, hi, nchunks; /* one field per captured outer local: slices as _ptr/_len */ } P_f_k;
+static void p_f_k(void *vc, size_t chunk) {
+  P_f_k *c = (P_f_k *)vc; int64_t a, b; vow_split(c->lo, c->hi, c->nchunks, (int64_t)chunk, &a, &b);
+  /* re-declare captures as locals with the same C names and restrict where they were restrict */
+  for (int64_t v_i = a; v_i < b; v_i++) { /* body */ }
+}
+/* at the loop site: */
+{ P_f_k t_c = { lo, hi, vow_nchunks(lo, hi), /* captures */ }; vow_par_run(&t_c, (size_t)t_c.nchunks, p_f_k); }
+```
+- `vow_nchunks` returns `min(hi - lo, 4 * cpu_count)`, with a minimum of 1.
+- On macOS, `vow_par_run` calls `dispatch_apply_f` on the `QOS_CLASS_USER_INITIATED` global queue. On other systems it uses a pthread pool.
+
+### 11.6 Compiler flags (in `driver.py`)
+- Compiler: `$VOW_CC`, otherwise `clang`, otherwise `cc`.
+- Always: `-std=gnu11 -fwrapv -fno-math-errno -Wno-unused -I runtime`, plus `-ffp-contract=off` unless `--fast-math` is given. Without that flag, clang and gcc fuse `a*b + c` into FMA instructions, and the results stop matching strict IEEE or Rust.
+- Debug: `-O1 -g -DVOW_DEBUG=1`.
+- Release (`--release`): `-O3 -mcpu=native -DNDEBUG`.
+- `--fast-math` adds `-ffast-math`. `--unchecked` adds `-DVOW_UNCHECKED=1`.
+- Link with `-lm`. Add `-lpthread` on systems other than macOS.
+
+### 11.7 Runtime (`runtime/vow_rt.h`)
+A header-only runtime with every function `static`. It provides:
+- `VowArena`, `vow_arena_new`, `vow_arena_alloc`, `vow_arena_mark`, `vow_arena_reset`
+- the stdout buffer: `vow_out_bytes`, `vow_out_i64`, `vow_out_u64`, `vow_out_f64`, `vow_flush`
+- `vow_panic(msg, file, line)`, `vow_bounds_fail`, `vow_contract_fail`
+- the overflow macros
+- `VOW_ASSUME(e)`: `__builtin_assume` on clang, otherwise `if (!(e)) __builtin_unreachable()`
+- `VOW_CHECK_BOUNDS(i, len, line)`, which does nothing when `VOW_UNCHECKED` is set
+- `vow_now_ns`: `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)` on macOS, `clock_gettime(CLOCK_MONOTONIC)` elsewhere
+- xoshiro256**
+- `vow_split`, `vow_nchunks`, `vow_par_run`, `vow_cpu_count`
+
+## 12. Diagnostics
+
+`vowc` writes diagnostics to stderr as **JSON lines**. Agents read them directly.
+```json
+{"severity":"error","code":"E0501","file":"refund.vow","line":7,"col":5,"msg":"fn refund calls print, which uses Io, but refund does not declare Io","fix":{"kind":"add_clause","fn":"refund","text":"uses Io"}}
+```
+`--pretty` prints `file:line:col: error[E0501]: msg` instead.
+
+The `fix` field is present whenever there is a mechanical fix. Fix kinds:
+- `add_clause`
+- `insert_text` (with `line`, `col`, `text`)
+- `rename`
+- `change_binding` (`let`→`var`)
+
+| Code | Meaning |
+|---|---|
+| E0001–E0099 | Lexical (bad character, unterminated string, bad literal) |
+| E0100–E0199 | Syntax: E0101 unexpected token, E0102 chained comparison |
+| E0200–E0299 | Names and types: E0201 unknown name, E0202 type mismatch, E0203 wrong argument count, E0204 not callable, E0205 unknown field, E0206 duplicate definition, E0207 missing return, E0230 recursive struct |
+| E0300–E0399 | Mutability: E0301 assign to `let`, E0310 write through read-only slice, E0311 slice return without Alloc |
+| E0400–E0499 | Memory: E0410 arena block without Alloc, E0420 slice escapes arena block |
+| E0500–E0599 | Effects, par and contracts: E0501, W0502, E0520–E0523, E0530, E0540 |
+| E0600–E0699 | Match: E0601 non-exhaustive, E0602 unknown variant, E0603 wrong payload count |
+| E0700–E0799 | Aliasing: E0701 |
+
+## 13. Command line
+
+```
+vowc check  FILES... [--pretty]                      # diagnostics only, no C
+vowc build  FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
+vowc run    FILES... [--release] -- ARGS...          # build to a temp file and run
+vowc test   FILES...                                 # run every example clause
+vowc manifest FILES...                               # JSON header of every function
+```
+
+`vowc manifest` prints, for each function: its name, parameters with types and `mut`, return type, `uses`, `requires`, `ensures` and `example` source text, whether it is pure, and file and line. This is the **review surface**: an orchestrating agent or a person can grant or refuse a generated module by reading the manifest alone.
+
+Exit codes: 0 means success, 1 means a compile error or a failed test, and 101 means a runtime trap.
+
+## 14. Milestones
+
+Do these in order. A milestone is done only when its tests pass, and the tests of every earlier milestone still pass.
+
+| M | Scope | Acceptance |
+|---|---|---|
+| 1 | Lexer, parser, AST pretty-printer | `tests/parse/*.vow` round-trip: parse → print → parse gives an equal AST |
+| 2 | Names, types, scalars, functions, `if`/`while`/`for`, printing | `tests/ok/fib.vow` and `tests/ok/primes.vow` produce their `.out` files |
+| 3 | Structs, arrays, slices, `make`, bounds checks, `Alloc` | `bench/nbody.vow` output matches the reference |
+| 4 | Unions, `match`, `arena` blocks, escape rule | `bench/binary_trees.vow` output matches |
+| 5 | Effects, contracts, examples, `vowc test`, `vowc manifest` | every `tests/err/*.vow` reports the code on its first line (`// expect E0501`) |
+| 6 | Aliasing rule, `restrict`, length facts and bounds-check removal | `--emit-c` of `bench/spectral.vow` contains no `VOW_CHECK_BOUNDS` inside `mul_av` |
+| 7 | `par for` | `bench/spectral.vow` and `bench/mandelbrot.vow` match, and run faster than with one thread |
+| 8 | Benchmark harness | `bench/run.sh` prints the table in §15 |
+
+Test layout:
+- `tests/ok/NAME.vow` with expected output `NAME.out`
+- `tests/err/NAME.vow`, whose first line is `// expect CODE`
+- `tests/run.py` runs everything and prints a pass/fail summary
+
+## 15. Benchmarks against Rust
+
+| Program | Argument | What it stresses |
+|---|---|---|
+| `nbody` | 50,000,000 | float maths, structs in arrays |
+| `spectral` | 5,500 | nested loops, `par for`, bounds-check removal |
+| `mandelbrot` | 16,000 | `par for`, bit manipulation, output |
+| `fannkuch` | 12 | small arrays, integer work |
+| `binary_trees` | 21 | allocation: arena and indices against `Box` |
+
+**Rust baselines** live in `bench/rust/`. They use the same algorithm and idiomatic safe Rust, with `Box` for trees and `rayon` for parallel loops. Build them with `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"` and `RUSTFLAGS="-C target-cpu=native"`.
+
+**Measuring:** `hyperfine --warmup 3 --runs 10`. Outputs must match byte for byte.
+
+**Pass criteria (M8):**
+- every program is within 1.05× of Rust;
+- the geometric mean is no more than 1.00×;
+- `binary_trees` is no more than 0.70×.
+
+## 16. Where the speed comes from
+
+Clang and rustc share the LLVM optimiser, so on plain numeric loops you should expect parity, not a win. Vow is faster because of what it leaves out and what it can prove:
+
+1. **Arena allocation.** Allocation is a bump of a pointer. Resetting an `arena` block frees millions of nodes with one store. There is no `malloc`, `free` or `Drop` code.
+2. **The whole program is one translation unit.** Clang sees every call and can inline across "modules" without needing LTO.
+3. **Contracts are assumptions.** A `requires` that has been checked in tests becomes an optimiser fact in release builds, which removes checks and enables vectorisation.
+4. **Provable bounds checks are removed** (§9.3). The remaining checks are a single unsigned compare.
+5. **`restrict` everywhere** (§7), as with Rust's `noalias`, plus `restrict` on read-only slices.
+6. **Cheap I/O.** One buffered writer, with no locking and no formatting machinery.
+7. **Native parallelism.** `libdispatch` on macOS uses the system's own thread pool and quality-of-service scheduling, with no runtime to start.
+
+## 17. Worked example: spectral norm
+
+```vow
+fn eval_a(i: i64, j: i64) -> f64 {
+    let ij = i + j;
+    return 1.0 / ((ij * (ij + 1) / 2 + i + 1) as f64);
+}
+
+fn mul_av(v: []f64, mut out: []f64)
+  uses Par
+  requires v.len == out.len
+{
+    let n = v.len;
+    par for i in 0..n {
+        var sum = 0.0;
+        for j in 0..n { sum += eval_a(i, j) * v[j]; }
+        out[i] = sum;
+    }
+}
+```
+
+Expected shape of the C for `mul_av` in a release build:
+- the facts are `n == len(v)` and `len(v) == len(out)`, so `v[j]` and `out[i]` need no checks;
+- `VOW_ASSUME(v_v_len == v_out_len);`
+- the body is lifted into `p_mul_av_0`;
+- the parameters are `(const double *restrict v_v_ptr, int64_t v_v_len, double *restrict v_out_ptr, int64_t v_out_len)`.
+
+## 18. Rules for the implementer
+
+1. Build the milestones in order. Don't start the next one until the current tests pass.
+2. Keep the stage boundaries in §2. No stage reaches back into an earlier one.
+3. Where this document is ambiguous, pick the simpler reading and record it in `DECISIONS.md`.
+4. Don't add features, syntax or built-ins. Don't optimise the compiler itself; optimise the C it emits.
+5. Emit readable, indented C, and use `--emit-c` to debug.
+6. Every error needs an error-test file. Every feature needs an ok-test file.
+7. Never ignore a clang warning in generated C. Fix the generator instead.
+
+## 19. Out of scope for v0.1
+
+These are left out of v0.1:
+- generics, closures, traits and interfaces
+- modules and imports (the files on the command line share one namespace)
+- Unicode-aware strings
+- pointers and a heap beyond the arena
+- SIMD types (clang's auto-vectoriser plus `restrict` covers the benchmarks)
+- `uses Model(...)` for typed calls to language models, planned for v0.3 with a budget, timeout and eval-gated `check` clause
+
+
+---
+
+## 20. v0.2 additions: C libraries, text, lists, maps
+
+Everything in this section is implemented and covered by `tests/`. The v0.1 rules above still apply unchanged.
+
+### 20.1 Calling C
+
+```
+link "sqlite3";                 // passed to the C compiler as -lsqlite3
+link framework "Cocoa";         // macOS only: -framework Cocoa
+import "util.vow";              // path relative to the importing file; each file is read once
+
+extern fn strlen(s: ptr) -> u64;          // declaration only, no body, no contracts
+fn main() uses Io, Ffi { ... }
+```
+
+- `extern fn` declares a C function with that exact C name. Parameter and return types must be primitives, `ptr` or `str`. A `str` argument is passed as a pointer to its bytes. Use `cstr(s)` when C needs a NUL-terminated string.
+- Calling an `extern fn` needs the `Ffi` effect.
+- `ptr` is an opaque C pointer. Use `null_ptr()` and `is_null(p)`. Convert C strings with `from_cstr(p) -> str`, which copies the string into the arena and so needs `Alloc`.
+
+### 20.2 Text
+
+- `str` values can be compared with `==` and `!=` anywhere.
+- An f-string such as `f"total {n}, mean {m:.2}"` interpolates any primitive or `str`, and `{x:.N}` gives N decimal places. Expressions inside the braces may contain quoted strings: `f"{join(xs, ",")}"`. It needs `Alloc`.
+- Text functions, all usable in method form (`s.trim()`): `concat contains find starts_with ends_with trim to_upper to_lower replace repeat compare parse_i64 parse_f64 is_i64 byte_str is_digit is_alpha is_space split lines words join`.
+- `parse_i64` and `parse_f64` stop the program on bad input. Check with `is_i64` first.
+
+### 20.3 Lists: `List[T]`
+
+- Create a list with `list(T)` or `list_of(slice)`.
+- Methods: `push pop last insert remove_at clear extend sort to_slice`, plus `xs.len`, `xs[i]`, `xs[i] = v` and `for x in xs`.
+- The list's handle lives in the arena, and its storage is a separate heap block that grows by doubling and is freed when the arena is reset.
+- Changing a list requires it to be a `var` or a `mut` parameter (E0310). Lists may not be changed inside `par for` (E0521). A list made inside an `arena { }` block may not escape it (E0420).
+- `to_slice` returns a view that is valid only until the next push. Prefer indexing the list directly.
+- `sort` works on numbers and `str`. Large integer lists (2,048 or more items) use a radix sort; everything else uses a typed introsort.
+
+### 20.4 Maps: `Map[K, V]`
+
+- Create a map with `map(K, V)`. `K` is any integer type or `str`; `V` is any type.
+- Methods: `set get get_or has remove clear keys values`, plus `m.len` and `for k in m`, which visits keys in insertion order.
+- `get` on a missing key stops the program and tells the reader to use `has` or `get_or`.
+- The map uses open addressing over an insertion-ordered entry array, and remembers the last key it found. `m.set(k, m.get_or(k, 0) + 1)` therefore costs one hash lookup, not two.
+- Mutability, `par for` and arena rules are the same as for lists.
+
+### 20.5 Wrap-around arithmetic
+
+Overflow on `+ - *` stops the program in debug builds. Use `wrap_add`, `wrap_sub` and `wrap_mul` when wrap-around is intended, for example in hashes or random number generators. In debug builds, the overflow message names these functions.
+
+### 20.6 New effects
+
+`Fs Net Proc Ffi Ui` are reserved alongside `Io Alloc Clock Rand Par`. Only `Ffi` is in use so far. The others arrive with the system library in step 2.
+
+### 20.7 Version control
+
+The `vow/` folder is a git repository. Save work with `sh tools/checkpoint.sh "message"`. It runs every test and commits only if all of them pass.
