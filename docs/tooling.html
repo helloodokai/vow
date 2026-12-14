@@ -50,7 +50,10 @@ $ vowc build main.vow -o app --release</pre>
     <tr><th>Command</th><th>What it does</th></tr>
     <tr><td class="code">vowc new NAME</td><td>Scaffold a project: <code>main.vow</code> plus an <code>AGENTS.md</code> that teaches agents the language and the loop</td></tr>
     <tr><td class="code">vowc new NAME --server</td><td>A JSON web service with SQLite, a <code>Dockerfile</code> and a systemd unit in <code>deploy/</code></td></tr>
-    <tr><td class="code">vowc check FILES</td><td>Errors and warnings as JSON lines, many with a machine-applicable fix</td></tr>
+    <tr><td class="code">vowc new NAME --web</td><td>A starter that runs the same in a terminal and in a browser</td></tr>
+    <tr><td class="code">vowc run FILES --web</td><td>Build for the browser (WebAssembly), serve on 127.0.0.1 and open it. Output shows on the page; files are the ones you drop on it</td></tr>
+    <tr><td class="code">vowc build FILES --web [-o DIR]</td><td>The folder to put on any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code>. Your own <code>index.html</code> beside <code>main.vow</code> replaces the default page</td></tr>
+    <tr><td class="code">vowc check FILES</td><td>Errors and warnings as JSON lines, many with a machine-applicable fix; with <code>--web</code>, also what a page cannot do (running programs, sockets, SQLite, model calls, C)</td></tr>
     <tr><td class="code">vowc fix FILES [--dry-run]</td><td>Apply the suggested fixes, re-check, repeat until clean</td></tr>
     <tr><td class="code">vowc test FILES</td><td>Run every <code>example</code> clause as a test</td></tr>
     <tr><td class="code">vowc run FILES -- ARGS</td><td>Build in debug mode (overflow and bounds checks on) and run</td></tr>

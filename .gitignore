@@ -7,3 +7,4 @@ core.*
 mac-report.txt
 *.db
 forge-work/
+examples/*/web/

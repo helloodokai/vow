@@ -18,14 +18,16 @@ from . import ast as A
 
 RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
 USAGE = """usage:
-  vowc check    FILES... [--pretty]
+  vowc check    FILES... [--pretty] [--web]
+  vowc build    FILES... --web [-o DIR] [--release]    a folder a browser opens (default: web/ beside the file)
+  vowc run      FILES... --web [-- ARGS...]            build it and open it in the browser
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES...
   vowc manifest FILES...
   vowc doc [WORD]          every library function, optionally filtered
-  vowc new NAME            start a project folder with main.vow and AGENTS.md"""
+  vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md"""
 
 
 STD = RUNTIME.parent / "std"
@@ -39,7 +41,7 @@ def import_path(spec, from_file):
     return Path(from_file).resolve().parent / name
 
 
-def front_end(paths, d):
+def front_end(paths, d, web=False):
     items, links, done = [], [], set()
     mod_aliases = {}
     queue = [(Path(p), None) for p in paths]
@@ -67,7 +69,7 @@ def front_end(paths, d):
                 items.append(it)
     if d.has_errors:
         return None
-    ck = Checker(items, d)
+    ck = Checker(items, d, web=web)
     ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
     ck.run()
     ck.links = links
@@ -159,9 +161,9 @@ def main(argv=None):
         from .agent_cmds import new
         names = [a for a in rest if not a.startswith("--")]
         if not names:
-            print("usage: vowc new NAME [--server]", file=sys.stderr)
+            print("usage: vowc new NAME [--server | --web]", file=sys.stderr)
             return 2
-        return new(names[0], server="--server" in rest)
+        return new(names[0], server="--server" in rest, web="--web" in rest)
     run_args = []
     if "--" in rest:
         k = rest.index("--")
@@ -184,6 +186,7 @@ def main(argv=None):
         i += 1
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
+    web = "--web" in flags
     if cmd not in ("check", "build", "run", "test", "manifest", "fix", "review") or not files:
         print(USAGE, file=sys.stderr)
         return 2
@@ -194,7 +197,7 @@ def main(argv=None):
         from .agent_cmds import review
         return review(files)
     d = Diags()
-    ck = front_end(files, d)
+    ck = front_end(files, d, web=web)
     if ck and cmd in ("build", "run") and "main" not in ck.fns:
         d.err("E0201", (files[0], 1, 1), "no fn main to run")
         ck = None
@@ -214,6 +217,18 @@ def main(argv=None):
                 return 1
             return subprocess.run([exe]).returncode
     csrc = CGen(ck, release=release).program()
+    if web and cmd in ("build", "run"):
+        from . import web as W
+        if cmd == "build":
+            folder = out or str(Path(files[0]).resolve().parent / "web")
+            if not W.build(ck, csrc, files[0], folder, release, emit_c=emit_c):
+                return 1
+            print(f"built {folder}: serve it and open index.html, or: vowc run {files[0]} --web")
+            return 0
+        with tempfile.TemporaryDirectory() as td:
+            if not W.build(ck, csrc, files[0], td, release, run_args, emit_c):
+                return 1
+            return W.serve(td)
     if cmd == "build":
         if not out:
             print("build needs -o OUT", file=sys.stderr)

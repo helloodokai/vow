@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vow</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0f12; --panel: #15181d; --line: #262a31; --text: #d8dce3; --dim: #8a919c; --accent: #7cc4a4; --err: #f08a7e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  .may { color: var(--dim); font-size: 13px; margin-bottom: 28px; }
+  .may b { color: var(--accent); font-weight: 500; }
+  .bar { display: flex; gap: 8px; margin-bottom: 16px; }
+  input { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 9px 12px; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { background: var(--accent); color: #0d0f12; border: 0; border-radius: 8px; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  #drop { border: 1px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center; color: var(--dim); margin-bottom: 16px; transition: border-color .15s, background .15s; }
+  #drop.over { border-color: var(--accent); background: #7cc4a40d; }
+  #drop label { color: var(--accent); cursor: pointer; }
+  #drop input { display: none; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-height: 120px; margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .e { color: var(--err); }
+  .status { color: var(--dim); font-size: 13px; margin-top: 10px; }
+  .status a { color: var(--accent); margin-right: 10px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="name"></h1>
+  <div class="may">This program may: <b id="may"></b>. Checked by the Vow compiler; in a page it has no way to the network.</div>
+  <div class="bar"><input id="args" placeholder="arguments" spellcheck="false"><button id="run">Run</button></div>
+  <div id="drop" hidden>Drop a folder or files here, or <label>choose a folder<input id="pick" type="file" webkitdirectory multiple></label>. They stay in this page.</div>
+  <pre id="out"></pre>
+  <div class="status" id="status"></div>
+</main>
+<script src="vow.js"></script>
+<script>
+  const config = __VOW_CONFIG__;
+  const $ = (id) => document.getElementById(id);
+  let files = {}, app;
+  document.title = config.name;
+  $("name").textContent = config.name;
+  $("may").textContent = config.may;
+  $("args").value = config.args.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(" ");
+  $("drop").hidden = !config.files;
+
+  const words = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map((m) => (m[1] !== undefined ? JSON.parse(`"${m[1]}"`) : m[2] ?? m[3]));
+
+  function run() {
+    $("out").textContent = "";
+    const t0 = performance.now();
+    const r = app.run({
+      args: [config.name, ...words($("args").value)], files,
+      onOutput(text, fd) {
+        const span = document.createElement("span");
+        if (fd === 2) span.className = "e";
+        span.textContent = text;
+        $("out").append(span);
+      },
+    });
+    const ms = (performance.now() - t0).toFixed(0);
+    $("status").textContent = `${r.code ? "exit " + r.code + ", " : ""}ran in ${ms} ms`;
+    for (const [path, data] of Object.entries(r.files)) {
+      if (files[path] === data) continue;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([data]));
+      a.download = path.split("/").pop();
+      a.textContent = "download " + path;
+      $("status").prepend(a);
+    }
+  }
+  async function got(f) {
+    files = f;
+    const n = Object.keys(files).length;
+    $("drop").firstChild.textContent = `${n} file${n === 1 ? "" : "s"} loaded. Drop more to replace them, or `;
+    run();
+  }
+
+  addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+  addEventListener("dragleave", () => $("drop").classList.remove("over"));
+  addEventListener("drop", async (e) => { e.preventDefault(); $("drop").classList.remove("over"); got(await Vow.readDrop(e.dataTransfer)); });
+  $("pick").addEventListener("change", async (e) => got(await Vow.readPicked(e.target.files)));
+  $("run").addEventListener("click", run);
+  $("args").addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+  Vow.load("app.wasm").then((a) => { app = a; if (!config.files) run(); });
+</script>
+</body>
+</html>

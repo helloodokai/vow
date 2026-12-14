@@ -1,11 +1,14 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
 os.environ.pop("VOW_MODEL_MODE", None)
 VOWC = ["sh", str(ROOT / "vowc.sh")]
@@ -86,6 +89,68 @@ for _name in sorted(os.listdir(_repdir)) if os.path.isdir(_repdir) else []:
         _r = subprocess.run(VOWC + ["test", _name], cwd=_repdir, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
         _want = open(os.path.join(_repdir, _name[:-4] + ".out")).read()
         result(_r.stdout == _want, f"vowc test report {_name}", _r.stdout + _r.stderr)
+
+# The web target: programs built with --web run under node with the same output as natively,
+# and effects a page cannot have are compile errors. Needs node and wasm-ld.
+from vowc.web import linker_dir
+if not (shutil.which("node") and linker_dir()):
+    print("SKIP  web target (needs node and wasm-ld)")
+else:
+    _tmp = tempfile.mkdtemp()
+    _node = ["node", str(ROOT / "tests/web/node_run.js")]
+    def _web_run(src, args=(), files=None, release=False):
+        out = os.path.join(_tmp, Path(src).stem + ("_r" if release else ""))
+        b = subprocess.run(VOWC + ["build", "--web", str(src), "-o", out] + (["--release"] if release else []),
+                           capture_output=True, text=True)
+        if b.returncode:
+            return b
+        env = dict(os.environ, VOW_FILES=str(files)) if files else None
+        return subprocess.run(_node + [out, *args], capture_output=True, text=True, env=env)
+    try:
+        for f in sorted((ROOT / "tests/ok").glob("*.vow")):
+            if subprocess.run(VOWC + ["check", "--web", str(f)], capture_output=True).returncode:
+                continue        # uses an effect a page cannot have; tests/web checks those errors
+            for rel in (False, True):
+                r = _web_run(f, release=rel)
+                result(r.returncode == 0 and r.stdout == f.with_suffix(".out").read_text(),
+                       f"web ok/{f.name}{' --release' if rel else ''}", r.stderr[-500:] or repr(r.stdout[:200]))
+        for f in sorted((ROOT / "tests/web").glob("*.vow")):
+            first = f.read_text().splitlines()[0]
+            if "expect" not in first:
+                continue
+            code, _, words = first.split("expect")[1].strip().partition(" ")
+            r = subprocess.run(VOWC + ["check", "--web", str(f)], capture_output=True, text=True)
+            diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
+            ok = any(d["code"] == code and words.strip('"') in d["msg"] and d.get("fix") for d in diags)
+            ok = ok and subprocess.run(VOWC + ["check", str(f)], capture_output=True).returncode == 0
+            result(ok, f"web err/{f.name} -> {code}", f"got {[(d['code'], d['msg']) for d in diags]}")
+        # files: the page's in-memory folder behaves like the real one
+        _files = ROOT / "tests/web/files"
+        _native = subprocess.run(VOWC + ["run", str(ROOT / "tests/web/files_rw.vow")], cwd=_files, capture_output=True, text=True)
+        shutil.rmtree(_files / "out", ignore_errors=True)
+        r = _web_run(ROOT / "tests/web/files_rw.vow", files=_files)
+        result(_native.returncode == 0 and r.returncode == 0 and r.stdout == _native.stdout, "web files: same as native",
+               r.stderr[-300:] + _native.stderr[-300:] + r.stdout[-300:])
+        # traps stop a page the same way: exit 101 and the message
+        for f in sorted((ROOT / "tests/trap").glob("*.vow")):
+            if subprocess.run(VOWC + ["check", "--web", str(f)], capture_output=True).returncode:
+                continue
+            words = f.read_text().splitlines()[0].split("trap", 1)[1].strip().strip('"')
+            r = _web_run(f)
+            result(r.returncode == 101 and words in r.stderr, f"web trap/{f.name}", f"exit {r.returncode}: {r.stderr[-300:]}")
+        # the web starter checks, passes its examples and counts the same lines in the page as natively
+        _v = [sys.executable, "-m", "vowc"]
+        _env = dict(os.environ, PYTHONPATH=str(ROOT))
+        _dir = os.path.join(_tmp, "starter")
+        ok = subprocess.run(_v + ["new", _dir, "--web"], env=_env, capture_output=True).returncode == 0
+        _main = os.path.join(_dir, "main.vow")
+        ok = ok and subprocess.run(_v + ["test", _main], env=_env, capture_output=True).returncode == 0
+        _native = subprocess.run(_v + ["run", _main], env=_env, capture_output=True, text=True, cwd=_files)
+        r = _web_run(_main, files=_files)
+        result(ok and r.returncode == 0 and r.stdout == _native.stdout and "5 lines in 2 files" in r.stdout,
+               "vowc new --web: starter runs the same in a page", r.stdout + r.stderr)
+    finally:
+        shutil.rmtree(_tmp, ignore_errors=True)
 
 # The project starter must always produce a project that checks, tests and runs.
 import tempfile, shutil

@@ -1,0 +1,2 @@
+// expect E0550 "run_status uses Proc"
+fn main() uses Io, Proc { println(run_status("ls")); }

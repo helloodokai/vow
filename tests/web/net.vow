@@ -1,0 +1,3 @@
+// expect E0550 "http_get uses Net"
+fn price() -> str uses Alloc, Net("api.example.com") { return http_get("https://api.example.com/p"); }
+fn main() uses Io, Alloc, Net("api.example.com") { println(price()); }

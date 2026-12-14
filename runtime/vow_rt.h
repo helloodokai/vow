@@ -1,6 +1,9 @@
 /* vow_rt.h - the whole Vow runtime. Header-only; every function is static. */
 #ifndef VOW_RT_H
 #define VOW_RT_H
+#ifdef VOW_WASM
+#include "wasm/vow_libc.h"
+#else
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,6 +19,7 @@
 #include <dispatch/dispatch.h>
 #else
 #include <pthread.h>
+#endif
 #endif
 
 #define VOW_LIKELY(x) __builtin_expect(!!(x), 1)
@@ -224,7 +228,9 @@ static int64_t vow_arg_i64(int64_t k, const char *f, int l) {
 }
 
 static int64_t vow_now_ns(void) {
-#ifdef __APPLE__
+#if defined(VOW_WASM)
+    return (int64_t)(vow_js_now_ms() * 1e6);
+#elif defined(__APPLE__)
     return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #else
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -252,7 +258,11 @@ static bool vow_slice_eq(const void *a, int64_t an, const void *b, int64_t bn, s
 /* ---------- par for ---------- */
 static int vow_ncpu;
 static int vow_cpu_count(void) {
+#ifdef VOW_WASM
+    vow_ncpu = 1;
+#else
     if (!vow_ncpu) { long n = sysconf(_SC_NPROCESSORS_ONLN); vow_ncpu = n > 0 ? (int)n : 1; }
+#endif
     return vow_ncpu;
 }
 static int64_t vow_nchunks(int64_t lo, int64_t hi) {
@@ -261,12 +271,16 @@ static int64_t vow_nchunks(int64_t lo, int64_t hi) {
     return n < c ? n : c;
 }
 static inline void vow_split(int64_t lo, int64_t hi, int64_t nc, int64_t k, int64_t *a, int64_t *b) {
-    __int128 n = hi - lo;
-    *a = lo + (int64_t)(n * k / nc);
-    *b = lo + (int64_t)(n * (k + 1) / nc);
+    int64_t n = hi - lo, q = n / nc, r = n % nc;   /* n*k/nc without overflow */
+    *a = lo + q * k + r * k / nc;
+    *b = lo + q * (k + 1) + r * (k + 1) / nc;
 }
 
-#ifdef __APPLE__
+#if defined(VOW_WASM)
+static void vow_par_run(void *ctx, size_t n, void (*fn)(void *, size_t)) {   /* one core in a page */
+    for (size_t k = 0; k < n; k++) fn(ctx, k);
+}
+#elif defined(__APPLE__)
 static void vow_par_run(void *ctx, size_t n, void (*fn)(void *, size_t)) {
     if (n == 0) return;
     dispatch_apply_f(n, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ctx, fn);
