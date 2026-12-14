@@ -1,12 +1,20 @@
-# Vow v0.3: a fast language for AI agents to write
+# Vow v0.4: a fast language for AI agents to write
 
-Vow compiles to native Apple Silicon programs through clang. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
+Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
 ## Install on a Mac
 
 1. Unzip `vow-mac.zip` and open Terminal in the `vow` folder.
 2. Run `./install.sh`. If Apple's command line tools are missing it starts their installer; run it again afterwards.
 3. Try it: `vowc new myapp && cd myapp && vowc run main.vow -- you`
+
+## Install on a Linux server
+
+1. Install a C compiler, Python 3 and SQLite headers, e.g. `sudo apt install build-essential python3 libsqlite3-dev` (Debian/Ubuntu) or `sudo dnf install gcc python3 sqlite-devel` (Fedora/RHEL).
+2. Unzip, `cd vow`, run `sh install.sh`. It puts `vowc` in `~/.local/bin`.
+3. Start a web service: `vowc new myapi --server`. It includes a `Dockerfile` and a systemd unit in `deploy/`.
+
+Build with `VOW_PORTABLE=1 vowc build ... --release` when the binary must run on a different CPU of the same architecture (Docker images, fleets).
 
 ## Point Claude at it
 
@@ -16,6 +24,7 @@ Open your project folder in Claude Code. `vowc new` puts a `CLAUDE.md` there tha
 
 ```
 vowc new NAME                 start a project (main.vow + CLAUDE.md)
+vowc new NAME --server        a JSON web service with SQLite, Dockerfile and systemd unit
 vowc check FILES              errors as JSON lines, many with a machine-applicable fix
 vowc test FILES               run every `example` clause
 vowc run FILES -- ARGS        build in debug mode and run
@@ -29,10 +38,12 @@ vowc manifest FILES           JSON of each function's header, for review tools
 - Lists, ordered maps, text with f-strings, structs, unions, `match`, results
 - Files, folders, environment, running other programs
 - TCP servers and clients, HTTP requests, JSON
+- SQLite built in (`db_open`, `db_exec`, `db_query`) with bound parameters, so SQL injection is not possible through values; the `Db` effect marks every function that touches it
+- AI model calls (`ask`, `ask_system`) as the `Model` effect, for Anthropic or OpenAI; set `VOW_MODEL_REPLAY` to replay recorded answers so tests run offline and free
 - Any C library or Mac framework through `extern fn` and `link`
 - Arenas for very fast allocation, and `par for` across cores with data races rejected at compile time
 
-Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON).
+Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON), `examples/csvstats` and `examples/dedupe` (written by another agent from CLAUDE.md alone).
 
 ## Folder layout
 
