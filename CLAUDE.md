@@ -37,6 +37,15 @@ Never guess a library function: run `vow doc word` first.
 8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate,
    wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape.
 
+## Common mistakes the compiler will catch (and the fix)
+
+- `&&`, `||`, `!x` -> write `and`, `or`, `not x`.
+- `var s = "text"; s[0] = ...` -> text literals are read-only; build new text with f-strings or `replace`.
+- `[1, 2, 3][0..2]` -> slice only a stored array: `let a = [1, 2, 3]; a[0..2]`. For a list: `list_of([1, 2, 3])`.
+- An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.
+- Passing an expression to a `mut` parameter -> store it in a `var` first.
+- `f"{{"` is one literal `{`; quotes and `\"` are fine inside f-strings; strings may span lines.
+
 ## Types
 
 `bool i32 i64 u8 u32 u64 f32 f64 str ptr`, slices `[]T`, fixed arrays `[N]T`, `List[T]`, `Map[K, V]`
@@ -64,7 +73,7 @@ Put the intent in the header. Reviewers read headers, not bodies.
 fn total(items: List[Item]) -> i64
   requires items.len > 0
   ensures result >= 0
-  example total(list_of([Item { name: "a", pence: 2, }][0..1])) == 2
+  example total(list_of([Item { name: "a", pence: 2, }])) == 2
 {
     var t = 0;
     for it in items { t += it.pence; }
