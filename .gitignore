@@ -4,3 +4,4 @@ __pycache__/
 *.o
 core.*
 /build/
+mac-report.txt
