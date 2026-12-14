@@ -1,0 +1,9 @@
+fn words(s: str) -> []str uses Alloc
+  example words("a b") == list_of(["a", "b"]).to_slice()
+  example words("a b") == list_of(["a", "c"]).to_slice()
+{
+    return s.split(" ").to_slice();
+}
+
+fn main() {
+}

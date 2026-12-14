@@ -41,6 +41,8 @@ class Parser:
         return self.next()
 
     def effect(self, ct):
+        if self.peek().kind != "id":
+            self.fail("'uses' needs at least one effect, like 'uses Io'; a pure function has no uses clause at all")
         name = self.ident().text
         if self.accept("("):
             args = []
@@ -218,6 +220,9 @@ class Parser:
             n.tparams = tps
             return n
         brace = self.peek()
+        if exs + ens + req and not self.at("{"):
+            self.fail(f"each requires/ensures/example clause is one Vow expression, and '{brace.text}' can't continue it; "
+                      f"put explanations in a // comment")
         if exs + ens + req and self.at("{") and self.peek(1).kind == "id" and self.peek(2).text == ":" \
                 and self.peek(-1).kind == "id" and self.peek(-1).text[:1].isupper():
             self.fail(f"a struct literal can't end a requires/ensures/example clause (its '{{' reads as the body); "
@@ -280,8 +285,12 @@ class Parser:
                     self.discards = getattr(self, "discards", 0) + 1
                     name = f"_discard{self.discards}"
                 else:
+                    if self.at("("):
+                        self.fail("Vow has no tuples to unpack; return a struct and read its fields: let r = f(); r.lo")
                     name = self.ident().text
                 ty = self.type_() if self.accept(":") else None
+                if self.at(";"):
+                    self.fail(f"every variable needs a starting value: {k} {name}{': ...' if ty else ''} = ...;")
                 self.expect("=")
                 e = self.expr()
                 self.expect(";")
@@ -298,6 +307,8 @@ class Parser:
                 self.expect("in")
                 lo = self.expr(ns=True)
                 if self.accept(".."):
+                    if self.at("="):
+                        self.fail("Vow ranges are half-open and have no '..=': write 'a..b + 1' to include b")
                     hi = self.expr(ns=True)
                     return A.For(v, lo, hi, None, self.block(), at=t)
                 return A.For(v, None, None, lo, self.block(), at=t)
@@ -471,6 +482,8 @@ class Parser:
             self.expect(")")
             return e
         if self.accept("["):
+            if self.at("]"):
+                self.fail("an empty [] has no type; check emptiness with .len == 0, or make one with list(T) or make(T, 0)")
             first = self.expr()
             if self.accept(";"):
                 n = self.next()

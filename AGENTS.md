@@ -125,6 +125,8 @@ fn total(items: List[Item]) -> i64
 
 Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
 Write at least one `example` per non-trivial function; `vow test` runs them.
+Examples may compare lists and slices of numbers, bools or text with `==`: `example evens(5) == list_of([0, 2, 4])`.
+Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ## Text
 

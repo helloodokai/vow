@@ -1,0 +1,4 @@
+// expect E0101 "no tuples"
+fn main() {
+    let (a, b) = (1, 2);
+}

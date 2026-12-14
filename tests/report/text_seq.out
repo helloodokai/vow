@@ -1,0 +1,3 @@
+PASS text_seq.vow:2  words("a b") == list_of(["a", "b"]).to_slice()
+FAIL text_seq.vow:3  words("a b") == list_of(["a", "c"]).to_slice()
+1 of 2 examples passed

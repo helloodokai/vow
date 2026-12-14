@@ -26,11 +26,14 @@ for mode in ([], ["--release"]):
         result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
                r.stderr[-500:] or repr(r.stdout[:200]))
 
+# first line: `// expect CODE` or `// expect CODE "words the message must contain"`
 for f in sorted((ROOT / "tests/err").glob("*.vow")):
-    code = f.read_text().splitlines()[0].split("expect")[1].strip()
+    code, _, words = f.read_text().splitlines()[0].split("expect")[1].strip().partition(" ")
+    words = words.strip().strip('"')
     r = subprocess.run(VOWC + ["check", str(f)], capture_output=True, text=True)
-    codes = [json.loads(line)["code"] for line in r.stderr.splitlines() if line.startswith("{")]
-    result(code in codes, f"err/{f.name} -> {code}", f"got {codes}")
+    diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
+    hit = any(d["code"] == code and words in d["msg"] for d in diags)
+    result(hit, f"err/{f.name} -> {code}", f"got {[(d['code'], d['msg']) for d in diags]}")
 
 for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow")):
     if "example" in f.read_text():

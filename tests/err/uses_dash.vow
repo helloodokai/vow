@@ -1,0 +1,8 @@
+// expect E0101 "pure function"
+fn f() -> i64 uses -
+{
+    return 0;
+}
+
+fn main() {
+}

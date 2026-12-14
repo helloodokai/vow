@@ -1,4 +1,4 @@
-// expect E0101
+// expect E0101 "struct literal"
 struct MinMax { min: i64, max: i64, }
 
 fn mm(a: i64) -> MinMax

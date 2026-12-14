@@ -1,0 +1,4 @@
+// expect E0202 "concat"
+fn main() uses Alloc {
+    let s = "a" + "b";
+}

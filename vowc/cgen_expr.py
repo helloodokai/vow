@@ -159,9 +159,17 @@ class ExprGen:
             return f"({self.g(e.l)} {'&&' if op == 'and' else '||'} {self.g(e.r)})"
         if getattr(e, "slice_eq", False):
             ta, tb = self.tmp(), self.tmp()
-            st = self.cty(e.l.ty)
-            r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; " \
-                f"vow_slice_eq({ta}.ptr, {ta}.len, {tb}.ptr, {tb}.len, sizeof(*{ta}.ptr)); }})"
+            t = e.l.ty
+            st, et = self.cty(t), self.cty(t.elem)
+            if isinstance(t, ListT):
+                pa, na, pb, nb = f"{ta}->ptr", f"{ta}->len", f"{tb}->ptr", f"{tb}->len"
+            else:
+                pa, na, pb, nb = f"{ta}.ptr", f"{ta}.len", f"{tb}.ptr", f"{tb}.len"
+            if t.elem == STR:
+                cmp = f"vow_strs_eq({pa}, {na}, {pb}, {nb})"
+            else:
+                cmp = f"vow_slice_eq({pa}, {na}, {pb}, {nb}, sizeof({et}))"
+            r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; {cmp}; }})"
             return r if op == "==" else f"(!{r})"
         if op in ("==", "!=", "<", "<=", ">", ">="):
             return f"({self.g(e.l)} {op} {self.g(e.r)})"

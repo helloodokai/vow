@@ -146,8 +146,14 @@ class ExprMixin:
                 self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
             elif op in ("==", "!=") and isinstance(lt, SliceT) and (self.ctx == "example" or lt == STR):
                 e.slice_eq = True
+            elif op in ("==", "!=") and isinstance(lt, ListT) and self.ctx == "example" \
+                    and (is_num(lt.elem) or lt.elem in (BOOL, STR)):
+                e.slice_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
-                self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}")
+                hint = ""
+                if isinstance(lt, (ListT, SliceT, StructT)):
+                    hint = "; compare its .len and its elements or fields (examples may compare lists and slices of numbers, bools or text)"
+                self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
             elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
                 self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
             return BOOL
@@ -156,7 +162,8 @@ class ExprMixin:
             self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(lt, rt))
             return ERR
         if op in ARITH and not (is_num(lt) or lt == ERR):
-            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
+            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if lt == STR and op == "+" else ""
+            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}{hint}")
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt
