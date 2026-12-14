@@ -139,19 +139,21 @@ class ExprGen:
                 out.append(f'vow_sb_add(&{b}, (const uint8_t *)"{c_str(p)}", {len(p)});')
                 continue
             x, digits = p
-            t, v = x.ty, self.g(x)
-            if t == STR:
-                out.append(f"vow_sb_str(&{b}, {v});")
-            elif t == BOOL:
-                out.append(f"vow_sb_bool(&{b}, {v});")
-            elif is_float(t):
-                out.append(f"vow_sb_f64(&{b}, (double)({v}), {-1 if digits is None else digits});")
-            elif is_signed(t):
-                out.append(f"vow_sb_i64(&{b}, (int64_t)({v}));")
-            else:
-                out.append(f"vow_sb_u64(&{b}, (uint64_t)({v}));")
+            out.append(self.sb_add(b, x.ty, self.g(x), digits))
         out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
         return "({ " + " ".join(out) + " })"
+
+    def sb_add(self, b, t, v, digits=None):
+        """C statement appending value v of type t to string builder b, as an f-string shows it."""
+        if t == STR:
+            return f"vow_sb_str(&{b}, {v});"
+        if t == BOOL:
+            return f"vow_sb_bool(&{b}, {v});"
+        if is_float(t):
+            return f"vow_sb_f64(&{b}, (double)({v}), {-1 if digits is None else digits});"
+        if is_signed(t):
+            return f"vow_sb_i64(&{b}, (int64_t)({v}));"
+        return f"vow_sb_u64(&{b}, (uint64_t)({v}));"
 
     def g_Binary(self, e):
         op = e.op

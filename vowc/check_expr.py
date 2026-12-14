@@ -144,7 +144,7 @@ class ExprMixin:
             lt, rt = self.operands(e.l, e.r, None)
             if not same(lt, rt):
                 self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
-            elif op in ("==", "!=") and (lt == STR or (self.ctx == "example" and self.comparable(lt))) \
+            elif op in ("==", "!=") and (lt == STR or (self.testing() and self.comparable(lt))) \
                     and not (is_num(lt) or lt == BOOL):
                 e.deep_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
@@ -204,6 +204,10 @@ class ExprMixin:
         if bt != ERR:
             self.d.err("E0202", e, f"cannot slice a value of type {bt}")
         return ERR
+
+    def testing(self):
+        """In an example or a scenario, where == may compare whole structs and sequences."""
+        return self.ctx == "example" or getattr(self.fn, "scenario", None) is not None
 
     def comparable(self, t):
         """Can an example compare two values of type t with ==? Numbers, bools, text, and

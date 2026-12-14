@@ -129,6 +129,21 @@ Examples may compare structs, arrays, lists and slices (made of numbers, bools a
 `example evens(5) == list_of([0, 2, 4])`, `example span([3, 9]) == Range { lo: 3, hi: 9, }`.
 `ensures` can use `old(x)`, a number, bool or text as it was when the call began:
 `ensures xs.len == old(xs.len) + 1` on a function that takes `mut xs`.
+
+For anything with steps (functions that change a `mut` value, or several functions used
+together) write a scenario at the top level. `check` works only inside one; `vow test` runs it:
+
+```
+example "deposits and withdrawals" {
+    var acct = open("ada");
+    deposit(acct, 50);
+    check acct.balance == 50;
+    check withdraw(acct, 80) == Refused;
+}
+```
+
+A failing check prints its line and, for numbers, bools and text, what the left side was.
+Scenarios may call pure functions and ones that use `Alloc`. Keep one-line examples in headers.
 Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ## Text
