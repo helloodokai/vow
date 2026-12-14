@@ -1,0 +1,2 @@
+// expect E0561
+fn main() { println("x"); }

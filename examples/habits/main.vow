@@ -115,7 +115,7 @@ fn query_value(query: str, key: str) -> str
     return "";
 }
 
-fn read_request(c: i64) -> str uses Net, Alloc {
+fn read_request(c: i64) -> str uses Net("127.0.0.1"), Alloc {
     var req = sock_read(c);
     let head_end = find(req, "\r\n\r\n");
     if head_end < 0 { return req; }
@@ -130,7 +130,7 @@ fn read_request(c: i64) -> str uses Net, Alloc {
     return req;
 }
 
-fn reply(c: i64, r: Response) uses Net, Alloc {
+fn reply(c: i64, r: Response) uses Net("127.0.0.1"), Alloc {
     sock_write(c, f"HTTP/1.1 {r.status}\r\nContent-Type: {r.ctype}\r\nContent-Length: {r.body.len}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{r.body}");
 }
 
@@ -219,7 +219,7 @@ fn delete_habit(db: i64, body: str) -> str uses Db, Alloc {
 
 // ---- routes -----------------------------------------------------------------
 
-fn route(db: i64, method: str, target: str, body: str) -> Response uses Db, Fs, Alloc {
+fn route(db: i64, method: str, target: str, body: str) -> Response uses Db, Fs(read, "index.html"), Alloc {
     var path = target;
     var query = "";
     let q = find(target, "?");
@@ -249,7 +249,7 @@ fn route(db: i64, method: str, target: str, body: str) -> Response uses Db, Fs, 
     return json_response(state_json(db, today));
 }
 
-fn handle(c: i64, db: i64) uses Net, Db, Fs, Alloc {
+fn handle(c: i64, db: i64) uses Net("127.0.0.1"), Db, Fs(read, "index.html"), Alloc {
     let req = read_request(c);
     let head_end = find(req, "\r\n\r\n");
     if head_end < 0 { return; }

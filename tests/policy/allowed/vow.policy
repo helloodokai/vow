@@ -1,0 +1,3 @@
+allow Io;
+allow Fs(read, "data");
+allow Net("api.example.com/v1") in "pay.vow";

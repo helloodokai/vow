@@ -35,6 +35,8 @@ Never guess a library function: run `vow doc word` first.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
    file outside them, and a function with a folder limit may only call functions limited the same way.
+   Database access can be limited to tables, `Db(read, "orders")`, `Db(write, "orders", "items")`, and the
+   network to a path, `Net("api.stripe.com/v1/refunds")`. The runtime stops on any other table or URL.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
@@ -310,6 +312,28 @@ refund(order, amount) -> Refund | changes the database; network only to api.stri
 dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
 ```
 `pub` also works on struct, union and const. Top-level names must still be unique across the program.
+
+## vow.policy (what the whole program may ever do)
+
+A person writes `vow.policy` next to the entry file once. With it, every function's `uses` must fit
+inside the policy (E0560), and the built program runs inside a macOS sandbox made from the same lines,
+so even child programs and C code cannot step outside it. Without a vow.policy nothing changes.
+
+```
+// comments
+allow Io;
+allow Fs(read, "data");
+allow Db(write, "orders");
+allow Net("api.stripe.com/v1") in "billing.vow";   // only functions in billing.vow
+allow link "sqlite3";                               // each C library by name
+```
+
+If E0560 says a function uses more than the policy allows, narrow the function's `uses`; never widen
+the policy yourself, that is the person's decision. `vowc review main.vow --base main` shows only what
+changed in what the program may do since a git ref, policy lines included.
+
+The OS sandbox cannot see host names or tables: with Net the network is on (Vow checks hosts), and with
+Db the working folder is writable. Ui programs run without it. Linux runs without it for now.
 
 ## Speed
 

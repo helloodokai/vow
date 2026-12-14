@@ -259,15 +259,24 @@ def fs_in_english(e):
     return f"{what} only under {' or '.join(where)}"
 
 
+def db_in_english(e):
+    from .types import scope_parts
+    modes, tables = scope_parts(e)
+    what = {frozenset({"read"}): "reads the database", frozenset({"write"}): "changes the database"}.get(
+        frozenset(modes), "full database access")
+    return what + (" only in tables " + ", ".join(t.strip('"') for t in sorted(tables)) if tables else "")
+
+
 def effects_in_english(effs):
+    from .types import satisfies
+    effs = {e.replace("*", "") for e in effs}
+    effs = {e for e in effs if not any(o != e and satisfies(e, {o}) for o in effs)}   # drop what a wider one covers
     parts = []
     for e in sorted(effs):
         if e == "Alloc":
             continue
         if e.split("(")[0] == "Fs": parts.append(fs_in_english(e))
-        elif e == "Db": parts.append("full database access")
-        elif e == "Db(read)": parts.append("reads the database")
-        elif e == "Db(write)": parts.append("changes the database")
+        elif e.split("(")[0] == "Db": parts.append(db_in_english(e))
         elif e == "Net": parts.append("network access (any host)")
         elif e.startswith("Net("): parts.append("network only to " + e[4:-1])
         elif e == "Io": parts.append("terminal input and output")
@@ -286,9 +295,10 @@ def effects_in_english(effs):
     return parts
 
 
-def review(files):
+def review(files, base=None):
     """`vowc review FILES` — one review card per function, so a person can audit
-    what every function may do without reading any body."""
+    what every function may do without reading any body.
+    `--base REF` instead shows only what changed in what the program may do since git REF."""
     from .driver import front_end
     from .diag import Diags
     d = Diags()
@@ -297,9 +307,88 @@ def review(files):
         for x in d.items:
             print(x.pretty(), file=sys.stderr)
         return 1
+    if base is not None:
+        old = old_permissions(files, base)
+        if old is None:
+            return 1
+        lines = permission_diff(old, permissions(ck))
+        print("\n".join(lines) if lines else f"no change in what the program may do since {base}")
+        return 0
     for card in review_cards(ck):
         print(card)
     return 0
+
+
+def fn_effects(r):
+    """What a function may do, in plain English; for main, what it actually does."""
+    from .types import satisfies
+    effs = r["uses"]
+    if r["name"] == "main" and r.get("used"):
+        # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
+        effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.replace("*", "")) for u in r["used"]]
+    return effects_in_english(set(effs))
+
+
+def permissions(ck):
+    """name -> what it may do: every function, every C library, every vow.policy line."""
+    from .driver import manifest
+    out = {f"fn {r['name']}": "; ".join(fn_effects(r)) for r in manifest(ck) if not r["extern"]}
+    out.update({f"link {lib}": "loads C library code, which vowc cannot check" for _, lib in getattr(ck, "links", [])})
+    pol = getattr(ck, "policy", None)
+    if pol is not None:
+        out.update({"policy allow " + e + (f' in "{f}"' if f else ""): "" for e, f in pol.entries})
+        out.update({f'policy allow link "{lib}"': "" for lib in pol.links})
+    return out
+
+
+def old_permissions(files, ref):
+    """permissions() of the same entry file at git ref, checked out into a scratch folder."""
+    import subprocess, tempfile
+    from pathlib import Path
+    from .driver import front_end
+    from .diag import Diags
+    entry = Path(files[0]).resolve()
+    root = subprocess.run(["git", "-C", str(entry.parent), "rev-parse", "--show-toplevel"],
+                          capture_output=True, text=True)
+    if root.returncode:
+        print("vowc review --base needs the files to be in a git repository", file=sys.stderr)
+        return None
+    root = Path(root.stdout.strip())
+    with tempfile.TemporaryDirectory() as tmp:
+        arch = subprocess.run(f"git -C {shlex_quote(str(root))} archive {shlex_quote(ref)} | tar -x -C {shlex_quote(tmp)}",
+                              shell=True, capture_output=True, text=True)
+        if arch.returncode:
+            print(f"vowc review --base: cannot read {ref}: {arch.stderr.strip()}", file=sys.stderr)
+            return None
+        old = [str(Path(tmp) / Path(f).resolve().relative_to(root)) for f in files]
+        if not Path(old[0]).exists():
+            return {}
+        d = Diags()
+        ck = front_end(old, d)
+        if ck is None:
+            print(f"vowc review --base: the program at {ref} does not compile", file=sys.stderr)
+            return None
+        return permissions(ck)
+
+
+def shlex_quote(s):
+    import shlex
+    return shlex.quote(s)
+
+
+def permission_diff(old, new):
+    """+ added, - removed, ~ changed; new pure functions are not news."""
+    lines = []
+    for k in sorted(set(old) | set(new)):
+        if k not in old:
+            if new[k] != "pure":
+                lines.append(f"+ {k}" + (f": {new[k]}" if new[k] else ""))
+        elif k not in new:
+            if old[k] != "pure":
+                lines.append(f"- {k}")
+        elif old[k] != new[k]:
+            lines.append(f"~ {k}: was {old[k]}; now {new[k]}")
+    return lines
 
 
 def review_cards(ck):
@@ -313,11 +402,7 @@ def review_cards(ck):
         if r["extern"]:
             cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
-        effs = r["uses"]
-        if r["name"] == "main" and r.get("used"):
-            # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
-            effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.replace("*", "")) for u in r["used"]]
-        parts = effects_in_english(set(effs))
+        parts = fn_effects(r)
         card = f"{head} | {'; '.join(parts)}"
         counts = []
         if r["requires"]: counts.append(f"{len(r['requires'])} requires")

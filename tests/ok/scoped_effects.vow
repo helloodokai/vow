@@ -1,0 +1,13 @@
+fn orders_only(db: i64) uses Db(write, "orders") {
+    db_exec(db, "CREATE TABLE orders(id INTEGER PRIMARY KEY, total INTEGER)", list(str));
+    db_exec(db, "INSERT INTO orders(total) VALUES (?)", list_of(["7"]));
+}
+fn totals(db: i64) -> str uses Db(read, "orders") { return db_query(db, "SELECT total FROM orders", list(str)); }
+fn everything(db: i64) -> str uses Db {
+    orders_only(db);
+    return totals(db);
+}
+fn main() {
+    let db = db_open(":memory:");
+    println(everything(db));
+}

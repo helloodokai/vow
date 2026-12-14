@@ -1,0 +1,4 @@
+// expect E0560 "allow link"
+link "z";
+extern fn zlibVersion() -> ptr;
+fn main() { println(from_cstr(zlibVersion())); }

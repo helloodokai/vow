@@ -1,0 +1,7 @@
+// trap "outside the declared Db tables"
+fn peek(db: i64) -> str uses Db(read, "orders") { return db_query(db, "SELECT * FROM users", list(str)); }
+fn main() {
+    let db = db_open(":memory:");
+    db_exec(db, "CREATE TABLE users(name TEXT)", list(str));
+    println(peek(db));
+}

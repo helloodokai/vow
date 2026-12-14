@@ -1,0 +1,6 @@
+// what the habits app may ever do
+allow Io;
+allow Net("127.0.0.1");           // serve this machine only
+allow Db;                          // the OS sandbox lets the database live in the working folder
+allow Fs(read, "index.html");
+allow Proc;                        // env() for PORT and DB_PATH, and opening the browser

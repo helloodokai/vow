@@ -56,7 +56,7 @@ class Parser:
                     self.next()
                     v = t.val
                     v = v.decode() if isinstance(v, bytes) else v
-                    args.append(f'"{v}"' if name == "Fs" else v)
+                    args.append(f'"{v}"' if name in ("Fs", "Db") else v)
                 else:
                     args.append(self.ident().text)
                 if not self.accept(","):

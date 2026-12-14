@@ -1,0 +1,3 @@
+// what keyscan may ever do: read the paths it is given (or this folder), and print
+allow Io;
+allow Fs(read, args, ".");
