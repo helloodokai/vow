@@ -28,7 +28,7 @@
 <section class="hero">
   <div class="eyebrow">Why Vow exists</div>
   <h1>Writing code is nearly free.<br>Trusting it is not.</h1>
-  <p class="lead">Most languages were designed for a person typing. Once agents write most of the code, the bottleneck is a person deciding whether to trust it. Vow is designed around that decision: it makes writing easy for a model and checking cheap for everyone else.</p>
+  <p class="lead">Most languages were designed for a person typing. Once agents write most of the code, the slow part is a person deciding whether to trust it. Vow is designed around that decision: it makes writing easy for a model and checking cheap for everyone else.</p>
 </section>
 
 <section>
@@ -46,7 +46,7 @@
     <div class="card"><div class="k">02 &middot; effects in every signature</div><h3>Permissions, not prose</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> is a guarantee, not a comment. A read-only function cannot write; a one-host function cannot phone home elsewhere, and the runtime enforces the host list.</p></div>
     <div class="card"><div class="k">03 &middot; one way to write anything</div><h3>Small, regular grammar</h3><p>No <code>++</code>, no ternary, no operator overloading, statements end in <code>;</code>, blocks always use braces. A diff that looks small is a behaviour change that is small, which makes generated patches legible.</p></div>
     <div class="card"><div class="k">04 &middot; everything you need is nearby</div><h3>No hidden action at a distance</h3><p>No hidden globals, no macros that rewrite code, no runtime monkey patching. Modules expose only <code>pub</code> declarations, so what you see in a file is all that file can do.</p></div>
-    <div class="card"><div class="k">05 &middot; the compiler talks back</div><h3>Errors as data, fixes attached</h3><p>Diagnostics are JSON lines with a machine-applicable <code>fix</code> where one exists, and <code>vowc fix</code> applies them and re-checks. An agent repairs its own work in a tight loop instead of guessing at prose error messages.</p></div>
+    <div class="card"><div class="k">05 &middot; clear errors, quick fixes</div><h3>Errors as data, fixes attached</h3><p>Diagnostics are JSON lines with a machine-applicable <code>fix</code> where one exists, and <code>vowc fix</code> applies them and re-checks. An agent repairs its own work in a tight loop instead of guessing at prose error messages.</p></div>
     <div class="card"><div class="k">06 &middot; model calls are part of the language</div><h3>AI usage is visible and testable</h3><p><code>ask</code> and <code>ask_system</code> carry the <code>Model</code> effect. Every place a model is used shows in a header. Cassettes record and replay answers, so tests of model-calling code run offline and cost nothing.</p></div>
   </div>
 </section>
@@ -107,16 +107,16 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
 </section>
 
   <h2 class="section-title">The whole language costs about 3,000 tokens.</h2>
-  <p>Everything an agent needs to write Vow &mdash; every rule of the grammar, every function in the library, the whole check&ndash;fix&ndash;test workflow &mdash; lives in one file, <code>AGENTS.md</code>: 12,499 bytes, roughly 3,000 tokens. Load it once and the agent carries the entire language. There is nothing else to look up: no framework guides, no API references, no Stack Overflow archaeology. Compare what an agent must hold to write modern TypeScript usefully &mdash; the framework, its router, its state library, its build tool &mdash; each with documentation larger than the whole of Vow, and each a place to be subtly wrong.</p>
+  <p>Everything an agent needs to write Vow, every rule of the grammar, every function in the library, the whole check, fix and test workflow, lives in one file, <code>AGENTS.md</code>: 12,499 bytes, roughly 3,000 tokens. Load it once and the agent carries the entire language. There is nothing else to look up: no framework guides, no API references, no old forum posts to dig through. Compare what an agent must hold to write modern TypeScript usefully: the framework, its router, its state library, its build tool, each with documentation larger than the whole of Vow, and each a place to be subtly wrong.</p>
   <p>The savings are on both sides of the conversation. Generation is cheaper because there is one way to write anything: no tokens spent weighing fourteen equivalent patterns. Review is cheaper because the review surface is the header, not the body. And when the agent is wrong, the error comes back as a small piece of data with a suggested fix, not a page of prose to re-read.</p>
 
-  <h2 class="section-title">No ecosystem is the feature.</h2>
-  <p>Vow has no package manager, no lockfile, no version resolution, no dependency tree to audit &mdash; deliberately. An ecosystem is a tax on agents: every library is another manual to read, another version to guess, another way for generated code to be subtly wrong. The standard library covers the boring ninety percent &mdash; files, network, database, JSON, clock, randomness &mdash; and the compiler is the whole toolchain. The pitch to an agent is short enough to be true: <em>everything you need is on one page, and nothing you write needs anything off it.</em></p>
+  <h2 class="section-title">No ecosystem, on purpose.</h2>
+  <p>Vow has no package manager, no lockfile, no version resolution and no dependency tree to audit. This is deliberate. Every library an agent could import is another manual to read, another version to guess, another way for generated code to be subtly wrong. The standard library covers the boring ninety percent: files, network, database, JSON, clock, randomness. The compiler is the whole toolchain. The promise to an agent is short enough to be true: <em>everything you need is on one page, and nothing you write needs anything off it.</em></p>
   <p>The consequence for trust is bigger than the convenience. A program with no dependencies has a boundary you can see: the effects header tells you what a function may touch, and the absence of an import graph tells you that is all there is.</p>
 
-  <h2 class="section-title">The Rust wave &mdash; and why Vow skips the queue.</h2>
+  <h2 class="section-title">The Rust wave, and where Vow fits.</h2>
   <p>The labs are rewriting their toolchains in systems languages: ruff, uv and Turbopack in Rust; Bun in Zig. The motive is speed and control. Vow aims at the same class of performance through a different door: it compiles through C with no runtime to speak of, so a Vow binary stands next to anything the rewrite wave produces.</p>
-  <p>What Vow declines is the entry fee. Rust asks every writer &mdash; human or agent &mdash; to win an argument with a borrow checker first: lifetimes, trait bounds, &ldquo;cannot borrow as mutable&rdquo;. For agents this is the classic token sink, whole turns spent recovering from refusals the language considers pedagogy. Vow&rsquo;s bet is that for most programs the speed of C is available without the ceremony: one page of grammar, one way to write anything, and errors that arrive as data with a suggested fix. An agent that has read <code>AGENTS.md</code> writes Vow that passes the first time &mdash; and when it does not, the fix is one application away.</p>
+  <p>Rust asks every writer, human or agent, to win an argument with a borrow checker first: lifetimes, trait bounds, &ldquo;cannot borrow as mutable&rdquo;. For an agent this burns whole turns of work on refusals that teach it nothing. Vow&rsquo;s bet is that for most programs the speed of C is available without that argument: one page of grammar, one way to write anything, and errors that arrive as data with a suggested fix. An agent that has read <code>AGENTS.md</code> writes Vow that passes the first time. When it does not, the fix is one application away.</p>
 
 </main>
 <footer><div class="foot-in">

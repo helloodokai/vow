@@ -28,7 +28,7 @@
 <section class="hero">
   <div class="eyebrow">Vow v0.9 &middot; compiles to C &middot; macOS and Linux</div>
   <h1>A language agents <em>write</em>.<br>A header humans <em>trust</em>.</h1>
-  <div class="startbanner"><a href="./start.html">New here? <strong>Start here</strong> &mdash; the whole idea in plain words, in five minutes.</a></div>
+  <div class="startbanner"><a href="./start.html">New here? <strong>Start here</strong>: the whole idea in plain words, in five minutes.</a></div>
   <p class="lead">Vow is a small compiled language for AI agents to write and people to review. Every function header states what it may touch and what it promises. The compiler checks both. The agent writes the body.</p>
   <div class="cta-row">
     <a class="btn pri" href="#quickstart">Get started</a>
@@ -70,10 +70,10 @@ fn total(items: List[Item]) -> i64
   <p class="section-sub">Every feature answers one question: how does a person trust generated code without reading all of it?</p>
   <div class="grid3">
     <div class="card"><div class="k">Effects</div><h3>Permissions you can read in one line</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> means exactly that. A function that can only read cannot write; a function allowed one host cannot talk to another, and the runtime enforces it.</p><a class="more" href="./language.html#effects">The effects table</a></div>
-    <div class="card"><div class="k">Contracts</div><h3>Intent sits in the header</h3><p><code>requires</code>, <code>ensures</code> and <code>example</code> clauses are checked and run. The spec travels with the code instead of living in a ticket that rots.</p></div>
+    <div class="card"><div class="k">Contracts</div><h3>Intent sits in the header</h3><p><code>requires</code>, <code>ensures</code> and <code>example</code> clauses are checked and run. The rules sit inside the code, not in a separate plan that goes out of date.</p></div>
     <div class="card"><div class="k">Generics</div><h3>One template, checked per use</h3><p><code>fn first&lt;T&gt;(xs: List[T], def: T) -&gt; T</code>. Type parameters are inferred from arguments and each call site gets its own specialised, fully checked function.</p></div>
     <div class="card"><div class="k">Modules</div><h3>Interfaces are explicit</h3><p>Declarations are private to their file unless marked <code>pub</code>. Named imports (<code>import "lib/geometry" as geo;</code>) expose only the public surface.</p></div>
-    <div class="card"><div class="k">Compiler</div><h3>It talks back</h3><p>Errors are JSON lines with machine-applicable fixes, and <code>vowc fix</code> applies them and re-checks. Agents loop with the compiler instead of guessing.</p><a class="more" href="./tooling.html">See the tools</a></div>
+    <div class="card"><div class="k">Compiler</div><h3>Errors you can act on</h3><p>Errors are JSON lines with machine-applicable fixes, and <code>vowc fix</code> applies them and re-checks. Agents loop with the compiler instead of guessing.</p><a class="more" href="./tooling.html">See the tools</a></div>
     <div class="card"><div class="k">Model calls</div><h3>AI calls are an effect</h3><p><code>ask</code> and <code>ask_system</code> carry the <code>Model</code> effect, so every place a model is used is visible in a header. Recorded cassettes replay answers so tests run offline and free.</p></div>
   </div>
 </section>
@@ -125,7 +125,7 @@ $ vowc new myapi --server</pre>
   <div class="eyebrow">Keep reading</div>
   <h2 class="section-title">The rest of the site.</h2>
   <div class="grid3">
-    <div class="card"><div class="k">01</div><h3><a href="./why-agents.html">Why agents</a></h3><p>The argument: generation is cheap, review is the bottleneck, and the language should make verification cheap.</p></div>
+    <div class="card"><div class="k">01</div><h3><a href="./why-agents.html">Why agents</a></h3><p>Why Vow is built this way: writing code is now cheap, so checking it should be cheap too.</p></div>
     <div class="card"><div class="k">02</div><h3><a href="./language.html">The language</a></h3><p>Types, effects, contracts, generics, modules, model calls and C interop, end to end.</p></div>
     <div class="card"><div class="k">03</div><h3><a href="./tooling.html">The tools</a></h3><p>check, fix, test, review, doc, manifest: the loop an agent actually runs.</p></div>
   </div>
