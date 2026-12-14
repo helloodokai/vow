@@ -66,6 +66,14 @@ example "deposits add up" {
 </section>
 
 <section>
+  <div class="eyebrow">Invariants</div>
+  <h2 class="section-title">Rules a struct always keeps.</h2>
+<pre class="vow"><span class="codelabel">range.vow</span>struct Range { lo: i64, hi: i64, }
+  invariant lo &lt;= hi</pre>
+  <p>Debug builds check every invariant when a value is built, passed into a function, returned, or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and says where: <code>invariant #1 of struct Range (range.vow:2), checked at range.vow:9</code>. Release builds skip the checks.</p>
+</section>
+
+<section>
   <div class="eyebrow">Values and control flow</div>
   <h2 class="section-title">One way to write anything.</h2>
 <pre class="vow"><span class="codelabel">flow.vow</span>let n = 10;                 // immutable
