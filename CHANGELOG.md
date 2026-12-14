@@ -1,0 +1,61 @@
+# Changelog
+
+## Unreleased
+
+- Tests with steps: a top-level `example "title" { ...; check x == 1; }` builds state, calls
+  several functions and checks along the way. It may use files, a database and printing, each in
+  its own empty folder; `printed()` returns what it printed.
+- `ensures` can use `old(x)`: a value as it was when the call began.
+- Examples compare structs, arrays, lists and slices with `==`; a failing `a == b` shows what `a` was.
+- A fixed array passes to a `[]T` parameter; `result` is an ordinary name outside `ensures`.
+- Clearer errors for what models write (tuples, `if` as an expression, `.len()`, `m.get(k, d)`,
+  clauses after the body...), most with a fix `vowc fix` applies.
+- `examples/forge`: describe a program in English and a model writes it in Vow; `bench.py` scores models.
+
+## v0.9
+
+- Generics: `fn first<T>(xs: List[T], def: T) -> T` and `struct Box<T> { val: T, }` —
+  type parameters inferred from arguments, one specialized C function per instantiation.
+- Recursive types: `struct Node { val: i64, kids: List[Node] }` — recursion through
+  List, Map or slices is fine; by value is E0230.
+
+## v0.8
+
+- Namespaced imports: `import "../lib/geometry" as geo;` then `geo.dist2(a, b)` — the alias
+exposes only that module's `pub` declarations (E0209 for a missing member, E0208 for a private one).
+- `vowc review FILES`: one review card per function — signature, effects in plain English
+("changes the database; network only to api.stripe.com; pure"), and contract counts. The
+reviewer reads the cards, not the bodies.
+- `main`'s card shows what it actually does — the entry point may use any effect, so the card
+reports its real callees.
+
+## v0.7
+
+- Fine-grained effects: `Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)` and `Net("api.stripe.com")`.
+  A function that can only read cannot write; a function that may only talk to one host cannot
+talk to another (the runtime enforces it). A reviewer can rely on the header.
+- HTTP server helpers: `http_read`, `http_method`, `http_path`, `http_header`, `http_body`,
+  `http_reply`, `http_reply_json` - request parsing is no longer hand-rolled.
+- Dates: `today_utc`, `date_days`, `date_from_days`, `date_add_days`, `date_weekday`.
+- `pow_f64` and `stdin_line` (one line of input, empty at end of input).
+
+## v0.6
+
+- Modules: every file is a module. Declarations are private to their file unless marked
+`pub`, so a module's interface is explicit and helpers stay hidden. Private use from
+another file is E0208, and `vowc fix` can add the `pub` for you.
+
+## v0.5
+
+- `vowc fix`: the compiler applies its own suggested fixes (typos, `let` to `var`, missing
+effects, integer to `.0`, chained comparisons rewritten Python-style) and re-checks until clean.
+- 84 tests including six `vowc fix` scenarios; `examples/calc`, the first program written by
+another agent on real hardware, merged with all 20 of its worked examples passing.
+
+## v0.2
+
+- C libraries: `extern fn`, `link`, `import` and the `ptr` type
+- Text: f-strings, `==` on strings, and 24 text functions
+- Growable lists (`List[T]`) and insertion-ordered maps (`Map[K, V]`), with the same safety rules as slices
+- `wrap_add`, `wrap_sub` and `wrap_mul` for deliberate wrap-around
+- A new benchmark, `collections`, covering list building, map counting and sorting (1.50 times Rust's time on the Mac).

@@ -47,6 +47,25 @@
 </section>
 
 <section>
+  <div class="eyebrow">Tests</div>
+  <h2 class="section-title">Tests with steps.</h2>
+<pre class="vow"><span class="codelabel">bank.vow</span>fn deposit(mut a: Account, pence: i64)
+  requires pence > 0
+  ensures a.balance == old(a.balance) + pence
+{
+    a.balance += pence;
+}
+
+example "deposits add up" {
+    var acct = open("ada");
+    deposit(acct, 50);
+    deposit(acct, 20);
+    check acct.balance == 70;
+}</pre>
+  <p>One-line examples live in the header. Anything with steps goes in a top-level <code>example "title" { ... }</code> with <code>check</code> lines. It may use files, a database and printing, each in its own empty folder, and <code>printed()</code> returns what it printed. <code>old(x)</code> in <code>ensures</code> is a value from when the call began, and examples can compare whole structs and lists with <code>==</code>.</p>
+</section>
+
+<section>
   <div class="eyebrow">Values and control flow</div>
   <h2 class="section-title">One way to write anything.</h2>
 <pre class="vow"><span class="codelabel">flow.vow</span>let n = 10;                 // immutable
