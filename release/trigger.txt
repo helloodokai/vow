@@ -1,3 +1,4 @@
 v0.5.0
 Vow v0.5.0: vowc fix — the compiler repairs its own findings
 Vow 0.5 adds vowc fix: the compiler applies its own suggested fixes (typos, let to var, missing effects, integer to .0, Python-style chained comparisons) and re-checks until clean. 84 tests. Mac (Apple Silicon) and Linux servers. https://github.com/helloodokai/vow
+# run 2
