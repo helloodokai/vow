@@ -2,6 +2,8 @@
 
 Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM and x86) through clang or gcc. Every function header states what the function may touch (`uses Fs, Net`), what it promises (`requires`, `ensures`) and worked examples the compiler runs. An agent writes the body; you review the header.
 
+**Documentation: <https://helloodokai.github.io/vow/>** — the language, the tools, the library and the case for agents, in detail.
+
 ## Install on a Mac
 
 1. Unzip `vow-mac.zip` and open Terminal in the `vow` folder.
@@ -16,14 +18,14 @@ Vow compiles to native programs on macOS (Apple Silicon) and Linux servers (ARM 
 
 Build with `VOW_PORTABLE=1 vowc build ... --release` when the binary must run on a different CPU of the same architecture (Docker images, fleets).
 
-## Point Claude at it
+## Point an agent at it
 
-Open your project folder in Claude Code. `vowc new` puts a `CLAUDE.md` there that tells Claude the language rules, the write, check, fix loop and where to find every library function (`vowc doc`). Then just ask: "build a command-line tool that ...", or "a small web app on localhost that ...".
+Open your project folder in your coding agent. `vowc new` puts an `AGENTS.md` there that tells any coding agent the language rules, the write, check, fix loop and where to find every library function (`vowc doc`). Then just ask: "build a command-line tool that ...", or "a small web app on localhost that ...".
 
 ## Commands
 
 ```
-vowc new NAME                 start a project (main.vow + CLAUDE.md)
+vowc new NAME                 start a project (main.vow + AGENTS.md)
 vowc new NAME --server        a JSON web service with SQLite, Dockerfile and systemd unit
 vowc check FILES              errors as JSON lines, many with a machine-applicable fix
 vowc fix FILES [--dry-run]    apply those suggested fixes automatically, then re-check
@@ -44,13 +46,13 @@ vowc manifest FILES           JSON of each function's header, for review tools
 - Any C library or Mac framework through `extern fn` and `link`
 - Arenas for very fast allocation, and `par for` across cores with data races rejected at compile time
 
-Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON), `examples/csvstats` and `examples/dedupe` (written by another agent from CLAUDE.md alone), `examples/calc` (calculator with variables and precedence, written by Claude Code on a real Mac — the first Vow program written by another agent on real hardware; all 20 of its worked examples pass), `examples/habits` (a habit tracker web app with a JSON API, SQLite store and streak maths in pure functions).
+Examples: `examples/wordcount` (command-line tool), `examples/todo_web` (web app at localhost), `examples/sysinfo` (runs system commands, prints JSON), `examples/csvstats` and `examples/dedupe` (written by another agent from AGENTS.md alone), `examples/calc` (calculator with variables and precedence, written by Claude Code on a real Mac — the first Vow program written by another agent on real hardware; all 20 of its worked examples pass), `examples/habits` (a habit tracker web app with a JSON API, SQLite store and streak maths in pure functions).
 
 ## Folder layout
 
 ```
 bin/vowc       the command          vowc/      compiler (Python 3, no dependencies)
-runtime/       C runtime headers     CLAUDE.md  the agent guide
+runtime/       C runtime headers     AGENTS.md  the agent guide
 examples/      tested example apps   tests/     python3 tests/run.py
 bench/         benchmarks vs Rust    demos/     why this helps agents
 ```

@@ -25,7 +25,7 @@ USAGE = """usage:
   vowc test     FILES...
   vowc manifest FILES...
   vowc doc [WORD]          every library function, optionally filtered
-  vowc new NAME            start a project folder with main.vow and CLAUDE.md"""
+  vowc new NAME            start a project folder with main.vow and AGENTS.md"""
 
 
 STD = RUNTIME.parent / "std"

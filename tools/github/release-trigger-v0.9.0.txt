@@ -1,0 +1,3 @@
+v0.9.0
+Vow v0.9.0: generics and recursive types
+Vow 0.9: generics (fn first<T>(xs: List[T], def: T) -> T and struct Box<T>; type parameters inferred at call sites, one specialized C function per instantiation) and recursive types (struct Node { val: i64, kids: List[Node] } — recursion through List/Map/slices is fine, by-value recursion is E0230). 103 tests. https://github.com/helloodokai/vow

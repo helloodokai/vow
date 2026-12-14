@@ -187,11 +187,11 @@ def new(name, server=False):
         with open(os.path.join(name, "main.vow"), "w") as f:
             f.write(MAIN.format(name=base))
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    guide = os.path.join(here, "CLAUDE.md")
+    guide = os.path.join(here, "AGENTS.md")
     if os.path.exists(guide):
-        with open(guide) as src, open(os.path.join(name, "CLAUDE.md"), "w") as dst:
+        with open(guide) as src, open(os.path.join(name, "AGENTS.md"), "w") as dst:
             dst.write(src.read())
-    print(f"created {name}/main.vow and {name}/CLAUDE.md")
+    print(f"created {name}/main.vow and {name}/AGENTS.md")
     return 0
 
 

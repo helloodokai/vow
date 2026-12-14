@@ -91,7 +91,7 @@ try:
     _env = dict(os.environ, PYTHONPATH=str(ROOT))
     _dir = os.path.join(_tmp, "api")
     _ok = subprocess.run(_v + ["new", _dir, "--server"], env=_env, capture_output=True).returncode == 0
-    _ok = _ok and all(os.path.exists(os.path.join(_dir, f)) for f in ("Dockerfile", "api.service", "CLAUDE.md"))
+    _ok = _ok and all(os.path.exists(os.path.join(_dir, f)) for f in ("Dockerfile", "api.service", "AGENTS.md"))
     _bin = os.path.join(_dir, "api")
     for _cmd in (["test", "main.vow"], ["build", "main.vow", "-o", _bin]):
         if _ok:
