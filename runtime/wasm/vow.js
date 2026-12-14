@@ -176,12 +176,14 @@
     return { code, stdout: out[1].join(""), stderr: out[2].join(""), files: written };
   }
 
-  // A dropped folder or files -> { "folder/path": Uint8Array }. node_modules and .git are left out.
-  async function readDrop(dataTransfer) {
+  // A dropped folder or files -> { "folder/path": Uint8Array }. node_modules and .git are left out,
+  // and so is any file or folder for which keep(path, isFolder) is false.
+  async function readDrop(dataTransfer, keep = () => true) {
     const files = {};
     const entries = [...dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
     const skip = (name) => name === "node_modules" || name === ".git";
     async function walk(entry, path) {
+      if (path && !keep(path, entry.isDirectory)) return;
       if (entry.isFile) {
         const f = await new Promise((ok, no) => entry.file(ok, no));
         files[path] = new Uint8Array(await f.arrayBuffer());
@@ -201,12 +203,14 @@
   }
 
   // An <input type="file" webkitdirectory> -> the same shape, top folder name removed
-  async function readPicked(fileList) {
+  async function readPicked(fileList, keep = () => true) {
     const files = {};
     await Promise.all([...fileList].map(async (f) => {
       const parts = (f.webkitRelativePath || f.name).split("/");
-      if (parts.some((p) => p === "node_modules" || p === ".git")) return;
-      files[parts.length > 1 ? parts.slice(1).join("/") : parts[0]] = new Uint8Array(await f.arrayBuffer());
+      const path = parts.length > 1 ? parts.slice(1).join("/") : parts[0];
+      const dirs = path.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"));
+      if (parts.some((p) => p === "node_modules" || p === ".git") || dirs.some((d) => !keep(d, true)) || !keep(path, false)) return;
+      files[path] = new Uint8Array(await f.arrayBuffer());
     }));
     return files;
   }

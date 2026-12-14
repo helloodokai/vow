@@ -7,6 +7,9 @@
   same program runs unchanged: output shows on the page, files are the folder you drop on it.
   What a page cannot do (Proc, Net, Db, Model, Ffi) is error E0550 with what to do instead, also
   from `vowc check --web`. No libc: a small one in `runtime/wasm/`, numbers printed exactly as C does.
+- `examples/repomap`: drop a TypeScript project on a page and see every file, folder and import
+  cycle, analysed in the page by the madge code compiled to WebAssembly. Web builds include
+  `review.txt`, the program's review cards, for a page to show.
 - Dates are plain calendar maths (no `gmtime`/`timegm`); `date_weekday` is right before 1970 too.
 - Named types: `type UserId = i64;`, `type Email = str;`. A `UserId` can't be passed where an
   `OrderId` or a plain `i64` is wanted; convert on purpose with `as`. They cost nothing at run time.

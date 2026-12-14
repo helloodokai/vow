@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'">
+<title>repomap</title>
+<style>
+  :root { color-scheme: dark; --text: #e6e8ee; --dim: #8b92a3; --faint: #4b5163; --glass: rgba(16, 18, 26, 0.72); --edge: rgba(255, 255, 255, 0.07); --out: #5eead4; --in: #fbbf24; --hot: #ff5370; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #06070b; color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas.drag { cursor: grabbing; }
+  canvas.point { cursor: pointer; }
+  .glass { background: var(--glass); border: 1px solid var(--edge); border-radius: 14px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  #intro { position: fixed; inset: 0; display: grid; place-items: center; z-index: 5; transition: opacity .6s; }
+  #intro.gone { opacity: 0; pointer-events: none; }
+  .hero { text-align: center; max-width: 560px; padding: 0 24px; }
+  .hero h1 { font-size: 44px; font-weight: 650; letter-spacing: -0.03em; margin: 0 0 10px; }
+  .hero h1 span { background: linear-gradient(90deg, #5eead4, #60a5fa 50%, #c084fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--dim); margin: 0 0 36px; font-size: 16px; }
+  .ring { width: 220px; height: 220px; margin: 0 auto 26px; border-radius: 50%; display: grid; place-items: center; position: relative; color: var(--dim); font-size: 14px; }
+  .ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px dashed rgba(148, 163, 184, .35); animation: spin 30s linear infinite; }
+  .ring.over::before { border-color: var(--out); border-style: solid; box-shadow: 0 0 60px rgba(94, 234, 212, .25), inset 0 0 40px rgba(94, 234, 212, .12); }
+  .ring b { display: block; color: var(--text); font-size: 16px; font-weight: 550; margin-bottom: 4px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pick { color: var(--out); cursor: pointer; }
+  .pick input { display: none; }
+  #busy { color: var(--dim); min-height: 20px; }
+
+  #hud { position: fixed; top: 18px; left: 18px; padding: 14px 18px; z-index: 3; opacity: 0; transition: opacity .8s; max-width: 46vw; }
+  #hud h2 { margin: 0 0 2px; font-size: 18px; font-weight: 620; letter-spacing: -0.01em; }
+  #stats { color: var(--dim); font-size: 13px; }
+  #stats b { color: var(--text); font-weight: 560; }
+  #stats .hot { color: var(--hot); }
+  #speed { margin-top: 6px; font-size: 12px; color: var(--dim); }
+  #speed b { color: var(--out); font-weight: 560; }
+
+  #card { position: fixed; left: 18px; bottom: 18px; padding: 14px 16px 12px; z-index: 3; width: 400px; font-size: 12.5px; transition: opacity .8s; }
+  #card .t { color: var(--dim); margin-bottom: 8px; }
+  #card .t b { color: var(--text); font-weight: 560; }
+  #card .row { display: flex; gap: 10px; align-items: baseline; padding: 2px 0; }
+  #card .row .n { min-width: 34px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #card .row.ok .n { color: var(--out); }
+  #card .row.zero .n { color: var(--faint); }
+  #card .row.zero { color: var(--faint); }
+  #card .foot { margin-top: 8px; color: var(--faint); font-size: 11.5px; }
+
+  #side { position: fixed; top: 18px; right: 18px; bottom: 18px; width: 340px; padding: 16px 0 10px; z-index: 3; display: flex; flex-direction: column; transform: translateX(380px); transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+  #side.open { transform: none; }
+  #side .head { padding: 0 18px 12px; border-bottom: 1px solid var(--edge); }
+  #side .path { font-size: 12px; color: var(--dim); word-break: break-all; }
+  #side .name { font-size: 17px; font-weight: 620; margin: 2px 0 4px; word-break: break-all; }
+  #side .meta { font-size: 12px; color: var(--dim); }
+  #side .badge { display: inline-block; margin-top: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; color: var(--hot); background: rgba(255, 83, 112, .12); border: 1px solid rgba(255, 83, 112, .3); }
+  #side .lists { overflow-y: auto; padding: 4px 10px; flex: 1; }
+  #side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 600; margin: 14px 8px 6px; }
+  #side h3 i { font-style: normal; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; }
+  #side a { display: block; padding: 4px 8px; border-radius: 7px; color: var(--text); text-decoration: none; font-size: 12.5px; word-break: break-all; }
+  #side a:hover { background: rgba(255, 255, 255, .06); }
+  #side a span { color: var(--faint); }
+  #side .none { color: var(--faint); padding: 2px 8px; font-size: 12.5px; }
+
+  #cycles { position: fixed; right: 18px; bottom: 18px; padding: 12px 14px; z-index: 2; max-width: 340px; font-size: 12.5px; opacity: 0; transition: opacity .8s; }
+  #cycles .t { color: var(--hot); font-weight: 600; margin-bottom: 4px; }
+  #cycles a { display: block; color: var(--dim); text-decoration: none; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  #cycles a:hover { color: var(--text); }
+
+  #tip { position: fixed; pointer-events: none; z-index: 4; padding: 8px 11px; font-size: 12px; opacity: 0; transition: opacity .12s; max-width: 420px; }
+  #tip .p { color: var(--dim); word-break: break-all; }
+  #tip .f { font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="intro">
+  <div class="hero">
+    <h1><span>repomap</span></h1>
+    <p>Drop a TypeScript project and see its whole architecture. It is read and analysed here, in this page, by a Vow program compiled to WebAssembly.</p>
+    <div class="ring" id="ring"><div><b>Drop a project folder</b>or <label class="pick">choose one<input id="pickin" type="file" webkitdirectory></label></div></div>
+    <div id="busy"></div>
+  </div>
+</div>
+
+<div id="hud" class="glass"><h2 id="proj"></h2><div id="stats"></div><div id="speed"></div></div>
+<div id="card" class="glass"></div>
+<div id="cycles" class="glass"></div>
+<div id="side" class="glass"><div class="head"><div class="path" id="sPath"></div><div class="name" id="sName"></div><div class="meta" id="sMeta"></div><div id="sBadge"></div></div><div class="lists" id="sLists"></div></div>
+<div id="tip" class="glass"></div>
+
+<script src="vow.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("en-US");
+const PALETTE = ["#5eead4", "#60a5fa", "#c084fc", "#f472b6", "#fbbf24", "#34d399", "#fb923c", "#38bdf8", "#a78bfa", "#facc15", "#f87171", "#a3e635"];
+const CODE = /\.(m|c)?[jt]sx?$/;
+const SKIP = new Set(["node_modules", "dist", "build", "coverage"]);
+// read only what the analyser looks at: code, and package.json for packages
+const keep = (path, folder) => { const name = path.slice(path.lastIndexOf("/") + 1); return folder ? !name.startsWith(".") && !SKIP.has(name) : CODE.test(name) || name === "package.json"; };
+
+/* ---------- the review card: what the analyser may do, as the compiler sees it ---------- */
+fetch("review.txt").then((r) => r.text()).then((text) => {
+  const rows = text.trim().split("\n").map((l) => l.split(" | ")[1]);
+  const count = (f) => rows.filter(f).length;
+  const mainRow = text.split("\n").find((l) => l.startsWith("main()"));
+  const lines = [
+    [count((e) => e.includes("pure")), "pure: only compute", "ok"],
+    [count((e) => e.includes("reads files")), "read files (the folder you drop)", ""],
+    [count((e) => /writes|creates|deletes/.test(e)), "write, create or delete files", ""],
+    [count((e) => e.includes("network")), "use the network", ""],
+    [count((e) => e.includes("runs other programs")), "run other programs", ""],
+    [count((e) => e.includes("database")), "touch a database", ""],
+  ];
+  $("card").innerHTML = `<div class="t">The analyser, as the <b>Vow compiler</b> checked it: <b>${rows.length}</b> functions</div>` +
+    lines.map(([n, what, cls]) => `<div class="row ${n ? cls : "zero"}"><span class="n">${n}</span><span>${what}</span></div>`).join("") +
+    `<div class="foot mono">${mainRow ? mainRow.split(" | ").slice(0, 2).join("  ·  ") : ""}</div>` +
+    `<div class="foot">This page's security policy also blocks every other host, so nothing can leave your machine.</div>`;
+});
+
+/* ---------- reading and analysing ---------- */
+let app;
+const ready = Vow.load("app.wasm").then((a) => (app = a));
+async function analyse(read, name) {
+  $("busy").textContent = "Reading files…";
+  const t0 = performance.now();
+  const files = await read();
+  const t1 = performance.now();
+  const n = Object.keys(files).filter((p) => CODE.test(p)).length;
+  if (!n) { $("busy").textContent = "No TypeScript or JavaScript files in that folder."; return; }
+  $("busy").textContent = `Analysing ${fmt(n)} files…`;
+  await new Promise((r) => setTimeout(r, 30));
+  await ready;
+  const t2 = performance.now();
+  const r = app.run({ args: ["repomap"], files });
+  const t3 = performance.now();
+  if (r.code) { $("busy").textContent = r.stderr || `the analyser stopped (exit ${r.code})`; return; }
+  show(JSON.parse(r.stdout), name, (t1 - t0) / 1000, (t3 - t2) / 1000);
+}
+$("pickin").addEventListener("change", (e) => {
+  const fl = e.target.files;
+  const name = fl.length ? fl[0].webkitRelativePath.split("/")[0] : "project";
+  analyse(() => Vow.readPicked(fl, keep), name);
+});
+addEventListener("dragover", (e) => { e.preventDefault(); $("ring").classList.add("over"); });
+addEventListener("dragleave", () => $("ring").classList.remove("over"));
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  $("ring").classList.remove("over");
+  const item = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry()).find(Boolean);
+  const dt = e.dataTransfer;
+  analyse(() => Vow.readDrop(dt, keep), item ? item.name : "project");
+});
+
+/* ---------- layout: folders packed as circles, files inside, size from lines ---------- */
+function place(b, a, c) {
+  const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+  if (d2) {
+    let a2 = a.r + c.r, b2 = b.r + c.r;
+    a2 *= a2; b2 *= b2;
+    if (a2 > b2) {
+      const x = (d2 + b2 - a2) / (2 * d2), y = Math.sqrt(Math.max(0, b2 / d2 - x * x));
+      c.x = b.x - x * dx - y * dy; c.y = b.y - x * dy + y * dx;
+    } else {
+      const x = (d2 + a2 - b2) / (2 * d2), y = Math.sqrt(Math.max(0, a2 / d2 - x * x));
+      c.x = a.x + x * dx - y * dy; c.y = a.y + x * dy + y * dx;
+    }
+  } else { c.x = a.x + c.r; c.y = a.y; }
+}
+const overlaps = (a, b) => { const dr = a.r + b.r - 1e-6, dx = b.x - a.x, dy = b.y - a.y; return dr > 0 && dr * dr > dx * dx + dy * dy; };
+function packSiblings(cs) {                     // the front-chain circle packing of Wang et al.
+  const n = cs.length;
+  if (!n) return;
+  let a = cs[0]; a.x = a.y = 0;
+  if (n === 1) return;
+  let b = cs[1]; a.x = -b.r; b.x = a.r; b.y = 0;
+  if (n === 2) return;
+  let c = cs[2];
+  place(b, a, c);
+  a = { _: a }; b = { _: b }; c = { _: c };
+  a.next = c.prev = b; b.next = a.prev = c; c.next = b.prev = a;
+  const score = (node) => { const p = node._, q = node.next._, ab = p.r + q.r, x = (p.x * q.r + q.x * p.r) / ab, y = (p.y * q.r + q.y * p.r) / ab; return x * x + y * y; };
+  pack: for (let i = 3; i < n; ++i) {
+    place(a._, b._, cs[i]);
+    c = { _: cs[i] };
+    let j = b.next, k = a.prev, sj = b._.r, sk = a._.r;
+    do {
+      if (sj <= sk) {
+        if (overlaps(j._, c._)) { b = j; a.next = b; b.prev = a; --i; continue pack; }
+        sj += j._.r; j = j.next;
+      } else {
+        if (overlaps(k._, c._)) { a = k; a.next = b; b.prev = a; --i; continue pack; }
+        sk += k._.r; k = k.prev;
+      }
+    } while (j !== k.next);
+    c.prev = a; c.next = b; a.next = b.prev = b = c;
+    let best = score(a);
+    while ((c = c.next) !== b) { const s = score(c); if (s < best) { a = c; best = s; } }
+    b = a.next;
+  }
+}
+function enclose(cs) {                          // a near-smallest circle around circles (Badoiu-Clarkson)
+  let x = 0, y = 0, w = 0;
+  for (const c of cs) { x += c.x * c.r; y += c.y * c.r; w += c.r; }
+  x /= w; y /= w;
+  const far = () => { let best = cs[0], bd = -1; for (const c of cs) { const d = Math.hypot(c.x - x, c.y - y) + c.r; if (d > bd) { bd = d; best = c; } } return [best, bd]; };
+  for (let k = 1; k < 60; k++) {
+    const [c, d] = far();
+    const dist = Math.hypot(c.x - x, c.y - y) || 1, t = (d - dist) > 0 ? 1 / (k + 1) : 0;
+    const tx = c.x + (c.x - x) / dist * c.r, ty = c.y + (c.y - y) / dist * c.r;
+    x += (tx - x) * t * 0.5; y += (ty - y) * t * 0.5;
+  }
+  return { x, y, r: far()[1] };
+}
+function layout(files) {
+  const root = { name: "", path: "", kids: new Map(), files: [], depth: 0 };
+  for (const f of files) {
+    let d = root;
+    const parts = f.path.split("/");
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (!d.kids.has(parts[i])) d.kids.set(parts[i], { name: parts[i], path: d.path ? d.path + "/" + parts[i] : parts[i], kids: new Map(), files: [], depth: d.depth + 1, parent: d });
+      d = d.kids.get(parts[i]);
+    }
+    f.folder = d;
+    f.r = 1.4 + Math.sqrt(Math.max(f.lines, 1)) * 0.42;
+    d.files.push(f);
+  }
+  const folders = [];
+  (function size(d) {
+    const kids = [...d.kids.values()];
+    kids.forEach(size);
+    const cs = [...kids, ...d.files].sort((p, q) => q.r - p.r);
+    packSiblings(cs);
+    const e = cs.length ? enclose(cs) : { x: 0, y: 0, r: 4 };
+    for (const c of cs) { c.x -= e.x; c.y -= e.y; }
+    d.r = e.r + 3 + (cs.length > 1 ? 2 : 0);
+    d.count = d.files.length + kids.reduce((s, k) => s + k.count, 0);
+    folders.push(d);
+  })(root);
+  (function absolute(d, x, y) {
+    d.x = x; d.y = y;
+    for (const k of d.kids.values()) absolute(k, x + k.x, y + k.y);
+    for (const f of d.files) { f.x += x; f.y += y; }
+  })(root, 0, 0);
+  return { root, folders };
+}
+// colour by the folders one level below where the project starts to branch
+function colours(root, files) {
+  let top = root;
+  while (top.files.length === 0 && top.kids.size === 1) top = [...top.kids.values()][0];
+  const big = [...top.kids.values()].sort((a, b) => b.count - a.count)[0];
+  if (big && big.count > 0.6 * top.count && big.kids.size > 1) top = big;
+  const groups = [...top.kids.values()].sort((a, b) => b.count - a.count);
+  const hue = new Map(groups.map((g, i) => [g, PALETTE[i % PALETTE.length]]));
+  for (const f of files) {
+    let d = f.folder;
+    while (d && d.parent !== top && d !== top) d = d.parent;
+    f.colour = (d && hue.get(d)) || "#94a3b8";
+  }
+  return top;
+}
+
+/* ---------- drawing ---------- */
+const cv = $("c"), ctx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+let G = null;                                     // the graph on show
+const view = { s: 1, x: 0, y: 0 }, goal = { s: 1, x: 0, y: 0 };
+let hover = null, sel = null, selCycle = null, born = 0, needBg = true;
+const bgEdges = document.createElement("canvas"), bgNodes = document.createElement("canvas");
+
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [cv, bgEdges, bgNodes]) { c.width = W * DPR; c.height = H * DPR; }
+  needBg = true;
+}
+addEventListener("resize", () => { resize(); if (G) fit(false); });
+resize();
+
+const toScreen = (x, y) => [x * view.s + view.x, y * view.s + view.y];
+const toWorld = (sx, sy) => [(sx - view.x) / view.s, (sy - view.y) / view.s];
+function setWorld(c) { c.setTransform(DPR * view.s, 0, 0, DPR * view.s, DPR * view.x, DPR * view.y); }
+
+function edgePath(e) { const p = new Path2D(); curve(p, e); return p; }
+function curve(p, e) {
+  const a = e.from, b = e.to, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const cx = mx + (e.lca.x - mx) * 0.55, cy = my + (e.lca.y - my) * 0.55;
+  p.moveTo(a.x, a.y);
+  p.quadraticCurveTo(cx, cy, b.x, b.y);
+}
+
+function build(doc, name) {
+  const files = doc.files.map((f, i) => ({ i, path: f.path, lines: f.lines, out: [], inn: [], cyc: false }));
+  const { root, folders } = layout(files);
+  const top = colours(root, files);
+  const edges = [];
+  for (const f of doc.files.keys()) for (const t of doc.files[f].imports) {
+    const a = files[f], b = files[t];
+    let x = a.folder, y = b.folder;
+    while (x.depth > y.depth) x = x.parent;
+    while (y.depth > x.depth) y = y.parent;
+    while (x !== y) { x = x.parent; y = y.parent; }
+    const e = { from: a, to: b, lca: x, colour: a.colour, cyc: false };
+    edges.push(e); a.out.push(e); b.inn.push(e);
+  }
+  const cycles = doc.cycles.map((ids) => {
+    const list = ids.map((k) => files[k]);
+    list.forEach((f) => (f.cyc = true));
+    const ces = list.map((f, k) => f.out.find((e) => e.to === list[(k + 1) % list.length])).filter(Boolean);
+    ces.forEach((e) => (e.cyc = true));
+    return { files: list, edges: ces };
+  });
+  // paths per colour, so thousands of curves draw in a few calls
+  const byColour = new Map();
+  for (const e of edges) { if (!byColour.has(e.colour)) byColour.set(e.colour, new Path2D()); curve(byColour.get(e.colour), e); }
+  const grid = new Map(), CELL = 24;
+  for (const f of files) {
+    const k = Math.floor(f.x / CELL) + "," + Math.floor(f.y / CELL);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(f);
+  }
+  return { name, files, edges, cycles, root, top, folders, byColour, grid, CELL };
+}
+
+function fit(animate = true, pad = 0.86) {
+  const r = G.root.r;
+  const s = Math.min(W, H) * pad / (2 * r);
+  Object.assign(goal, { s, x: W / 2 - G.root.x * s, y: H / 2 - G.root.y * s });
+  if (!animate) Object.assign(view, goal);
+}
+function focusOn(fs) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const f of fs) { x0 = Math.min(x0, f.x - f.r); y0 = Math.min(y0, f.y - f.r); x1 = Math.max(x1, f.x + f.r); y1 = Math.max(y1, f.y + f.r); }
+  const s = Math.min(6, Math.min((W - 760) / (x1 - x0 + 40), (H - 120) / (y1 - y0 + 40)));
+  Object.assign(goal, { s, x: (W - 380) / 2 - (x0 + x1) / 2 * s + 10, y: H / 2 - (y0 + y1) / 2 * s });
+}
+
+function renderBg() {
+  const s = view.s;
+  for (const c of [bgEdges, bgNodes]) { const k = c.getContext("2d"); k.setTransform(1, 0, 0, 1, 0, 0); k.clearRect(0, 0, c.width, c.height); }
+  // edges: faint, additive, so busy routes glow
+  const e = bgEdges.getContext("2d");
+  setWorld(e);
+  e.globalCompositeOperation = "lighter";
+  e.lineWidth = Math.max(0.35, 0.8 / Math.sqrt(s)) / s;
+  e.globalAlpha = Math.min(0.16, 0.05 + 0.02 * s);
+  for (const [col, p] of G.byColour) { e.strokeStyle = col; e.stroke(p); }
+  // folders and files
+  const n = bgNodes.getContext("2d");
+  setWorld(n);
+  for (const d of G.folders) {
+    if (d === G.root || d.r * s < 3) continue;
+    n.beginPath(); n.arc(d.x, d.y, d.r, 0, 7);
+    n.fillStyle = `rgba(148, 163, 184, ${d.depth <= G.top.depth + 1 ? 0.035 : 0.025})`; n.fill();
+    n.lineWidth = 1 / s; n.strokeStyle = `rgba(148, 163, 184, ${d.depth <= G.top.depth + 1 ? 0.16 : 0.08})`; n.stroke();
+  }
+  const groups = new Map();
+  for (const f of G.files) { if (!groups.has(f.colour)) groups.set(f.colour, new Path2D()); const p = groups.get(f.colour); p.moveTo(f.x + f.r, f.y); p.arc(f.x, f.y, f.r, 0, 7); }
+  n.globalAlpha = 0.9;
+  for (const [col, p] of groups) { n.fillStyle = col; n.fill(p); }
+  n.globalAlpha = 1;
+  // folder names where there is room for them
+  n.setTransform(DPR, 0, 0, DPR, 0, 0);
+  n.textAlign = "center";
+  for (const d of G.folders) {
+    const r = d.r * s;
+    if (d === G.root || r < 46 || d.depth > G.top.depth + 3) continue;
+    const [x, y] = toScreen(d.x, d.y - d.r);
+    const main = d.parent === G.top || d === G.top;
+    n.font = `${main ? 600 : 500} ${main ? 13 : 11}px ui-sans-serif, system-ui, sans-serif`;
+    n.fillStyle = main ? "rgba(230, 232, 238, .82)" : "rgba(160, 168, 184, .6)";
+    n.fillText(d.name, x, y + (main ? 17 : 14));
+  }
+  needBg = false;
+}
+
+function drawIntro(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  setWorld(ctx);
+  const ease = (u) => 1 - Math.pow(1 - Math.min(1, Math.max(0, u)), 3);
+  const R = G.root.r;
+  for (const d of G.folders) {
+    if (d === G.root) continue;
+    const u = ease(t * 1.6 - d.depth * 0.12);
+    if (u <= 0) continue;
+    ctx.globalAlpha = u;
+    ctx.beginPath(); ctx.arc(d.x, d.y, d.r * (0.7 + 0.3 * u), 0, 7);
+    ctx.lineWidth = 1 / view.s; ctx.strokeStyle = "rgba(148, 163, 184, .14)"; ctx.stroke();
+  }
+  for (const f of G.files) {
+    const u = ease(t * 1.5 - Math.hypot(f.x - G.root.x, f.y - G.root.y) / R * 0.55);
+    if (u <= 0) continue;
+    ctx.globalAlpha = 0.9 * u;
+    ctx.fillStyle = f.colour;
+    ctx.beginPath();
+    ctx.arc(G.root.x + (f.x - G.root.x) * u, G.root.y + (f.y - G.root.y) * u, f.r * u, 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function glowCurve(e, colour, width, alpha, dash, offset) {
+  ctx.strokeStyle = colour; ctx.globalAlpha = alpha; ctx.lineWidth = width / view.s;
+  ctx.setLineDash(dash ? dash.map((v) => v / view.s) : []);
+  ctx.lineDashOffset = -offset / view.s;
+  ctx.stroke(edgePath(e));
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!G) return;
+  // ease the camera toward its goal
+  const k = 0.16;
+  for (const p of ["s", "x", "y"]) { const d = goal[p] - view[p]; if (Math.abs(d) > 1e-4 * (p === "s" ? view.s : 1)) { view[p] += d * k; needBg = true; } else view[p] = goal[p]; }
+  const t = (now - born) / 1000;
+  if (t < 1.25) { drawIntro(t / 1.25); return; }
+  if (needBg) renderBg();
+  const edgesIn = Math.min(1, (t - 1.25) / 0.9);
+  const focus = sel || selCycle;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.globalAlpha = (focus ? 0.22 : 1) * edgesIn; ctx.drawImage(bgEdges, 0, 0);
+  ctx.globalAlpha = focus ? 0.28 : 1; ctx.drawImage(bgNodes, 0, 0);
+  ctx.globalAlpha = 1;
+  setWorld(ctx);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  const pulse = 0.55 + 0.45 * Math.sin(now / 420);
+  // cycles always glow
+  if (!sel) {
+    for (const c of G.cycles) {
+      const on = !selCycle || selCycle === c;
+      for (const e of c.edges) {
+        glowCurve(e, "#ff5370", 7, (on ? 0.12 : 0.04) * pulse * edgesIn, null, 0);
+        glowCurve(e, "#ff8aa0", 1.6, (on ? 0.9 : 0.3) * edgesIn, selCycle === c ? [6, 6] : null, now / 40);
+      }
+    }
+  }
+  // what the selected file imports (teal, flowing out) and what imports it (amber, flowing in)
+  if (sel) {
+    for (const e of sel.inn) { glowCurve(e, "#fbbf24", 6, 0.08, null, 0); glowCurve(e, "#fbbf24", 1.5, 0.95, [3, 7], now / 30); }
+    for (const e of sel.out) { glowCurve(e, "#5eead4", 6, 0.08, null, 0); glowCurve(e, e.cyc ? "#ff8aa0" : "#5eead4", 1.5, 0.95, [3, 7], now / 30); }
+  }
+  ctx.setLineDash([]);
+  ctx.globalCompositeOperation = "source-over";
+  // highlighted files
+  const lit = new Set();
+  if (sel) { lit.add(sel); sel.out.forEach((e) => lit.add(e.to)); sel.inn.forEach((e) => lit.add(e.from)); }
+  if (selCycle) selCycle.files.forEach((f) => lit.add(f));
+  if (!sel && !selCycle) for (const c of G.cycles) c.files.forEach((f) => lit.add(f));
+  for (const f of lit) {
+    const hot = f.cyc && !sel;
+    ctx.globalAlpha = 1;
+    ctx.shadowColor = hot ? "#ff5370" : f === sel ? "#ffffff" : f.colour;
+    ctx.shadowBlur = (hot ? 14 * pulse : 10) * DPR;
+    ctx.fillStyle = hot ? "#ff8aa0" : f === sel ? "#ffffff" : f.colour;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (f === sel ? 1.35 : 1.1), 0, 7); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+  if (hover && !lit.has(hover)) {
+    ctx.beginPath(); ctx.arc(hover.x, hover.y, hover.r + 2 / view.s, 0, 7);
+    ctx.lineWidth = 1.5 / view.s; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+  }
+  // names of the files in focus
+  if (sel || selCycle) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.font = "500 11px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    const list = [...lit].slice(0, 60);
+    for (const f of list) {
+      const [x, y] = toScreen(f.x, f.y);
+      const label = f.path.slice(f.path.lastIndexOf("/") + 1);
+      ctx.fillStyle = "rgba(6, 7, 11, .75)";
+      const w = ctx.measureText(label).width;
+      ctx.fillRect(x + f.r * view.s + 4, y - 8, w + 8, 16);
+      ctx.fillStyle = f === sel ? "#ffffff" : sel && sel.inn.some((e) => e.from === f) ? "#fde68a" : f.cyc && !sel ? "#ffb3c0" : "#a7f3e4";
+      ctx.fillText(label, x + f.r * view.s + 8, y + 4);
+    }
+  }
+}
+requestAnimationFrame(frame);
+
+/* ---------- showing a project ---------- */
+function show(doc, name, readS, runS) {
+  G = build(doc, name);
+  fit(false, 0.9);
+  view.s *= 0.6; view.x = W / 2 - G.root.x * view.s; view.y = H / 2 - G.root.y * view.s;
+  fit(true, 0.9);
+  born = performance.now();
+  needBg = true;
+  $("intro").classList.add("gone");
+  $("proj").textContent = name;
+  const imports = G.edges.length, cyc = G.cycles.length;
+  $("stats").innerHTML = `<b>${fmt(G.files.length)}</b> files · <b>${fmt(imports)}</b> imports · <span class="${cyc ? "hot" : ""}"><b>${cyc}</b> import cycle${cyc === 1 ? "" : "s"}</span>`;
+  $("speed").innerHTML = `analysed in <b>${runS.toFixed(2)} s</b> by Vow in WebAssembly · read in ${readS.toFixed(2)} s · nothing left this machine`;
+  $("hud").style.opacity = 1;
+  if (cyc) {
+    $("cycles").innerHTML = `<div class="t">${cyc} import cycle${cyc === 1 ? "" : "s"}</div>` +
+      G.cycles.map((c, i) => `<a data-i="${i}" title="${c.files.map((f) => f.path).join(" → ")}">${c.files.map((f) => f.path.slice(f.path.lastIndexOf("/") + 1)).join(" → ")}</a>`).join("");
+    setTimeout(() => ($("cycles").style.opacity = 1), 1600);
+  }
+}
+$("cycles").addEventListener("click", (e) => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  select(null);
+  selCycle = G.cycles[+a.dataset.i];
+  focusOn(selCycle.files);
+});
+
+function select(f) {
+  sel = f; selCycle = null;
+  $("side").classList.toggle("open", !!f);
+  $("cycles").style.opacity = f ? 0 : 1;
+  if (!f) return;
+  const at = f.path.lastIndexOf("/");
+  $("sPath").textContent = at < 0 ? "" : f.path.slice(0, at + 1);
+  $("sName").textContent = f.path.slice(at + 1);
+  $("sMeta").textContent = `${fmt(f.lines)} lines · imports ${f.out.length} · imported by ${f.inn.length}`;
+  $("sBadge").innerHTML = f.cyc ? `<span class="badge">part of an import cycle</span>` : "";
+  const item = (g) => `<a data-i="${g.i}">${g.path.slice(g.path.lastIndexOf("/") + 1)} <span>${g.path.slice(0, Math.max(0, g.path.lastIndexOf("/")))}</span></a>`;
+  const list = (title, colour, fs) => `<h3><i style="background:${colour}"></i>${title} (${fs.length})</h3>` + (fs.length ? fs.map(item).join("") : `<div class="none">nothing</div>`);
+  $("sLists").innerHTML = list("imports", "#5eead4", f.out.map((e) => e.to)) + list("imported by", "#fbbf24", f.inn.map((e) => e.from));
+  focusOn([f, ...f.out.map((e) => e.to), ...f.inn.map((e) => e.from)]);
+}
+$("sLists").addEventListener("click", (e) => { const a = e.target.closest("a"); if (a) select(G.files[+a.dataset.i]); });
+
+/* ---------- pointer: pan, zoom, hover, click ---------- */
+function hit(sx, sy) {
+  const [x, y] = toWorld(sx, sy);
+  let best = null, bd = Infinity;
+  const cx = Math.floor(x / G.CELL), cy = Math.floor(y / G.CELL);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    for (const f of G.grid.get(cx + i + "," + (cy + j)) || []) {
+      const d = Math.hypot(f.x - x, f.y - y);
+      if (d < Math.max(f.r, 5 / view.s) && d < bd) { bd = d; best = f; }
+    }
+  }
+  return best;
+}
+let drag = null;
+cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, vx: goal.x, vy: goal.y, moved: false }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", (e) => {
+  if (!G) return;
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; cv.classList.add("drag"); }
+    goal.x = view.x = drag.vx + dx; goal.y = view.y = drag.vy + dy; needBg = true;
+    return;
+  }
+  hover = hit(e.clientX, e.clientY);
+  cv.classList.toggle("point", !!hover);
+  const tip = $("tip");
+  if (hover) {
+    const at = hover.path.lastIndexOf("/");
+    tip.innerHTML = `<div class="p">${hover.path.slice(0, at + 1)}</div><div class="f">${hover.path.slice(at + 1)}</div><div class="p">${fmt(hover.lines)} lines · imports ${hover.out.length} · imported by ${hover.inn.length}</div>`;
+    tip.style.left = Math.min(e.clientX + 16, W - 300) + "px"; tip.style.top = e.clientY + 14 + "px"; tip.style.opacity = 1;
+  } else tip.style.opacity = 0;
+});
+cv.addEventListener("pointerup", (e) => {
+  cv.classList.remove("drag");
+  if (drag && !drag.moved && G) select(hit(e.clientX, e.clientY));
+  drag = null;
+});
+cv.addEventListener("wheel", (e) => {
+  if (!G) return;
+  e.preventDefault();
+  const f = Math.exp(-e.deltaY * 0.0015), [wx, wy] = toWorld(e.clientX, e.clientY);
+  const s = Math.min(40, Math.max(0.05, goal.s * f));
+  goal.s = view.s = s; goal.x = view.x = e.clientX - wx * s; goal.y = view.y = e.clientY - wy * s; needBg = true;
+}, { passive: false });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && G) { select(null); fit(); } });
+</script>
+</body>
+</html>

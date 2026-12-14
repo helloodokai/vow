@@ -2,7 +2,8 @@
 
 The folder holds app.wasm (the program, compiled by clang for wasm32 with runtime/wasm/vow_libc.h
 standing in for the C library), vow.js (loads and runs it) and index.html (the page). The page is
-runtime/wasm/index.html, unless the program's folder has its own index.html."""
+runtime/wasm/index.html, unless the program's folder has its own index.html. review.txt holds the
+program's review cards (vowc review), so a page can show what the program may do."""
 import functools
 import http.server
 import json
@@ -16,7 +17,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from .agent_cmds import effects_in_english
+from .agent_cmds import effects_in_english, review_cards
 
 WASM = Path(__file__).resolve().parent.parent / "runtime" / "wasm"
 NO_LINKER = ("vowc build --web needs wasm-ld, the WebAssembly linker (part of LLVM's lld). "
@@ -76,6 +77,13 @@ def build(ck, csrc, entry, out_dir, release, args=(), emit_c=None):
     if not compile_wasm(csrc, str(out / "app.wasm"), release, emit_c):
         return False
     shutil.copy(WASM / "vow.js", out / "vow.js")
+    root = Path(entry).resolve().parent
+    cards = []
+    for c in review_cards(ck):                  # file:line at the end, shown from the program's folder
+        rest, _, where = c.rpartition(" | ")
+        path, _, line = where.rpartition(":")
+        cards.append(f"{rest} | {os.path.relpath(os.path.abspath(path), root)}:{line}")
+    (out / "review.txt").write_text("\n".join(cards) + "\n")
     own = Path(entry).resolve().parent / "index.html"
     if own.exists():
         shutil.copy(own, out / "index.html")

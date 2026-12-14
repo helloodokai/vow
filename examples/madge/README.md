@@ -25,17 +25,17 @@ Processed 4934 files (5 warnings)
 `vowc review` prints what each function may do, checked by the compiler:
 
 ```
-$ vowc review main.vow scan.vow resolve.vow graph.vow paths.vow | grep -v pure
-build(entry, root) -> Graph | reads files | main.vow:81
-report(o, root) -> i64 | reads files; terminal input and output | main.vow:98
-main() | reads files; terminal input and output | main.vow:129
+$ vowc review main.vow deps.vow scan.vow resolve.vow graph.vow paths.vow | grep -v pure
+build(entry, root) -> Graph | reads files | deps.vow:44
+report(o, root) -> i64 | reads files; terminal input and output | main.vow:55
+main() | reads files; terminal input and output | main.vow:86
 resolve_ts(spec, file, root) -> str | reads files | resolve.vow:331
 ...
 ```
 
 madge pulls in about 130 npm packages to do this; any of them could write files or call the
 network. Here nothing can: the import scanner (`scan.vow`), the cycle search (`graph.vow`) and
-the path helpers (`paths.vow`) are pure, and only the resolver reads the file system.
+the path helpers (`paths.vow`) are pure, and only the resolver and `deps.vow` read the file system.
 
 ## Like for like
 
