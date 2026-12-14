@@ -848,4 +848,109 @@ static inline int64_t vow_db_last_id(int64_t h, VOW_LOCP) { return sqlite3_last_
 static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) { return sqlite3_changes(vow_db_get(h, vf_, vl_)); }
 #endif
 
+
+/* ---------- Model calls (effect Model): ask, ask_system ----------
+   Live: ANTHROPIC_API_KEY (preferred) or OPENAI_API_KEY; VOW_MODEL picks the model,
+   VOW_MODEL_URL overrides the endpoint. Record/replay: VOW_MODEL_CASSETTE=file replays
+   recorded answers (no network); add VOW_MODEL_MODE=record to call live and append. */
+typedef struct { char *p; size_t n, cap; } VowMB;
+static void vmb_put(VowMB *b, const void *s, size_t n) {
+    if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2; b->p = (char *)realloc(b->p, b->cap); }
+    memcpy(b->p + b->n, s, n); b->n += n; b->p[b->n] = 0;
+}
+static void vmb_str(VowMB *b, const char *s) { vmb_put(b, s, strlen(s)); }
+static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
+    vmb_put(b, "\"", 1);
+    for (int64_t i = 0; i < n; i++) {
+        uint8_t c = s[i]; char e[8];
+        if (c == '"') vmb_put(b, "\\\"", 2); else if (c == '\\') vmb_put(b, "\\\\", 2);
+        else if (c == '\n') vmb_put(b, "\\n", 2); else if (c == '\r') vmb_put(b, "\\r", 2);
+        else if (c == '\t') vmb_put(b, "\\t", 2);
+        else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); vmb_put(b, e, 6); }
+        else vmb_put(b, &c, 1);
+    }
+    vmb_put(b, "\"", 1);
+}
+static uint64_t vow_fnv(const uint8_t *p, int64_t n, uint64_t h) {
+    for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h;
+}
+static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
+    uint64_t h = 1469598103934665603ULL;
+    h = vow_fnv(sys.ptr, sys.len, h); h = vow_fnv((const uint8_t *)"\x1f", 1, h); h = vow_fnv(prompt.ptr, prompt.len, h);
+    char key[20]; snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
+    const char *cas = getenv("VOW_MODEL_CASSETTE"), *mode = getenv("VOW_MODEL_MODE");
+    bool record = mode && strcmp(mode, "record") == 0;
+    if (cas && *cas && !record) {
+        FILE *f = fopen(cas, "rb");
+        if (f) {
+            char *line = NULL; size_t cap = 0; ssize_t n;
+            while ((n = getline(&line, &cap, f)) > 0) {
+                if (n > 17 && memcmp(line, key, 16) == 0 && line[16] == '\t') {
+                    char *s = line + 17; int64_t m = n - 17; if (m && s[m - 1] == '\n') m--;
+                    uint8_t *q = (uint8_t *)vow_arena_alloc(a, m ? m : 1, 1, vf_, vl_); int64_t k = 0;
+                    for (int64_t i = 0; i < m; i++) {
+                        if (s[i] == '\\' && i + 1 < m) { i++; q[k++] = s[i] == 'n' ? '\n' : s[i] == 't' ? '\t' : (uint8_t)s[i]; }
+                        else q[k++] = (uint8_t)s[i];
+                    }
+                    free(line); fclose(f); return (VS_u8){ q, k };
+                }
+            }
+            free(line); fclose(f);
+        }
+        vow_panic("ask: no recorded answer for this prompt in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record and an API key)", vf_, vl_);
+    }
+    const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *model = getenv("VOW_MODEL");
+    bool anth = ak && *ak;
+    if (!anth && !(ok && *ok)) vow_panic("ask: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or VOW_MODEL_CASSETTE to replay recorded answers", vf_, vl_);
+    const char *m = model && *model ? model : anth ? "claude-sonnet-4-5" : "gpt-4o-mini";
+    VowMB body = {0};
+    vmb_str(&body, "{\"model\":"); vmb_json(&body, (const uint8_t *)m, (int64_t)strlen(m));
+    if (anth) {
+        vmb_str(&body, ",\"max_tokens\":4096");
+        if (sys.len) { vmb_str(&body, ",\"system\":"); vmb_json(&body, sys.ptr, sys.len); }
+        vmb_str(&body, ",\"messages\":[");
+    } else {
+        vmb_str(&body, ",\"messages\":[");
+        if (sys.len) { vmb_str(&body, "{\"role\":\"system\",\"content\":"); vmb_json(&body, sys.ptr, sys.len); vmb_str(&body, "},"); }
+    }
+    vmb_str(&body, "{\"role\":\"user\",\"content\":"); vmb_json(&body, prompt.ptr, prompt.len); vmb_str(&body, "}]}");
+    char bt[] = "/tmp/vow_ask_XXXXXX", ht[] = "/tmp/vow_hdr_XXXXXX";
+    int bf = mkstemp(bt), hf = mkstemp(ht);
+    if (bf < 0 || hf < 0) vow_panic("ask: cannot make a temporary file", vf_, vl_);
+    { ssize_t w = write(bf, body.p, body.n); (void)w; } close(bf); free(body.p);
+    { char hb[700]; int hn = anth
+        ? snprintf(hb, sizeof hb, "x-api-key: %s\nanthropic-version: 2023-06-01\ncontent-type: application/json\n", ak)
+        : snprintf(hb, sizeof hb, "Authorization: Bearer %s\ncontent-type: application/json\n", ok);
+      ssize_t w = write(hf, hb, (size_t)hn); (void)w; } close(hf);
+    const char *u = getenv("VOW_MODEL_URL");
+    const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
+    if (strchr(url, '\'')) vow_panic("ask: VOW_MODEL_URL must not contain a quote", vf_, vl_);
+    char cmd[1400]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time 120 -H @%s --data-binary @%s '%s'", ht, bt, url);
+    VS_u8 resp = vow_run(a, (VS_u8){ (uint8_t *)cmd, cn }, vf_, vl_);
+    remove(bt); remove(ht);
+    VS_u8 none = { (uint8_t *)"", 0 };
+    VS_u8 path = anth ? (VS_u8){ (uint8_t *)"content.0.text", 14 } : (VS_u8){ (uint8_t *)"choices.0.message.content", 25 };
+    VS_u8 ans = vow_json_str(a, resp, path, none, vf_, vl_);
+    if (ans.len == 0) {
+        VS_u8 err = vow_json_str(a, resp, (VS_u8){ (uint8_t *)"error.message", 13 }, resp, vf_, vl_);
+        char msg[400]; int mn = snprintf(msg, sizeof msg, "ask: model call failed: %.*s", (int)(err.len > 300 ? 300 : err.len), (const char *)err.ptr);
+        vow_panic_s((const uint8_t *)msg, mn, vf_, vl_);
+    }
+    if (cas && *cas && record) {
+        FILE *f = fopen(cas, "ab");
+        if (f) {
+            fprintf(f, "%s\t", key);
+            for (int64_t i = 0; i < ans.len; i++) {
+                uint8_t c = ans.ptr[i];
+                if (c == '\\') fputs("\\\\", f); else if (c == '\n') fputs("\\n", f); else if (c == '\t') fputs("\\t", f); else fputc(c, f);
+            }
+            fputc('\n', f); fclose(f);
+        }
+    }
+    return ans;
+}
+static inline VS_u8 vow_ask(VowArena *a, VS_u8 prompt, VOW_LOCP) {
+    VS_u8 e = { (uint8_t *)"", 0 }; return vow_ask_system(a, e, prompt, vf_, vl_);
+}
+
 #endif

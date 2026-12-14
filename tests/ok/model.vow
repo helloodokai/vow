@@ -1,0 +1,12 @@
+// AI model calls are an effect: any function that asks a model must say `uses Model`.
+// Tests replay recorded answers from tests/ok/model.cassette, so they need no network.
+fn classify(email: str) -> str uses Model, Alloc {
+    let answer = ask_system("Reply with one word: billing, bug or other.", email);
+    return to_lower(trim(answer));
+}
+
+fn main() uses Io, Model, Alloc {
+    println(classify("I was charged twice this month"));
+    println(classify("The app crashes when I log in"));
+    println(ask("Say hello in two lines"));
+}

@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
+os.environ.pop("VOW_MODEL_MODE", None)
 VOWC = ["sh", str(ROOT / "vowc.sh")]
 passed = failed = 0
 

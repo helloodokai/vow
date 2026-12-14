@@ -1,0 +1,9 @@
+// expect E0501
+// A helper that asks a model must declare Model in its header.
+fn summarise(t: str) -> str uses Alloc {
+    return ask(t);
+}
+
+fn main() uses Io, Model, Alloc {
+    println(summarise("hi"));
+}
