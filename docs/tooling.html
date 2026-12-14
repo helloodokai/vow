@@ -37,7 +37,7 @@
   <h2 class="section-title">Write, check, fix, test.</h2>
 <pre class="sh"><span class="codelabel">The loop every Vow agent runs</span>$ vowc check main.vow     # milliseconds; JSON lines on stderr, most carry a fix
 $ vowc fix main.vow       # apply the suggested fixes, then re-check
-$ vowc test main.vow      # run every example clause
+$ vowc test main.vow      # run every example and scenario
 $ vowc run main.vow -- args
 $ vowc build main.vow -o app --release</pre>
   <div class="howbar"><b>Never guess a library function.</b> <code>vowc doc</code> prints every function with its exact signature and effects; <code>vowc doc split</code> narrows it to one. The project <code>AGENTS.md</code> teaches agents this loop on day one.</div>
@@ -88,7 +88,17 @@ $ vowc build main.vow -o app --release</pre>
 <pre class="plain"><span class="codelabel">vowc fix main.vow --dry-run</span>{"severity": "error", "code": "E0102", "file": "main.vow", "line": 3, "col": 14, "msg": "comparisons cannot be chained; use 'and'", "fix": {"kind": "insert_text", "line": 3, "col": 14, "text": "and x "}}
 would have applied 1 fix(es)
 fixed main.vow:3: inserted 'and x '</pre>
-  <p><code>vowc fix</code> also handles: misspelled names and fields (with the correct spelling), <code>let</code> to <code>var</code> when a variable is assigned later, missing <code>uses</code> clauses, integers where floats are expected (appending <code>.0</code>), and private declarations used across files (adding <code>pub</code>).</p>
+  <p><code>vowc fix</code> also handles: misspelled names and fields (with the correct spelling), <code>let</code> to <code>var</code> when a variable is assigned later, missing <code>uses</code> clauses, integers where floats are expected (appending <code>.0</code>), private declarations used across files (adding <code>pub</code>), <code>requires</code>/<code>ensures</code>/<code>example</code> written after the body (moved into the header), <code>xs.len()</code> (to <code>xs.len</code>) and <code>m.get(k, default)</code> (to <code>m.get_or</code>).</p>
+</section>
+
+<section>
+  <div class="eyebrow">Tests</div>
+  <h2 class="section-title">A failing test says what it got.</h2>
+<pre class="plain"><span class="codelabel">vowc test bank.vow</span>PASS bank.vow:16  fee(1000) == 10
+FAIL bank.vow:17  fee(50) == 1  (got 0)
+PASS bank.vow:22  "deposits add up"
+2 of 3 examples passed</pre>
+  <p>Header examples and top-level scenarios (<code>example "title" { ... check ...; }</code>) each run in their own process, so a crash or broken contract fails one test, not the run. Scenarios may use files, a database and printing: each gets a fresh empty folder that is removed afterwards, paths outside it are refused, and <code>printed()</code> returns what it printed.</p>
 </section>
 
 <section>
