@@ -1,0 +1,37 @@
+// Examples may compare structs with ==: field by field, through nested structs, text and lists.
+struct Range { lo: i64, hi: i64, }
+struct Tally { word: str, count: i64, seen: bool, }
+struct Report { span: Range, top: Tally, counts: List[i64], }
+
+fn span(xs: []i64) -> Range
+  requires xs.len > 0
+  example span([3, 9, 1]) == Range { lo: 1, hi: 9, }
+  example span([4]) != Range { lo: 4, hi: 5, }
+{
+    var r = Range { lo: xs[0], hi: xs[0], };
+    for x in xs {
+        if x < r.lo { r.lo = x; }
+        if x > r.hi { r.hi = x; }
+    }
+    return r;
+}
+
+fn tally(w: str, n: i64) -> Tally uses Alloc
+  example tally("ab", 2) == Tally { word: "ab", count: 2, seen: true, }
+  example tally("ab", 0) != Tally { word: "ab", count: 0, seen: true, }
+{
+    return Tally { word: f"{w}", count: n, seen: n > 0, };
+}
+
+fn report(xs: []i64) -> Report uses Alloc
+  requires xs.len > 0
+  example report([2, 5]) == Report { span: Range { lo: 2, hi: 5, }, top: Tally { word: "x", count: 2, seen: true, }, counts: list_of([2, 5]), }
+  example report([2, 5]) != Report { span: Range { lo: 2, hi: 5, }, top: Tally { word: "x", count: 2, seen: true, }, counts: list_of([2, 6]), }
+{
+    return Report { span: span(xs), top: tally("x", xs.len), counts: list_of(xs), };
+}
+
+fn main() uses Io, Alloc {
+    let r = report([4, 1, 7]);
+    println(f"{r.span.lo} {r.span.hi} {r.top.count}");
+}

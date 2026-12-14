@@ -208,6 +208,11 @@ class CGen(ExprGen):
                 self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c.file}", {c.line});')
             else:
                 self.emit(f"VOW_ASSUME({self.g(c.e)});")
+        if self.debug:
+            olds = [n for c in f.ensures for n in walk(c.e) if isinstance(n, A.Call) and getattr(n, "kind", None) == "old"]
+            for k, n in enumerate(olds):
+                n.old_name = f"old_{k}"
+                self.emit(f"{self.cty(n.ty)} old_{k} = {self.g(n.args[0])};")
         for s in f.body.stmts:
             self.stmt(s)
         if not f.sig.ret and self.debug and f.ensures:

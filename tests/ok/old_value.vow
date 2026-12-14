@@ -1,0 +1,33 @@
+// ensures can compare against a parameter's value from when the call began: old(x).
+struct Counter { n: i64, label: str, }
+
+fn bump(mut c: Counter, by: i64)
+  requires by > 0
+  ensures c.n == old(c.n) + by
+  ensures c.label == old(c.label)
+{
+    c.n += by;
+}
+
+fn push_twice(mut xs: List[i64], x: i64) uses Alloc
+  ensures xs.len == old(xs.len) + 2
+{
+    xs.push(x);
+    xs.push(x);
+}
+
+fn fill(mut xs: []i64, v: i64) -> i64
+  ensures result == old(xs.len)
+{
+    for i in 0..xs.len { xs[i] = v; }
+    return xs.len;
+}
+
+fn main() uses Io, Alloc {
+    var c = Counter { n: 1, label: "a", };
+    bump(c, 4);
+    var xs = list(i64);
+    push_twice(xs, 7);
+    var a = [0, 0, 0];
+    println(f"{c.n} {xs.len} {fill(a, 2)} {a[2]}");
+}

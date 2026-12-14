@@ -1,0 +1,9 @@
+// expect E0201 "only in ensures"
+fn f(x: i64) -> i64
+  requires old(x) > 0
+{
+    return x;
+}
+
+fn main() {
+}

@@ -1,0 +1,9 @@
+// expect E0202 "examples may compare"
+struct P { x: i64, }
+
+fn same(a: P, b: P) -> bool {
+    return a == b;
+}
+
+fn main() {
+}

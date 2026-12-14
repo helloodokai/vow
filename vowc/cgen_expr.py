@@ -157,23 +157,35 @@ class ExprGen:
         op = e.op
         if op in ("and", "or"):
             return f"({self.g(e.l)} {'&&' if op == 'and' else '||'} {self.g(e.r)})"
-        if getattr(e, "slice_eq", False):
+        if getattr(e, "deep_eq", False):
             ta, tb = self.tmp(), self.tmp()
-            t = e.l.ty
-            st, et = self.cty(t), self.cty(t.elem)
-            if isinstance(t, ListT):
-                pa, na, pb, nb = f"{ta}->ptr", f"{ta}->len", f"{tb}->ptr", f"{tb}->len"
-            else:
-                pa, na, pb, nb = f"{ta}.ptr", f"{ta}.len", f"{tb}.ptr", f"{tb}.len"
-            if t.elem == STR:
-                cmp = f"vow_strs_eq({pa}, {na}, {pb}, {nb})"
-            else:
-                cmp = f"vow_slice_eq({pa}, {na}, {pb}, {nb}, sizeof({et}))"
-            r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; {cmp}; }})"
+            st = self.cty(e.l.ty)
+            r = f"({{ {st} {ta} = {self.g(e.l)}; {st} {tb} = {self.g(e.r)}; {self.equal(e.l.ty, ta, tb)}; }})"
             return r if op == "==" else f"(!{r})"
         if op in ("==", "!=", "<", "<=", ">", ">="):
             return f"({self.g(e.l)} {op} {self.g(e.r)})"
         return self.arith(op, self.g(e.l), self.g(e.r), e.ty, e)
+
+    def equal(self, t, a, b):
+        """C bool expression: are the values at lvalues a and b equal? Text and sequences compare
+        by content, structs field by field (what checker.comparable allows)."""
+        if is_num(t) or t == BOOL:
+            return f"({a} == {b})"
+        if isinstance(t, StructT):
+            fs = [self.equal(ft, f"{a}.{fn}", f"{b}.{fn}") for fn, ft in self.ck.inst_fields(t)]
+            return "(" + " && ".join(fs or ["true"]) + ")"
+        if isinstance(t, ArrayT):
+            pa, na, pb, nb = f"{a}.e", t.n, f"{b}.e", t.n
+        elif isinstance(t, ListT):
+            pa, na, pb, nb = f"{a}->ptr", f"{a}->len", f"{b}->ptr", f"{b}->len"
+        else:
+            pa, na, pb, nb = f"{a}.ptr", f"{a}.len", f"{b}.ptr", f"{b}.len"
+        et = self.cty(t.elem)
+        if is_num(t.elem) or t.elem == BOOL:
+            return f"vow_slice_eq({pa}, {na}, {pb}, {nb}, sizeof({et}))"
+        i, ok, xa, xb = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+        return (f"({{ bool {ok} = {na} == {nb}; const {et} *{xa} = (const {et} *){pa}, *{xb} = (const {et} *){pb}; "
+                f"for (int64_t {i} = 0; {ok} && {i} < {na}; {i}++) {ok} = {self.equal(t.elem, f'{xa}[{i}]', f'{xb}[{i}]')}; {ok}; }})")
 
     def g_Cast(self, e):
         return f"(({self.cty(e.ty)})({self.g(e.e)}))"
@@ -240,6 +252,8 @@ class ExprGen:
 
     # ----- calls
     def g_Call(self, e):
+        if e.kind == "old":
+            return e.old_name
         if e.kind == "variant":
             u, k = e.variant
             vname = self.ck.unions[u][k][0]
