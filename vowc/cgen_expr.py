@@ -451,7 +451,7 @@ class ExprGen:
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_get", "http_post"):
+            if n in ("http_get", "http_post", "tcp_listen"):
                 hosts = ""
                 for u, _ in getattr(getattr(self, "fn", None), "uses", []):
                     if u.startswith("Net("):

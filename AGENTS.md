@@ -10,6 +10,7 @@ Two Vow programs in `tools/` help you explain your work to a human:
 
 - `vowc run tools/explain.vow -- yourfile.vow` prints, for every function, what it may do, what it must be given, what it promises and how many examples prove it. Run it on your file before asking a human to review; it shows them exactly the card they will judge you by.
 - `vowc run tools/highlight.vow -- yourfile.vow` renders Vow source as colourised HTML for docs and messages.
+- `vowc run examples/viewer/main.vow -- yourfolder` serves the folder's Vow code on http://127.0.0.1:8095, highlighted, with each function's review card beside it.
 
 ```
 vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
@@ -189,7 +190,7 @@ let body = http_get("https://api.example.com/x"); // Net (uses curl)
 HTTP server (the fiddly parts are done for you):
 
 ```
-let sock = tcp_listen(8080);                       // Net
+let sock = tcp_listen(8080);                       // Net; with uses Net("127.0.0.1") it binds to that address only
 let fd = tcp_accept(sock);                         // Net
 let req = http_read(fd);                           // full request: headers + body
 if http_method(req) == "GET" { println(http_path(req)); }

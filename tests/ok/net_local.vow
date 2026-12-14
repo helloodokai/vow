@@ -1,0 +1,9 @@
+// uses Net("127.0.0.1"): tcp_listen binds only to that address, so the server is this machine only
+fn main() uses Io, Net("127.0.0.1") {
+    let s = tcp_listen(18735);
+    println(s >= 0);
+    let c = tcp_connect("127.0.0.1", 18735);
+    println(c >= 0);
+    sock_close(c);
+    sock_close(s);
+}

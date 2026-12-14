@@ -48,6 +48,8 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
+r = subprocess.run(VOWC + ["review", str(ROOT / "examples/viewer/main.vow")], capture_output=True, text=True)
+result("main() | reads files; terminal input and output; network only to 127.0.0.1 |" in r.stdout, "vowc review main", r.stdout[-300:])
 
 # vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file,
 # and, where a NAME.fixed file exists, exactly that text.

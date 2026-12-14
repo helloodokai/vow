@@ -1,0 +1,163 @@
+// Review cards read straight from Vow source: for each function, what it may do,
+// what it requires and ensures, and how many examples prove it. The same facts
+// `vowc review` prints, found from the headers alone, so it needs no compiler.
+
+pub struct Card { name: str, line: i64, effects: List[str], needs: List[str], promises: List[str], examples: i64, }
+
+// a uses clause split at its top-level commas: Net("a.com", "b.com") stays whole
+pub fn split_effects(clause: str) -> List[str] uses Alloc
+  example split_effects("Io, Net(\"a.com\", \"b.com\"), Alloc") == list_of(["Io", "Net(\"a.com\", \"b.com\")", "Alloc"])
+  example split_effects("") == list(str)
+{
+    var out = list(str);
+    var depth = 0;
+    var start = 0;
+    var i = 0;
+    while i <= clause.len {
+        if i == clause.len or (clause[i] == 0x2C and depth == 0) {
+            let e = trim(clause[start..i]);
+            if e.len > 0 { out.push(e); }
+            start = i + 1;
+        } else if clause[i] == 0x28 {
+            depth += 1;
+        } else if clause[i] == 0x29 {
+            depth -= 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn effect_english(e: str) -> str uses Alloc
+  example effect_english("Fs(read)") == "reads files"
+  example effect_english("Net(\"127.0.0.1\")") == "network only to 127.0.0.1"
+{
+    if e == "Fs" { return "reads and writes files"; }
+    if e == "Fs(read)" { return "reads files"; }
+    if e == "Fs(write)" { return "writes, creates or deletes files"; }
+    if e == "Db" { return "full database access"; }
+    if e == "Db(read)" { return "reads the database"; }
+    if e == "Db(write)" { return "changes the database"; }
+    if e == "Net" { return "network access (any host)"; }
+    if starts_with(e, "Net(") { return f"network only to {replace(e[4..e.len - 1], "\"", "")}"; }
+    if e == "Io" { return "terminal input and output"; }
+    if e == "Proc" { return "runs other programs"; }
+    if e == "Clock" { return "reads the clock"; }
+    if e == "Rand" { return "randomness"; }
+    if e == "Par" { return "parallel execution"; }
+    if e == "Ffi" { return "calls C code"; }
+    if e == "Model" { return "calls AI models"; }
+    if e == "Ui" { return "user interface"; }
+    return e;
+}
+
+// the effects in plain English, worded as `vowc review` words them
+pub fn may_do(effects: List[str]) -> str uses Alloc
+  example may_do(list_of(["Io", "Fs(read)", "Alloc"])) == "reads files; terminal input and output"
+  example may_do(list_of(["Alloc"])) == "allocates; otherwise pure"
+  example may_do(list(str)) == "pure"
+{
+    var sorted = list(str);
+    var allocates = false;
+    for e in effects {
+        if e == "Alloc" { allocates = true; } else { sorted.push(e); }
+    }
+    sorted.sort();
+    if sorted.len == 0 and allocates { return "allocates; otherwise pure"; }
+    if sorted.len == 0 { return "pure"; }
+    var parts = list(str);
+    for e in sorted { parts.push(effect_english(e)); }
+    return join(parts, "; ");
+}
+
+fn without_brace(t: str) -> str uses Alloc
+  example without_brace("example f(1) == 2 {") == "example f(1) == 2"
+  example without_brace("{") == ""
+{
+    if ends_with(t, "{") { return trim(t[0..t.len - 1]); }
+    return t;
+}
+
+// a uses clause up to the body or the `;` of an extern
+fn uses_clause(rest: str) -> str uses Alloc
+  example uses_clause("Io, Alloc { }") == "Io, Alloc"
+  example uses_clause("Ffi;") == "Ffi"
+  example uses_clause("Alloc") == "Alloc"
+{
+    var end = rest.len;
+    let b = find(rest, "{");
+    if b >= 0 { end = b; }
+    let semi = find(rest, ";");
+    if semi >= 0 and semi < end { end = semi; }
+    return trim(rest[0..end]);
+}
+
+// the name in `fn name(` or `fn name<T>(`
+fn fn_name(t: str) -> str uses Alloc
+  example fn_name("pub fn first<T>(xs: List[T]) -> T") == "first"
+{
+    let p = find(t, "fn ") + 3;
+    var q = p;
+    while q < t.len and t[q] != 0x28 and t[q] != 0x3C { q += 1; }
+    return trim(t[p..q]);
+}
+
+fn is_fn_line(t: str) -> bool
+  example is_fn_line("pub fn parse(args: List[str]) -> Options uses Alloc")
+  example not is_fn_line("// fn in a comment")
+{
+    return starts_with(t, "fn ") or starts_with(t, "pub fn ") or starts_with(t, "extern fn ");
+}
+
+// adds one header line's clause to the card
+fn add_clause(mut c: Card, t: str) uses Alloc {
+    if starts_with(t, "uses ") {
+        for e in split_effects(t[5..t.len]) { c.effects.push(e); }
+    } else if starts_with(t, "requires ") {
+        c.needs.push(t[9..t.len]);
+    } else if starts_with(t, "ensures ") {
+        c.promises.push(t[8..t.len]);
+    } else if starts_with(t, "example ") {
+        c.examples += 1;
+    }
+}
+
+pub fn cards(src: str) -> List[Card] uses Alloc
+  example cards("fn a() -> i64\n  requires 1 > 0\n  example a() == 1\n{\n    return 1;\n}\nfn b() uses Io, Alloc { }").len == 2
+{
+    var out = list(Card);
+    var c = Card { name: "", line: 0, effects: list(str), needs: list(str), promises: list(str), examples: 0, };
+    var open = false;
+    let ls = lines(src);
+    for k in 0..ls.len {
+        let t = trim(ls[k]);
+        if not open and is_fn_line(t) {
+            c = Card { name: fn_name(t), line: k + 1, effects: list(str), needs: list(str), promises: list(str), examples: 0, };
+            open = true;
+            let u = find(t, " uses ");
+            if u >= 0 {
+                c.effects = split_effects(uses_clause(t[u + 6..t.len]));
+            }
+        } else if open {
+            add_clause(c, without_brace(t));
+        }
+        if open and (ends_with(t, "{") or ends_with(t, "}") or ends_with(t, ";")) {
+            out.push(c);
+            open = false;
+        }
+    }
+    return out;
+}
+
+example "a header over several lines" {
+    let cs = cards("pub fn parse(args: List[str]) -> Options uses Alloc\n  example parse(x).entry == \"\"\n  example parse(y).json\n{\n}\n\nfn total(xs: List[i64]) -> i64\n  uses Io\n  requires xs.len > 0\n  ensures result >= 0\n{\n}");
+    check cs[0].name == "parse";
+    check cs[0].line == 1;
+    check cs[0].examples == 2;
+    check may_do(cs[0].effects) == "allocates; otherwise pure";
+    check cs[1].name == "total";
+    check cs[1].line == 7;
+    check join(cs[1].needs, "") == "xs.len > 0";
+    check join(cs[1].promises, "") == "result >= 0";
+    check may_do(cs[1].effects) == "terminal input and output";
+}

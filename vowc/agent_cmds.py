@@ -228,6 +228,7 @@ def review(files):
     """`vowc review FILES` — one review card per function, so a person can audit
     what every function may do without reading any body."""
     from .driver import front_end, manifest
+    from .types import satisfies
     from .diag import Diags
     d = Diags()
     ck = front_end(files, d)
@@ -242,7 +243,10 @@ def review(files):
         if r["extern"]:
             print(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
-        effs = r["uses"] if r["name"] != "main" else (r.get("used") or r["uses"])
+        effs = r["uses"]
+        if r["name"] == "main" and r.get("used"):
+            # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
+            effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.rstrip("*")) for u in r["used"]]
         parts = _eff_english(set(effs))
         card = f"{head} | {'; '.join(parts)}"
         counts = []

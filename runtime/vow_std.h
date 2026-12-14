@@ -602,12 +602,22 @@ static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
 #include <netinet/in.h>
 #include <netdb.h>
 #include <signal.h>
-static inline int64_t vow_tcp_listen(int64_t port, VOW_LOCP) {
+/* hosts is the function's Net(...) allow-list: "" listens on every interface,
+   otherwise only on the first host's address (Net("127.0.0.1") = this machine only) */
+static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) {
     signal(SIGPIPE, SIG_IGN);
-    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
-    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
+    if (hosts && *hosts) {
+        char h[256]; size_t l = strcspn(hosts, ",");
+        if (l >= sizeof h) return -1;
+        memcpy(h, hosts, l); h[l] = 0;
+        struct addrinfo hints, *res; memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET;
+        if (getaddrinfo(h, NULL, &hints, &res) != 0) return -1;
+        a.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr; freeaddrinfo(res);
+    }
+    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
+    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
     if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { close(fd); return -1; }
     return fd;
 }

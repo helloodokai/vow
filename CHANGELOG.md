@@ -19,6 +19,11 @@
   16 to 24 times faster; its review cards show it only reads files and prints.
 - `real_path(p)`: the absolute path with symlinks followed, "" if missing (`Fs(read)`).
 - `exit` uses `Io`, not `Proc`: ending with a status is talking to the caller. Text `find` uses `memchr`.
+- `examples/viewer`: browse a folder of Vow code in the browser, highlighted, each function's
+  review card beside its code. `tools/highlight.vow` now shares its highlighter.
+- `tcp_listen` in a function that `uses Net("127.0.0.1")` binds only to that address, so a local
+  server is this machine only. `tcp_accept` takes any Net form, like the other socket calls.
+- `vowc review` shows `main`'s effects in the form `main` declares them (`network only to 127.0.0.1`).
 - `examples/forge`: describe a program in English and a model writes it in Vow; `bench.py` scores models.
 
 ## v0.9
