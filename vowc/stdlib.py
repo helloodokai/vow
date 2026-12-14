@@ -54,7 +54,7 @@ STD = {
     "last_status":  ([], I64, {"Proc"}, "vow_last_status"),
     "env":          ([STR, STR], STR, A | {"Proc"}, "vow_env"),
     "arg":          ([I64], STR, A, "vow_arg_str"),
-    "exit":         ([I64], None, {"Proc"}, "vow_exit"),
+    "exit":         ([I64], None, {"Io"}, "vow_exit"),       # ends this program with a status: talking to the caller, like printing
     "shell_quote":  ([STR], STR, A, "vow_shell_quote"),
 
     # ---- networking (Net). Sockets are i64 handles; -1 means failure.

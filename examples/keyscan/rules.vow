@@ -1,0 +1,281 @@
+// What a leaked secret looks like. Every function in this file is pure: it reads text and
+// returns positions, so a reviewer can see from the headers alone that nothing here touches
+// files or the network. Test tokens are built from pieces so this file never contains one.
+
+// The characters a token body may use.
+pub const UPPER_DIGIT: i64 = 1;
+pub const ALNUM: i64 = 2;
+pub const ALNUM_UNDER: i64 = 3;
+pub const ALNUM_UNDER_DASH: i64 = 4;
+pub const ALNUM_DASH: i64 = 5;
+pub const PEM: i64 = 6;           // "-----BEGIN ... PRIVATE KEY-----" on one line
+
+// A known token format: a fixed prefix, then min..max characters from one set.
+pub struct Rule { kind: str, prefix: str, chars: i64, min: i64, max: i64, }
+
+pub fn rules() -> List[Rule] uses Alloc {
+    var r = list(Rule);
+    r.push(Rule { kind: "aws-access-key", prefix: "AKIA", chars: UPPER_DIGIT, min: 16, max: 16, });
+    r.push(Rule { kind: "aws-access-key", prefix: "ASIA", chars: UPPER_DIGIT, min: 16, max: 16, });
+    r.push(Rule { kind: "github-token", prefix: "ghp_", chars: ALNUM, min: 36, max: 36, });
+    r.push(Rule { kind: "github-token", prefix: "gho_", chars: ALNUM, min: 36, max: 36, });
+    r.push(Rule { kind: "github-token", prefix: "ghu_", chars: ALNUM, min: 36, max: 36, });
+    r.push(Rule { kind: "github-token", prefix: "ghs_", chars: ALNUM, min: 36, max: 36, });
+    r.push(Rule { kind: "github-token", prefix: "ghr_", chars: ALNUM, min: 36, max: 36, });
+    r.push(Rule { kind: "github-token", prefix: "github_pat_", chars: ALNUM_UNDER, min: 22, max: 255, });
+    r.push(Rule { kind: "stripe-live-key", prefix: "sk_live_", chars: ALNUM, min: 24, max: 247, });
+    r.push(Rule { kind: "stripe-live-key", prefix: "rk_live_", chars: ALNUM, min: 24, max: 247, });
+    r.push(Rule { kind: "slack-token", prefix: "xoxb-", chars: ALNUM_DASH, min: 10, max: 250, });
+    r.push(Rule { kind: "slack-token", prefix: "xoxp-", chars: ALNUM_DASH, min: 10, max: 250, });
+    r.push(Rule { kind: "slack-token", prefix: "xoxa-", chars: ALNUM_DASH, min: 10, max: 250, });
+    r.push(Rule { kind: "slack-token", prefix: "xoxr-", chars: ALNUM_DASH, min: 10, max: 250, });
+    r.push(Rule { kind: "anthropic-key", prefix: "sk-ant-", chars: ALNUM_UNDER_DASH, min: 32, max: 250, });
+    r.push(Rule { kind: "openai-key", prefix: "sk-proj-", chars: ALNUM_UNDER_DASH, min: 32, max: 250, });
+    r.push(Rule { kind: "openai-key", prefix: "sk-svcacct-", chars: ALNUM_UNDER_DASH, min: 32, max: 250, });
+    r.push(Rule { kind: "google-api-key", prefix: "AIza", chars: ALNUM_UNDER_DASH, min: 35, max: 35, });
+    r.push(Rule { kind: "private-key", prefix: "-----BEGIN ", chars: PEM, min: 0, max: 0, });
+    return r;
+}
+
+fn in_set(c: u8, set: i64) -> bool
+  example in_set(65u8, UPPER_DIGIT)
+  example not in_set(97u8, UPPER_DIGIT)
+  example in_set(45u8, ALNUM_DASH)
+  example not in_set(95u8, ALNUM)
+{
+    let digit = is_digit(c);
+    let upper = c >= 65u8 and c <= 90u8;
+    if set == UPPER_DIGIT { return digit or upper; }
+    let alnum = digit or is_alpha(c);
+    if set == ALNUM { return alnum; }
+    if set == ALNUM_UNDER { return alnum or c == 95u8; }
+    if set == ALNUM_DASH { return alnum or c == 45u8; }
+    return alnum or c == 95u8 or c == 45u8;
+}
+
+// letters, digits, '_' and '-': a token must not start in the middle of a longer word
+fn word_char(c: u8) -> bool {
+    return is_digit(c) or is_alpha(c) or c == 95u8 or c == 45u8;
+}
+
+// how many characters from `set` follow `start`, counting at most `max`
+fn run_len(text: str, start: i64, set: i64, max: i64) -> i64
+  requires start >= 0
+  ensures result >= 0 and result <= max
+  example run_len("AB1c", 0, UPPER_DIGIT, 10) == 3
+  example run_len("AB1c", 0, UPPER_DIGIT, 2) == 2
+  example run_len("x", 1, ALNUM, 5) == 0
+{
+    var n = 0;
+    while start + n < text.len and n < max and in_set(text[start + n], set) {
+        n += 1;
+    }
+    return n;
+}
+
+// the length of the line starting at `from` (up to, not including, the newline)
+pub fn line_end(text: str, from: i64) -> i64
+  requires from >= 0 and from <= text.len
+  ensures result >= from and result <= text.len
+  example line_end("ab\ncd", 0) == 2
+  example line_end("ab\ncd", 3) == 5
+{
+    let k = text[from..text.len].find("\n");
+    if k < 0 { return text.len; }
+    return from + k;
+}
+
+// The length of the token for rule r found at `at` (where r.prefix starts), or 0 if it is not one.
+pub fn token_at(r: Rule, text: str, at: i64) -> i64
+  requires at >= 0 and at + r.prefix.len <= text.len
+  ensures result == 0 or result >= r.prefix.len
+{
+    if at > 0 and word_char(text[at - 1]) { return 0; }
+    let body = at + r.prefix.len;
+    if r.chars == PEM {
+        let e = line_end(text, body);
+        let rest = text[body..e];
+        if rest.contains("PRIVATE KEY-----") { return e - at; }
+        return 0;
+    }
+    let n = run_len(text, body, r.chars, r.max + 1);
+    if n < r.min or n > r.max { return 0; }
+    return r.prefix.len + n;
+}
+
+// Names that mark a value as a secret when a long random-looking string is assigned to them.
+pub fn secret_words() -> List[str] uses Alloc {
+    return list_of(["secret", "token", "password", "passwd", "api_key", "apikey", "api-key",
+                    "private_key", "access_key", "auth_key", "client_secret"]);
+}
+
+// A placeholder, template or reference rather than a real value.
+fn placeholder(v: str) -> bool
+  example placeholder("${DB_PASSWORD}")
+  example placeholder("your-api-key-here")
+  example not placeholder("q8Fz2LmR7vXk1PwT")
+{
+    let l = v;
+    return l.contains("${") or l.contains("{{") or l.contains("<") or l.contains("%s")
+        or l.contains("your") or l.contains("YOUR") or l.contains("example") or l.contains("EXAMPLE")
+        or l.contains("xxxx") or l.contains("XXXX") or l.contains("changeme") or l.contains("process.env")
+        or l.contains("****") or l.contains("....");
+}
+
+// Looks random: long enough, letters and digits mixed, at least 10 different characters.
+fn random_looking(v: str) -> bool
+  example random_looking("q8Fz2LmR7vXk1PwT")
+  example not random_looking("correct horse battery")
+  example not random_looking("aaaaaaaaaaaaaaaa1")
+  example not random_looking("short1")
+{
+    if v.len < 16 or v.len > 200 { return false; }
+    var seen = [false; 128];
+    var distinct = 0;
+    var digits = 0;
+    var letters = 0;
+    for i in 0..v.len {
+        let c = v[i];
+        if c == 32u8 or c >= 128u8 { return false; }
+        if is_digit(c) { digits += 1; }
+        if is_alpha(c) { letters += 1; }
+        let k = c as i64;
+        if not seen[k] {
+            seen[k] = true;
+            distinct += 1;
+        }
+    }
+    return distinct >= 10 and digits > 0 and letters > 0;
+}
+
+// Where the value starts, if the secret word found at `at` is assigned a quoted, random-looking
+// string on the same line (`token = "..."`, `"apiKey": "..."`, `PASSWORD: '...'`); otherwise -1.
+pub fn assigned_secret(text: str, at: i64, word: str) -> i64
+  requires at >= 0 and at + word.len <= text.len
+  example assigned_secret("token = \"q8Fz2LmR7vXk1PwT\"", 0, "token") == 9
+  example assigned_secret("token = \"hello\"", 0, "token") == -1
+  example assigned_secret("tokens.push(x)", 0, "token") == -1
+{
+    if at > 0 and (is_alpha(text[at - 1]) or is_digit(text[at - 1])) { return -1; }
+    let e = line_end(text, at);
+    var i = at + word.len;
+    while i < e and (word_char(text[i])) { i += 1; }           // rest of the name: api_key_prod
+    while i < e and (text[i] == 34u8 or text[i] == 39u8 or text[i] == 32u8 or text[i] == 9u8) { i += 1; }
+    var sep = false;
+    while i < e and (text[i] == 58u8 or text[i] == 61u8 or text[i] == 62u8) { sep = true; i += 1; }   // : = =>
+    if not sep { return -1; }
+    while i < e and (text[i] == 32u8 or text[i] == 9u8) { i += 1; }
+    if i >= e { return -1; }
+    let q = text[i];
+    if not (q == 34u8 or q == 39u8 or q == 96u8) { return -1; }
+    let start = i + 1;
+    let k = text[start..e].find(text[i..i + 1]);
+    if k < 0 { return -1; }
+    let v = text[start..start + k];
+    if placeholder(v) or not random_looking(v) { return -1; }
+    return start;
+}
+
+// ---------- one pass over the text
+
+fn pair(a: u8, b: u8) -> i64 {
+    return (a as i64) * 256 + (b as i64);
+}
+
+fn upper(c: u8) -> u8 {
+    if c >= 97u8 and c <= 122u8 { return c - 32u8; }
+    return c;
+}
+
+// For every pair of bytes, a bit for each rule (and, after them, each secret word in any case)
+// that can start there. Scanning then looks closer only where a bit is set.
+pub fn starts_table(rs: List[Rule], words: List[str]) -> []i64 uses Alloc
+  requires rs.len + words.len <= 62
+{
+    var t = make(i64, 65536);
+    for ri in 0..rs.len {
+        let p = rs[ri].prefix;
+        t[pair(p[0], p[1])] = t[pair(p[0], p[1])] | (1 << ri);
+    }
+    for wi in 0..words.len {
+        let w = words[wi];
+        let b = 1 << (rs.len + wi);
+        t[pair(w[0], w[1])] = t[pair(w[0], w[1])] | b;
+        t[pair(upper(w[0]), w[1])] = t[pair(upper(w[0]), w[1])] | b;
+        t[pair(w[0], upper(w[1]))] = t[pair(w[0], upper(w[1]))] | b;
+        t[pair(upper(w[0]), upper(w[1]))] = t[pair(upper(w[0]), upper(w[1]))] | b;
+    }
+    return t;
+}
+
+// Does `word` (lower case) appear at `at`, in any mix of case?
+fn word_at(text: str, at: i64, word: str) -> bool
+  example word_at("API_KEY=1", 0, "api_key")
+  example word_at("x Token", 2, "token")
+  example not word_at("tok", 0, "token")
+{
+    if at + word.len > text.len { return false; }
+    for i in 0..word.len {
+        var c = text[at + i];
+        if c >= 65u8 and c <= 90u8 { c = c + 32u8; }
+        if c != word[i] { return false; }
+    }
+    return true;
+}
+
+// Rules are numbered 0..rs.len-1; a secret-named value found through word w is GENERIC.
+pub const GENERIC: i64 = 63;
+
+// Every finding in `text`, in order: position * 64 + the number of the rule that matched.
+pub fn scan_text(text: str, rs: List[Rule], words: List[str], table: []i64) -> List[i64] uses Alloc
+  requires table.len == 65536
+{
+    var hits = list(i64);
+    if text.len < 2 { return hits; }
+    for i in 0..text.len - 1 {
+        let bits = table[pair(text[i], text[i + 1])];
+        if bits != 0 {
+            for ri in 0..rs.len {
+                if (bits >> ri) & 1 == 1 {
+                    let p = rs[ri].prefix;
+                    if i + p.len <= text.len and text[i..i + p.len] == p and token_at(rs[ri], text, i) > 0 {
+                        hits.push(i * 64 + ri);
+                    }
+                }
+            }
+            for wi in 0..words.len {
+                if (bits >> (rs.len + wi)) & 1 == 1 and word_at(text, i, words[wi]) {
+                    let v = assigned_secret(text, i, words[wi]);
+                    if v >= 0 { hits.push(v * 64 + GENERIC); }
+                }
+            }
+        }
+    }
+    hits.sort();
+    return hits;
+}
+
+// The value a finding shows: its first characters and its length, never the whole secret.
+pub fn redact(token: str) -> str uses Alloc
+  example redact("abcdefghijklmnop") == "abcdef… (16 chars)"
+  example redact("abc") == "… (3 chars)"
+{
+    if token.len < 12 { return f"… ({token.len} chars)"; }
+    return f"{token[0..6]}… ({token.len} chars)";
+}
+
+example "each rule finds its token and nothing shorter" {
+    let rs = rules();
+    let gh = f"{"ghp"}_{"0123456789abcdefghijklmnopqrstuvwxyz"}";
+    check token_at(rs[2], f"x = {gh};", 4) == 40;
+    check token_at(rs[2], f"x = {gh}Z;", 4) == 0;                  // 37 characters: too long
+    check token_at(rs[2], f"x=ab{gh}", 4) == 0;                    // inside a longer word
+    let aws = f"{"AKIA"}{"IOSFODNN7EXAMPLE"}";
+    check token_at(rs[0], aws, 0) == 20;
+    check token_at(rs[0], f"{"AKIA"}iosfodnn7example", 0) == 0;     // lower case is not a key
+    let stripe = f"{"sk_li"}ve_{"abcdefghijklmnopqrstuvwx"}";
+    check token_at(rs[8], stripe, 0) == stripe.len;
+    let pem = f"-----BEGIN RSA {"PRIVATE"} KEY-----\nMIIE";
+    check token_at(rs[18], pem, 0) == 31;
+    check token_at(rs[18], "-----BEGIN CERTIFICATE-----", 0) == 0;
+}

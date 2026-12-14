@@ -12,6 +12,8 @@
 - A fixed array passes to a `[]T` parameter; `result` is an ordinary name outside `ensures`.
 - Clearer errors for what models write (tuples, `if` as an expression, `.len()`, `m.get(k, d)`,
   clauses after the body...), most with a fix `vowc fix` applies.
+- `examples/keyscan`: a secret scanner whose review cards show it only reads files and prints.
+- `exit` uses `Io`, not `Proc`: ending with a status is talking to the caller. Text `find` uses `memchr`.
 - `examples/forge`: describe a program in English and a model writes it in Vow; `bench.py` scores models.
 
 ## v0.9
