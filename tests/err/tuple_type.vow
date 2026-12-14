@@ -1,0 +1,7 @@
+// expect E0101 "no tuples"
+fn pair() -> (i64, i64) {
+    return (1, 2);
+}
+
+fn main() {
+}

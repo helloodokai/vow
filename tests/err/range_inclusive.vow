@@ -1,0 +1,4 @@
+// expect E0101 "ranges are half-open"
+fn main() {
+    for i in 1..=3 { }
+}

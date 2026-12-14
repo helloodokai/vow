@@ -1,0 +1,8 @@
+// expect E0101 "is a statement"
+fn pick(c: bool) -> i64 {
+    let x = if c { 1 } else { 2 };
+    return x;
+}
+
+fn main() {
+}

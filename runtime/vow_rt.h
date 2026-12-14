@@ -228,6 +228,16 @@ static bool vow_slice_eq(const void *a, int64_t an, const void *b, int64_t bn, s
     return an == bn && (an == 0 || memcmp(a, b, (size_t)an * elem) == 0);
 }
 
+/* sequences of text compare by content, not by where each text lives */
+static bool vow_strs_eq(const void *a, int64_t an, const void *b, int64_t bn) {
+    typedef struct { const uint8_t *p; int64_t n; } T;
+    const T *x = (const T *)a, *y = (const T *)b;
+    if (an != bn) return false;
+    for (int64_t i = 0; i < an; i++)
+        if (x[i].n != y[i].n || (x[i].n && memcmp(x[i].p, y[i].p, (size_t)x[i].n) != 0)) return false;
+    return true;
+}
+
 /* ---------- par for ---------- */
 static int vow_ncpu;
 static int vow_cpu_count(void) {

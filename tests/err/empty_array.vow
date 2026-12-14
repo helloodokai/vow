@@ -1,0 +1,9 @@
+// expect E0101 "empty"
+fn f() -> i64
+  example f() == []
+{
+    return 0;
+}
+
+fn main() {
+}

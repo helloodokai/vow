@@ -79,13 +79,13 @@ class ExprMixin:
     def e_Bool(self, e, exp):
         return BOOL
 
-    def e_ResultE(self, e, exp):
-        if self.ctx == "ensures" and self.fn.ret:
-            return self.fn.ret
-        self.d.err("E0201", e, "'result' can only be used in an ensures clause of a function that returns a value")
-        return ERR
-
     def e_Name(self, e, exp):
+        if e.id == "result" and self.ctx == "ensures":
+            if self.fn.ret:
+                e.is_result = True
+                return self.fn.ret
+            self.d.err("E0201", e, "'result' in an ensures clause needs a function that returns a value")
+            return ERR
         info = self.lookup(e.id)
         if info:
             e.var = info
@@ -146,8 +146,14 @@ class ExprMixin:
                 self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(lt, rt))
             elif op in ("==", "!=") and isinstance(lt, SliceT) and (self.ctx == "example" or lt == STR):
                 e.slice_eq = True
+            elif op in ("==", "!=") and isinstance(lt, ListT) and self.ctx == "example" \
+                    and (is_num(lt.elem) or lt.elem in (BOOL, STR)):
+                e.slice_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or lt in (BOOL, ERR)):
-                self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}")
+                hint = ""
+                if isinstance(lt, (ListT, SliceT, StructT)):
+                    hint = "; compare its .len and its elements or fields (examples may compare lists and slices of numbers, bools or text)"
+                self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
             elif op not in ("==", "!=") and not (is_num(lt) or lt == ERR):
                 self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
             return BOOL
@@ -156,7 +162,8 @@ class ExprMixin:
             self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(lt, rt))
             return ERR
         if op in ARITH and not (is_num(lt) or lt == ERR):
-            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}")
+            hint = "; join text with an f-string, f\"{a}{b}\", or concat(a, b)" if lt == STR and op == "+" else ""
+            self.d.err("E0202", e, f"'{op}' works on numbers, not {lt}{hint}")
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt
@@ -190,9 +197,9 @@ class ExprMixin:
             it = self.check(x, I64)
             if not (is_int(it) or it == ERR):
                 self.d.err("E0202", x, f"slice bounds must be integers, not {it}")
-        if isinstance(bt, ArrayT) and not isinstance(e.base, (A.Name, A.Field, A.Index)):
+        if isinstance(bt, ArrayT) and not isinstance(e.base, (A.Name, A.Field, A.Index)) and not getattr(e, "whole", False):
             self.d.err("E0202", e, "only an array stored in a variable can be sliced",
-                       "store it first: 'let a = [...];' then 'a[0..n]'; to make a list use 'list_of([...])'")
+                       "store it first: 'let a = [...];' then 'a[0..n]'; in one expression (an example) use 'list_of([...]).to_slice()'")
         if isinstance(bt, (SliceT, ArrayT)):
             return SliceT(bt.elem)
         if bt != ERR:
@@ -350,7 +357,13 @@ class ExprMixin:
                 return self.variant(e, f.base.id, f.name, e.args)
             if f.name in self.fns or f.name in BUILTINS:
                 e.args = [f.base] + e.args
-                e.fn = f = A.Name(f.name, at=f)
+                e.fn = f = A.Name(f.name, at=f, name_at=getattr(f, "name_at", None))
+            elif f.name == "len" and not e.args:
+                self.d.err("E0204", f, "'len' is a field, not a method: write '.len' without '()'",
+                           {"kind": "rename", "line": f.name_at[0], "col": f.name_at[1], "old": "len()", "new": "len"})
+                for a in e.args:
+                    self.check(a)
+                return ERR
             else:
                 self.d.err("E0204", f, f"no function named '{f.name}'")
                 for a in e.args:
@@ -386,13 +399,27 @@ class ExprMixin:
                 self.check(a)
                 continue
             pn, pt, pm = sig.params[i]
-            at = self.check(a, pt)
+            a, at = self.whole_slice(e, i, self.check(a, pt), pt)
             if not same(at, pt):
                 self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
             if pm:
                 self.check_mut_arg(a, pt, sig.name)
         self.use_effects(sig.uses, e, sig.name)
         return sig.ret or VOID
+
+    def whole_slice(self, e, i, at, pt):
+        """A fixed array passed where a slice is wanted becomes a slice of all of it.
+
+        An array literal is fine here: in C it lives until the end of the caller's block,
+        as long as a local variable would.
+        """
+        a = e.args[i]
+        if not (isinstance(pt, SliceT) and isinstance(at, ArrayT) and same(at.elem, pt.elem)
+                and isinstance(a, (A.Name, A.Field, A.Index, A.ArrayLit, A.ArrayRep))):
+            return a, at
+        lo, hi = A.Int(0, None, at=a), A.Int(at.n, None, at=a)
+        e.args[i] = A.SliceE(a, lo, hi, at=a, whole=True)
+        return e.args[i], self.check(e.args[i], pt)
 
     def generic_call(self, e, sig):
         """Infer T/U from the arguments, instantiate, then check like a plain call."""
@@ -412,7 +439,7 @@ class ExprMixin:
                 if m:
                     self.d.err("E0202", a, f"argument '{pn}' of {sig.name} does not fit: {m}")
             else:
-                at = self.check(a, pt)
+                a, at = self.whole_slice(e, i, self.check(a, pt), pt)
                 if not same(at, pt):
                     self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
         missing = [tp for tp in sig.tparams if tp not in env]
@@ -423,7 +450,7 @@ class ExprMixin:
         e.kind, e.sig = "user", sig2
         for i, a in enumerate(e.args):
             pn, pt, pm = sig2.params[i]
-            at = self.check(a, pt)
+            a, at = self.whole_slice(e, i, self.check(a, pt), pt)
             if not same(at, pt):
                 self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
             if pm:
@@ -516,7 +543,12 @@ class ExprMixin:
 
         def want(types, ret):
             if len(args) != len(types):
-                self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
+                if name == "get" and len(args) == 3:
+                    at = getattr(e.fn, "name_at", None)
+                    self.d.err("E0203", e, "get takes a key only; for a default when the key is missing use get_or(key, default)",
+                               {"kind": "rename", "line": at[0], "col": at[1], "old": "get", "new": "get_or"} if at else None)
+                else:
+                    self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
             for a, t in zip(args, types):
                 at = self.check(a, t)
                 if not same(at, t):

@@ -1,0 +1,5 @@
+// expect E0101 "starting value"
+fn main() {
+    var b: i64;
+    b = 1;
+}

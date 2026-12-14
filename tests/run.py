@@ -26,11 +26,14 @@ for mode in ([], ["--release"]):
         result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
                r.stderr[-500:] or repr(r.stdout[:200]))
 
+# first line: `// expect CODE` or `// expect CODE "words the message must contain"`
 for f in sorted((ROOT / "tests/err").glob("*.vow")):
-    code = f.read_text().splitlines()[0].split("expect")[1].strip()
+    code, _, words = f.read_text().splitlines()[0].split("expect")[1].strip().partition(" ")
+    words = words.strip().strip('"')
     r = subprocess.run(VOWC + ["check", str(f)], capture_output=True, text=True)
-    codes = [json.loads(line)["code"] for line in r.stderr.splitlines() if line.startswith("{")]
-    result(code in codes, f"err/{f.name} -> {code}", f"got {codes}")
+    diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
+    hit = any(d["code"] == code and words in d["msg"] for d in diags)
+    result(hit, f"err/{f.name} -> {code}", f"got {[(d['code'], d['msg']) for d in diags]}")
 
 for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow")):
     if "example" in f.read_text():
@@ -46,7 +49,8 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
 
-# vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file.
+# vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file,
+# and, where a NAME.fixed file exists, exactly that text.
 import tempfile, shutil
 _fixdir = os.path.join(ROOT, "tests", "fix")
 if os.path.isdir(_fixdir):
@@ -60,9 +64,20 @@ if os.path.isdir(_fixdir):
             _r1 = subprocess.run(VOWC + ["fix", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
             _r2 = subprocess.run(VOWC + ["check", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
             _ok = _r1.returncode == 0 and _r2.returncode == 0 and "fixed" in _r1.stdout
+            _want = os.path.join(_fixdir, _name[:-4] + ".fixed")
+            if _ok and os.path.exists(_want) and open(_work).read() != open(_want).read():
+                _ok, _r1.stdout = False, "fixed text differs from " + _want + ":\n" + open(_work).read()
             result(_ok, f"vowc fix {_name}", (_r1.stdout + _r1.stderr + _r2.stderr)[-300:])
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
+
+# vowc test reports: a failing `left == right` example shows what left was.
+_repdir = os.path.join(ROOT, "tests", "report")
+for _name in sorted(os.listdir(_repdir)) if os.path.isdir(_repdir) else []:
+    if _name.endswith(".vow"):
+        _r = subprocess.run(VOWC + ["test", _name], cwd=_repdir, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        _want = open(os.path.join(_repdir, _name[:-4] + ".out")).read()
+        result(_r.stdout == _want, f"vowc test report {_name}", _r.stdout + _r.stderr)
 
 # The project starter must always produce a project that checks, tests and runs.
 import tempfile, shutil

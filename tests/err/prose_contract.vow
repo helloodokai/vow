@@ -1,0 +1,9 @@
+// expect E0101 "one Vow expression"
+fn ok() -> bool
+  ensures result == true if all is well
+{
+    return true;
+}
+
+fn main() {
+}

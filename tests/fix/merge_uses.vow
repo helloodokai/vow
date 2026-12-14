@@ -1,0 +1,8 @@
+fn stamp() -> str uses Io {
+    println("x");
+    return today_utc();
+}
+
+fn main() uses Io, Alloc, Clock {
+    println(stamp());
+}

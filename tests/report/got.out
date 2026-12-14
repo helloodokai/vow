@@ -1,0 +1,5 @@
+FAIL got.vow:2  rev("abc") == "cba"  (got "abc")
+PASS got.vow:3  rev("") == ""
+FAIL got.vow:9  half(4) == 3  (got 2)
+PASS got.vow:10  half(1) == 0
+2 of 4 examples passed

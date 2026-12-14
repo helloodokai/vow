@@ -1,0 +1,9 @@
+fn count(m: Map[str, i64]) -> i64 {
+    return m.get("a", 0);
+}
+
+fn main() uses Io, Alloc {
+    var m = map(str, i64);
+    m.set("a", 2);
+    println(f"{count(m)}");
+}

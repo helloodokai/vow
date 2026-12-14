@@ -154,15 +154,28 @@ class CGen(ExprGen):
                 out += ["    {",
                         "        fflush(stdout); total++;",
                         "        pid_t p = fork();",
-                        f"        if (p == 0) {{ bool ok = {self.g(c.e)}; _exit(ok ? 0 : 1); }}",
+                        f"        if (p == 0) {{ bool ok = {self.g(c.e)}; {self.got(c.e, label)} _exit(ok ? 0 : 1); }}",
                         "        waitpid(p, &st, 0);",
                         "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
                         f'        if (code == 0) printf("PASS %s\\n", "{label}");',
-                        f'        else {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
+                        f'        else if (code != 2) {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
+                        "        else fails++;",
                         "    }"]
         out += ['    printf("%d of %d examples passed\\n", total - fails, total);',
                 "    return fails ? 1 : 0;", "}"]
         return out
+
+    def got(self, e, label):
+        """For a failing `left == right` example, print what left actually was (exit 2: reported).
+
+        Examples are pure, so evaluating the left side again is safe.
+        """
+        if not (isinstance(e, A.Binary) and e.op == "==" and (e.l.ty in (STR, BOOL) or is_num(e.l.ty))):
+            return ""
+        shown = A.FString([(e.l, None)], at=e)
+        q = '\\"' if e.l.ty == STR else ""
+        return (f'if (!ok) {{ VS_u8 g = {self.g(shown)}; '
+                f'printf("FAIL %s  (got {q}%.*s{q})\\n", "{label}", (int)g.len, (const char *)g.ptr); fflush(stdout); _exit(2); }}')
 
     def signature(self, f):
         sig = f.sig

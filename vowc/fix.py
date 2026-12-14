@@ -53,14 +53,18 @@ def _find_body_brace(text, fn):
 
 
 def _plan_add_clause(text, starts, fn, effs):
-    """Insert a fresh `uses A, B` clause just before the body `{`.
-
-    The parser accepts any number of uses clauses in any order, so this is
-    always valid however the header is written.
-    """
+    """Add effects to the header's last `uses` clause, or insert `uses A, B` just before the body `{`."""
     body = _find_body_brace(text, fn)
     if body is None:
         return None
+    head = re.search(rf"(?m)^fn\s+{re.escape(fn)}\b", text).start()
+    clause = None
+    for clause in re.finditer(r"\buses\s+[A-Z]\w*(?:\([^)]*\))?(?:\s*,\s*[A-Z]\w*(?:\([^)]*\))?)*", text[head:body]):
+        pass
+    if clause:
+        at = head + clause.end()
+        line = sum(1 for s in starts if s <= at)
+        return (line, at - starts[line - 1] + 1, 0, f", {effs}", f"added {effs} to the uses clause of fn {fn}")
     prev = text[body - 1] if body > 0 else "\n"
     if prev in " \t\n":
         ins = f"uses {effs} "
@@ -112,6 +116,17 @@ def plan_round(text, fixes):
             edits.append((line, col, len(old), new, f"{verb} `{old}` to `{new}`"))
         elif kind == "insert_text":
             edits.append((line, col, 0, f["text"], f"inserted {f['text']!r}"))
+        elif kind == "move_lines":
+            lines = text.split("\n")
+            if "\n".join(lines[f["line"] - 1:f["end_line"]]) != f["text"]:
+                skipped.append(f"{x.file}:{line}: source changed, did not apply")
+                continue
+            for ln in range(f["line"], f["end_line"] + 1):
+                edits.append((ln, 1, None, "", "removed"))
+            before = lines[f["to_line"] - 1][:f["to_col"] - 1]
+            gap = len(before) - len(before.rstrip())
+            ins = ("\n" if before.strip() else "") + f["text"] + "\n"
+            edits.append((f["to_line"], f["to_col"] - gap, gap, ins, f"moved lines {f['line']}-{f['end_line']} into the header"))
         else:
             skipped.append(f"unknown fix kind {kind!r}")
     edits.sort(key=lambda e: (-e[0], -e[1]))
@@ -136,6 +151,9 @@ def apply_round(path, fixes, dry=False):
         if line - 1 >= len(lines):
             skipped.append(f"{path}:{line}: line vanished, did not apply")
             continue
+        if dl is None:                      # drop the whole line
+            lines[line - 1] = None
+            continue
         s = lines[line - 1]
         i = col - 1
         if i > len(s) or (dl and s[i:i + dl] == ""):
@@ -144,7 +162,7 @@ def apply_round(path, fixes, dry=False):
         lines[line - 1] = s[:i] + ins + s[i + dl:]
         notes.append(f"{path}:{line}: {note}")
     if notes and not dry:
-        p.write_text("\n".join(lines))
+        p.write_text("\n".join(s for s in lines if s is not None))
     return notes, skipped
 
 
