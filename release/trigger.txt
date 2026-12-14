@@ -1,0 +1,3 @@
+v0.7.0
+Vow v0.7.0: fine-grained effects
+Vow 0.7: Fs(read/write), Db(read/write) and Net with named hosts enforced at run time (uses Net("api.stripe.com") really means only that host); HTTP server helpers (http_read, http_path, http_header, http_body, http_reply); date module (today_utc, date_days, date_from_days, date_add_days, date_weekday); pow_f64 and stdin_line. 91 tests. https://github.com/helloodokai/vow
