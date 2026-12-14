@@ -46,7 +46,8 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
 
-# vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file.
+# vowc fix: each fixture has errors the compiler knows how to fix; fixing must leave a clean file,
+# and, where a NAME.fixed file exists, exactly that text.
 import tempfile, shutil
 _fixdir = os.path.join(ROOT, "tests", "fix")
 if os.path.isdir(_fixdir):
@@ -60,9 +61,20 @@ if os.path.isdir(_fixdir):
             _r1 = subprocess.run(VOWC + ["fix", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
             _r2 = subprocess.run(VOWC + ["check", _work], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
             _ok = _r1.returncode == 0 and _r2.returncode == 0 and "fixed" in _r1.stdout
+            _want = os.path.join(_fixdir, _name[:-4] + ".fixed")
+            if _ok and os.path.exists(_want) and open(_work).read() != open(_want).read():
+                _ok, _r1.stdout = False, "fixed text differs from " + _want + ":\n" + open(_work).read()
             result(_ok, f"vowc fix {_name}", (_r1.stdout + _r1.stderr + _r2.stderr)[-300:])
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
+
+# vowc test reports: a failing `left == right` example shows what left was.
+_repdir = os.path.join(ROOT, "tests", "report")
+for _name in sorted(os.listdir(_repdir)) if os.path.isdir(_repdir) else []:
+    if _name.endswith(".vow"):
+        _r = subprocess.run(VOWC + ["test", _name], cwd=_repdir, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
+        _want = open(os.path.join(_repdir, _name[:-4] + ".out")).read()
+        result(_r.stdout == _want, f"vowc test report {_name}", _r.stdout + _r.stderr)
 
 # The project starter must always produce a project that checks, tests and runs.
 import tempfile, shutil

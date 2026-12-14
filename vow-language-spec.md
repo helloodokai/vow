@@ -43,7 +43,7 @@ Each stage is a pure function of the previous stage's output. Every stage adds t
 - Source files are UTF-8. Newlines carry no meaning. Simple statements end with `;`.
 - Comments: `//` to the end of the line. There are no block comments.
 - Identifiers: `[A-Za-z_][A-Za-z0-9_]*`.
-- Keywords: `fn struct union const let var mut if else while for in par arena match return break continue uses requires ensures example and or not true false as result`
+- Keywords: `fn struct union const let var mut if else while for in par arena match return break continue uses requires ensures example and or not true false as`. `result` is an ordinary name everywhere except inside `ensures`, where it means the return value
 - Integer literals: `42`, `1_000_000`, `0xFF`, `0b1010`, with an optional suffix `i32 i64 u8 u32 u64` (e.g. `255u8`).
 - Float literals: `1.0`, `1e-9`, `2.5e3`, with an optional suffix `f32` or `f64`. A float literal must contain `.` or `e`.
 - Strings: `"..."`, with escapes `\n \t \r \\ \" \0 \xNN`. Character literals: `'a'`, typed `u8`, same escapes.
@@ -100,7 +100,7 @@ pattern     = IDENT [ "(" IDENT { "," IDENT } ")" ] | "_" ;
 | 12 | `as T` (so `-x as f64` means `(-x) as f64`) |
 | 13 | postfix: call `f(a)`, index `a[i]`, slice `a[i..j]`, field `a.b` |
 
-**Primary expressions:** literals, `true`, `false`, identifiers, `result` (only allowed in `ensures`), `( expr )`, struct literals `Point { x: 1.0, y: 2.0, }`, array literals `[1, 2, 3]` and `[0.0; 16]`, and union constructors `Shape.Circle(2.0)`.
+**Primary expressions:** literals, `true`, `false`, identifiers (in `ensures`, `result` is the return value), `( expr )`, struct literals `Point { x: 1.0, y: 2.0, }`, array literals `[1, 2, 3]` and `[0.0; 16]`, and union constructors `Shape.Circle(2.0)`.
 
 **Method syntax:** `a.f(b)`, where `f` is not a field of `a`, means `f(a, b)`. This is the only form of method.
 
@@ -114,7 +114,7 @@ pattern     = IDENT [ "(" IDENT { "," IDENT } ")" ] | "_" ;
 | `i32` `i64` | `int32_t` `int64_t` | |
 | `u8` `u32` `u64` | `uint8_t` `uint32_t` `uint64_t` | |
 | `f32` `f64` | `float` `double` | IEEE 754 |
-| `[N]T` | `typedef struct { T e[N]; } VA_N_T;` | fixed-size value type, copied on assignment |
+| `[N]T` | `typedef struct { T e[N]; } VA_N_T;` | fixed-size value type, copied on assignment; one passed to a slice parameter, stored or as a literal, becomes `a[0..N]` |
 | `[]T` | `typedef struct { T *ptr; int64_t len; } VS_T;` | a view: pointer and length |
 | `str` | same as `[]u8` | the only type alias |
 | `struct S` | `typedef struct {...} S_S;` | value type |
@@ -198,7 +198,7 @@ Reductions are written by hand: each iteration writes its partial result to `par
 ## 9. Contracts and examples
 
 ### 9.1 `requires` and `ensures`
-Both take a `bool` expression over the parameters. `ensures` can also use `result`. Contract expressions may only call pure functions (E0530).
+Both take a `bool` expression over the parameters. `ensures` can also use `result`, the return value; elsewhere `result` is an ordinary name, so `var result = 0;` is fine. Contract expressions may only call pure functions (E0530).
 
 - **Debug build:** each `requires` is checked on entry, in order. Each `ensures` is checked at every `return`, against the value being returned. A failure prints `contract violated: requires #2 of fn mul_av (spectral.vow:12)` to stderr and exits with code 101.
 - **Release build:** each `requires` becomes an **optimiser assumption** (`VOW_ASSUME(e)`), and `ensures` clauses are removed. Breaking a `requires` in a release build is undefined behaviour. That is the deal: contracts are proven by debug runs and `vowc test`, then they pay for themselves in speed.

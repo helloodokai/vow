@@ -76,11 +76,33 @@ class Parser:
         while self.peek().kind != "eof":
             try:
                 items.append(self.item())
+                if isinstance(items[-1], A.Fn) and items[-1].body is not None:
+                    self.stray_clauses(items[-1])
             except ParseError:
                 self.i += 1
                 while self.peek().kind != "eof" and not (self.peek().kind == "kw" and self.peek().text in TOP):
                     self.i += 1
         return items
+
+    def stray_clauses(self, fn):
+        """requires/ensures/example written after a body: report it with a fix that moves them into the header."""
+        first = self.peek()
+        if not (first.kind == "kw" and first.text in ("requires", "ensures", "example")):
+            return
+        while self.peek().kind == "kw" and self.peek().text in ("requires", "ensures", "example"):
+            self.clause(fn.requires, fn.ensures, fn.examples)
+        last = self.peek(-1).line
+        text = "\n".join(self.src.split("\n")[first.line - 1:last])
+        self.d.err("E0101", first, f"'{first.text}' belongs in the header of fn {fn.name}, before its body's '{{'",
+                   {"kind": "move_lines", "line": first.line, "end_line": last,
+                    "to_line": fn.brace.line, "to_col": fn.brace.col, "text": text})
+
+    def clause(self, req, ens, exs):
+        ct = self.next()
+        start = self.peek()
+        e = self.expr(ns=True)
+        text = self.src[start.pos:self.peek(-1).end]
+        {"requires": req, "ensures": ens, "example": exs}[ct.text].append(A.Clause(ct.text, e, text, at=ct))
 
     def item(self):
         t = self.peek()
@@ -187,11 +209,7 @@ class Parser:
                 while self.accept(","):
                     uses.append(self.effect(self.peek(-1)))
             elif ct.kind == "kw" and ct.text in ("requires", "ensures", "example"):
-                self.next()
-                start = self.peek()
-                e = self.expr(ns=True)
-                text = self.src[start.pos:self.peek(-1).end]
-                {"requires": req, "ensures": ens, "example": exs}[ct.text].append(A.Clause(ct.text, e, text, at=ct))
+                self.clause(req, ens, exs)
             else:
                 break
         if extern:
@@ -199,8 +217,13 @@ class Parser:
             n = A.Fn(name, params, ret, uses, req, ens, exs, None, "c", at=t)
             n.tparams = tps
             return n
+        brace = self.peek()
+        if exs + ens + req and self.at("{") and self.peek(1).kind == "id" and self.peek(2).text == ":" \
+                and self.peek(-1).kind == "id" and self.peek(-1).text[:1].isupper():
+            self.fail(f"a struct literal can't end a requires/ensures/example clause (its '{{' reads as the body); "
+                      f"compare fields instead, e.g. f(x).min == 1")
         body = self.block()
-        n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t)
+        n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t, brace=brace)
         n.tparams = tps
         return n
 
@@ -214,6 +237,8 @@ class Parser:
                 self.fail("array length must be an integer literal")
             self.expect("]")
             return A.TArray(n.val, self.type_(), at=t)
+        if self.at("("):
+            self.fail("Vow has no tuples; return a struct with named fields, e.g. struct Pair { lo: i64, hi: i64, }")
         name = self.ident().text
         if self.at("[") and name not in GENERIC_TYPES:
             # a generic struct instantiation: Box[i64]; the checker validates it
@@ -420,7 +445,8 @@ class Parser:
                     e = A.Index(e, lo, at=t)
             elif self.at(".") and self.peek(1).kind == "id":
                 self.next()
-                e = A.Field(e, self.next().text, at=t)
+                nt = self.next()
+                e = A.Field(e, nt.text, at=t, name_at=(nt.line, nt.col))
             else:
                 return e
 
@@ -440,8 +466,6 @@ class Parser:
             return A.Bool(True, at=t)
         if self.accept("false"):
             return A.Bool(False, at=t)
-        if self.accept("result"):
-            return A.ResultE(at=t)
         if self.accept("("):
             e = self.expr()
             self.expect(")")
@@ -475,6 +499,8 @@ class Parser:
                 self.expect("}")
                 return A.StructLit(t.text, fields, at=t)
             return A.Name(t.text, at=t)
+        if t.kind == "kw" and t.text in ("if", "match"):
+            self.fail(f"'{t.text}' is a statement in Vow, not an expression: declare 'var x = ...;' first, then assign x in each branch")
         self.fail(f"expected an expression but found '{t.text or 'end of file'}'")
 
 

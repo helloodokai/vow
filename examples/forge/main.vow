@@ -2,11 +2,14 @@
 // drives the repairs. Each attempt is checked (`vowc check`) and its examples run (`vowc test`);
 // the JSON errors and failing examples go back to the model until the program is clean.
 //
+// Before the model sees an attempt's errors, `vowc fix` applies every fix the compiler can make itself.
+//
 // Generated code is never run unless the compiler proves the whole program only prints
 // (Io, Alloc, Clock, Rand, Par): see runnable and strict_copy. Examples are always safe to run: the compiler only
 // lets them call pure functions.
 //
-//   cd examples/forge && sh run.sh          (uses OLLAMA_API_KEY and GLM 5.3; opens the browser)
+//   cd examples/forge && sh run.sh          (Ollama Cloud, GLM 5.3; opens the browser)
+//   cd examples/forge && sh run.sh local    (local Ollama)
 // Env: PORT (default 8092), VOWC (default vowc), NO_OPEN=1.
 //
 // API, all JSON:
@@ -47,6 +50,17 @@ fn extract_code(reply: str) -> str
     let close = find(body, "```");
     if close < 0 { return trim(body); }
     return trim(body[0..close]);
+}
+
+fn fixed_count(log: str) -> i64
+  example fixed_count("fixed a.vow:1: x\nfixed a.vow:4: y\n") == 2
+  example fixed_count("") == 0
+uses Alloc {
+    var n = 0;
+    for line in log.lines() {
+        if line.starts_with("fixed ") { n += 1; }
+    }
+    return n;
 }
 
 fn clip(s: str, n: i64) -> str
@@ -192,7 +206,9 @@ fn check_program(file: str) -> Attempt uses Proc, Alloc {
     let log = trim(f"{checked}\n{tested}");
     if last_status() != 0 or total == 0 {
         var why = log;
-        if total == 0 { why = f"{log}\nNo example clauses ran. Add at least two `example` clauses to every function except main."; }
+        if total == 0 {
+            why = f"{log}\nNo example clauses ran, so this attempt fails. Give every function except main at least two `example` clauses, written in its header before the body's `{{`:\n\nfn double(x: i64) -> i64\n  example double(2) == 4\n  example double(0) == 0\n{{\n    return x * 2;\n}}";
+        }
         return Attempt { ok: false, stage: "test", code: "", log: why, passed: passed, total: total, manifest: "[]", };
     }
     var manifest = run(f"{vowc()} manifest {q} 2>/dev/null");
@@ -215,8 +231,16 @@ fn step(job: str, task: str, system: str) -> str
     let reply = try_ask_system(system, prompt, "");
     let model_ms = (now_ns() - started) / 1000000;
     if trim(reply) == "" { return "{\"error\":\"The model didn't answer (see the server log). Try again.\"}"; }
-    let code = extract_code(reply);
-    write_file(file, concat(code, "\n"));
+    let written = extract_code(reply);
+    var tries = 1;
+    for name in list_dir(dir) {
+        if starts_with(name, "attempt-") { tries += 1; }
+    }
+    write_file(f"{dir}/attempt-{tries}.vow", concat(written, "\n"));
+    write_file(file, concat(written, "\n"));
+    // let the compiler fix what it can before the model sees anything
+    let fixes = fixed_count(run(f"{vowc()} fix {shell_quote(file)} 2>/dev/null"));
+    let code = trim(read_file(file));
 
     let a = check_program(file);
     if a.ok {
@@ -228,7 +252,7 @@ fn step(job: str, task: str, system: str) -> str
     if a.ok { ok = "true"; }
     var can_run = "false";
     if a.ok and runnable(strict_manifest(dir, code)) { can_run = "true"; }
-    return f"{{\"ok\":{ok},\"stage\":{json_quote(a.stage)},\"code\":{json_quote(code)},\"log\":{json_quote(clip(a.log, MAX_FEEDBACK))},\"passed\":{a.passed},\"total\":{a.total},\"model_ms\":{model_ms},\"runnable\":{can_run},\"manifest\":{a.manifest}}}";
+    return f"{{\"ok\":{ok},\"stage\":{json_quote(a.stage)},\"code\":{json_quote(code)},\"log\":{json_quote(clip(a.log, MAX_FEEDBACK))},\"passed\":{a.passed},\"total\":{a.total},\"model_ms\":{model_ms},\"fixes\":{fixes},\"model\":{json_quote(env("VOW_MODEL", "model"))},\"runnable\":{can_run},\"manifest\":{a.manifest}}}";
 }
 
 fn run_program(job: str) -> str

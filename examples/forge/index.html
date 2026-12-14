@@ -151,7 +151,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Forge · Vow × GLM 5.3</p>
+  <p class="eyebrow">Forge · Vow writes Vow</p>
   <h1>Describe a program.</h1>
   <p class="lede">The model writes it in Vow. The compiler checks it and runs its examples, and every error goes straight back to the model until the program is clean.</p>
 
@@ -279,7 +279,7 @@ function attemptCard(n) {
     chev, el('h2', {}, `Attempt ${n}`), pill, time);
   const body = el('div', { class: 'body' },
     el('div', { class: 'writing' }, el('span', { class: 'spinner' }),
-      n === 1 ? 'GLM is writing the program…' : 'GLM is reading the compiler’s notes and fixing…'));
+      n === 1 ? 'The model is writing the program…' : 'The model is reading the compiler’s notes and fixing…'));
   card.append(head, body);
   $('attempts').append(card);
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -288,7 +288,7 @@ function attemptCard(n) {
   return {
     done(r, previous) {
       clearInterval(tick);
-      time.textContent = `GLM ${secs(r.model_ms)}`;
+      time.textContent = `${r.model} ${secs(r.model_ms)}` + (r.fixes ? ` · vowc fixed ${r.fixes}` : '');
       const s = summarise(r);
       pill.className = `pill ${s.cls}`;
       pill.textContent = s.text;

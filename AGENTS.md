@@ -91,7 +91,8 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite
 
 `bool i32 i64 u8 u32 u64 f32 f64 str ptr`, slices `[]T`, fixed arrays `[N]T`, `List[T]`, `Map[K, V]`
 (K = integer or str), `struct`, `union`. Integer literals are `i64`; float literals `f64`;
-suffix `5i32`, `7u8` for others.
+suffix `5i32`, `7u8` for others. No tuples: return a struct. A fixed array (stored or a literal) passes straight to a `[]T`
+parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 
 ```
 struct Item { name: str, pence: i64, }
@@ -122,6 +123,7 @@ fn total(items: List[Item]) -> i64
 }
 ```
 
+Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
 Write at least one `example` per non-trivial function; `vow test` runs them.
 
 ## Text

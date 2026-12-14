@@ -1,0 +1,7 @@
+fn count(s: str) -> i64 {
+    return s.len;
+}
+
+fn main() uses Io {
+    println(f"{count("abc")}");
+}

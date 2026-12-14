@@ -97,12 +97,11 @@ class ExprGen:
         return "true" if e.val else "false"
 
     def g_Name(self, e):
+        if getattr(e, "is_result", False):
+            return self.result_name
         if getattr(e, "const", False):
             return f"v_{e.id}"
         return self.whole(e.var)
-
-    def g_ResultE(self, e):
-        return self.result_name
 
     # ----- operators
     def arith(self, op, a, b, t, e):

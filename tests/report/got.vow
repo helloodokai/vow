@@ -1,0 +1,16 @@
+fn rev(s: str) -> str uses Alloc
+  example rev("abc") == "cba"
+  example rev("") == ""
+{
+    return s;
+}
+
+fn half(n: i64) -> i64
+  example half(4) == 3
+  example half(1) == 0
+{
+    return n / 2;
+}
+
+fn main() {
+}
