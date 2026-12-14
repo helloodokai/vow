@@ -12,6 +12,10 @@
 - A fixed array passes to a `[]T` parameter; `result` is an ordinary name outside `ensures`.
 - Clearer errors for what models write (tuples, `if` as an expression, `.len()`, `m.get(k, d)`,
   clauses after the body...), most with a fix `vowc fix` applies.
+- `examples/madge`: `madge --circular` for TypeScript, same output as madge on a 6,000-file monorepo,
+  16 to 24 times faster; its review cards show it only reads files and prints.
+- `real_path(p)`: the absolute path with symlinks followed, "" if missing (`Fs(read)`).
+- `exit` uses `Io`, not `Proc`: ending with a status is talking to the caller.
 - `examples/forge`: describe a program in English and a model writes it in Vow; `bench.py` scores models.
 
 ## v0.9
