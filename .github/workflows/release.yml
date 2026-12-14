@@ -1,0 +1,39 @@
+name: release
+on:
+  push:
+    branches: [release]
+    paths: ['release/trigger.txt']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: release
+          fetch-depth: 0
+      - name: Tag, zip and publish the release
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG=$(head -1 release/trigger.txt)
+          TITLE=$(sed -n 2p release/trigger.txt)
+          NOTES=$(sed -n 3p release/trigger.txt)
+          git config user.name "vow-release"
+          git config user.email "release@vow.invalid"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            git tag -d "$TAG" >/dev/null 2>&1 || true
+            git push --delete "origin" "$TAG" >/dev/null 2>&1 || true
+          fi
+          git tag -a "$TAG" -m "$TITLE"
+          git push "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" "$TAG"
+          git archive --format=zip --prefix=vow/ -o vow-mac.zip "$TAG"
+          curl -fsSL -o gh.tgz https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_linux_amd64.tar.gz
+          tar xzf gh.tgz
+          export GH_TOKEN="$TOKEN"
+          ./gh-2.63.2_linux_amd64/bin/gh release delete "$TAG" --yes 2>/dev/null || true
+          ./gh-2.63.2_linux_amd64/bin/gh release create "$TAG" vow-mac.zip \
+            --title "$TITLE" --notes "$NOTES"
+          git push --delete "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" release || true
