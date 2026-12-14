@@ -1,13 +1,17 @@
 #!/bin/sh
-# vowc: the Vow compiler. Works from any folder; finds its own files.
+# vowc: the Vow compiler. Works from any folder on macOS or Linux; finds its own files.
 SELF="$0"
 while [ -L "$SELF" ]; do
   L="$(readlink "$SELF")"
   case "$L" in /*) SELF="$L" ;; *) SELF="$(dirname "$SELF")/$L" ;; esac
 done
 HOME_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
-if ! command -v python3 >/dev/null 2>&1 || ! command -v cc >/dev/null 2>&1; then
-  echo "vowc needs Apple's command line tools. Run:  xcode-select --install" >&2
+if ! command -v python3 >/dev/null 2>&1; then
+  if [ "$(uname -s)" = Darwin ]; then
+    echo "vowc needs Apple's command line tools. Run:  xcode-select --install" >&2
+  else
+    echo "vowc needs python3 and a C compiler. On Debian/Ubuntu: sudo apt-get install -y build-essential python3 libsqlite3-dev" >&2
+  fi
   exit 1
 fi
 PYTHONPATH="$HOME_DIR${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m vowc "$@"
