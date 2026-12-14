@@ -91,9 +91,11 @@ class ExprMixin:
             e.var = info
             return info.ty
         if e.id in self.consts:
+            self._vis(e.id, e)
             e.const = True
             return self.consts[e.id]
         if e.id in self.unions:
+            self._vis(e.id, e)
             return TypeRef(UnionT(e.id))
         if e.id in self.fns or e.id in BUILTINS:
             self.d.err("E0204", e, f"'{e.id}' is a function; call it with ()")
@@ -242,6 +244,7 @@ class ExprMixin:
             for _, v in e.fields:
                 self.check(v)
             return ERR
+        self._vis(e.name, e)
         fields = dict(self.structs[e.name])
         seen = set()
         for fname, v in e.fields:
@@ -280,6 +283,7 @@ class ExprMixin:
         f = e.fn
         if isinstance(f, A.Field):
             if isinstance(f.base, A.Name) and self.lookup(f.base.id) is None and f.base.id in self.unions:
+                self._vis(f.base.id, f.base)
                 e.kind = "variant"
                 return self.variant(e, f.base.id, f.name, e.args)
             if f.name in self.fns or f.name in BUILTINS:
@@ -298,6 +302,7 @@ class ExprMixin:
             self.d.err("E0204", f, f"'{name}' is a variable, not a function")
             return ERR
         if name in self.fns:
+            self._vis(name, f)
             return self.user_call(e, self.fns[name])
         if name in BUILTINS:
             return self.builtin(e, name, exp)

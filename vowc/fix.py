@@ -155,8 +155,12 @@ def fix_files(files, front_end, pretty=False, dry=False, rounds=8):
         front_end(files, d)
         by_file = {}
         for x in d.items:
-            if x.fix and x.file and Path(x.file).exists():
-                by_file.setdefault(x.file, []).append(x)
+            if not (x.fix and x.file and Path(x.file).exists()):
+                continue
+            tgt = x.fix.get("file", x.file) if x.fix.get("kind") in ("insert_text", "rename", "change_binding") else x.file
+            if not Path(tgt).exists():
+                tgt = x.file
+            by_file.setdefault(tgt, []).append(x)
         if not by_file:
             break
         changed = False

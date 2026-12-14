@@ -1,0 +1,7 @@
+// expect E0208
+// A private function is invisible to files that import it.
+import "lib/mod_lib";
+
+fn main() uses Io {
+    println(hidden(21));
+}

@@ -4,7 +4,7 @@ LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|
           7: ("&",), 8: ("<<", ">>"), 9: ("+", "-"), 10: ("*", "/", "%")}
 CMP = LEVELS[4]
 ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
-TOP = ("fn", "struct", "union", "const", "extern", "import")
+TOP = ("fn", "struct", "union", "const", "extern", "import", "pub")
 TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2}
 GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
 
@@ -64,6 +64,14 @@ class Parser:
 
     def item(self):
         t = self.peek()
+        pub = bool(self.accept("pub"))
+        if pub:
+            t = self.peek()
+        node = self._item(t)
+        node.pub = pub
+        return node
+
+    def _item(self, t):
         if self.accept("fn"):
             return self.fn_decl(t)
         if self.accept("extern"):

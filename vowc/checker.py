@@ -15,6 +15,19 @@ class Checker(ExprMixin):
         self.items, self.d = items, diags
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
+        self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
+
+    def _vis(self, name, node):
+        """E0208: a declaration of another file is visible only if pub."""
+        if name not in self.decl_pub or self.decl_pub[name]:
+            return
+        cf = getattr(self, "_cfile", None)
+        if cf == self.decl_file.get(name):
+            return
+        dn = self.decl_node.get(name)
+        self.d.err("E0208", node,
+                   f"'{name}' is private to another file; add 'pub' to its declaration to use it here",
+                   fix={"kind": "insert_text", "line": dn.line, "col": dn.col, "text": "pub ", "file": dn.file} if dn else None)
 
     # ---------- declarations
     def run(self):
@@ -24,6 +37,9 @@ class Checker(ExprMixin):
                 self.d.err("E0206", it, f"'{it.name}' is already defined at line {seen[it.name].line}")
                 continue
             seen[it.name] = it
+            self.decl_pub[it.name] = bool(getattr(it, "pub", False))
+            self.decl_file[it.name] = it.file
+            self.decl_node[it.name] = it
             {A.Struct: self.struct_decls, A.Union: self.union_decls,
              A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
         for s in self.struct_decls:
@@ -31,6 +47,7 @@ class Checker(ExprMixin):
         for u in self.union_decls:
             self.unions[u.name] = None
         for s in self.struct_decls:
+            self._cfile = s.file
             names, fields = set(), []
             for fname, tyx, tok in s.fields:
                 if fname in names:
@@ -39,11 +56,14 @@ class Checker(ExprMixin):
                 fields.append((fname, self.resolve(tyx)))
             self.structs[s.name] = fields
         for u in self.union_decls:
+            self._cfile = u.file
             self.unions[u.name] = [(v, [self.resolve(t) for t in tys]) for v, tys in u.variants]
         self.check_recursive()
         for f in self.fn_decls:
+            self._cfile = f.file
             self.declare_fn(f)
         for c in self.const_decls:
+            self._cfile = c.file
             self.scopes, self.ctx, self.fn = [{}], "const", None
             t = self.resolve(c.tyx)
             if not (isinstance(t, Prim) and t != VOID):
@@ -54,8 +74,12 @@ class Checker(ExprMixin):
             self.consts[c.name] = t
             c.ty = t
         for f in self.fn_decls:
+            self._cfile = f.file
             self.check_fn(f)
         return self
+
+    def cur_file(self):
+        return getattr(self, "_cfile", None)
 
     def resolve(self, tyx):
         if isinstance(tyx, A.TGeneric):
@@ -81,8 +105,10 @@ class Checker(ExprMixin):
         if n == "str":
             return STR
         if n in self.structs:
+            self._vis(n, tyx)
             return StructT(n)
         if n in self.unions:
+            self._vis(n, tyx)
             return UnionT(n)
         s = suggest(n, list(PRIMS) + ["str"] + list(self.structs) + list(self.unions))
         self.d.err("E0201", tyx, f"unknown type '{n}'",

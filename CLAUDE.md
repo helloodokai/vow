@@ -162,9 +162,18 @@ fn main() uses Io, Ffi, Alloc { println(from_cstr(sqlite3_libversion())); }
 
 Extern parameter types: primitives, `ptr`, `str` (passed as bytes; use `cstr(s)` for NUL-terminated).
 
-## Splitting code across files
+## Modules (splitting code across files)
 
-`import "util";` loads `util.vow` next to the importing file. Each file loads once.
+Each file is a module. `import "util";` loads `util.vow` next to the importing file (each file loads once).
+Declarations are private to their file unless marked `pub`:
+
+```
+pub fn useful(x: i64) -> i64 uses Io { ... }   // part of the module interface
+fn helper() -> i64 { ... }                    // invisible outside this file
+```
+
+Using another file's private declaration is E0208; `vowc fix` can add the `pub`.
+`pub` also works on struct, union and const. Top-level names must still be unique across the program.
 
 ## Speed
 
