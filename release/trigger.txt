@@ -1,4 +1,4 @@
 v0.8.0
 Vow v0.8.0: namespaced imports and review cards
 Vow 0.8: import "../lib/geometry" as geo; then geo.dist2(a, b) — module aliases expose only that file's pub declarations (E0209 missing member, E0208 private). New vowc review FILES prints one review card per function: signature, effects in plain English (changes the database; network only to api.stripe.com; pure), contract counts. 95 tests. https://github.com/helloodokai/vow
-# run 3
+# run 4
