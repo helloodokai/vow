@@ -232,20 +232,20 @@ def new(name, server=False, web=False):
     os.makedirs(name)
     base = os.path.basename(os.path.normpath(name))
     if web:
-        with open(os.path.join(name, "main.vow"), "w") as f:
+        with open(os.path.join(name, "main.vow"), "w", encoding="utf-8") as f:
             f.write(WEB.replace("__NAME__", base))
     elif server:
         files = {"main.vow": SERVER, "Dockerfile": DOCKERFILE, f"{base}.service": SERVICE}
         for fname, text in files.items():
-            with open(os.path.join(name, fname), "w") as f:
+            with open(os.path.join(name, fname), "w", encoding="utf-8") as f:
                 f.write(text.replace("__NAME__", base))
     else:
-        with open(os.path.join(name, "main.vow"), "w") as f:
+        with open(os.path.join(name, "main.vow"), "w", encoding="utf-8") as f:
             f.write(MAIN.format(name=base))
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     guide = os.path.join(here, "AGENTS.md")
     if os.path.exists(guide):
-        with open(guide) as src, open(os.path.join(name, "AGENTS.md"), "w") as dst:
+        with open(guide, encoding="utf-8") as src, open(os.path.join(name, "AGENTS.md"), "w", encoding="utf-8") as dst:
             dst.write(src.read())
     print(f"created {name}/main.vow and {name}/AGENTS.md")
     if web:

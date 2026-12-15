@@ -143,7 +143,7 @@ def plan_round(text, fixes):
 def apply_round(path, fixes, dry=False):
     """Apply one file's fixes. Returns (notes, skipped)."""
     p = Path(path)
-    text = p.read_text()
+    text = p.read_text(encoding="utf-8")
     lines = text.split("\n")
     edits, skipped = plan_round(text, fixes)
     notes = []
@@ -162,7 +162,7 @@ def apply_round(path, fixes, dry=False):
         lines[line - 1] = s[:i] + ins + s[i + dl:]
         notes.append(f"{path}:{line}: {note}")
     if notes and not dry:
-        p.write_text("\n".join(s for s in lines if s is not None))
+        p.write_text("\n".join(s for s in lines if s is not None), encoding="utf-8")
     return notes, skipped
 
 
