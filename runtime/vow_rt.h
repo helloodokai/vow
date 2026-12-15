@@ -19,6 +19,7 @@
 #else
 #include <sys/wait.h>
 #endif
+#include <setjmp.h>
 #ifdef __APPLE__
 #include <dispatch/dispatch.h>
 #else
@@ -37,10 +38,12 @@ static bool vow_capturing;
 static uint8_t *vow_cap;
 static size_t vow_cap_len, vow_cap_size;
 
+static int vow_out_fd = 1;
+static bool vow_mcp_on;        /* serving MCP: stdin is the protocol's, so the program may not read it */     /* an MCP server sends what the program prints to stderr: stdout carries the protocol */
 static void vow_flush(void) {
     size_t o = 0;
     while (o < vow_olen) {
-        ssize_t w = write(1, vow_obuf + o, vow_olen - o);
+        ssize_t w = write(vow_out_fd, vow_obuf + o, vow_olen - o);
         if (w <= 0) break;
         o += (size_t)w;
     }
@@ -93,35 +96,47 @@ static void vow_out_f64(double v, int64_t digits) {
 }
 
 /* ---------- traps ---------- */
-__attribute__((noreturn, cold)) static void vow_panic(const char *msg, const char *file, int line) {
+/* Every stop goes through vow_trap. While an MCP tool call runs, vow_guard is set (on that thread only) and the
+   stop becomes the call's error instead of ending the server. */
+#ifndef VOW_WASM
+static _Thread_local jmp_buf *vow_guard;
+static char vow_guard_msg[1024];
+#endif
+__attribute__((noreturn, cold)) static void vow_trap(const char *msg) {
+#ifndef VOW_WASM
+    if (vow_guard) {
+        snprintf(vow_guard_msg, sizeof vow_guard_msg, "%s", msg);
+        jmp_buf *g = vow_guard; vow_guard = NULL;
+        longjmp(*g, 1);
+    }
+#endif
     vow_flush();
-    fprintf(stderr, "panic: %s (%s:%d)\n", msg, file, line);
+    fprintf(stderr, "%s\n", msg);
     exit(101);
+}
+
+__attribute__((noreturn, cold)) static void vow_panic(const char *msg, const char *file, int line) {
+    char b[1024]; snprintf(b, sizeof b, "panic: %s (%s:%d)", msg, file, line); vow_trap(b);
 }
 
 __attribute__((noreturn, cold)) static void vow_panic_s(const uint8_t *p, int64_t n, const char *file, int line) {
-    vow_flush();
-    fprintf(stderr, "panic: %.*s (%s:%d)\n", (int)n, (const char *)p, file, line);
-    exit(101);
+    char b[1024]; snprintf(b, sizeof b, "panic: %.*s (%s:%d)", (int)(n > 900 ? 900 : n), (const char *)p, file, line); vow_trap(b);
 }
 
 __attribute__((noreturn, cold)) static void vow_bounds_fail(int64_t i, int64_t len, const char *file, int line) {
-    vow_flush();
-    fprintf(stderr, "panic: index %lld out of bounds for length %lld (%s:%d)\n", (long long)i, (long long)len, file, line);
-    exit(101);
+    char b[512]; snprintf(b, sizeof b, "panic: index %lld out of bounds for length %lld (%s:%d)", (long long)i, (long long)len, file, line);
+    vow_trap(b);
 }
 
 __attribute__((noreturn, cold)) static void vow_contract_fail(const char *kind, int k, const char *fn, const char *file, int line) {
-    vow_flush();
-    fprintf(stderr, "contract violated: %s #%d of fn %s (%s:%d)\n", kind, k, fn, file, line);
-    exit(101);
+    char b[512]; snprintf(b, sizeof b, "contract violated: %s #%d of fn %s (%s:%d)", kind, k, fn, file, line); vow_trap(b);
 }
 
 __attribute__((noreturn, cold)) static void vow_invariant_fail(int k, const char *st, const char *ifile, int iline,
                                                                const char *file, int line) {
-    vow_flush();
-    fprintf(stderr, "contract violated: invariant #%d of struct %s (%s:%d), checked at %s:%d\n", k, st, ifile, iline, file, line);
-    exit(101);
+    char b[512];
+    snprintf(b, sizeof b, "contract violated: invariant #%d of struct %s (%s:%d), checked at %s:%d", k, st, ifile, iline, file, line);
+    vow_trap(b);
 }
 
 #ifdef VOW_UNCHECKED
@@ -134,10 +149,10 @@ static inline int64_t vow_bi(int64_t i, int64_t len, const char *f, int l) {
 }
 static inline void vow_sub_check(int64_t lo, int64_t hi, int64_t len, const char *f, int l) {
     if (VOW_UNLIKELY((uint64_t)lo > (uint64_t)hi || (uint64_t)hi > (uint64_t)len)) {
-        vow_flush();
-        fprintf(stderr, "panic: slice [%lld..%lld] out of bounds for length %lld (%s:%d)\n",
-                (long long)lo, (long long)hi, (long long)len, f, l);
-        exit(101);
+        char b[512];
+        snprintf(b, sizeof b, "panic: slice [%lld..%lld] out of bounds for length %lld (%s:%d)",
+                 (long long)lo, (long long)hi, (long long)len, f, l);
+        vow_trap(b);
     }
 }
 #endif

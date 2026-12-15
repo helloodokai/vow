@@ -111,7 +111,7 @@ def sandbox_profile(effects):
             rules.append(f"(allow {op} {' '.join(where(s) for s in sorted(scopes))})" if scopes else f"(allow {op})")
     if "Proc" in bases:
         rules += ["(allow process-fork)", "(allow process-exec*)", "(allow mach-lookup)", SYSTEM_READ]
-    if bases & {"Net", "Model"}:     # HTTP runs in this process; hosts are checked by Vow on every request and redirect
+    if bases & {"Net", "Model", "Mcp"}:     # HTTP runs in this process; hosts are checked by Vow on every request and redirect
         rules += ["(allow network-outbound)", "(allow network-bind)", "(allow network-inbound)", "(allow mach-lookup)",
                   SYSTEM_READ]
     if "Db" in bases:

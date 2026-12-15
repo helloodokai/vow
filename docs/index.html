@@ -80,6 +80,7 @@ fn total(items: List[Item]) -> i64
     <div class="card"><div class="k">Policy</div><h3>Limits the OS holds it to</h3><p>A <code>vow.policy</code> file says what the whole program may do. The compiler refuses code past it and the binary sandboxes itself from it. <code>vowc review --base main</code> shows only what changed in power. <a href="./trust.html">More</a></p></div>
     <div class="card"><div class="k">Systems</div><h3>A map of many services</h3><p><code>vowc map</code> draws who calls whom and who can touch what, from the policies. Typed messages, timeouts in headers, and rules like <code>never table "cards" -&gt; Model</code>. <a href="./trust.html">More</a></p></div>
     <div class="card"><div class="k">AI models</div><h3>AI calls are an effect</h3><p>Claude, OpenAI or a local model through Ollama, with tools, structured output, vision, embeddings and streaming. The <code>Model</code> effect shows every place a model is used in a header, and recorded cassettes make tests offline and free. <a href="./language.html">More</a></p></div>
+    <div class="card"><div class="k">MCP</div><h3>Functions become an agent's tools</h3><p><code>vowc build tools.vow --mcp</code> serves each <code>pub fn</code> to Claude Code or any MCP client, with schemas from its types and read-only hints from its effects. Vow programs call other servers' tools too, behind the <code>Mcp</code> effect. <a href="./language.html">More</a></p></div>
   </div>
 </section>
 

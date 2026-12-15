@@ -22,6 +22,7 @@ HTTP_EVENT = StructT("HttpEvent")
 STRUCTS["ToolCall"] = [("id", STR), ("name", STR), ("input", STR)]
 STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("stop", STR), ("chat", STR),
                         ("tokens_in", I64), ("tokens_out", I64), ("ms", I64)]
+STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
 
 A = {"Alloc"}
@@ -133,6 +134,11 @@ STD = {
     "chat_stream":  ([STR], I64, {"Model", "Alloc"}, "vow_chat_stream"),
     "chat_stream_next": ([I64], STR, {"Model", "Alloc"}, "vow_chat_stream_next"),
     "tool":         ([STR, STR, STR], STR, A, "vow_tool"),
+    "mcp_start":    ([STR], I64, {"Proc"}, "vow_mcp_start"),
+    "mcp_connect":  ([STR], I64, {"Net*"}, "vow_mcp_connect"),
+    "mcp_tools":    ([I64], ListT(STR), {"Mcp", "Alloc"}, "vow_mcp_tools"),
+    "mcp_call":     ([I64, STR, STR], StructT("McpResult"), {"Mcp", "Alloc"}, "vow_mcp_call"),
+    "mcp_close":    ([I64], None, {"Mcp"}, "vow_mcp_close"),
     "json_schema":  ([STR], STR, A, "vow_json_schema"),
     "embed":        ([STR], SliceT(F64), {"Model", "Alloc"}, "vow_embed"),
     "try_embed":    ([STR], SliceT(F64), {"Model", "Alloc"}, "vow_try_embed"),

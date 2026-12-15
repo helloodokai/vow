@@ -1,0 +1,53 @@
+// A notes store as MCP tools, for Claude Code, Claude Desktop or any MCP client.
+//   vowc build main.vow --mcp -o notes
+//   claude mcp add notes -- /full/path/to/notes             (Claude Code; or: vowc run main.vow --mcp)
+// Each pub fn below is a tool: its comment is the description the model reads, its parameter types are the
+// input schema, and its effects tell the client whether it only reads. Notes live in SQLite: the file named
+// by NOTES_DB, or notes.db in the folder the client starts the server in.
+
+struct Note { id: i64, title: str, body: str, }
+
+const MAX_FOUND: i64 = 20;
+
+fn store() -> i64 uses Db, Env, Alloc {
+    let db = db_open(env("NOTES_DB", "notes.db"));
+    db_exec(db, "CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)", list(str));
+    return db;
+}
+
+// text to look for, as a LIKE pattern: % and _ in it match only themselves
+fn like_pattern(text: str) -> str uses Alloc
+  example like_pattern("milk") == "%milk%"
+  example like_pattern("50%") == "%50\\%%"
+{
+    let safe = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    return f"%{safe}%";
+}
+
+// Saves a note and returns its number.
+pub fn add_note(title: str, body: str) -> i64 uses Db, Env, Alloc
+  requires title.trim().len > 0
+  requires title.len <= 200
+{
+    let db = store();
+    db_exec(db, "INSERT INTO notes(title, body) VALUES (?, ?)", list_of([title.trim(), body]));
+    return db_last_id(db);
+}
+
+// Finds notes whose title or text contains the given text (any case), newest first, at most 20.
+pub fn find_notes(text: str) -> List[Note] uses Db(read), Env, Alloc {
+    let db = db_open(env("NOTES_DB", "notes.db"));
+    let rows = db_query(db, "SELECT id, title, body FROM notes WHERE title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?",
+                        list_of([like_pattern(text), like_pattern(text), f"{MAX_FOUND}"]));
+    return from_json(rows, list(Note));
+}
+
+// Deletes a note by its number. Says whether there was one.
+pub fn delete_note(id: i64) -> str uses Db, Env, Alloc
+  requires id > 0
+{
+    let db = store();
+    db_exec(db, "DELETE FROM notes WHERE id = ?", list_of([f"{id}"]));
+    if db_changes(db) == 0 { return f"there is no note {id}"; }
+    return f"deleted note {id}";
+}

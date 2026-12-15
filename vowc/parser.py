@@ -126,7 +126,18 @@ class Parser:
             t = self.peek()
         node = self._item(t)
         node.pub = pub
+        if isinstance(node, A.Fn):
+            node.doc = self.doc_above(t.line)
         return node
+
+    def doc_above(self, line):
+        """The // comment lines right above a declaration, as text: an MCP tool's description."""
+        lines = self.src.split("\n")
+        out, k = [], line - 2
+        while k >= 0 and lines[k].strip().startswith("//"):
+            out.insert(0, lines[k].strip().lstrip("/").strip())
+            k -= 1
+        return "\n".join(out).strip()
 
     def scenario(self, t):
         """example "title" { ...; check e; ... }: a test with steps, run by vowc test like an example."""

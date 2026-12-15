@@ -235,6 +235,25 @@ while t.stop == "tool_use" {
 </section>
 
 <section>
+  <div class="eyebrow">MCP</div>
+  <h2 class="section-title">Your functions become an agent's tools.</h2>
+<pre class="vow"><span class="codelabel">notes.vow</span>// Finds notes whose title or text contains the given text.
+pub fn find_notes(text: str) -> List[Note] uses Db(read), Env, Alloc { ... }
+
+// Saves a note and returns its number.
+pub fn add_note(title: str, body: str) -> i64 uses Db, Env, Alloc
+  requires title.trim().len > 0
+{ ... }</pre>
+<pre class="vow"><span class="codelabel">terminal</span>vowc build notes.vow --mcp -o notes
+claude mcp add notes -- /full/path/to/notes</pre>
+  <p><code>--mcp</code> makes every <code>pub fn</code> in the file an MCP tool. The comment above it is the description, the parameter types are the input schema, and the effects tell the agent which tools only read. Arguments are checked before the call; <code>requires</code> lines are checked on every call, and a failure or a panic is that call's error, not the end of the server.</p>
+<pre class="vow"><span class="codelabel">Calling another server's tools</span>let fs = mcp_start("./notes");                  // or mcp_connect("https://...") over HTTP
+let tools = mcp_tools(fs);                      // ready for chat_turn
+let r = mcp_call(fs, call.name, call.input);    // r.ok, r.text, r.data</pre>
+  <div class="howbar"><b>Mcp is an effect.</b> Every function that calls tools on an MCP server says <code>uses Mcp</code>, so a reviewer sees where outside tools come in. Both protocol styles work: 2026-07-28 and the older <code>initialize</code> one. See <code>examples/mcp_notes</code> and <code>mcp_agent</code>.</div>
+</section>
+
+<section>
   <div class="eyebrow">Dates, C interop, modules</div>
   <h2 class="section-title">The rest of the toolbox.</h2>
 <pre class="vow"><span class="codelabel">misc.vow</span>let t = today_utc();               // "2026-12-14" (Clock)

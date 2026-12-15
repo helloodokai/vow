@@ -285,6 +285,7 @@ def effects_in_english(effs):
         elif e == "Par": parts.append("parallel execution")
         elif e == "Ffi": parts.append("calls C code")
         elif e == "Model": parts.append("calls AI models")
+        elif e == "Mcp": parts.append("calls tools on MCP servers")
         elif e == "Secret": parts.append("reads secrets (each can only be sent to its own host)")
         elif e == "Ui": parts.append("user interface")
         else: parts.append(e)

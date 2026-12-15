@@ -1,0 +1,48 @@
+// An agent that uses any MCP server's tools: it starts the server, hands its tools to the model, and runs
+// each tool call the model makes until the model answers. Tools here come from another program, so this
+// function says `uses Mcp` and the server command is the only thing that decides what they can do.
+//   vowc build ../mcp_notes/main.vow --mcp -o notes
+//   VOW_MODEL=ollama:gemma4 vowc run main.vow -- ./notes "Do I have a note about milk?"
+//   NOTES_DB=/tmp/new.db VOW_MODEL_CASSETTE=answers.cassette vowc run main.vow -- ./notes   (replays a recorded run)
+
+const MAX_TURNS: i64 = 8;
+
+// one line of the log: which tool, with what, and how it went
+fn log_line(name: str, input: str, ok: bool, text: str) -> str uses Alloc
+  example log_line("find_notes", "{\"text\":\"milk\"}", true, "[]") == "  find_notes {\"text\":\"milk\"} -> []"
+  example log_line("add_note", "{}", false, "add_note needs title.trim().len > 0") == "  add_note {} -> error: add_note needs title.trim().len > 0"
+{
+    if ok { return f"  {name} {input} -> {text}"; }
+    return f"  {name} {input} -> error: {text}";
+}
+
+fn main() uses Io, Proc, Mcp, Model, Alloc {
+    if arg_count() < 2 {
+        eprintln("usage: main SERVER-COMMAND [REQUEST]   e.g. main ./notes \"What notes do I have about milk?\"");
+        exit(2);
+    }
+    var request = "Do I have a note about milk? If not, save one titled groceries that says: eggs, milk, bread.";
+    if arg_count() > 2 { request = arg(2); }
+    let server = mcp_start(arg(1));
+    let tools = mcp_tools(server);
+    var c = chat_new("You help with the user's notes. Use the tools; do not make notes up. Answer in one or two sentences.");
+    c = chat_add(c, "user", request);
+    var t = chat_turn(c, tools);
+    var turns = 1;
+    while t.stop == "tool_use" and turns < MAX_TURNS {
+        c = t.chat;
+        for call in t.calls {
+            let r = mcp_call(server, call.name, call.input);      // a failed tool is told to the model, not fatal
+            println(log_line(call.name, call.input, r.ok, r.text));
+            c = chat_tool_result(c, call.id, r.text);
+        }
+        t = chat_turn(c, tools);
+        turns += 1;
+    }
+    mcp_close(server);
+    if t.stop == "error" {
+        eprintln(f"the model failed: {t.text}");
+        exit(1);
+    }
+    println(t.text);
+}

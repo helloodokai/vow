@@ -23,6 +23,7 @@ WEB_HINTS = {
     "Net": "a page cannot open sockets or wait on a request; fetch in the page's JavaScript and pass the data in as a file",
     "Db": "a page has no SQLite; read the data from a file the user drops on the page instead",
     "Model": "a page cannot wait on a model call; keep this in the native build",
+    "Mcp": "a page cannot reach MCP servers; keep this in the native build",
     "Ffi": "a page cannot load C libraries; keep this in the native build",
     "Secret": "a page cannot keep a secret: everything in it is visible to the user; call the API from a server",
 }
@@ -48,7 +49,7 @@ class Checker(ExprMixin):
         if name not in self.decl_pub or self.decl_pub[name]:
             return
         cf = getattr(self, "_cfile", None)
-        if cf == self.decl_file.get(name):
+        if cf == self.decl_file.get(name) or cf == "<mcp>":    # vowc --mcp's wrappers stand in for the entry file
             return
         dn = self.decl_node.get(name)
         self.d.err("E0208", node,

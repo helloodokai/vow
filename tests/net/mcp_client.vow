@@ -1,0 +1,34 @@
+// MCP client against tests/net/fake_mcp.py (and a Vow tool server): list, call, structured results, errors
+fn show(s: i64) uses Io, Mcp, Alloc {
+    let tools = mcp_tools(s);
+    var names = list(str);
+    for t in tools { names.push(json_str(t, "name", "?")); }
+    println(f"tools: {join(names, " ")}");
+    let e = mcp_call(s, "echo", "{\"text\": \"hi \\\"there\\\"\"}");
+    println(f"echo: {e.ok} {e.text}");
+    let a = mcp_call(s, "a_b_add", "{\"a\": 2, \"b\": 40}");      // the name a model sees: . and / made into _
+    println(f"add: {a.ok} {a.text.replace("\n", " | ")} {json_i64(a.data, "sum", -1)}");
+    let f = mcp_call(s, "fail", "");
+    println(f"fail: {f.ok} {f.text}");
+    let u = mcp_call(s, "nope", "{}");
+    println(f"unknown: {u.ok} {u.text}");
+    let bad = mcp_call(s, "echo", "[1]");
+    println(f"not an object: {bad.ok} {bad.text}");
+}
+
+fn over_http(url: str) uses Io, Net("127.0.0.1"), Mcp, Alloc {
+    let s = mcp_connect(url);
+    show(s);
+    mcp_close(s);
+}
+
+fn main() uses Io, Proc, Net("127.0.0.1"), Mcp, Alloc {
+    let target = arg(1);
+    if target.starts_with("http") {
+        over_http(target);
+    } else {
+        let s = mcp_start(target);
+        show(s);
+        mcp_close(s);
+    }
+}
