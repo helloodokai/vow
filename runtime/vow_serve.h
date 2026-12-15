@@ -96,6 +96,7 @@ static VS_u8 vow_query_value(VowArena *a, VS_u8 q, VS_u8 name, VS_u8 dflt, VOW_L
     return dflt;
 }
 #ifndef VOW_WASM
+#include <stdarg.h>
 #ifndef _WIN32
 #include <poll.h>
 #include <fcntl.h>
