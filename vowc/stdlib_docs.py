@@ -1,0 +1,216 @@
+"""The library reference: one source for `vowc doc` and docs/stdlib.html.
+
+Each group is (title, intro, entries). An entry is either
+  ("name(param, names)", note, example)                 for a function in stdlib.STD:
+      types and effects come from STD, so the docs cannot drift from the compiler;
+  B("signature", "effects", note, example)              for a built-in the checker handles itself.
+An example is a Vow boolean expression. Examples of pure functions are run by the test suite.
+Every library function must have an entry: tests/run.py checks it.
+"""
+from .stdlib import STD
+
+
+def B(sig, eff, note="", example=""):
+    return ("builtin", sig, eff, note, example)
+
+
+GROUPS = [
+    ("Memory and slices", "Slices are made in the arena with make(T, n). list and map build the growable collections.", [
+        B("make(T, n: i64) -> []T", "Alloc", "zeroed slice in the arena", "make(i64, 3).len == 3"),
+        B("x.len", "", "length of a slice, str, list or map"),
+        B("copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)", "", "dst must be a var"),
+    ]),
+    ("Lists", "Methods, called on a list value: xs.push(3). The list must be a var to change it.", [
+        B("list(T) -> List[T]", "Alloc", "empty growable list"),
+        B("list_of([a, b, c]) -> List[T]", "Alloc", "a list from an array literal", "list_of([1, 2, 3]).len == 3"),
+        B("xs.push(v) / xs.pop() -> T / xs.last() -> T", "", "end operations"),
+        B("xs.insert(i, v) / xs.remove_at(i) -> T / xs.clear()", "", "edits"),
+        B("xs.extend(ys) / xs.sort() / xs.to_slice() -> []T", "", "sort works on numbers and str"),
+    ]),
+    ("Maps", "Methods, called on a map value: m.set(k, v). Keys are integers or str; iteration keeps insertion order.", [
+        B("map(K, V) -> Map[K, V]", "Alloc", "empty map"),
+        B("m.set(k, v) / m.get(k) -> V / m.get_or(k, d) -> V", "", "get stops the program on a missing key; get_or does not"),
+        B("m.has(k) -> bool / m.remove(k) -> bool / m.clear()", ""),
+        B("m.keys() -> List[K] / m.values() -> List[V]", "Alloc", "insertion order"),
+    ]),
+    ("Text", "str is UTF-8 and read-only; positions are byte offsets. Any function here can be called as a method "
+             "on its first argument: s.trim() is trim(s).", [
+        ("concat(a, b)", "a followed by b; f-strings are usually clearer", 'concat("ab", "c") == "abc"'),
+        ("contains(s, part)", "", 'contains("vow", "o")'),
+        ("find(s, part)", "byte offset of the first match, or -1", 'find("hello", "l") == 2'),
+        ("starts_with(s, prefix)", "", 'starts_with("vowc", "vow")'),
+        ("ends_with(s, suffix)", "", 'ends_with("main.vow", ".vow")'),
+        ("trim(s)", "without leading and trailing spaces, tabs and line breaks", 'trim("  hi \\n") == "hi"'),
+        ("to_upper(s)", "ASCII letters only", 'to_upper("Vow") == "VOW"'),
+        ("to_lower(s)", "ASCII letters only", 'to_lower("Vow") == "vow"'),
+        ("replace(s, old, new)", "every match", 'replace("a-b-c", "-", "+") == "a+b+c"'),
+        ("repeat(s, n)", "", 'repeat("ab", 3) == "ababab"'),
+        ("compare(a, b)", "-1, 0 or 1, byte order", 'compare("a", "b") == -1'),
+        ("byte_str(b)", "one byte as text", 'byte_str(65u8) == "A"'),
+        ("is_digit(b)", "", 'is_digit("7"[0])'),
+        ("is_alpha(b)", "ASCII letters", 'is_alpha("x"[0])'),
+        ("is_space(b)", "space, tab or line break", 'is_space(" "[0])'),
+        ("split(s, sep)", "", 'split("a,b,c", ",").len == 3'),
+        ("lines(s)", "without the line breaks; a final empty line is dropped", 'lines("a\\nb\\n").len == 2'),
+        ("words(s)", "split on any run of spaces", 'words(" a  b ").len == 2'),
+        ("join(parts, sep)", "", 'join(list_of(["a", "b"]), "-") == "a-b"'),
+    ]),
+    ("Numbers and maths", "Mixed-type arithmetic is an error: cast with x as f64.", [
+        B("sqrt sin cos exp log floor ceil fabs (f64) -> f64", "", "", "sqrt(9.0) == 3.0"),
+        B("min(a, b) / max(a, b) / abs(a) / fma(a, b, c)", "", "both arguments the same numeric type", "max(2, 7) == 7"),
+        B("wrap_add / wrap_sub / wrap_mul (a, b)", "", "arithmetic that wraps instead of stopping, for hashes"),
+        ("pow_f64(x, y)", "x to the power y", "pow_f64(2.0, 10.0) == 1024.0"),
+        ("is_i64(s)", "true if s is a whole number that fits in i64", 'is_i64("-42")'),
+        ("parse_i64(s, default)", "the default if s is not a number", 'parse_i64("x", 0) == 0'),
+        ("parse_f64(s, default)", "", 'parse_f64("2.5", 0.0) == 2.5'),
+    ]),
+    ("Input and output", "", [
+        B("print(x) / println(x) / println()", "Io", "x is str, bool or an integer; use f-strings for anything else"),
+        B("print_f64(x: f64, digits: i64)", "Io"),
+        B("write_bytes(s: []u8)", "Io", "raw bytes to stdout"),
+        ("eprintln(s)", "to stderr", ""),
+        B("arg_count() -> i64 / arg_i64(k) -> i64", "Io",
+          "counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() > 1"),
+        ("arg(i)", "argument i as text; arg(0) is the program", ""),
+        ("read_stdin()", "all of standard input", ""),
+        ("stdin_line()", "one line without its line break; \"\" at the end of input", ""),
+        ("stdin_eof()", "true once stdin_line has reached the end", ""),
+        ("read_line()", "one line without its line break; same as stdin_line", ""),
+        ("exit(code)", "ends the program with that status", ""),
+        ("printed()", "scenarios only: everything the scenario has printed so far", ""),
+    ]),
+    ("Files", "read_file stops with a clear message if the file is missing; try_read_file returns the default instead. "
+              "Fs(read) and Fs(write) can be scoped to a folder: uses Fs(write, \"out\").", [
+        ("read_file(path)", "", ""),
+        ("try_read_file(path, default)", "", ""),
+        ("write_file(path, text)", "replaces the file", ""),
+        ("append_file(path, text)", "", ""),
+        ("file_exists(path)", "", ""),
+        ("is_dir(path)", "", ""),
+        ("file_size(path)", "bytes, or -1", ""),
+        ("remove_file(path)", "false if it could not", ""),
+        ("remove_dir(path)", "empty folders only", ""),
+        ("make_dir(path)", "parents too", ""),
+        ("list_dir(path)", "names, sorted", ""),
+        ("real_path(path)", "absolute, symlinks followed; \"\" if missing", ""),
+    ]),
+    ("Processes and environment", "", [
+        ("run(command)", "runs through the shell and returns stdout; last_status() gives the exit code", ""),
+        ("run_status(command)", "runs and returns only the exit code", ""),
+        ("last_status()", "exit code of the last run", ""),
+        ("shell_quote(s)", "quotes text for one shell argument; always use it for values in run()", ""),
+        ("env(name, default)", "an environment variable", ""),
+    ]),
+    ("Network", "Net(\"host\") limits a function to named hosts; the runtime refuses any other.", [
+        ("http_get(url)", "the response body", ""),
+        ("http_post(url, content_type, body)", "the response body; never retried", ""),
+        ("http_send(method, url, headers, body)", "any method; headers are \"Name: value\" texts", ""),
+        ("tcp_listen(port)", "a listening socket, or -1", ""),
+        ("tcp_accept(sock)", "the next connection", ""),
+        ("tcp_connect(host, port)", "a socket, or -1", ""),
+        ("sock_read(sock)", "what has arrived; \"\" when closed", ""),
+        ("sock_write(sock, data)", "", ""),
+        ("sock_close(sock)", "", ""),
+    ]),
+    ("HTTP server", "http_read takes a socket and returns one complete request, headers and body.", [
+        ("http_read(sock)", "", ""),
+        ("http_method(request)", "", 'http_method("GET / HTTP/1.1\\r\\n\\r\\n") == "GET"'),
+        ("http_path(request)", "", 'http_path("GET /a?b=1 HTTP/1.1\\r\\n\\r\\n") == "/a?b=1"'),
+        ("http_header(request, name)", "\"\" if absent; the name ignores case",
+         'http_header("GET / HTTP/1.1\\r\\nX-Id: 7\\r\\n\\r\\n", "x-id") == "7"'),
+        ("http_body(request)", "", ""),
+        ("http_reply(sock, status, text)", "text/plain", ""),
+        ("http_reply_json(sock, status, json)", "application/json", ""),
+        ("http_reply_html(sock, status, html)", "text/html", ""),
+    ]),
+    ("JSON", "Paths like user.name and items.0.id reach nested values; missing values give the default.", [
+        ("json_str(doc, path, default)", "", 'json_str("{\\"a\\": {\\"b\\": \\"x\\"}}", "a.b", "") == "x"'),
+        ("json_i64(doc, path, default)", "", 'json_i64("[5, 6]", "1", 0) == 6'),
+        ("json_f64(doc, path, default)", "", 'json_f64("{\\"p\\": 1.5}", "p", 0.0) == 1.5'),
+        ("json_bool(doc, path, default)", "", 'json_bool("{\\"ok\\": true}", "ok", false)'),
+        ("json_has(doc, path)", "", 'json_has("{\\"a\\": 1}", "a")'),
+        ("json_len(doc, path)", "items in an array or keys in an object; path \"\" is the whole document", 'json_len("[1, 2]", "") == 2'),
+        ("json_keys(doc, path)", "", 'json_keys("{\\"a\\": 1, \\"b\\": 2}", "").len == 2'),
+        ("json_raw(doc, path)", "the JSON text at path", 'json_raw("{\\"a\\": [1]}", "a") == "[1]"'),
+        ("json_quote(s)", "s as a JSON string, quotes included", 'json_quote("a\\"b") == "\\"a\\\\\\"b\\""'),
+        ("json_valid(s)", "", 'not json_valid("{")'),
+        B("to_json(v) -> str", "Alloc", "numbers, bool, str, structs, and lists or slices of those, nested", 'to_json(list_of([1, 2])) == "[1,2]"'),
+        B("from_json(s: str, default: T) -> T", "Alloc", "the default's type; anything missing keeps the default's value",
+          'from_json("7", 0) == 7'),
+    ]),
+    ("Database", "SQLite. Values are always bound with ?, never built into the SQL with f-strings. "
+                 "db_query returns a JSON array of row objects.", [
+        ("db_open(path)", "\":memory:\" for a scratch database", ""),
+        ("db_exec(db, sql, params)", "false on error; db_error says why", ""),
+        ("db_query(db, sql, params)", "rows as JSON: json_str(rows, \"0.title\", \"\")", ""),
+        ("db_error(db)", "", ""),
+        ("db_last_id(db)", "", ""),
+        ("db_changes(db)", "rows changed by the last db_exec", ""),
+        ("db_close(db)", "", ""),
+    ]),
+    ("Dates and time", "Dates are UTC text like 2026-12-14; the calendar maths is pure.", [
+        B("now_ns() -> i64", "Clock", "monotonic nanoseconds, for timing"),
+        ("today_utc()", "2026-12-14", ""),
+        ("now_utc()", "2026-12-14 09:05:31", ""),
+        ("date_days(date)", "days since 1970-01-01", 'date_days("1970-01-02") == 1'),
+        ("date_from_days(days)", "", 'date_from_days(0) == "1970-01-01"'),
+        ("date_add_days(date, days)", "", 'date_add_days("2026-12-31", 1) == "2027-01-01"'),
+        ("date_weekday(date)", "0 is Sunday", 'date_weekday("2026-12-13") == 0'),
+    ]),
+    ("Randomness", "", [
+        B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand"),
+    ]),
+    ("Model calls", "The Model effect makes every model call visible in a header. VOW_MODEL_CASSETTE replays "
+                    "recorded answers in tests.", [
+        ("ask(prompt)", "stops the program if the call fails", ""),
+        ("ask_system(system, prompt)", "", ""),
+        ("try_ask_system(system, prompt, default)", "the default if the call fails; use it in servers and loops", ""),
+    ]),
+    ("Pointers and C", "For extern fn interop.", [
+        B("panic(msg: str)", "", "stop with exit code 101"),
+        ("cstr(s)", "NUL-terminated copy", ""),
+        ("from_cstr(p)", "", ""),
+        ("null_ptr()", "", ""),
+        ("is_null(p)", "", ""),
+    ]),
+]
+
+
+def entries():
+    """Every documented entry as (group, signature, effects, note, example, is_std_name_or_None)."""
+    out = []
+    for title, _intro, items in GROUPS:
+        for it in items:
+            if it[0] == "builtin":
+                _, sig, eff, note, ex = it
+                out.append((title, sig, eff, note, ex, None))
+                continue
+            head, note, ex = it
+            name, args = head.split("(", 1)
+            names = [a.strip() for a in args.rstrip(")").split(",") if a.strip()]
+            params, ret, effs, _c = STD[name]
+            assert len(names) == len(params), f"{name}: {len(names)} names for {len(params)} parameters"
+            sig = f"{name}({', '.join(f'{n}: {t}' for n, t in zip(names, params))})" + (f" -> {ret}" if ret is not None else "")
+            out.append((title, sig, ", ".join(sorted(e.rstrip("*") for e in effs)), note, ex, name))
+    return out
+
+
+def example_program():
+    """A Vow program that checks every pure example; it prints one line per failure."""
+    lines = ["fn main() uses Io, Alloc {", "    var bad = 0;"]
+    for _g, sig, eff, _note, ex, _name in entries():
+        if ex and eff in ("", "Alloc"):
+            lines.append(f"    if not ({ex}) {{ println({json_str(ex)}); bad += 1; }}")
+    lines += ["    if bad > 0 { exit(1); }", '    println("ok");', "}"]
+    return "\n".join(lines) + "\n"
+
+
+def json_str(s):
+    import json
+    return json.dumps(s)
+
+
+def missing():
+    """Library functions with no entry here."""
+    done = {e[5] for e in entries() if e[5]}
+    return sorted(set(STD) - done)

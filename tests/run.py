@@ -132,7 +132,17 @@ shutil.rmtree(_tmp, ignore_errors=True)
 
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
-result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])
+result(r.returncode == 0 and "json_str(doc: str, path: str, default: str) -> str" in r.stdout and "e.g." in r.stdout,
+       "vowc doc", r.stdout[-200:])
+sys.path.insert(0, str(ROOT))
+from vowc.stdlib_docs import missing, example_program
+result(not missing(), "every library function is documented", ", ".join(missing()))
+_ex = Path(tempfile.mkdtemp()) / "doc_examples.vow"
+_ex.write_text(example_program())
+r = subprocess.run(VOWC + ["run", str(_ex)], capture_output=True, text=True)
+result(r.returncode == 0 and r.stdout.strip() == "ok", "every documented example holds", r.stdout[-500:] + r.stderr[-300:])
+r = subprocess.run([sys.executable, str(ROOT / "tools/gen_stdlib_html.py"), "--check"])
+result(r.returncode == 0, "docs/stdlib.html matches vowc/stdlib_docs.py (run tools/gen_stdlib_html.py)")
 r = subprocess.run(VOWC + ["review", str(ROOT / "examples/viewer/main.vow")], capture_output=True, text=True)
 result("main() | reads files; terminal input and output; network only to 127.0.0.1 |" in r.stdout, "vowc review main", r.stdout[-300:])
 
