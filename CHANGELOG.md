@@ -1,14 +1,34 @@
 # Changelog
 
-## Unreleased
+## v0.26
 
+iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app in the iOS Simulator, and
+`vowc build main.vow --app --target ios` makes a signed `.app` for a phone, from the same page and Vow code.
+
+- The shell is UIKit around WKWebView, the Mac one's sibling: the page on `vow://`, the same Content Security
+  Policy, page calls on one Vow thread, the camera through AVFoundation, alerts as the system's own.
+- The page runs edge to edge and learns the status bar and home indicator heights as `var(--vow-titlebar)` and
+  `var(--vow-bottom)`; a page without a viewport gets a phone-width one.
+- HTTP (and so every model call) goes through NSURLSession on iOS, with Vow's own rules unchanged: allowed
+  hosts, redirects checked hop by hop, secrets bound to their host, the size limit. Plain `http://` is allowed
+  to devices on the local network only. One session serves the whole run, so connections are reused.
+- `HOME` is the app's Application Support folder (the top of an iPhone app's container cannot be written), so a
+  program that keeps files under `HOME` works unchanged.
+- iOS starts no other programs: `run()` gives "" and `last_status()` -1 there, and the build warns (W0592).
+  `local_addresses()`, new everywhere, gives this machine's IPv4 addresses without a command.
+- Building for a phone signs with the Apple Development identity and provisioning profile Xcode has made;
+  the Simulator needs neither. `icon.png` becomes the Home Screen icon. The Info.plist asks for the camera
+  and the local network only when the program's effects say it uses them.
+- WebSocket clients (`ws_connect`) are not on iOS yet: it gives -1.
+- The camera example fits a phone: no keyboard hints on touch screens, controls above the home indicator.
+- CI builds for iOS and runs an app in the Simulator on the Mac.
 - App window settings in the page: `<meta name="vow-window" content="min=360x640">` sets the smallest window;
   `vow-menubar` adds a menu bar item whose `page` opens in a popover with the same `vow` functions
   (`vowWindow.show()` brings the window back; `template=no` keeps the icon's colours). Parts marked
   `data-vow-drag` move the window. macOS for now; vowc checks the settings everywhere (E0591).
 - `keychain_set` and `keychain_delete` keep a typed-in key in the system keychain (macOS, Linux Secret
   Service, Windows Credential Manager); `secret`, `has_secret` and model calls look there when the
-  environment has none.
+  environment has none. On iOS it is the app's own keychain (this device only), in the Simulator too.
 - Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_think(chat, false)`
   (a reasoning model answers without thinking first), `chat_stream_poll` (never waits; `thinking` while a
   reasoning model thinks) and `chat_stream_stop`; a model written `NAME@http://HOST:PORT` uses any

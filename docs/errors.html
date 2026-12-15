@@ -208,6 +208,9 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="E0591"><h3 id="e0591-an-app-needs-its-page"><span class="code">E0591</span> An app needs its page</h3>
 <p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing, or one of its vow-window or vow-menubar settings is wrong.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app. For a setting, the message names what it takes.</p>
 </div>
+<div class="err" id="W0592"><h3 id="w0592-runs-commands-which-ios-does-not-allow"><span class="code w">W0592</span> Runs commands, which iOS does not allow</h3>
+<p>With --target ios, the program uses Proc. iOS starts no other programs, so on an iPhone run() gives &quot;&quot; and last_status() is -1; the app still builds and runs.</p><p><b>Fix.</b> Give the iOS app another way: local_addresses() for this machine&#x27;s addresses, HTTP for other machines, and links opened by the page (window.open).</p>
+</div>
 <div class="err" id="E0601"><h3 id="e0601-match-does-not-cover-every-case"><span class="code">E0601</span> Match does not cover every case</h3>
 <p>A match on a union leaves variants out.</p><p><b>Fix.</b> Add the missing arms, or a final _ =&gt; { } arm.</p>
 </div>

@@ -4,7 +4,8 @@ The page calls every pub fn of the entry file through vow.js, written here from 
 calls go through the same argument checks as MCP tools (vowc/mcp.py, runtime/vow_mcp.h). The window, the
 locked-down page and the camera are each system's own: runtime/vow_app_mac.m (AppKit, WKWebView,
 AVFoundation; a signed .app bundle), vow_app_linux.c (GTK, WebKitGTK, Video4Linux; one executable) and
-vow_app_win.c (Win32, WebView2, Media Foundation; one .exe). The last two embed ui/ in the program."""
+vow_app_win.c (Win32, WebView2, Media Foundation; one .exe). The last two embed ui/ in the program.
+iPhone and iPad: vowc/ios.py and runtime/vow_app_ios.m."""
 import json
 import os
 import platform

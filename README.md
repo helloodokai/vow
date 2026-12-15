@@ -52,7 +52,7 @@ The page opens; drop a folder on it and the program counts its lines, without th
 your machine. The first time, `--web` needs the WebAssembly linker: `brew install lld` on a Mac,
 `sudo apt install lld` on Linux.
 
-As a desktop app (macOS, Windows or Linux):
+As an app (macOS, Windows, Linux, and iPhone with `--target ios`):
 
 ```
 vowc new hello --app
@@ -61,6 +61,7 @@ vowc run main.vow --app
 ```
 
 A native window opens around the page in `ui/`, which calls the program's `pub` functions directly.
+`vowc run main.vow --app --target ios` opens the same app in the iOS Simulator.
 `examples/camera_app` shows a live camera preview, and `examples/prism` a page of ideas that a local model grows, combines and rereads through a lens you drag.
 
 ## Use it with an agent

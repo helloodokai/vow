@@ -52,6 +52,48 @@ static bool vow_kc_del(const char *n) {
     char t[80]; snprintf(t, sizeof t, "vow:%s", n);
     return CredDeleteA(t, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
 }
+#elif defined(VOW_IOS)
+/* iOS runs no commands: the app's own keychain through the Security framework (kept per app, this device only) */
+#include <Security/Security.h>
+static CFMutableDictionaryRef vow_kc_query(const char *n) {
+    CFMutableDictionaryRef q = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFStringRef acct = CFStringCreateWithCString(NULL, n, kCFStringEncodingUTF8);
+    CFDictionarySetValue(q, kSecClass, kSecClassGenericPassword);
+    CFDictionarySetValue(q, kSecAttrService, CFSTR("vow"));
+    CFDictionarySetValue(q, kSecAttrAccount, acct);
+    CFRelease(acct);
+    return q;
+}
+static char *vow_kc_get(const char *n, size_t *len) {
+    CFMutableDictionaryRef q = vow_kc_query(n);
+    CFDictionarySetValue(q, kSecReturnData, kCFBooleanTrue);
+    CFDictionarySetValue(q, kSecMatchLimit, kSecMatchLimitOne);
+    CFTypeRef got = NULL;
+    OSStatus st = SecItemCopyMatching(q, &got);
+    CFRelease(q);
+    if (st != errSecSuccess || !got) return NULL;
+    CFIndex k = CFDataGetLength((CFDataRef)got);
+    char *v = k > 0 ? (char *)malloc((size_t)k + 1) : NULL;
+    if (v) { memcpy(v, CFDataGetBytePtr((CFDataRef)got), (size_t)k); v[k] = 0; *len = (size_t)k; }
+    CFRelease(got);
+    return v;
+}
+static bool vow_kc_put(const char *n, const uint8_t *v, size_t len) {
+    CFMutableDictionaryRef q = vow_kc_query(n);
+    SecItemDelete(q);
+    CFDataRef d = CFDataCreate(NULL, v, (CFIndex)len);
+    CFDictionarySetValue(q, kSecValueData, d);
+    CFDictionarySetValue(q, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly);
+    OSStatus st = SecItemAdd(q, NULL);
+    CFRelease(d); CFRelease(q);
+    return st == errSecSuccess;
+}
+static bool vow_kc_del(const char *n) {
+    CFMutableDictionaryRef q = vow_kc_query(n);
+    OSStatus st = SecItemDelete(q);
+    CFRelease(q);
+    return st == errSecSuccess || st == errSecItemNotFound;
+}
 #else
 #ifdef __APPLE__
 #define VOW_KC_GET "/usr/bin/security find-generic-password -s vow -a %s -w 2>/dev/null"

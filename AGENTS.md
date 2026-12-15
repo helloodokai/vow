@@ -452,7 +452,7 @@ starts `Authorization: Basic ` is base64-encoded after the value goes in, so do 
 Name and host must be literals (E0570), and review cards then say which secret goes to which host.
 The variable is removed from the environment once read, so later `env()` and child programs see nothing.
 A key a person types into an app is kept with `keychain_set(name, value)` (macOS Keychain, the Secret
-Service through `secret-tool` on Linux, Credential Manager on Windows) and taken out with
+Service through `secret-tool` on Linux, Credential Manager on Windows, the app's own keychain on iOS) and taken out with
 `keychain_delete(name)`; `secret`, `has_secret` and the model calls find it there when the environment
 has none. Never write a key to a file.
 Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
@@ -774,7 +774,7 @@ Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
 
-## Desktop apps (vowc --app: macOS, Windows, Linux)
+## Apps (vowc --app: macOS, Windows, Linux, iOS)
 
 ```
 vowc new NAME --app              # main.vow and its page in ui/index.html
@@ -814,6 +814,24 @@ links and fields inside still get their clicks, and so does anything marked `dat
 high; macOS tints it, `template=no` keeps its colours), `page` (optional) opens in a popover of `size`
 with the same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar
 item the app keeps running when its window closes. A wrong setting is E0591, checked on every system.
+
+iPhone and iPad (a Mac with Xcode):
+
+```
+vowc run main.vow --app --target ios              # builds for the iOS Simulator, installs it and starts it
+vowc build main.vow --app --target ios            # ios/Name.app for a phone, signed with your Xcode profile
+vowc build main.vow --app --target ios-simulator  # for the Simulator only, needs no Apple account
+```
+
+The same page and Vow code. The page runs edge to edge: keep content clear of the status bar and home
+indicator with `var(--vow-titlebar, 0px)` and `var(--vow-bottom, 0px)`, and use `@media (hover: none)` for
+touch-only styles. iOS starts no other programs: `run()` gives "" and `last_status()` -1 (a W0592 warning),
+so find the network with `local_addresses()` and open links from the page (`window.open(url)` opens
+`https://` in Safari and `spotify:` in Spotify). HTTP goes through NSURLSession with Vow's rules unchanged;
+plain `http://` reaches only the local network. `ws_connect` gives -1 on iOS for now. `HOME` is the app's own
+Application Support folder, so files a program keeps under `HOME` stay with the app. `VOW_IOS_SIMULATOR`
+picks a Simulator by name or UDID; `VOW_*`, `ANTHROPIC_*` and `OPENAI_*` variables are passed to the app, and
+`VOW_APP_PROBE` works there too. Install a phone build with `xcrun devicectl device install app --device D App.app`.
 
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,
