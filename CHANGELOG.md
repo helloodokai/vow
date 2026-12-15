@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.11
+
+Windows support, and the bugs that testing on a second C compiler turned up.
+
+- The release download is now `vow.zip` (was `vow-mac.zip`): one source zip for every platform.
 
 - Windows: programs build with MinGW-w64 gcc to standalone `.exe` files. `install.ps1` puts `vowc` on
   PATH. Tests run each example in its own process there too. Not yet on Windows: the OS sandbox from

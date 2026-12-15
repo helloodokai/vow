@@ -29,7 +29,7 @@ jobs:
           fi
           git tag -a "$TAG" -m "$TITLE"
           git push "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" "$TAG"
-          git archive --format=zip --prefix=vow/ -o vow-mac.zip "$TAG"
+          git archive --format=zip --prefix=vow/ -o vow.zip "$TAG"
           API=https://api.github.com/repos/helloodokai/vow
           AUTH="Authorization: Bearer $TOKEN"
           # delete any existing release for this tag, with its assets
@@ -42,7 +42,7 @@ jobs:
           RID=$(curl -fsSL -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" \
             -d "$BODY" "$API/releases" | jq -r '.id')
           curl -fsSL -X POST -H "$AUTH" -H "Content-Type: application/zip" \
-            --data-binary @vow-mac.zip \
-            "https://uploads.github.com/repos/helloodokai/vow/releases/$RID/assets?name=vow-mac.zip" \
+            --data-binary @vow.zip \
+            "https://uploads.github.com/repos/helloodokai/vow/releases/$RID/assets?name=vow.zip" \
             | jq -r '.browser_download_url'
           git push --delete "https://x-access-token:${TOKEN}@github.com/helloodokai/vow.git" release || true
