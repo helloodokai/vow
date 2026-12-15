@@ -655,7 +655,7 @@ class ExprGen:
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "tcp_listen", "tcp_connect"):
+            if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "tcp_listen", "tcp_connect", "http_listen", "ws_connect"):
                 args.append(f'"{self.net_hosts()}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None
             if lim and n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "ask", "ask_system", "try_ask_system"):

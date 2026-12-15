@@ -1,0 +1,36 @@
+// the HTTP server loop: any method, JSON, a stream, a WebSocket echo; port from arg(1)
+fn route(path: str) -> str
+  example route("/ws") == "ws"
+  example route("/stream") == "stream"
+  example route("/x") == "echo"
+{
+    if path == "/ws" { return "ws"; }
+    if path == "/stream" { return "stream"; }
+    if path == "/redirect" { return "redirect"; }
+    return "echo";
+}
+
+fn main() uses Io, Net("127.0.0.1") {
+    let srv = http_listen(parse_i64(arg(1), 0));
+    if srv < 0 { eprintln("port busy"); exit(1); }
+    while true {
+        arena {
+            let ev = http_next(srv);
+            if ev.kind == "shutdown" { println("clean exit"); exit(0); }
+            if ev.kind == "ws_message" { ws_send(ev.id, f"echo {ev.body}"); }
+            if ev.kind == "request" {
+                let r = route(ev.path);
+                if r == "ws" { ws_accept(ev.id); }
+                else if r == "redirect" { http_respond(ev.id, 302, list_of(["Location: /x", "X-Bad: a\r\nSet-Cookie: evil=1"]), ""); }
+                else if r == "stream" {
+                    http_stream_start(ev.id, 200, list_of(["Content-Type: text/event-stream"]));
+                    for i in 0..3 { http_stream_send(ev.id, sse_event(f"tick {i}")); }
+                    http_stream_end(ev.id);
+                } else {
+                    let body = f"{{\"method\": {json_quote(ev.method)}, \"query\": {json_quote(ev.query)}, \"bytes\": {ev.body.len}, \"agent\": {json_quote(http_header(ev.headers, "User-Agent"))}}}";
+                    http_respond(ev.id, 200, list_of(["Content-Type: application/json"]), body);
+                }
+            }
+        }
+    }
+}

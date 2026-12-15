@@ -13,9 +13,12 @@ from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT
 STRUCTS = {
     "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR), ("ms", I64)],
     "HttpRequest": [("method", STR), ("url", STR), ("headers", ListT(STR)), ("body", STR)],
+    "HttpEvent": [("kind", STR), ("id", I64), ("method", STR), ("path", STR), ("query", STR), ("headers", STR),
+                  ("body", STR), ("remote", STR)],
 }
 HTTP_RESPONSE = StructT("HttpResponse")
 HTTP_REQUEST = StructT("HttpRequest")
+HTTP_EVENT = StructT("HttpEvent")
 
 A = {"Alloc"}
 STD = {
@@ -72,6 +75,20 @@ STD = {
 
     # ---- networking (Net). Sockets are i64 handles; -1 means failure.
     "tcp_listen":   ([I64], I64, {"Net*"}, "vow_tcp_listen"),
+    # the HTTP server: one loop, every connection handled side by side by the runtime
+    "http_listen":       ([I64], I64, {"Net*"}, "vow_http_listen"),
+    "http_next":         ([I64], HTTP_EVENT, A | {"Net*"}, "vow_http_next"),
+    "http_respond":      ([I64, I64, ListT(STR), STR], BOOL, {"Net*"}, "vow_http_respond"),
+    "http_stream_start": ([I64, I64, ListT(STR)], BOOL, {"Net*"}, "vow_http_stream_start"),
+    "http_stream_send":  ([I64, STR], BOOL, {"Net*"}, "vow_http_stream_send"),
+    "http_stream_end":   ([I64], BOOL, {"Net*"}, "vow_http_stream_end"),
+    "sse_event":         ([STR], STR, A, "vow_sse_event"),
+    "query_value":       ([STR, STR, STR], STR, A, "vow_query_value"),
+    "ws_accept":         ([I64], BOOL, {"Net*"}, "vow_ws_accept"),
+    "ws_connect":        ([STR], I64, {"Net*"}, "vow_ws_connect"),
+    "ws_next":           ([I64, I64], HTTP_EVENT, A | {"Net*"}, "vow_ws_next"),
+    "ws_send":           ([I64, STR], BOOL, {"Net*"}, "vow_ws_send"),
+    "ws_close":          ([I64], None, {"Net*"}, "vow_ws_close"),
     "tcp_accept":   ([I64], I64, {"Net*"}, "vow_tcp_accept"),
     "tcp_connect":  ([STR, I64], I64, {"Net*"}, "vow_tcp_connect"),
     "sock_read":    ([I64], STR, A | {"Net*"}, "vow_sock_read"),

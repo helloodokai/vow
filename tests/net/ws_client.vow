@@ -1,0 +1,11 @@
+// connects to the test server's WebSocket echo, sends two messages, prints the replies
+fn main() uses Io, Net("127.0.0.1") {
+    let ws = ws_connect(f"ws://127.0.0.1:{arg(1)}/ws");
+    if ws < 0 { println("no connection"); exit(1); }
+    ws_send(ws, "one");
+    println(ws_next(ws, 3000).body);
+    ws_send(ws, "two ✓");
+    println(ws_next(ws, 3000).body);
+    println(ws_next(ws, 200).kind);
+    ws_close(ws);
+}
