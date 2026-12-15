@@ -3,7 +3,8 @@
 Each entry: name -> (param types, return type or None, effects, C function).
 The C function is called as  cfn([arena,] args..., file, line)  where slices are
 passed as their struct value (VS_u8 for str). Functions that use Alloc get the arena.
-Adding a library function = one line here + one C function in runtime/vow_std.h.
+Adding a library function = one line here, one C function in runtime/vow_std.h, and an entry
+in vowc/stdlib_docs.py (the test suite fails until it has one; examples there are run).
 """
 from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT
 

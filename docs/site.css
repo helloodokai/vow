@@ -171,3 +171,4 @@ footer a:hover { color:#fff; }
   h2.section-title { font-size:24px; }
   section { padding:38px 0; }
 }
+.dtable .ex { font-family: "JetBrains Mono", monospace; font-size: .82em; opacity: .75; }

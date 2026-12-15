@@ -218,6 +218,8 @@ def main(argv=None):
     cmd, rest = argv[0], argv[1:]
     if cmd == "doc":
         from .agent_cmds import doc
+        if "--html" in rest:
+            return doc(html=True)
         return doc(rest[0] if rest else None)
     if cmd == "new":
         from .agent_cmds import new
