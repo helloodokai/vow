@@ -47,7 +47,7 @@ fn span(cls: str, txt: str) -> str uses Alloc {
 
 // where the token starting at i ends
 fn token_end(src: str, i: i64) -> i64
-  requires i < src.len
+  requires i >= 0 and i < src.len
   ensures result > i
   example token_end("// hi\nx", 0) == 5
   example token_end("\"a\\\"b\" x", 0) == 6

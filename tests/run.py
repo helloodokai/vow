@@ -48,6 +48,19 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
     r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
     result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
 
+# generated inputs and the strength check
+_gaps = ROOT / "tests/strength/gaps.vow"
+r = subprocess.run(VOWC + ["test", str(_gaps)], capture_output=True, text=True)
+result(r.returncode == 0 and "WARN" in r.stdout and "total: 100 generated inputs" in r.stdout
+       and "with generated input total(xs=[" in r.stderr and "0 of 1 functions held up" in r.stdout,
+       "generated inputs find a broken ensures", r.stdout[-400:] + r.stderr[-300:])
+r = subprocess.run(VOWC + ["test", str(_gaps), "--strength"], capture_output=True, text=True, cwd=_gaps.parent)
+result(r.returncode == 0 and "missed gaps.vow:18  `>=` became `>`" in r.stdout
+       and "missed gaps.vow:17" not in r.stdout and "2 of 4 caught  fn grade" in r.stdout,
+       "vowc test --strength", r.stdout[-600:] + r.stderr[-300:])
+r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
+result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
+
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])

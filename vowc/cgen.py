@@ -4,10 +4,13 @@ from .types import *
 from .analysis import walk
 from .cgen_expr import ExprGen, CPRIM, c_str
 
+GEN_INPUTS = 100     # made-up inputs per function with an ensures, in vowc test
+
 
 class CGen(ExprGen):
-    def __init__(self, ck, release=False, test_mode=False):
+    def __init__(self, ck, release=False, test_mode=False, mutate=False):
         self.ck, self.release, self.debug, self.test_mode = ck, release, not release, test_mode
+        self.mutate, self.mut_on, self.mutants = mutate, False, []   # vowc test --strength
         self.types = {}             # c name -> type, in first-use order
         self.split_override = set()
         self.in_const = False
@@ -153,7 +156,8 @@ class CGen(ExprGen):
                "    vow_argc = argc; vow_argv = argv;",
                "    VowArena t_arena = vow_arena_new();",
                "    VowArena *arena = &t_arena;",
-               "    int fails = 0, total = 0, st;",
+               "    int fails = 0, total = 0, gfails = 0, gtotal = 0, st;",
+               '    { const char *m = getenv("VOW_MUT"); if (m) vow_mut = atoi(m); }',
                "    (void)arena;"]
         self.fn_sig, self.result_name, self.lines, self.ind = None, None, [], 1
         fns = [f for f in self.ck.fn_decls if not getattr(f, "extern", None)
@@ -166,23 +170,115 @@ class CGen(ExprGen):
                 runs.append((label, " ".join(self.verdict(c.e, label, False)) + " _exit(ok ? 0 : 1);", False))
         for s in self.ck.scenario_decls:
             runs.append((self.scenario_label(s), f"vow_sandbox_enter(dir); v_{s.name}(arena); _exit(0);", True))
+        for f in fns:
+            if self.generatable(f):
+                label = c_str(f"{f.file}:{f.line}  {f.name}: {GEN_INPUTS} generated inputs".encode())
+                runs.append((label, self.generated_run(f), None))
+        g = 0
         for label, child, sandbox in runs:
-            out += ["    {",
-                    "        fflush(stdout); total++;",
+            gen = sandbox is None
+            g += gen
+            cnt, fl = ("gtotal", "gfails") if gen else ("total", "fails")
+            out += ["    {" if not gen else f"    if (!vow_gen_skipped({g})) {{",
+                    f"        fflush(stdout); {cnt}++;",
                     "        char dir[1024];" if sandbox else "",
                     "        vow_sandbox_dir(dir, sizeof dir);" if sandbox else "",
                     "        pid_t p = fork();",
-                    f"        if (p == 0) {{ {child} }}",
+                    f"        if (p == 0) {{ if (vow_mut) alarm(5); {child} }}",
                     "        waitpid(p, &st, 0);",
                     "        vow_sandbox_remove(dir);" if sandbox else "",
                     "        int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128;",
                     f'        if (code == 0) printf("PASS %s\\n", "{label}");',
-                    f'        else if (code != 2) {{ fails++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}',
-                    "        else fails++;",
+                    f'        else if (code == 3) printf("SLOW %s\\n", "{label}");' if gen else "",
+                    (f'        else if (code != 2) {{ {fl}++; printf("WARN %s%s\\n", "{label}", code == 101 ? "  (trapped)" : '
+                     f'"  (crashed: stack overflow or similar)"); }}' if gen else
+                     f'        else if (code != 2) {{ {fl}++; printf("FAIL %s%s\\n", "{label}", code == 101 ? "  (trapped)" : ""); }}'),
+                    f"        else {fl}++;",
+                    "        if (vow_mut && (fails || gfails)) return 1;   /* --strength: one catch is enough */",
                     "    }"]
         out += ['    printf("%d of %d examples passed\\n", total - fails, total);',
-                "    return fails ? 1 : 0;", "}"]
+                '    if (gtotal) printf("%d of %d functions held up on generated inputs\\n", gtotal - gfails, gtotal);',
+                "    return fails || (vow_mut && gfails) ? 1 : 0;", "}"]
         return out
+
+    def generatable(self, f):
+        """Generated inputs check functions that state a property (ensures), touch nothing outside,
+        and take only values that can be made up: numbers, bools, text, and slices or lists of those."""
+        if f.name == "main" or not f.ensures or getattr(f, "scenario", None) or f.sig.uses - {"Alloc"}:
+            return False
+        return all(not mut and self.gen_kind(t) for _, t, mut in f.sig.params)
+
+    def gen_kind(self, t):
+        t = plain(t)
+        if is_num(t) or t == BOOL or t == STR:
+            return "value"
+        if isinstance(t, (SliceT, ListT)) and (is_num(plain(t.elem)) or plain(t.elem) in (BOOL, STR)):
+            return "seq"
+        return None
+
+    def gen_value(self, t):
+        """C expression making one value of scalar type t."""
+        t = plain(t)
+        if t == STR:
+            return "vow_gen_str(arena)"
+        if t == BOOL:
+            return "vow_gen_bool()"
+        if is_float(t):
+            return f"(({self.cty(t)})vow_gen_f64())"
+        lo, hi = INT_RANGE[t.name]
+        return f"(({self.cty(t)})vow_gen_i64({max(lo, -2_000_000)}LL, {min(hi, 2_000_000)}LL))"
+
+    def generated_run(self, f):
+        """C body of the child that calls f with GEN_INPUTS made-up inputs. Inputs that fail a requires are
+        skipped; a broken ensures or any trap stops the child, which then shows the input that did it."""
+        self.fn, self.fn_sig, self.tmpn = f, f.sig, 0
+        decl, make, show, args = [], [], [], []
+        b = "t_show"
+        for (pn, t, _), info in zip(f.sig.params, f.sig.infos):
+            cn = info.cname
+            show.append(f'vow_sb_add(&{b}, (const uint8_t *)"{", " if show else ""}{pn}=", {len(pn) + (3 if show else 1)});')
+            if self.gen_kind(t) == "value":
+                if isinstance(plain(t), SliceT):        # text
+                    decl.append(f"VS_u8 {cn}_s; const uint8_t *{cn}_ptr; int64_t {cn}_len;")
+                    make.append(f"{cn}_s = {self.gen_value(t)}; {cn}_ptr = {cn}_s.ptr; {cn}_len = {cn}_s.len;")
+                    show.append(f"vow_sb_add(&{b}, (const uint8_t *)\"\\\"\", 1); vow_sb_str(&{b}, {cn}_s); "
+                                f"vow_sb_add(&{b}, (const uint8_t *)\"\\\"\", 1);")
+                    args += [f"{cn}_ptr", f"{cn}_len"]
+                else:
+                    decl.append(f"{self.cty(t)} {cn};")
+                    make.append(f"{cn} = {self.gen_value(t)};")
+                    show.append(self.sb_add(b, t, cn))
+                    args.append(cn)
+                continue
+            et = plain(t).elem
+            ec = self.cty(et)
+            decl.append(f"{ec} *{cn}_e; int64_t {cn}_n;")
+            make.append(f"{cn}_n = vow_gen_len(); {cn}_e = ({ec} *)vow_arena_alloc(arena, {cn}_n + 1, sizeof({ec}), \"generated input\", 0); "
+                        f"for (int64_t i = 0; i < {cn}_n; i++) {cn}_e[i] = {self.gen_value(et)};")
+            el = f"{cn}_e[i]"
+            show.append(f"vow_sb_add(&{b}, (const uint8_t *)\"[\", 1); for (int64_t i = 0; i < {cn}_n; i++) {{ "
+                        f"if (i) vow_sb_add(&{b}, (const uint8_t *)\", \", 2); "
+                        + (f"vow_sb_add(&{b}, (const uint8_t *)\"\\\"\", 1); vow_sb_str(&{b}, {el}); vow_sb_add(&{b}, (const uint8_t *)\"\\\"\", 1); "
+                           if plain(et) == STR else self.sb_add(b, et, el) + " ")
+                        + f"}} vow_sb_add(&{b}, (const uint8_t *)\"]\", 1);")
+            if isinstance(plain(t), ListT):
+                decl.append(f"VowList *{cn};")
+                make.append(f"{cn} = vow_list_from(arena, {cn}_e, {cn}_n, sizeof({ec}), \"generated input\", 0);")
+                args.append(cn)
+            else:
+                decl.append(f"const {ec} *{cn}_ptr; int64_t {cn}_len;")
+                make.append(f"{cn}_ptr = {cn}_e; {cn}_len = {cn}_n;")
+                args += [f"{cn}_ptr", f"{cn}_len"]
+        guards = " ".join(f"if (!({self.g(c.e)})) continue;" for c in f.requires)
+        name = getattr(f.sig, "cname", None) or f"v_{f.sig.name}"
+        call = f"{name}({', '.join((['arena'] if 'Alloc' in f.sig.uses else []) + args)})"
+        self.fn, self.fn_sig = None, None
+        fname = c_str(f.name.encode())
+        return (f"signal(SIGALRM, vow_gen_slow); alarm(5); atexit(vow_gen_report); {' '.join(decl)} "
+                f"for (int k = 0; k < {GEN_INPUTS}; k++) {{ vow_gen_seed((uint64_t)k); {' '.join(make)} {guards} "
+                f'VowSB {b} = vow_sb_new(); vow_sb_add(&{b}, (const uint8_t *)"{fname}(", {len(f.name) + 1}); '
+                f"{' '.join(show)} vow_sb_add(&{b}, (const uint8_t *)\")\", 2); "
+                f"vow_gen_input = (const char *){b}.p; (void){call}; vow_gen_input = NULL; }} _exit(0);")
 
     def scenario_label(self, s):
         return c_str(f'{s.file}:{s.line}  "{s.scenario}"'.encode())
@@ -282,8 +378,10 @@ class CGen(ExprGen):
             for k, n in enumerate(olds):
                 n.old_name = f"old_{k}"
                 self.emit(f"{self.cty(n.ty)} old_{k} = {self.g(n.args[0])};")
+        self.mut_on = self.mutate and f.name != "main" and not getattr(f, "scenario", None) and bool(f.examples or f.ensures)
         for s in f.body.stmts:
             self.stmt(s)
+        self.mut_on = False
         if not f.sig.ret and self.exit_checked():
             self.ensures_checks(None, f)
         body = self.lines
@@ -293,6 +391,11 @@ class CGen(ExprGen):
         """Checks as the function ends, at node `at`: invariants of mut parameters and the result, then ensures."""
         if not self.debug:
             return
+        mut_on, self.mut_on = self.mut_on, False      # the contract itself is never changed
+        self.ensures_checks_(result, at)
+        self.mut_on = mut_on
+
+    def ensures_checks_(self, result, at):
         for v, t in self.mut_inv_params():
             self.emit(self.inv_check(t, v, at.file, at.line))
         if result is not None and self.has_inv(self.fn_sig.ret):

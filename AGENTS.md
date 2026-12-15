@@ -143,6 +143,15 @@ fn total(items: List[Item]) -> i64
 
 Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
 Write at least one `example` per non-trivial function; `vow test` runs them.
+
+`vow test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
+`requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
+contract is missing a `requires`, sometimes the body is wrong.
+
+`vow test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
+`+` to `-`, a number off by one, a dropped `not`) and reruns the tests for each. Every change that
+still passes is printed as `missed`: behaviour no example pins down. Add an example at that boundary.
+`vowc review FILES --strength` puts the count on each review card.
 Examples may compare structs, arrays, lists and slices (made of numbers, bools and text) with `==`:
 `example evens(5) == list_of([0, 2, 4])`, `example span([3, 9]) == Range { lo: 3, hi: 9, }`.
 `ensures` can use `old(x)`, a number, bool or text as it was when the call began:

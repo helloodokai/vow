@@ -1,0 +1,22 @@
+// generated inputs find a broken ensures; the strength check finds an unpinned boundary
+fn total(xs: List[i64]) -> i64
+  ensures result >= 0
+  example total(list_of([1, 2])) == 3
+{
+    var t = 0;
+    for x in xs { t += x; }
+    return t;
+}
+
+fn grade(score: i64) -> str
+  example grade(95) == "A"
+  example grade(50) == "C"
+  example grade(89) == "B"
+  example grade(90) == "A"
+{
+    if score >= 90 { return "A"; }
+    if score >= 70 { return "B"; }
+    return "C";
+}
+
+fn main() { println(f"{total(list_of([1]))} {grade(80)}"); }
