@@ -60,7 +60,7 @@ fn word_char(c: u8) -> bool {
 
 // how many characters from `set` follow `start`, counting at most `max`
 fn run_len(text: str, start: i64, set: i64, max: i64) -> i64
-  requires start >= 0
+  requires start >= 0 and max >= 0
   ensures result >= 0 and result <= max
   example run_len("AB1c", 0, UPPER_DIGIT, 10) == 3
   example run_len("AB1c", 0, UPPER_DIGIT, 2) == 2
