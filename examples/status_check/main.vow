@@ -18,9 +18,9 @@ fn urls_in(text: str) -> List[str]
 
 // what a response means
 fn health(r: HttpResponse) -> Health
-  example health(HttpResponse { status: 200, ok: true, body: "", headers: "", error: "", }) == Health.Up(200)
-  example health(HttpResponse { status: 503, ok: false, body: "", headers: "", error: "", }) == Health.Down("status 503")
-  example health(HttpResponse { status: 0, ok: false, body: "", headers: "", error: "timed out", }) == Health.Down("timed out")
+  example health(HttpResponse { status: 200, ok: true, body: "", headers: "", error: "", ms: 0, }) == Health.Up(200)
+  example health(HttpResponse { status: 503, ok: false, body: "", headers: "", error: "", ms: 0, }) == Health.Down("status 503")
+  example health(HttpResponse { status: 0, ok: false, body: "", headers: "", error: "timed out", ms: 0, }) == Health.Down("timed out")
 {
     if r.status == 0 { return Health.Down(r.error); }
     if not r.ok { return Health.Down(f"status {r.status}"); }

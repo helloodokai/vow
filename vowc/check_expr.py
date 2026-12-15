@@ -347,7 +347,7 @@ class ExprMixin:
             seen.add(fname)
             vt = self.check(v, fields[fname])
             if not same(vt, fields[fname]):
-                self.d.err("E0202", v, f"field {e.name}.{fname} is {fields[fname]}, not {vt}" + self.cast_hint(fields[fname], vt))
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {fields[fname]}, not {vt}" + self.cast_hint(fields[fname], vt), fix=self.cast_fix(v, fields[fname], vt))
         missing = [f for f in fields if f not in seen]
         if missing:
             self.d.err("E0205", e, f"struct literal {e.name} is missing field(s): {', '.join(missing)}")
@@ -369,7 +369,7 @@ class ExprMixin:
             else:
                 vt = self.check(v, ft)
                 if not same(vt, ft):
-                    self.d.err("E0202", v, f"field {e.name}.{fname} is {ft}, not {vt}" + self.cast_hint(ft, vt))
+                    self.d.err("E0202", v, f"field {e.name}.{fname} is {ft}, not {vt}" + self.cast_hint(ft, vt), fix=self.cast_fix(v, ft, vt))
         missing_t = [tp for tp in tps if tp not in env]
         if missing_t:
             self.d.err("E0202", e, f"cannot infer {', '.join(missing_t)} for {e.name} from its fields")
@@ -388,7 +388,7 @@ class ExprMixin:
             seen.add(fname)
             vt = self.check(v, subst_fields[fname])
             if not same(vt, subst_fields[fname]):
-                self.d.err("E0202", v, f"field {e.name}.{fname} is {subst_fields[fname]}, not {vt}" + self.cast_hint(subst_fields[fname], vt))
+                self.d.err("E0202", v, f"field {e.name}.{fname} is {subst_fields[fname]}, not {vt}" + self.cast_hint(subst_fields[fname], vt), fix=self.cast_fix(v, subst_fields[fname], vt))
         e.sty = StructT(e.name, tuple(env[tp] for tp in tps if tp in env))
         return e.sty
         missing = [f for f in subst_fields if f not in seen]

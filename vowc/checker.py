@@ -597,7 +597,8 @@ class Checker(ExprMixin):
         dt = self.resolve(s.tyx) if s.tyx else None
         t = self.check(s.init, dt)
         if dt and not same(t, dt):
-            self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}" + self.cast_hint(dt, t))
+            self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}" + self.cast_hint(dt, t),
+                       fix=self.cast_fix(s.init, dt, t))
         ty = dt or t
         if ty == VOID or isinstance(ty, TypeRef):
             self.d.err("E0202", s, f"'{s.name}' cannot be bound to a value of type {ty}")
@@ -880,7 +881,8 @@ class Checker(ExprMixin):
         if not ret:
             self.d.err("E0202", s, f"fn {self.fn.name} has no return type, so 'return' takes no value")
         elif not same(t, ret):
-            self.d.err("E0202", s.e, f"fn {self.fn.name} returns {ret} but this value is {t}" + self.cast_hint(ret, t))
+            self.d.err("E0202", s.e, f"fn {self.fn.name} returns {ret} but this value is {t}" + self.cast_hint(ret, t),
+                       fix=self.cast_fix(s.e, ret, t))
         if self.arena_depth and self.carries_slice(t):
             self.d.err("E0420", s, "a slice cannot be returned from inside an arena block")
 

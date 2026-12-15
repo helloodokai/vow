@@ -1,0 +1,3 @@
+type Url = str;
+fn home() -> Url { let base = "https://a.example"; return base; }
+fn main() uses Io { println(home() as str); }

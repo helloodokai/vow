@@ -25,6 +25,7 @@ USAGE = """usage:
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES... [--strength]
+  vowc review   FILES... [--strength]   one card per function: what it may do, in plain English
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered

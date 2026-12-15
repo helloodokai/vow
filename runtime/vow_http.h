@@ -290,7 +290,7 @@ static char *vow_http_secret_header(const char *h, const char *host, size_t *out
  * run anywhere (no arena, no globals written, so requests can run side by side), finish on the calling thread */
 typedef struct {
     char m[16], shost[512]; char *cur, **hv, *sb; size_t *hvn, sbn; int nh; const uint8_t *bp; size_t bl;
-    bool carries; long timeout, retries; const char *hosts; VowHttpRaw r;
+    bool carries; long timeout, retries; const char *hosts; VowHttpRaw r; int64_t ms;
 } VowHttpJob;
 static void vow_http_prep(VowHttpJob *J, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
     memset(J, 0, sizeof *J);
@@ -330,7 +330,20 @@ static void vow_http_prep(VowHttpJob *J, VS_u8 method, VS_u8 url, VowList *heade
     J->timeout = vow_net_timeout > 0 ? vow_net_timeout : 30L;
     J->retries = vow_net_retries;
 }
-static void vow_http_run(VowHttpJob *J) {
+static int64_t vow_http_now_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+#endif
+}
+static void vow_http_run_(VowHttpJob *J);
+static void vow_http_run(VowHttpJob *J) {   /* the whole request, redirects and retries included, is timed */
+    int64_t t0 = vow_http_now_ms();
+    vow_http_run_(J);
+    J->ms = vow_http_now_ms() - t0;
+}
+static void vow_http_run_(VowHttpJob *J) {
     VowHttpRaw *r = &J->r;
     bool send_headers = true, idempotent = !strcmp(J->m, "GET") || !strcmp(J->m, "HEAD");
     for (int hop = 0;; hop++) {
@@ -368,6 +381,7 @@ static S_HttpResponse vow_http_finish(VowArena *a, VowHttpJob *J, VOW_LOCP) {
     S_HttpResponse out; memset(&out, 0, sizeof out);
     out.status = r->err[0] ? 0 : r->status;
     out.ok = !r->err[0] && r->status >= 200 && r->status < 300;
+    out.ms = J->ms;
     out.body = vow_str_new(a, r->err[0] ? 0 : (int64_t)r->body.n, vf_, vl_);
     if (!r->err[0] && r->body.n) memcpy(out.body.ptr, r->body.p, r->body.n);
     out.headers = vow_str_new(a, r->err[0] ? 0 : (int64_t)r->hdr.n, vf_, vl_);

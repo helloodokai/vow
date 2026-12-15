@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.17
+
+Structured logging, and many HTTP requests at once without threads.
+
+- `log_info`, `log_warn`, `log_error`, `log_debug` take one f-string: `log_info(f"order placed id={id} total={t}")`.
+  `key=value` words become fields. Piped or in a container each line is JSON with numbers and true/false
+  typed; on a terminal it is readable text. `VOW_LOG_LEVEL` and `VOW_LOG_FORMAT` pick the level and format.
+- Text values inside a log f-string are quoted by the compiler, so a user's input cannot add fields or forge
+  lines; control characters are escaped in both formats.
+- `http_get_all(urls)` and `http_all(requests)` run up to 16 requests side by side and return the responses in
+  request order. Every request is checked against `Net(...)`, and its secrets filled in, before any is sent.
+  Checked under ThreadSanitizer. New `HttpRequest` struct.
+- `HttpResponse.ms`: how long a request took, redirects and retries included. `sleep_ms(ms)`.
+- `vowc fix` now adds the `as` for a named type in `let x: T = ...`, struct fields and `return`.
+- `examples/status_check`.
+
 ## v0.16
 
 Secrets that cannot leak: a new `Secret` effect.

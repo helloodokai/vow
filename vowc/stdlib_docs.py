@@ -113,8 +113,9 @@ GROUPS = [
                     "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "
                     "and a redirect to another host never carries your headers. A failure is a value, not a crash: "
                     "check r.ok, or r.error for why there was no response.", [
-        B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }", "",
-          "status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)"),
+        B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }", "",
+          "status is 0 and error says why when no response came; ok means a 2xx status; ms is how long the request took, "
+          "redirects and retries included; read a header with http_header(r.headers, name)"),
         ("http_request(method, url, headers, body)", "any method; headers are \"Name: value\" texts; body \"\" for none. "
          "GET and HEAD are retried when the function says retries N", ""),
         B("fn f() -> T uses Net(\"host\") timeout N retries N { ... }", "",

@@ -11,7 +11,7 @@ from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT
 # Library structs: declared for every program, so library functions can return them.
 # The C runtime uses them by these names (S_HttpResponse), so fields here are its contract.
 STRUCTS = {
-    "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR)],
+    "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR), ("ms", I64)],
     "HttpRequest": [("method", STR), ("url", STR), ("headers", ListT(STR)), ("body", STR)],
 }
 HTTP_RESPONSE = StructT("HttpResponse")

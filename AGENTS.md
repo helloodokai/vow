@@ -105,8 +105,17 @@ Name the values that mean something: `type UserId = i64;` `type Pence = i64;` `t
 A `UserId` is not an `i64` or an `OrderId`: mixing them is an error. Literals fit (`let u: UserId = 7;`),
 and `as` converts on purpose (`n as UserId`, `e as str` to use text functions). No run-time cost.
 Use them for the IDs and amounts a function's header talks about; values straight out of text, CSV, JSON or
-regex are plain `str`/`i64`, so convert once at the edge rather than naming every intermediate.
-`const` holds numbers and bools only; for fixed text write `fn header() -> str { return "a,b"; }`.
+regex are plain `str`/`i64`, so convert once at the edge rather than naming every intermediate
+(`vowc fix` adds the `as` for you):
+
+```
+type Pence = i64;
+struct Quote { shop: i64, pence: Pence, }
+fn quote(shop: i64, body: str) -> Quote { return Quote { shop: shop, pence: json_i64(body, "pence", 0) as Pence, }; }
+```
+
+`const` needs its type and holds numbers and bools only: `const SHOPS: i64 = 8;`. For fixed text write
+`fn header() -> str { return "a,b"; }`.
 
 ```
 struct Item { name: str, pence: i64, }
@@ -212,7 +221,8 @@ let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_st
 ```
 
 HTTP client (in-process, TLS checked, gzip decoded; failures are values, not crashes).
-`http_request` returns `HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str }`:
+`http_request` returns `HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64 }`
+(`ms`: how long it took):
 `ok` is true only for a 2xx status; when no response came at all, `status` is 0 and `error` says why.
 `uses Net("api.x.com")` allows that host on any port, http or https; the function header's
 `timeout N` and `retries N` apply to every request inside it.
@@ -226,6 +236,9 @@ let posted = http_request("POST", url, list_of(["Content-Type: application/json"
 let body = http_get(url);                                  // just the body, when the status does not matter
 ```
 
+A request that gets no answer in time comes back with `status` 0 and `error` holding the network
+library's own reason (e.g. "Operation timed out after 2001 milliseconds ..."): test `status == 0`, not the wording.
+
 Many requests at once: `http_get_all(urls)` and `http_all(requests)` run up to 16 side by side and return
 the responses in the same order as the requests, so `rs[i]` answers `urls[i]`. Every request is checked
 against `Net(...)` (and its secrets filled in) before any is sent, so one bad host stops the program with
@@ -233,7 +246,7 @@ nothing sent. No threads, locks or callbacks to write.
 
 ```
 let rs = http_get_all(urls);                                // List[HttpResponse], same order as urls
-for i in 0..urls.len { if not rs[i].ok { log_warn(f"down url={urls[i]} status={rs[i].status}"); } }
+for i in 0..urls.len { log_info(f"fetched url={urls[i]} status={rs[i].status} ms={rs[i].ms}"); }
 let rs2 = http_all(list_of([
     HttpRequest { method: "POST", url: u, headers: list_of(["Content-Type: application/json"]), body: doc, },
 ]));
