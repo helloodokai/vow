@@ -478,6 +478,10 @@ println(t.text);
 - Stream a reply as it is written (pipe it to `sse_event` or `ws_send`):
   `let s = chat_stream(c); var piece = chat_stream_next(s); while piece != "" { print(piece); piece = chat_stream_next(s); }`
   Keep the whole text and `chat_add(c, "assistant", whole)` to continue the conversation.
+  In a server, don't loop on `chat_stream_next`: after `chat_stream`, `http_next` returns the pieces as events
+  `kind == "model"` (`ev.id` is the stream, `ev.body` the text) and then `kind == "model_end"` (`ev.body` is ""
+  or the error), so one loop keeps serving everyone. Remember which request each stream answers (a map from
+  stream to request id). See `examples/ai_chat`.
 - Embeddings for search: `let v = embed(text);` then `cosine(v, w)` (1.0 means the same meaning). Store a
   vector as text with `vec_json(v)` and read it back with `json_vec(text, "")`. `VOW_EMBED_MODEL` picks the
   model (`ollama:nomic-embed-text` locally, default OpenAI's `text-embedding-3-small`; Claude has none).

@@ -153,7 +153,7 @@ GROUPS = [
           "kind is \"request\", \"ws_message\", \"ws_close\", \"shutdown\" or, from ws_next, \"timeout\". "
           "path has no query; query is the text after ?; read a header with http_header(ev.headers, name); "
           "remote is the client's IP address. For WebSocket events path is the path it connected to"),
-        ("http_next(server)", "the next event; call it inside arena { } in the loop", ""),
+        ("http_next(server)", "the next event (request, ws_message, ws_close, model, model_end, shutdown); call it inside arena { } in the loop", ""),
         ("http_respond(id, status, headers, body)", "answers a request: headers are \"Name: value\" texts "
          "(Content-Length and Connection are set for you; a header with a line break is dropped). "
          "false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([\"Location: /new\"]), \"\")", ""),
@@ -317,7 +317,8 @@ GROUPS = [
          'json_str(tool("weather", "Current weather", "city: str"), "input_schema.properties.city.type", "") == "string"'),
         ("json_schema(shape)", "the JSON Schema for a shape: str, i64, f64, bool, [T], {fields}, a|b|c (one of these words); "
          "a ? after a type allows null", 'json_str(json_schema("mood: happy|sad"), "properties.mood.enum.1", "") == "sad"'),
-        ("chat_stream(chat)", "start the reply as a stream; read it with chat_stream_next", ""),
+        ("chat_stream(chat)", "start the reply as a stream; read it with chat_stream_next, or in a server let http_next "
+         "deliver it as events \"model\" (ev.id the stream, ev.body the text) then \"model_end\" (ev.body any error)", ""),
         ("chat_stream_next(stream)", "the next piece of text, waiting for it; \"\" when the reply is complete", ""),
         ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text)", ""),
         ("cosine(a, b)", "similarity of two vectors, -1 to 1", "cosine(json_vec(\"[1, 0]\", \"\"), json_vec(\"[2, 0]\", \"\")) == 1.0"),
