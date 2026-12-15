@@ -65,6 +65,14 @@ static void vow_winhttp_err(VowHttpRaw *r, const char *what) {
         : e == ERROR_WINHTTP_CONNECTION_ERROR ? "connection was reset" : "request failed";
     snprintf(r->err, sizeof r->err, "%s (%s, Windows error %lu)", m, what, (unsigned long)e);
 }
+/* WinHTTP's own timeouts are per step and some waits ignore them; this deadline covers the whole request,
+   as libcurl's does: when it passes, the request handle is closed, which cancels the blocked call */
+typedef struct { PVOID volatile req; volatile LONG fired; } VowWinDeadline;
+static VOID CALLBACK vow_win_deadline(PVOID p, BOOLEAN t) {
+    (void)t; VowWinDeadline *d = (VowWinDeadline *)p;
+    HINTERNET h = (HINTERNET)InterlockedExchangePointer(&d->req, NULL);
+    if (h) { InterlockedExchange(&d->fired, 1); WinHttpCloseHandle(h); }
+}
 static int vow_http_once(const char *method, const char *url, const char *const *hdrs, int nh,
                          const uint8_t *body, size_t bl, long timeout, VowHttpRaw *r) {
     if (!vow_winhttp) {
@@ -82,6 +90,7 @@ static int vow_http_once(const char *method, const char *url, const char *const 
     memcpy(wpath + c.dwUrlPathLength, c.lpszExtraInfo, c.dwExtraInfoLength * sizeof(wchar_t));
     if (!wpath[0]) wpath[0] = L'/';
     int rc = -1; HINTERNET con = NULL, req = NULL; wchar_t *wm = vow_wide(method, -1), *wh = NULL;
+    VowWinDeadline dl = { NULL, 0 }; HANDLE timer = NULL;
     con = WinHttpConnect(vow_winhttp, whost, c.nPort, 0);
     if (!con) { vow_winhttp_err(r, "connect"); goto done; }
     req = WinHttpOpenRequest(con, wm, wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -90,8 +99,8 @@ static int vow_http_once(const char *method, const char *url, const char *const 
     { DWORD v = WINHTTP_DISABLE_REDIRECTS; WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &v, sizeof v); }
     { DWORD v = WINHTTP_DECOMPRESSION_FLAG_ALL; WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &v, sizeof v); }
     { int ms = (int)(timeout * 1000); WinHttpSetTimeouts(req, ms, ms, ms, ms);
-      DWORD wait = (DWORD)ms;          /* waiting for the response headers has its own limit (default 90 s) */
-      WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &wait, sizeof wait); }
+      dl.req = req;
+      if (!CreateTimerQueueTimer(&timer, NULL, vow_win_deadline, &dl, (DWORD)ms, 0, WT_EXECUTEONLYONCE)) timer = NULL; }
     { VowMB h = {0};
       for (int i = 0; i < nh; i++) { vmb_str(&h, hdrs[i]); vmb_put(&h, "\r\n", 2); }
       if (h.n) wh = vow_wide(h.p, (int)h.n + 1);
@@ -128,7 +137,9 @@ static int vow_http_once(const char *method, const char *url, const char *const 
     }
     rc = 0;
 done:
-    if (req) WinHttpCloseHandle(req);
+    if (timer) DeleteTimerQueueTimer(NULL, timer, INVALID_HANDLE_VALUE);       /* waits for a running deadline */
+    if (dl.req || !timer) { HINTERNET h = timer ? (HINTERNET)InterlockedExchangePointer(&dl.req, NULL) : req; if (h) WinHttpCloseHandle(h); }
+    if (dl.fired) { rc = -1; snprintf(r->err, sizeof r->err, "timed out after %ld s", timeout); }
     if (con) WinHttpCloseHandle(con);
     free(wu); free(whost); free(wpath); free(wm); free(wh);
     return rc;
