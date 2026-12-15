@@ -37,7 +37,9 @@ def result(ok, name, detail=""):
     global passed, failed
     passed += ok
     failed += not ok
-    print(f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}")
+    line = f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}"
+    enc = sys.stdout.encoding or "utf-8"                    # a Windows console may not print every character
+    print(line.encode(enc, "backslashreplace").decode(enc))
 
 
 for mode in ([], ["--release"]):
