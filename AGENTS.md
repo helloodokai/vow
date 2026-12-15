@@ -157,7 +157,7 @@ contract is missing a `requires`, sometimes the body is wrong.
 `+` to `-`, a number off by one, a dropped `not`) and reruns the tests for each. Every change that
 still passes is printed as `missed`: behaviour no example pins down. Add an example at that boundary.
 `vowc review FILES --strength` puts the count on each review card.
-Examples may compare structs, arrays, lists and slices (made of numbers, bools and text) with `==`:
+Examples may compare structs, unions (`route(x) == Route.Page(2)`), arrays, lists and slices (made of numbers, bools and text) with `==`:
 `example evens(5) == list_of([0, 2, 4])`, `example span([3, 9]) == Range { lo: 3, hi: 9, }`.
 `ensures` can use `old(x)`, a number, bool or text as it was when the call began:
 `ensures xs.len == old(xs.len) + 1` on a function that takes `mut xs`.
@@ -279,6 +279,7 @@ db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)
 db_exec(db, "INSERT INTO todo(title) VALUES (?)", list_of([title]));   // always bind with ?
 let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]));
 // rows is a JSON array of objects: json_len(rows, ""), json_str(rows, "0.title", "")
+if rows == "" { eprintln(db_error(db)); }        // "" means the query failed; [] means no rows
 if not db_exec(db, sql, args) { eprintln(db_error(db)); }
 db_last_id(db); db_changes(db); db_close(db);
 ```
@@ -286,7 +287,8 @@ db_last_id(db); db_changes(db); db_close(db);
 Never build SQL with f-strings from user input; pass values in the list and use `?`.
 A function with only `uses Db(read)` cannot write: the database refuses it.
 Postgres needs libpq at run time (`brew install libpq`, `apt install libpq5`); a remote host always uses TLS
-with certificate checks unless the URL says `sslmode=...`. Use `INSERT ... RETURNING id` with `db_query`
+with certificate checks unless the URL says `sslmode=...`. Postgres DDL: `id BIGSERIAL PRIMARY KEY`
+(SQLite: `id INTEGER PRIMARY KEY`); `RETURNING` works on both. Use `INSERT ... RETURNING id` with `db_query`
 to get new ids. `Db(read, "orders")`-style table lists are checked for SQLite only. See `examples/pg_todo`.
 
 ## AI model calls (the Model effect)

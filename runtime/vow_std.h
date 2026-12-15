@@ -1554,11 +1554,22 @@ static void vow_http_send_all(int64_t fd, const char *p, size_t left) {
     size_t off = 0;
     while (left > 0) { ssize_t w = send((int)fd, p + off, (int)left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
 }
+static const char *vow_http_reason(int64_t s) {
+    switch (s) {
+    case 200: return "OK"; case 201: return "Created"; case 202: return "Accepted"; case 204: return "No Content";
+    case 301: return "Moved Permanently"; case 302: return "Found"; case 303: return "See Other"; case 304: return "Not Modified";
+    case 400: return "Bad Request"; case 401: return "Unauthorized"; case 403: return "Forbidden"; case 404: return "Not Found";
+    case 405: return "Method Not Allowed"; case 409: return "Conflict"; case 413: return "Content Too Large";
+    case 422: return "Unprocessable Content"; case 429: return "Too Many Requests";
+    case 500: return "Internal Server Error"; case 502: return "Bad Gateway"; case 503: return "Service Unavailable";
+    default: return s < 400 ? "OK" : s < 500 ? "Client Error" : "Server Error";
+    }
+}
 static void vow_http_reply_as(int64_t fd, int64_t status, const char *ctype, VS_u8 body) {
-    char hdr[200];
+    char hdr[240];
     int n = snprintf(hdr, sizeof hdr,
-        "HTTP/1.1 %lld OK\r\nContent-Type: %s\r\nContent-Length: %lld\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        (long long)status, ctype, (long long)body.len);
+        "HTTP/1.1 %lld %s\r\nContent-Type: %s\r\nContent-Length: %lld\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        (long long)status, vow_http_reason(status), ctype, (long long)body.len);
     vow_http_send_all(fd, hdr, (size_t)n);
     vow_http_send_all(fd, (const char *)body.ptr, (size_t)body.len);
 }

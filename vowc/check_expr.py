@@ -175,8 +175,8 @@ class ExprMixin:
                 e.deep_eq = True
             elif op in ("==", "!=") and not (is_num(lt) or plain(lt) in (BOOL, ERR)):
                 hint = ""
-                if isinstance(lt, (ListT, SliceT, StructT, ArrayT)):
-                    hint = ("; compare its .len and its elements or fields (examples may compare structs, "
+                if isinstance(lt, (ListT, SliceT, StructT, ArrayT, UnionT)):
+                    hint = ("; outside examples, compare fields or use match (examples may compare structs, unions, "
                             "arrays, lists and slices made of numbers, bools and text)")
                 self.d.err("E0202", e, f"'{op}' works on numbers and bools, not {lt}{hint}")
             elif op not in ("==", "!=") and plain(lt) == STR:
@@ -264,13 +264,15 @@ class ExprMixin:
 
     def comparable(self, t):
         """Can an example compare two values of type t with ==? Numbers, bools, text, and
-        structs, arrays, lists and slices built from them."""
+        structs, unions, arrays, lists and slices built from them."""
         if is_num(t) or plain(t) in (BOOL, STR):
             return True
         if isinstance(t, (SliceT, ListT, ArrayT)):
             return self.comparable(t.elem)
         if isinstance(t, StructT):
             return all(self.comparable(ft) for _, ft in self.inst_fields(t))
+        if isinstance(t, UnionT) and t.name in self.unions:
+            return all(self.comparable(x) for _, tys in self.unions[t.name] for x in tys)
         return False
 
     def e_Field(self, e, exp):

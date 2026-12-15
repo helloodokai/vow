@@ -185,7 +185,7 @@
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">db_open(path: str) -&gt; i64</td><td>Db</td><td>a file, &quot;:memory:&quot;, or postgres://user:pass@host:5432/name; -1 if it fails</td></tr>
       <tr><td class="code">db_exec(db: i64, sql: str, params: List[str]) -&gt; bool</td><td>Db(write)</td><td>false on error; db_error says why. With no params, several statements may run</td></tr>
-      <tr><td class="code">db_query(db: i64, sql: str, params: List[str]) -&gt; str</td><td>Db(read)</td><td>rows as JSON: json_str(rows, &quot;0.title&quot;, &quot;&quot;); numbers, booleans and json columns as JSON values</td></tr>
+      <tr><td class="code">db_query(db: i64, sql: str, params: List[str]) -&gt; str</td><td>Db(read)</td><td>rows as JSON: json_str(rows, &quot;0.title&quot;, &quot;&quot;); numbers, booleans and json columns as JSON values. &quot;&quot; on error (check rows == &quot;&quot;, then db_error); [] when no rows match</td></tr>
       <tr><td class="code">db_error(db: i64) -&gt; str</td><td>Db</td><td>why the last call failed; db_error(-1) says why db_open failed</td></tr>
       <tr><td class="code">db_last_id(db: i64) -&gt; i64</td><td>Db</td><td>the id the last INSERT made (Postgres: lastval(); or use RETURNING id)</td></tr>
       <tr><td class="code">db_changes(db: i64) -&gt; i64</td><td>Db</td><td>rows changed by the last db_exec</td></tr>

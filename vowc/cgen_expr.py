@@ -282,6 +282,13 @@ class ExprGen:
         if isinstance(t, StructT):
             fs = [self.equal(ft, f"{a}.{fn}", f"{b}.{fn}") for fn, ft in self.ck.inst_fields(t)]
             return "(" + " && ".join(fs or ["true"]) + ")"
+        if isinstance(t, UnionT):           # same variant, then the same payload
+            body = "true"
+            for idx, (vn, tys) in reversed(list(enumerate(self.ck.unions[t.name]))):
+                if tys:
+                    fs = " && ".join(self.equal(x, f"{a}.u.{vn}.f{i}", f"{b}.u.{vn}.f{i}") for i, x in enumerate(tys))
+                    body = f"({a}.tag == {idx} ? ({fs}) : {body})"
+            return f"({a}.tag == {b}.tag && {body})"
         if isinstance(t, ArrayT):
             pa, na, pb, nb = f"{a}.e", t.n, f"{b}.e", t.n
         elif isinstance(t, ListT):
