@@ -463,7 +463,7 @@ Arguments after `--` are copied as given into ExecStart, run.sh or the image's C
 are on the server. Folders the program writes through `Fs(write, args)` become writable in the systemd unit.
 cron has no OS sandbox; there the effects are enforced only by the program itself.
 `--every`: `5m`, `15m`, `hourly`, `daily`, `"daily 09:30"` (server time), `weekly`, or a cron line for cron. `--name` and
-`--port` override the defaults (the folder name, 8080 when main calls `tcp_listen`).
+`--port` override the defaults (the folder name, 8080 when main calls `http_listen` or `tcp_listen`).
 A Lambda handler is an ordinary program: the event is the JSON file `arg(1)`, the answer is what it prints,
 and a non-zero exit fails that invocation. Test it locally with `vowc run main.vow -- event.json`.
 See `examples/lambda_greeter`.
