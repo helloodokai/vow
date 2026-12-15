@@ -13,17 +13,17 @@ Two Vow programs in `tools/` help you explain your work to a human:
 - `vowc run examples/viewer/main.vow -- yourfolder` serves the folder's Vow code on http://127.0.0.1:8095, highlighted, with each function's review card beside it.
 
 ```
-vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
-vow fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
-vow test main.vow         # runs every `example` clause
-vow run main.vow -- args  # build and run (debug: overflow and bounds checks on)
-vow build main.vow -o app --release
-vow doc [word]            # every library function with its exact signature and effects
-vow new NAME              # start a project folder
+vowc check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
+vowc fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
+vowc test main.vow         # runs every `example` clause
+vowc run main.vow -- args  # build and run (debug: overflow and bounds checks on)
+vowc build main.vow -o app --release
+vowc doc [word]           # every library function with its exact signature and effects
+vowc new NAME              # start a project folder
 ```
 
-Always: write, `vow check`, `vow fix` when errors carry a fix, repeat, then `vow test`.
-Never guess a library function: run `vow doc word` first.
+Always: write, `vowc check`, `vowc fix` when errors carry a fix, repeat, then `vowc test`.
+Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
@@ -60,8 +60,8 @@ Never guess a library function: run `vow doc word` first.
 - An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.
 - Passing an expression to a `mut` parameter -> store it in a `var` first.
 - `f"{{"` is one literal `{`; quotes and `\"` are fine inside f-strings; strings may span lines.
-- A chained comparison like `0 < x < 10` -> Vow does not chain; `vow fix` rewrites it to `0 < x and x < 10`.
-- An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vow fix` appends `.0`.
+- A chained comparison like `0 < x < 10` -> Vow does not chain; `vowc fix` rewrites it to `0 < x and x < 10`.
+- An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vowc fix` appends `.0`.
 
 ## Generics (v0.9)
 
@@ -147,13 +147,13 @@ fn total(items: List[Item]) -> i64
 ```
 
 Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
-Write at least one `example` per non-trivial function; `vow test` runs them.
+Write at least one `example` per non-trivial function; `vowc test` runs them.
 
-`vow test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
+`vowc test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
 `requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
 contract is missing a `requires`, sometimes the body is wrong.
 
-`vow test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
+`vowc test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
 `+` to `-`, a number off by one, a dropped `not`) and reruns the tests for each. Every change that
 still passes is printed as `missed`: behaviour no example pins down. Add an example at that boundary.
 `vowc review FILES --strength` puts the count on each review card.
@@ -163,7 +163,7 @@ Examples may compare structs, arrays, lists and slices (made of numbers, bools a
 `ensures xs.len == old(xs.len) + 1` on a function that takes `mut xs`.
 
 For anything with steps (functions that change a `mut` value, or several functions used
-together) write a scenario at the top level. `check` works only inside one; `vow test` runs it:
+together) write a scenario at the top level. `check` works only inside one; `vowc test` runs it:
 
 ```
 example "deposits and withdrawals" {
@@ -401,7 +401,7 @@ assume "orders" stops table "cards";    // a person vouches for this; shown on t
 
 ## Speed
 
-- `vow build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
+- `vowc build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
   (`uses Par`); each iteration may only write to `out[i]`-style places it owns.
 - Prefer slices (`make(f64, n)`) for numeric hot loops, lists/maps for general data.
 

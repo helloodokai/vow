@@ -109,6 +109,9 @@ GROUPS = [
           "status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)"),
         ("http_request(method, url, headers, body)", "any method; headers are \"Name: value\" texts; body \"\" for none. "
          "GET and HEAD are retried when the function says retries N", ""),
+        B("fn f() -> T uses Net(\"host\") timeout N retries N { ... }", "",
+          "header clauses: every request in the function gives up after N seconds (default 30) and GET/HEAD are "
+          "retried N times after a timeout, refused connection, 408, 429 or 5xx"),
         ("http_get(url)", "just the body, whatever the status; a failure is reported on stderr", ""),
         ("http_post(url, content_type, body)", "just the body; never retried", ""),
         ("http_send(method, url, headers, body)", "just the body; http_request also gives the status", ""),

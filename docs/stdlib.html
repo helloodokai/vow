@@ -137,6 +137,7 @@
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }</td><td>pure</td><td>status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)</td></tr>
       <tr><td class="code">http_request(method: str, url: str, headers: List[str], body: str) -&gt; HttpResponse</td><td>Alloc, Net</td><td>any method; headers are &quot;Name: value&quot; texts; body &quot;&quot; for none. GET and HEAD are retried when the function says retries N</td></tr>
+      <tr><td class="code">fn f() -&gt; T uses Net(&quot;host&quot;) timeout N retries N { ... }</td><td>pure</td><td>header clauses: every request in the function gives up after N seconds (default 30) and GET/HEAD are retried N times after a timeout, refused connection, 408, 429 or 5xx</td></tr>
       <tr><td class="code">http_get(url: str) -&gt; str</td><td>Alloc, Net</td><td>just the body, whatever the status; a failure is reported on stderr</td></tr>
       <tr><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Alloc, Net</td><td>just the body; never retried</td></tr>
       <tr><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Alloc, Net</td><td>just the body; http_request also gives the status</td></tr>
