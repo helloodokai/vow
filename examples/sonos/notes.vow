@@ -1,0 +1,180 @@
+// Notes on what is playing, written by a model that searches the web as it goes. Pure: what to ask, which models
+// can write, and the settings kept on this computer. main.vow makes the calls.
+
+// Who writes the notes: OpenAI or Anthropic with a key, or a model server of your own (Ollama, LM Studio...) at
+// an address, which is sent no key and has no web search.
+pub struct AiSettings { provider: str, address: str, model: str, search: bool, connected: bool, }
+
+// What the model is told once: who it is writing for, and how.
+pub fn notes_system() -> str {
+    return "You keep someone company while a track plays on their speakers. Write about it the way a good music writer would: specific, warm, plain. British English. No hype, no filler, no lists of adjectives, and never invent a fact: search the web and say only what you can stand behind. Use markdown: a short ## heading before each part, **bold** for the first mention of a person or record, and [the source](url) where a fact comes from. Keep each part to a short paragraph.";
+}
+
+// The first ask: the track, and what to cover. A station's name stands in for an album on the radio.
+pub fn notes_prompt(title: str, artist: str, album: str, source: str) -> str uses Alloc
+  requires title.len > 0
+  example notes_prompt("Siva", "The Smashing Pumpkins", "Gish", "").starts_with("Now playing: Siva by The Smashing Pumpkins, from Gish.")
+  example notes_prompt("Go!", "", "", "6 Music").starts_with("Now playing: Go!, on 6 Music.")
+{
+    var what = f"Now playing: {title}";
+    if artist.len > 0 { what = f"{what} by {artist}"; }
+    if album.len > 0 and album != source { what = f"{what}, from {album}"; }
+    if source.len > 0 { what = f"{what}, on {source}"; }
+    return f"{what}.\n\nTell me about it, in this order: the song itself and how it came about; where it sits in the artist's story; the record it is from; what to listen for in the sound; and one or two things most people do not know.";
+}
+
+// Asked when the listener wants more after the notes have finished.
+pub fn more_prompt() -> str {
+    return "Go on: something new about this track or the people behind it, with the same care. Do not repeat anything you have said.";
+}
+
+// The name a track's notes are kept under: the same song by the same artist, whatever the case or spacing.
+pub fn track_key(title: str, artist: str) -> str uses Alloc
+  example track_key("Siva ", "the smashing pumpkins") == track_key("siva", "The Smashing Pumpkins")
+  example track_key("Siva", "A").len == 24
+{
+    return sha256(f"{to_lower(title.trim())}\n{to_lower(artist.trim())}")[0..24];
+}
+
+pub fn is_provider(p: str) -> bool
+  example is_provider("local")
+  example not is_provider("gemini")
+{
+    return p == "openai" or p == "anthropic" or p == "local";
+}
+
+// The key a provider needs ("" for a server of your own).
+pub fn key_name(provider: str) -> str
+  example key_name("anthropic") == "ANTHROPIC_API_KEY"
+  example key_name("local") == ""
+{
+    if provider == "openai" { return "OPENAI_API_KEY"; }
+    if provider == "anthropic" { return "ANTHROPIC_API_KEY"; }
+    return "";
+}
+
+// An address the app will send a server of your own: http or https, then a host, and nothing that could break
+// out (spaces, quotes, "@", backslashes).
+pub fn address_ok(address: str) -> bool
+  example address_ok("http://127.0.0.1:11434")
+  example address_ok("https://models.home.arpa/v1")
+  example not address_ok("file:///etc/passwd")
+  example not address_ok("http://a b")
+  example not address_ok("http://")
+{
+    var from = 0;
+    if address.starts_with("http://") { from = 7; }
+    if address.starts_with("https://") { from = 8; }
+    if from == 0 or address.len <= from { return false; }
+    for i in from..address.len {
+        let c = address[i];
+        if c <= 32u8 or c == 34u8 or c == 64u8 or c == 92u8 or c > 126u8 { return false; }
+    }
+    return true;
+}
+
+// The address without a trailing "/" or "/v1", so "/v1/..." can follow.
+fn server_root(address: str) -> str uses Alloc
+  example server_root("http://h:11434/v1/") == "http://h:11434"
+{
+    var a = address.trim();
+    while a.ends_with("/") { a = a[0..a.len - 1]; }
+    if a.ends_with("/v1") { a = a[0..a.len - 3]; }
+    return a;
+}
+
+// Where a server of your own lists its models (Ollama, LM Studio and vLLM all answer here).
+pub fn models_url(address: str) -> str uses Alloc
+  example models_url("http://127.0.0.1:11434") == "http://127.0.0.1:11434/v1/models"
+{
+    return f"{server_root(address)}/v1/models";
+}
+
+// The model as the model calls take it: "openai:NAME", "anthropic:NAME", or "NAME@ADDRESS" for your own server.
+pub fn model_spec(s: AiSettings) -> str uses Alloc
+  requires s.model.len > 0
+  example model_spec(AiSettings { provider: "local", address: "http://127.0.0.1:11434/", model: "gemma4", search: false, connected: true, }) == "gemma4@http://127.0.0.1:11434"
+  example model_spec(AiSettings { provider: "anthropic", address: "", model: "claude-sonnet-5-5", search: true, connected: true, }) == "anthropic:claude-sonnet-5-5"
+{
+    if s.provider == "local" { return f"{s.model}@{server_root(s.address)}"; }
+    return f"{s.provider}:{s.model}";
+}
+
+// Web search only where the provider has it.
+pub fn searches(s: AiSettings) -> bool
+  example not searches(AiSettings { provider: "local", address: "x", model: "m", search: true, connected: true, })
+{
+    return s.search and s.provider != "local";
+}
+
+// The models a provider lists, as the app offers them: OpenAI's that write text (not audio, image, speech,
+// search-only, embedding, moderation or dated copies) and Anthropic's Claude models, newest name first; a
+// server of your own, everything it has, in its order.
+pub fn listed_models(provider: str, listing: str) -> List[str] uses Alloc
+  example listed_models("openai", "{\"data\":[{\"id\":\"gpt-4o-mini-tts\"},{\"id\":\"gpt-5.4-mini\"},{\"id\":\"gpt-5.4-mini-2026-03-17\"},{\"id\":\"gpt-6-sol\"},{\"id\":\"whisper-1\"}]}") == list_of(["gpt-6-sol", "gpt-5.4-mini"])
+  example listed_models("anthropic", "{\"data\":[{\"id\":\"claude-haiku-5-5\"},{\"id\":\"claude-opus-5-5\"}]}") == list_of(["claude-opus-5-5", "claude-haiku-5-5"])
+  example listed_models("local", "{\"data\":[{\"id\":\"qwen3:8b\"},{\"id\":\"gemma4:latest\"}]}") == list_of(["qwen3:8b", "gemma4:latest"])
+{
+    let skip = list_of(["audio", "tts", "transcribe", "realtime", "image", "live", "search", "embedding",
+                        "moderation", "whisper", "healthcare", "codex", "-20"]);
+    var out = list(str);
+    for i in 0..json_len(listing, "data") {
+        let id = json_str(listing, f"data.{i}.id", "");
+        var ok = id.len > 0;
+        if provider == "openai" {
+            ok = id.starts_with("gpt-") or id.starts_with("o");
+            for s in skip {
+                if id.contains(s) { ok = false; }
+            }
+        }
+        if provider == "anthropic" { ok = id.starts_with("claude-"); }
+        if ok { out.push(id); }
+    }
+    if provider == "local" { return out; }
+    out.sort();
+    var newest = list(str);
+    var i = out.len - 1;
+    while i >= 0 { newest.push(out[i]); i -= 1; }
+    return newest;
+}
+
+// The model to start with: a provider's newest small one, which answers quickly and costs little; on your own
+// server, the first.
+pub fn first_choice(models: List[str]) -> str uses Alloc
+  example first_choice(list_of(["gpt-6-sol", "gpt-5.4-mini", "gpt-5.4-nano"])) == "gpt-5.4-mini"
+  example first_choice(list_of(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])) == "claude-sonnet-5-5"
+  example first_choice(list_of(["gemma4:latest"])) == "gemma4:latest"
+  example first_choice(list(str)) == ""
+{
+    for m in models {
+        if m.ends_with("-mini") or m.starts_with("claude-sonnet") { return m; }
+    }
+    if models.len > 0 { return models[0]; }
+    return "";
+}
+
+// The settings file, a line each: provider, address, model, "search" or "no search".
+pub fn settings_text(s: AiSettings) -> str uses Alloc
+  example settings_text(AiSettings { provider: "local", address: "http://h:1", model: "m", search: false, connected: true, }) == "local\nhttp://h:1\nm\nno search\n"
+{
+    var search = "no search";
+    if s.search { search = "search"; }
+    return f"{s.provider}\n{s.address}\n{s.model}\n{search}\n";
+}
+
+// Read back; anything unknown starts over with OpenAI and search on.
+pub fn settings_from(text: str) -> AiSettings uses Alloc
+  example settings_from("anthropic\n\nclaude-sonnet-5-5\nno search\n").model == "claude-sonnet-5-5"
+  example settings_from("").provider == "openai"
+  example settings_from("gpt-5.4-mini\nsearch\n").provider == "openai"
+  example settings_from("local\nhttp://h:1\ngemma4\nsearch\n").address == "http://h:1"
+{
+    let lines = text.lines();
+    var s = AiSettings { provider: "openai", address: "", model: "", search: true, connected: false, };
+    if lines.len < 4 or not is_provider(lines[0].trim()) { return s; }
+    s.provider = lines[0].trim();
+    if address_ok(lines[1].trim()) { s.address = lines[1].trim(); }
+    s.model = lines[2].trim();
+    s.search = lines[3].trim() != "no search";
+    return s;
+}

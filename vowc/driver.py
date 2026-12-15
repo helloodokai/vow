@@ -177,7 +177,7 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)
     if platform.system() == "Windows":
-        cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-lpthread", "-static"]   # sockets, HTTP, randomness, threads; one .exe that needs no compiler DLLs
+        cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-ladvapi32", "-lpthread", "-static"]   # sockets, HTTP, randomness, credentials, threads; one .exe that needs no compiler DLLs
     elif platform.system() != "Darwin":
         cmd += ["-lpthread", "-ldl"]   # libcurl is loaded at run time, so building needs no curl headers
     r = subprocess.run(cmd, capture_output=True, text=True)

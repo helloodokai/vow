@@ -1,11 +1,18 @@
-// A Sonos controller: a native window that finds the speakers on this network and plays, groups and turns them up.
+// A Sonos controller: a window that finds the speakers on this network and plays, groups and turns them up.
 //   vowc run main.vow --app        (or: vowc build main.vow --app, then open "Sonos.app")
+// A native window on macOS; on Windows and Linux the same program opens its page in a browser app window.
 // The page in ui/ can call these pub functions and nothing else. Every speaker call is checked to stay on
-// a private address, so the page can never point the app at the internet; only album art comes from outside.
-// No accounts or keys: Sonos speakers answer anyone on the local network. Set SONOS_HOST to skip the search.
+// a private address, so the page can never point the app at the internet. From outside come album art,
+// pictures of the artist (Wikipedia), and notes on what is playing from the model chosen in Settings: OpenAI
+// or Anthropic, with a key typed in once and kept in the system's keychain, or a model server of your own
+// such as Ollama. Everything else stays on this computer, and Settings can clear any of it.
+// No accounts or keys for the speakers: they answer anyone on the local network. Set SONOS_HOST to skip the search.
 
 import "upnp";
 import "songs";
+import "heard";
+import "notes";
+import "pictures";
 
 pub struct RoomView { id: str, name: str, host: str, volume: i64, muted: bool, }
 pub struct GroupView {
@@ -220,30 +227,40 @@ pub fn play_favorite(host: str, coordinator: str, index: i64) -> bool
     return send(host, Service.Transport, "Play", f"{zero()}<Speed>1</Speed>");
 }
 
-// --- album art ---
+// --- pictures from the internet, as data: URLs (the page has no network of its own) ---
 
-// The picture at url as a data: URL the page can show ("" if it would not load). The page has no network of its own.
-pub fn art(url: str) -> str
-  requires starts_with(url, "http://") or starts_with(url, "https://")
-  uses Net timeout 5
-{
-    let r = http_request("GET", url, list(str), "");
+fn data_url(r: HttpResponse) -> str uses Alloc {
     if not r.ok or r.body.len == 0 { return ""; }
     var kind = http_header(r.headers, "content-type");
     if not starts_with(kind, "image/") { kind = "image/jpeg"; }
     return f"data:{kind};base64,{base64_encode(r.body)}";
 }
 
-// --- saved songs: a dated list on this computer, kept as CSV ---
+// The album art at url ("" if it would not load).
+pub fn art(url: str) -> str
+  requires starts_with(url, "http://") or starts_with(url, "https://")
+  uses Net timeout 5
+{
+    return data_url(http_request("GET", url, list(str), ""));
+}
 
-// ~/.config/vow-sonos/songs.csv (on Windows under %USERPROFILE%).
+// --- what this app keeps on this computer ---
+//   ~/.config/vow-sonos: songs.csv (saved songs), heard.csv (everything played), model.txt (the chosen model)
+//   ~/.cache/vow-sonos: notes/ and pictures/, one file per track or artist, made again when cleared
+// (on Windows under %USERPROFILE%). Keys are in the system's keychain, not in a file.
+
 fn home() -> str uses Env, Alloc {
     return env("HOME", env("USERPROFILE", "."));
 }
+fn config_dir() -> str uses Env, Alloc { return f"{home()}/.config/vow-sonos"; }
+fn cache_dir() -> str uses Env, Alloc { return f"{home()}/.cache/vow-sonos"; }
+fn songs_file() -> str uses Env, Alloc { return f"{config_dir()}/songs.csv"; }
+fn heard_file() -> str uses Env, Alloc { return f"{config_dir()}/heard.csv"; }
+fn settings_file() -> str uses Env, Alloc { return f"{config_dir()}/model.txt"; }
+fn notes_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/notes/{key}.md"; }
+fn pictures_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/pictures/{key}.json"; }
 
-fn songs_file() -> str uses Env, Alloc {
-    return f"{home()}/.config/vow-sonos/songs.csv";
-}
+// --- saved songs: a dated list, kept as CSV ---
 
 // Every saved song, oldest first.
 pub fn songs() -> List[Song] uses Env, Fs(read) {
@@ -251,7 +268,7 @@ pub fn songs() -> List[Song] uses Env, Fs(read) {
 }
 
 fn keep(all: List[Song]) -> List[Song] uses Env, Fs(write) {
-    make_dir(f"{home()}/.config/vow-sonos");
+    make_dir(config_dir());
     write_file(songs_file(), songs_csv(all));
     return all;
 }
@@ -289,4 +306,249 @@ pub fn export_songs(format: str) -> str uses Env, Fs, Clock
     let path = f"{dir}/Saved songs {today_utc()}.{format}";
     if format == "csv" { write_file(path, songs_csv(all)); } else { write_file(path, songs_text(all)); }
     return path;
+}
+
+// --- everything played: the page tells us each time a group starts a track ---
+
+fn plays() -> List[Play] uses Env, Fs(read) {
+    return plays_from_csv(try_read_file(heard_file(), ""));
+}
+
+// Logs a track that started in these rooms at the page's local time; true if it was new to the log (the same
+// track still playing in the same rooms is logged once).
+pub fn heard(at: str, title: str, artist: str, album: str, source: str, rooms: str) -> bool uses Env, Fs
+  requires title.len > 0
+{
+    let p = Play { at: at, title: title, artist: artist, album: album, source: source, rooms: rooms, };
+    if not is_new(plays(), p) { return false; }
+    make_dir(config_dir());
+    if not file_exists(heard_file()) { write_file(heard_file(), plays_csv(list(Play))); }
+    append_file(heard_file(), f"{play_line(p)}\n");
+    return true;
+}
+
+// Newest first, those matching every word of query, at most limit.
+pub fn history(query: str, limit: i64) -> List[Play] uses Env, Fs(read)
+  requires limit > 0
+{
+    return plays_newest(plays(), query, limit);
+}
+
+// Takes one play out of the log.
+pub fn forget_play(at: str, title: str, rooms: str) -> bool uses Env, Fs {
+    make_dir(config_dir());
+    write_file(heard_file(), plays_csv(without_play(plays(), at, title, rooms)));
+    return true;
+}
+
+// --- notes on what is playing, from a model: OpenAI, Anthropic, or a server of your own ---
+
+fn has_key(provider: str) -> bool uses Secret {
+    if provider == "local" { return true; }
+    return has_secret(key_name(provider));
+}
+
+// The provider, model and search chosen, and whether the provider can be used (its key is set, here or in the
+// environment; a server of your own needs none).
+pub fn ai_settings() -> AiSettings uses Env, Fs(read), Secret {
+    var s = settings_from(try_read_file(settings_file(), ""));
+    s.connected = has_key(s.provider) and (s.provider != "local" or s.address.len > 0);
+    return s;
+}
+
+// Keeps a provider's key in the system's keychain (macOS Keychain, the Secret Service on Linux, Credential
+// Manager on Windows); false if it could not.
+pub fn connect(provider: str, key: str) -> bool uses Secret
+  requires provider == "openai" or provider == "anthropic"
+  requires key.trim().len > 0
+{
+    return keychain_set(key_name(provider), key.trim());
+}
+
+pub fn disconnect(provider: str) -> bool uses Secret
+  requires provider == "openai" or provider == "anthropic"
+{
+    return keychain_delete(key_name(provider));
+}
+
+// Chooses who writes the notes. The address is for a server of your own.
+pub fn choose(provider: str, address: str, model: str, search: bool) -> AiSettings uses Env, Fs, Secret
+  requires is_provider(provider)
+  requires provider != "local" or address_ok(address)
+{
+    make_dir(config_dir());
+    write_file(settings_file(), settings_text(AiSettings { provider: provider, address: address, model: model,
+                                                           search: search, connected: false, }));
+    return ai_settings();
+}
+
+// The models a provider offers this key, newest first, and the one to suggest; none if there is no key or no
+// answer (why, in error).
+pub struct ModelChoice { models: List[str], suggested: str, error: str, }
+
+fn model_choice(provider: str, r: HttpResponse) -> ModelChoice uses Alloc {
+    if not r.ok {
+        var why = json_str(r.body, "error.message", "");
+        if why.len == 0 { why = f"no answer ({r.status})"; }
+        return ModelChoice { models: list(str), suggested: "", error: why, };
+    }
+    let found = listed_models(provider, r.body);
+    return ModelChoice { models: found, suggested: first_choice(found), error: "", };
+}
+
+pub fn openai_models() -> ModelChoice uses Secret, Net("api.openai.com") timeout 15 {
+    if not has_secret("OPENAI_API_KEY") { return ModelChoice { models: list(str), suggested: "", error: "no key", }; }
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    return model_choice("openai", http_request("GET", "https://api.openai.com/v1/models",
+                                                list_of([f"Authorization: Bearer {key}"]), ""));
+}
+
+pub fn anthropic_models() -> ModelChoice uses Secret, Net("api.anthropic.com") timeout 15 {
+    if not has_secret("ANTHROPIC_API_KEY") { return ModelChoice { models: list(str), suggested: "", error: "no key", }; }
+    let key = secret("ANTHROPIC_API_KEY", "api.anthropic.com");
+    return model_choice("anthropic", http_request("GET", "https://api.anthropic.com/v1/models?limit=100",
+                                                   list_of([f"x-api-key: {key}", "anthropic-version: 2023-06-01"]), ""));
+}
+
+// The models on a server of your own, asked at the address given: any host, so this one is not limited to a
+// list. It is sent no key.
+pub fn local_models(address: str) -> ModelChoice uses Net timeout 10
+  requires address_ok(address)
+{
+    return model_choice("local", http_request("GET", models_url(address), list(str), ""));
+}
+
+// Notes already written for a track (cached), or a stream the model is writing them into (read it with
+// notes_poll), or why there are none.
+pub struct NotesStart { stream: i64, cached: str, error: str, }
+
+fn notes_chat(s: AiSettings) -> str uses Alloc
+  requires s.model.len > 0
+{
+    return chat_search(chat_model(chat_new(notes_system()), model_spec(s)), searches(s));
+}
+
+pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesStart uses Env, Fs(read), Secret, Model
+  requires title.len > 0
+{
+    let cached = try_read_file(notes_file(track_key(title, artist)), "");
+    if cached.len > 0 { return NotesStart { stream: 0, cached: cached, error: "", }; }
+    let s = ai_settings();
+    if not s.connected { return NotesStart { stream: 0, cached: "", error: "connect", }; }
+    if s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "model", }; }
+    let chat = chat_add(notes_chat(s), "user", notes_prompt(title, artist, album, source));
+    return NotesStart { stream: chat_stream(chat), cached: "", error: "", };
+}
+
+// More on the same track, after what has been written so far.
+pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str) -> i64 uses Env, Fs(read), Secret, Model
+  requires title.len > 0
+{
+    let s = ai_settings();
+    if not s.connected or s.model.len == 0 { return 0; }
+    var chat = chat_add(notes_chat(s), "user", notes_prompt(title, artist, album, source));
+    chat = chat_add(chat, "assistant", so_far);
+    return chat_stream(chat_add(chat, "user", more_prompt()));
+}
+
+// What the model has written since the last poll; done once it has finished (error says why, if it failed).
+pub fn notes_poll(stream: i64) -> StreamPiece uses Model
+  requires stream > 0
+{
+    return chat_stream_poll(stream);
+}
+
+// Lets a stream go: the track changed, or the notes were closed.
+pub fn notes_stop(stream: i64) uses Model {
+    chat_stream_stop(stream);
+}
+
+// Keeps finished notes, so the track's notes open at once next time.
+pub fn keep_notes(title: str, artist: str, text: str) -> bool uses Env, Fs
+  requires title.len > 0
+{
+    make_dir(f"{cache_dir()}/notes");
+    write_file(notes_file(track_key(title, artist)), text);
+    return true;
+}
+
+// Opens a source the notes cite in the browser (the page itself has no network).
+pub fn open_link(url: str) -> bool uses Env, Proc
+  requires starts_with(url, "https://") and not url.contains("\"")
+{
+    if env("OS", "") == "Windows_NT" { run(f"start \"\" \"{url}\""); }
+    else { run(f"open {shell_quote(url)} 2>/dev/null || xdg-open {shell_quote(url)}"); }
+    return last_status() == 0;
+}
+
+// --- pictures of the artist, from Wikipedia ---
+
+// Photos of the artist with their credits, kept after the first time.
+pub fn pictures(artist: str) -> List[Picture]
+  uses Env, Fs, Net("en.wikipedia.org", "upload.wikimedia.org", "thumb.wikimedia.org") timeout 30
+{
+    if artist.trim().len == 0 { return list(Picture); }
+    let file = pictures_file(track_key("", artist));
+    let kept = try_read_file(file, "");
+    if kept.len > 0 { return pictures_from_json(kept); }
+    let ua = list_of(["User-Agent: vow-sonos/1.0 (https://github.com/helloodokai/vow; an example app)"]);
+    let search = http_request("GET", search_url(artist), ua, "");
+    if not search.ok { return list(Picture); }                          // try again next time
+    let title = found_title(search.body, artist);
+    var found = list(Picture);
+    if title.len > 0 {
+        let lead = lead_image(search.body);
+        if lead.len > 0 { found.push(Picture { src: lead, caption: title, credit: "Wikipedia", }); }
+        let images = http_request("GET", images_url(title), ua, "");
+        if images.ok {
+            for p in article_pictures(images.body, artist, lead, 5) { found.push(p); }
+        }
+    }
+    var asks = list(HttpRequest);
+    for p in found { asks.push(HttpRequest { method: "GET", url: p.src, headers: ua, body: "", }); }
+    let got = http_all(asks);
+    var out = list(Picture);
+    for i in 0..found.len {
+        let src = data_url(got[i]);
+        if src.len > 0 { out.push(Picture { src: src, caption: found[i].caption, credit: found[i].credit, }); }
+    }
+    make_dir(f"{cache_dir()}/pictures");
+    write_file(file, pictures_json(out));
+    return out;
+}
+
+// --- clearing ---
+
+pub struct Kept { saved: i64, heard: i64, notes: i64, pictures: i64, }
+
+fn files_in(dir: str) -> List[str] uses Fs(read), Alloc {
+    if not file_exists(dir) { return list(str); }
+    return list_dir(dir);
+}
+
+// How much this app is keeping, for the settings page.
+pub fn kept() -> Kept uses Env, Fs(read) {
+    return Kept { saved: songs().len, heard: plays().len, notes: files_in(f"{cache_dir()}/notes").len,
+                  pictures: files_in(f"{cache_dir()}/pictures").len, };
+}
+
+fn empty_dir(dir: str) uses Fs {
+    for name in files_in(dir) { remove_file(f"{dir}/{name}"); }
+}
+
+// Clears one kind of thing: "saved" songs, everything "heard", cached "notes" or "pictures", the "key" (both),
+// or "all" of them.
+pub fn clear(what: str) -> Kept uses Env, Fs, Secret
+  requires what == "saved" or what == "heard" or what == "notes" or what == "pictures" or what == "key" or what == "all"
+{
+    if what == "saved" or what == "all" { remove_file(songs_file()); }
+    if what == "heard" or what == "all" { remove_file(heard_file()); }
+    if what == "notes" or what == "all" { empty_dir(f"{cache_dir()}/notes"); }
+    if what == "pictures" or what == "all" { empty_dir(f"{cache_dir()}/pictures"); }
+    if what == "key" or what == "all" {
+        keychain_delete("OPENAI_API_KEY");
+        keychain_delete("ANTHROPIC_API_KEY");
+        remove_file(settings_file());
+    }
+    return kept();
 }

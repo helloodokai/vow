@@ -546,6 +546,71 @@ def _mcp_checks():
 _mcp_checks()
 
 
+def _browser_app_checks(tmp):
+    """The app runner of Windows and Linux (VOW_APP_SHELL=browser tries it on a Mac): the page and its calls over
+    HTTP on 127.0.0.1, only with the run's token, this address and this origin."""
+    import threading
+    import urllib.error
+    import urllib.request
+    d = Path(tempfile.mkdtemp(dir=tmp))
+    (d / "ui").mkdir()
+    (d / "ui" / "index.html").write_text('<!doctype html><html><head><meta charset="utf-8"></head><p>hi</p></html>')
+    (d / "main.vow").write_text('pub fn add(a: i64, b: i64) -> i64 { return a + b; }\n'
+                                'pub fn boom() -> i64 { panic("no"); }\n')
+    env = dict(os.environ, VOW_APP_SHELL="browser", VOW_APP_NO_OPEN="1")
+    p = subprocess.Popen(VOWC + ["run", str(d / "main.vow"), "--app"], stderr=subprocess.PIPE, text=True, env=env)
+    found = []
+    def read():
+        for line in p.stderr:
+            if "open http" in line:
+                found.append(line.split("open ", 1)[1].strip())
+                return
+    t = threading.Thread(target=read, daemon=True)
+    t.start()
+    t.join(180)
+    if not found:
+        p.kill()
+        result(False, "app (browser): the runner says where its page is")
+        return
+    url = found[0]
+    origin = "/".join(url.split("/")[:3])
+
+    def get(u, data=None, headers=None):
+        req = urllib.request.Request(u, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, r.read().decode(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(), dict(e.headers)
+    try:
+        s, body, h = get(url)
+        result(s == 200 and "_vow/vow.js" in body and "connect-src 'self'" in h.get("Content-Security-Policy", ""),
+               "app (browser): the page comes with vow.js and the same no-network policy", f"{s} {body[:200]}")
+        s, js, _ = get(url + "_vow/vow.js")
+        result(s == 200 and "__vowPost" in js and "add:" in js, "app (browser): vow.js has the program's functions", js[:300])
+        s, body, _ = get(url + "_vow/call/add", b'{"a": 2, "b": 40}')
+        result(s == 200 and body == "42", "app (browser): the page calls a pub function", f"{s} {body}")
+        s, body, _ = get(url + "_vow/call/boom", b"{}")
+        result(s == 500 and "no" in body, "app (browser): a function that stops answers with why", f"{s} {body}")
+        s, _, _ = get(origin + "/")
+        result(s == 404, "app (browser): nothing is served without the run's token", str(s))
+        s, _, _ = get(url, headers={"Host": "attacker.example"})
+        result(s == 403, "app (browser): another address (DNS rebinding) is refused", str(s))
+        s, _, _ = get(url + "_vow/call/add", b'{"a": 1, "b": 1}', {"Origin": "http://attacker.example"})
+        result(s == 403, "app (browser): a call from another page is refused", str(s))
+        s, _, _ = get(url + "%2e%2e/main.vow")
+        result(s == 403, "app (browser): ../ cannot leave ui/", str(s))
+        get(url + "_vow/bye", b"")
+        try:
+            p.wait(30)
+        except subprocess.TimeoutExpired:
+            pass
+        result(p.poll() is not None, "app (browser): closing the page ends the program")
+    finally:
+        if p.poll() is None:
+            p.kill()
+
+
 def _app_checks():
     """vowc --app: a native window whose page calls the program's pub functions, and the Camera effect."""
     tmp = tempfile.mkdtemp()
@@ -576,6 +641,10 @@ def _app_checks():
         return subprocess.run(VOWC + ["check", str(Path(d, "main.vow")), "--app"], capture_output=True, text=True)
     r = chrome('<meta name="vow-window" content="titlebar=hidden"><meta name="vow-menubar" content="icon=i.png; page=m.html; size=300x200">', ["i.png", "m.html"])
     result(r.returncode == 0 and r.stderr.strip() == "", "app: a hidden title bar and a menu bar item check", r.stderr[-300:])
+    r = chrome('<meta name="vow-window" content="titlebar=hidden; min=360x640">')
+    result(r.returncode == 0 and r.stderr.strip() == "", "app: a window can set its smallest size", r.stderr[-300:])
+    r = chrome('<meta name="vow-window" content="min=10x640">')
+    result(r.returncode != 0 and "200 to 2000" in r.stderr, "app: a window's smallest size must be sensible", r.stderr[-300:])
     r = chrome('<meta name="vow-window" content="titlebar=none">')
     result(r.returncode != 0 and "E0591" in r.stderr and "hidden" in r.stderr, "app: a wrong window setting is E0591 and names the right one", r.stderr[-300:])
     r = chrome('<meta name="vow-menubar" content="page=m.html">', ["m.html"])
@@ -593,6 +662,7 @@ def _app_checks():
            "app: outside an app camera_start says false, and a bad size stops the program", r.stdout + r.stderr[-300:])
     rv = subprocess.run(VOWC + ["review", str(cam)], capture_output=True, text=True)
     result("uses the camera" in rv.stdout, "app: review cards say a function uses the camera", rv.stdout[-400:])
+    _browser_app_checks(tmp)
 
     if platform.system() != "Darwin":
         return

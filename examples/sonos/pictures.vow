@@ -1,0 +1,149 @@
+// Pictures of whoever is playing, from their Wikipedia article: the lead image and the article's own photos that
+// name them, freely licensed only, each with its credit. Pure: main.vow fetches the pages and the pictures.
+
+pub struct Picture { src: str, caption: str, credit: str, }
+
+// Wikipedia's search for the artist, one result with its lead image.
+pub fn search_url(artist: str) -> str uses Alloc
+  example search_url("A & B") == "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=1200&gsrsearch=A%20%26%20B"
+{
+    return f"https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=1200&gsrsearch={url_encode(artist)}";
+}
+
+// The images in an article, each with its size, licence, author and description.
+pub fn images_url(title: str) -> str uses Alloc
+  example images_url("Go!").ends_with("&titles=Go%21")
+{
+    return f"https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=images&gimlimit=40&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime%7Csize&iiurlwidth=1200&iiextmetadatafilter=Artist%7CLicenseShortName%7CImageDescription&titles={url_encode(title)}";
+}
+
+// The words that make a name: lower case, without "the", "and" and anything under three letters.
+fn name_words(name: str) -> List[str] uses Alloc
+  example name_words("The Smashing Pumpkins").len == 2
+  example name_words("U2").len == 0
+{
+    var out = list(str);
+    for w in to_lower(name).replace("&", " ").replace(",", " ").words() {
+        if w.len >= 3 and w != "the" and w != "and" { out.push(w); }
+    }
+    return out;
+}
+
+// Some word of the name is in text (any case).
+fn names(text: str, name: str) -> bool uses Alloc
+  example names("Billy Corgan of The Smashing Pumpkins, 1993", "The Smashing Pumpkins")
+  example not names("Nelly Furtado at Manchester Arena", "The Smashing Pumpkins")
+{
+    let hay = to_lower(text);
+    for w in name_words(name) {
+        if hay.contains(w) { return true; }
+    }
+    return false;
+}
+
+// The article the search found, if its title shares a word with the artist's name ("" otherwise: better no
+// pictures than someone else's).
+pub fn found_title(search: str, artist: str) -> str uses Alloc
+  example found_title("{\"query\":{\"pages\":[{\"title\":\"The Smashing Pumpkins\"}]}}", "Smashing Pumpkins") == "The Smashing Pumpkins"
+  example found_title("{\"query\":{\"pages\":[{\"title\":\"Pumpkin\"}]}}", "Smashing Pumpkins") == ""
+  example found_title("{}", "Smashing Pumpkins") == ""
+{
+    let title = json_str(search, "query.pages.0.title", "");
+    if title.len > 0 and names(title, artist) { return title; }
+    return "";
+}
+
+// The article's lead image ("" if it has none).
+pub fn lead_image(search: str) -> str uses Alloc
+  example lead_image("{\"query\":{\"pages\":[{\"thumbnail\":{\"source\":\"https://thumb.wikimedia.org/a.jpg\"}}]}}") == "https://thumb.wikimedia.org/a.jpg"
+{
+    return json_str(search, "query.pages.0.thumbnail.source", "");
+}
+
+// Text without its HTML tags and entities, on one line, at most max letters.
+pub fn plain_text(html: str, max: i64) -> str uses Alloc
+  requires max > 3
+  example plain_text("<a href=\"x\">Sven</a> &amp; <b>co</b>\n2019", 80) == "Sven & co 2019"
+  example plain_text("abcdefghij", 6) == "abc..."
+{
+    var out = "";
+    var inside = false;
+    for i in 0..html.len {
+        let c = html[i];
+        if c == 60u8 { inside = true; }
+        else if c == 62u8 { inside = false; }
+        else if not inside { out = f"{out}{html[i..i + 1]}"; }
+    }
+    out = out.replace("&amp;", "&").replace("&quot;", "\"").replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ");
+    var flat = "";
+    for w in out.words() {
+        if flat.len > 0 { flat = f"{flat} "; }
+        flat = f"{flat}{w}";
+    }
+    out = flat;
+    if out.len > max { return f"{out[0..max - 3]}..."; }
+    return out;
+}
+
+// A licence anyone may show: Creative Commons, public domain (not "Fair use" or other non-free files).
+pub fn free_licence(name: str) -> bool uses Alloc
+  example free_licence("CC BY-SA 4.0")
+  example free_licence("Public domain")
+  example not free_licence("Fair use")
+{
+    let n = to_lower(name);
+    return n.starts_with("cc") or n.starts_with("public domain") or n == "pd";
+}
+
+// The article's photos of the artist: JPEG or PNG at least 500 pixels wide, freely licensed, their file name or
+// description naming the artist; at most limit, and not the lead image again.
+pub fn article_pictures(images: str, artist: str, lead: str, limit: i64) -> List[Picture] uses Alloc
+  requires limit > 0
+  example article_pictures("{\"query\":{\"pages\":[{\"title\":\"File:SP 2012.jpg\",\"imageinfo\":[{\"mime\":\"image/jpeg\",\"width\":3888,\"thumburl\":\"https://thumb.wikimedia.org/sp.jpg\",\"extmetadata\":{\"Artist\":{\"value\":\"<a>Gyan</a>\"},\"LicenseShortName\":{\"value\":\"CC BY-SA 3.0\"},\"ImageDescription\":{\"value\":\"Smashing Pumpkins live\"}}}]}]}}", "The Smashing Pumpkins", "", 4)[0].credit == "Gyan, CC BY-SA 3.0"
+  example article_pictures("{\"query\":{\"pages\":[{\"title\":\"File:Logo.svg\",\"imageinfo\":[{\"mime\":\"image/svg+xml\",\"width\":900,\"thumburl\":\"x\",\"extmetadata\":{\"LicenseShortName\":{\"value\":\"CC0\"},\"ImageDescription\":{\"value\":\"Smashing Pumpkins logo\"}}}]}]}}", "The Smashing Pumpkins", "", 4).len == 0
+{
+    var out = list(Picture);
+    for i in 0..json_len(images, "query.pages") {
+        if out.len >= limit { return out; }
+        let p = f"query.pages.{i}";
+        let info = f"{p}.imageinfo.0";
+        let mime = json_str(images, f"{info}.mime", "");
+        let src = json_str(images, f"{info}.thumburl", json_str(images, f"{info}.url", ""));
+        let licence = json_str(images, f"{info}.extmetadata.LicenseShortName.value", "");
+        let about = plain_text(json_str(images, f"{info}.extmetadata.ImageDescription.value", ""), 160);
+        let title = json_str(images, f"{p}.title", "");
+        let wide = json_i64(images, f"{info}.width", 0) >= 500;
+        let photo = mime == "image/jpeg" or mime == "image/png";
+        if photo and wide and free_licence(licence) and src.len > 0 and src != lead and names(f"{title} {about}", artist) {
+            let author = plain_text(json_str(images, f"{info}.extmetadata.Artist.value", ""), 60);
+            var credit = licence;
+            if author.len > 0 { credit = f"{author}, {licence}"; }
+            out.push(Picture { src: src, caption: about, credit: credit, });
+        }
+    }
+    return out;
+}
+
+// The pictures kept on this computer as JSON, and back.
+pub fn pictures_json(all: List[Picture]) -> str uses Alloc
+  example pictures_json(list(Picture)) == "[]"
+{
+    var out = "";
+    for p in all {
+        if out.len > 0 { out = f"{out},"; }
+        out = f"{out}{{\"src\":{json_quote(p.src)},\"caption\":{json_quote(p.caption)},\"credit\":{json_quote(p.credit)}}}";
+    }
+    return f"[{out}]";
+}
+
+pub fn pictures_from_json(text: str) -> List[Picture] uses Alloc
+  example pictures_from_json("[{\"src\":\"data:x\",\"caption\":\"a\",\"credit\":\"b\"}]")[0].credit == "b"
+  example pictures_from_json("").len == 0
+{
+    var out = list(Picture);
+    for i in 0..json_len(text, "") {
+        out.push(Picture { src: json_str(text, f"{i}.src", ""), caption: json_str(text, f"{i}.caption", ""),
+                           credit: json_str(text, f"{i}.credit", ""), });
+    }
+    return out;
+}

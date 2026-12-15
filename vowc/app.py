@@ -51,7 +51,7 @@ PAGE_HELPERS = r"""
   Object.defineProperty(window, "vowCamera", { value: Object.freeze({ preview }) });
   // the window: elements marked data-vow-drag move it (a double click zooms), as a title bar would;
   // buttons, links and fields inside them, and anything marked data-vow-nodrag, still get their clicks
-  const shell = name => window.webkit.messageHandlers.vow.postMessage({ name: `_vow/${name}`, args: "" });
+  const shell = name => send({ name: `_vow/${name}`, args: "" });
   const fixed = "button, a, input, select, textarea, label, [contenteditable], [data-vow-nodrag]";
   window.addEventListener("mousedown", e => {
     if (e.button !== 0 || !e.target.closest || !e.target.closest("[data-vow-drag]") || e.target.closest(fixed)) return;
@@ -66,7 +66,9 @@ def page_js(ck, tools):
     """vow.js: window.vow with one async function per pub fn, taking the Vow parameters in order."""
     out = ["// written by vowc --app: each pub fn of the program, as an async function",
            "(() => {",
-           "  const post = (name, args) => window.webkit.messageHandlers.vow.postMessage({ name, args: JSON.stringify(args) });",
+           "  // the native shell's message handler, or in a browser (Windows, Linux) the runner's own fetch",
+           "  const send = window.__vowPost || (m => window.webkit.messageHandlers.vow.postMessage(m));",
+           "  const post = (name, args) => send({ name, args: JSON.stringify(args) });",
            "  const text = (name, args) => post(name, args);",
            "  const json = (name, args) => post(name, args).then(t => JSON.parse(t));",
            "  const none = (name, args) => post(name, args).then(() => undefined);",
@@ -85,10 +87,10 @@ def page_js(ck, tools):
 
 
 # Window settings live in the page, so they read the same on every platform; the shell gets them as JSON
-# in vow_app_chrome: {"window": {"titlebar": "hidden"}, "menubar": {"icon", "page", "width", "height"}}
-#   <meta name="vow-window" content="titlebar=hidden">
+# in vow_app_chrome: {"window": {"titlebar", "min_width", "min_height"}, "menubar": {"icon", "page", "width", "height"}}
+#   <meta name="vow-window" content="titlebar=hidden; min=360x640">   (min: the smallest the window may be made)
 #   <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x420">
-CHROME = {"vow-window": {"titlebar": ("standard", "hidden")},
+CHROME = {"vow-window": {"titlebar": ("standard", "hidden"), "min": None},
           "vow-menubar": {"icon": None, "page": None, "size": None}}
 _META = re.compile(r"<meta\b[^>]*>", re.I)
 
@@ -119,6 +121,13 @@ def chrome(ui):
             else:
                 opts[k] = v
         found[name.removeprefix("vow-")] = opts
+    win = found.get("window")
+    if win is not None and "min" in win:
+        m = re.fullmatch(r"(\d+)x(\d+)", win.pop("min"))
+        if not m or not all(200 <= int(n) <= 2000 for n in m.groups()):
+            bad.append(("vow-window min should be WIDTHxHEIGHT, each 200 to 2000", "e.g. min=360x640, about a phone"))
+        else:
+            win["min_width"], win["min_height"] = int(m.group(1)), int(m.group(2))
     mb = found.get("menubar")
     if mb is not None:
         if not mb.get("icon"):
@@ -214,10 +223,36 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
     return True
 
 
+def _browser():
+    """Windows and Linux run the page in the system's browser (runtime/vow_app_web.c); VOW_APP_SHELL=browser tries that on a Mac."""
+    return platform.system() != "Darwin" or os.environ.get("VOW_APP_SHELL") == "browser"
+
+
+def _web_exe(ck, csrc, exe, release, emit_c):
+    from .driver import compile_c
+    return compile_c(csrc, str(exe), release, emit_c=emit_c, links=ck.links,
+                     extra=[str(RUNTIME / "vow_app_web.c"), "-DVOW_APP"])
+
+
+def _exe_name(shown):
+    return shown + (".exe" if platform.system() == "Windows" else "")
+
+
 def build(ck, csrc, entry, out, release, emit_c=None):
-    if platform.system() != "Darwin":
-        _err("vowc --app builds macOS apps for now; Windows and Linux are next. vowc check --app works everywhere")
-        return 1
+    if _browser():
+        folder = Path(out) if out else Path(entry).resolve().parent / ck.mcp["app"]["title"]
+        if folder.exists() and not (folder / "ui").is_dir():
+            _err(f"{folder} is in the way and is not an app; move it or choose another -o")
+            return 1
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        exe = folder / _exe_name(ck.mcp["app"]["title"])
+        if not _web_exe(ck, csrc, exe, release, emit_c):
+            shutil.rmtree(folder, ignore_errors=True)
+            return 1
+        shutil.copytree(Path(entry).resolve().parent / "ui", folder / "ui")
+        print(f"built {folder}: run {exe}; the page opens in an app window of Edge or Chrome, or your browser")
+        return 0
     bundle = Path(out) if out else Path(entry).resolve().parent / f"{ck.mcp['app']['title']}.app"
     if bundle.suffix != ".app":
         bundle = bundle.with_name(bundle.name + ".app")
@@ -237,9 +272,15 @@ def build(ck, csrc, entry, out, release, emit_c=None):
 
 def run(ck, csrc, entry, release, run_args, emit_c=None):
     """Build into a scratch bundle that reads ui/ from where it is, so a page edit shows on Reload Page (Cmd-R)."""
-    if platform.system() != "Darwin":
-        _err("vowc --app runs macOS apps for now; Windows and Linux are next")
-        return 1
+    if _browser():
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / _exe_name(ck.mcp["app"]["title"])
+            if not _web_exe(ck, csrc, exe, release, emit_c):
+                return 1
+            try:
+                return subprocess.run([str(exe)] + run_args).returncode
+            except KeyboardInterrupt:
+                return 130
     with tempfile.TemporaryDirectory() as td:
         shown = ck.mcp["app"]["title"]
         bundle = Path(td) / f"{shown}.app"

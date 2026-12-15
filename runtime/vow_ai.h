@@ -6,6 +6,7 @@
      "claude-opus-5-5" or "anthropic:NAME"   Claude, with ANTHROPIC_API_KEY
      "openai:NAME"                           OpenAI, with OPENAI_API_KEY
      "ollama:NAME"                           a local Ollama (OLLAMA_HOST, default 127.0.0.1:11434), no key
+     "NAME@http://HOST:PORT"                 any OpenAI-compatible server (Ollama, LM Studio, vLLM), no key sent
    A bare name goes to Claude when ANTHROPIC_API_KEY is set, else to OpenAI. VOW_MODEL_URL replaces the
    endpoint (any OpenAI-compatible service); a server on this machine needs no key.
    Embeddings: VOW_EMBED_MODEL (default text-embedding-3-small), VOW_EMBED_URL.
@@ -16,10 +17,12 @@
    OpenAI's shapes when a call goes there. A Claude reply is kept exactly as it came back.
 
    Record/replay: VOW_MODEL_CASSETTE=file replays recorded answers with no network or key;
-   VOW_MODEL_MODE=record calls live and appends. Keys never go on a command line or into a file. */
+   VOW_MODEL_MODE=record calls live and appends. Keys never go on a command line or into a file.
+   A key not in the environment is looked for in the OS keychain (keychain_set), so an app can ask for it once.
+   chat_search turns on web search: Claude's web search tool, or OpenAI's Responses API. */
 
 #define VOW_AI_MAX_TOKENS 16000
-typedef struct { bool anth; bool keyless; char url[1024]; char model[256]; char key[600]; } VowAiCfg;
+typedef struct { bool anth; bool keyless; bool resp; char url[1024]; char model[256]; char key[600]; } VowAiCfg;   /* resp: OpenAI's Responses API */
 static int64_t vow_ai_calls, vow_ai_tokens_in, vow_ai_tokens_out;
 static pthread_mutex_t vow_ai_mu = PTHREAD_MUTEX_INITIALIZER;   /* usage counters and the cassette file */
 
@@ -42,6 +45,20 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
     if (ak && !*ak) ak = NULL;
     if (ok && !*ok) ok = NULL;
     const char *name = m, *path = embed ? "/v1/embeddings" : "/v1/chat/completions";
+    const char *at = m ? strstr(m, "@http") : NULL;
+    if (at && (ai_prefix(at + 1, "http://") || ai_prefix(at + 1, "https://"))) {
+        /* NAME@URL: an OpenAI-compatible server (Ollama, LM Studio, vLLM...) named by the program; it is
+           never sent the OpenAI or Anthropic key */
+        size_t nl = (size_t)(at - m), ul = strlen(at + 1);
+        if (nl == 0 || nl >= sizeof c->model) return "the model name before @ is missing or too long";
+        while (ul > 0 && at[ul] == '/') ul--;
+        if (ul >= 3 && !memcmp(at + 1 + ul - 3, "/v1", 3)) ul -= 3;
+        if (ul + strlen(path) >= sizeof c->url || memchr(at + 1, ' ', ul) || memchr(at + 1, '"', ul)) return "the server address after @ is not valid";
+        memcpy(c->url, at + 1, ul); strcpy(c->url + ul, path);
+        memcpy(c->model, m, nl); c->model[nl] = 0;
+        c->keyless = true;
+        return NULL;
+    }
     if (ai_prefix(m, "ollama:")) {
         const char *oh = getenv("OLLAMA_HOST"); if (!oh || !*oh) oh = "127.0.0.1:11434";
         snprintf(c->url, sizeof c->url, "%s%s%s", strstr(oh, "://") ? "" : "http://", oh, path);
@@ -59,12 +76,28 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
                                      : embed ? "https://api.openai.com/v1/embeddings" : "https://api.openai.com/v1/chat/completions");
     if (vow_ai_local(c->url)) c->keyless = true;
     const char *key = c->anth ? ak : ok;
+    char *kv = NULL; size_t kl = 0;
+#ifndef VOW_WASM
+    if (!key && !c->keyless) key = kv = vow_kc_get(c->anth ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY", &kl);   /* typed into an app once */
+#endif
     if (key) {
         int n = c->anth ? snprintf(c->key, sizeof c->key, "x-api-key: %s", key) : snprintf(c->key, sizeof c->key, "Authorization: Bearer %s", key);
+        if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
         if (n >= (int)sizeof c->key || strchr(c->key, '\n') || strchr(c->key, '\r')) return "the API key is not valid";
     } else if (!c->keyless)
         return c->anth ? "set ANTHROPIC_API_KEY, use a local model (VOW_MODEL=ollama:llama3.2), or VOW_MODEL_CASSETTE to replay recorded answers"
                        : "set OPENAI_API_KEY or ANTHROPIC_API_KEY, use a local model (VOW_MODEL=ollama:llama3.2), or VOW_MODEL_CASSETTE to replay recorded answers";
+    return NULL;
+}
+
+/* a conversation that searches the web (chat_search): Claude uses its web search tool; OpenAI's own API answers
+   through the Responses API, which searches for any model. Other servers have no web search. */
+static const char *vow_ai_search_cfg(VowAiCfg *c, VS_u8 chat, bool tools) {
+    if (!vow_ai_searching(chat) || c->anth) return NULL;
+    if (strcmp(c->url, "https://api.openai.com/v1/chat/completions"))
+        return "chat_search: web search needs Claude or OpenAI's own API (not VOW_MODEL_URL or a local model)";
+    if (tools) return "chat_search: with OpenAI, a conversation that searches the web cannot also have tools; use Claude for both";
+    strcpy(c->url, "https://api.openai.com/v1/responses"); c->resp = true;
     return NULL;
 }
 
@@ -205,18 +238,39 @@ static void vow_ai_oai_messages(VowArena *a, VowMB *b, VS_u8 sys, VS_u8 msgs, VO
         free(text.p); free(parts.p); free(calls.p);
     }
 }
+static VS_u8 vow_ai_text(VowArena *a, VS_u8 content, VOW_LOCP);
 /* chat: the conversation; tools: JSON list of tool() texts or empty; schema: JSON Schema text or empty */
 static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools, VS_u8 schema, bool stream, size_t *bn, VOW_LOCP) {
     VS_u8 sys = { (uint8_t *)"\"\"", 2 }, msgs; ai_raw(chat, "system", &sys); ai_raw(chat, "messages", &msgs);
     VowMB b = {0};
     vmb_str(&b, "{\"model\":"); vmb_json(&b, (const uint8_t *)c->model, (int64_t)strlen(c->model));
     vow_ai_extra(&b, vf_, vl_);
-    if (stream) vmb_str(&b, c->anth ? ",\"stream\":true" : ",\"stream\":true,\"stream_options\":{\"include_usage\":true}");
-    if (c->anth) {
+    if (stream) vmb_str(&b, c->anth || c->resp ? ",\"stream\":true" : ",\"stream\":true,\"stream_options\":{\"include_usage\":true}");
+    if (c->resp) {                                    /* OpenAI's Responses API: messages as plain text, web search on */
+        if (sys.len > 2) { vmb_str(&b, ",\"instructions\":"); vmb_raw(&b, sys); }
+        vmb_str(&b, ",\"input\":["); VS_u8 m;
+        for (int i = 0; ; i++) {
+            char p[24]; snprintf(p, sizeof p, "%d", i); if (!ai_raw(msgs, p, &m)) break;
+            VS_u8 cont; if (!ai_raw(m, "content", &cont)) continue;
+            if (i) vmb_put(&b, ",", 1);
+            vmb_str(&b, ai_eq(ai_str(a, m, "role", vf_, vl_), "user") ? "{\"role\":\"user\",\"content\":" : "{\"role\":\"assistant\",\"content\":");
+            if (cont.ptr[0] == '"') vmb_raw(&b, cont);
+            else vmb_q(&b, vow_ai_text(a, cont, vf_, vl_));
+            vmb_str(&b, "}");
+        }
+        vmb_str(&b, "],\"tools\":[{\"type\":\"web_search\"}]");
+        if (schema.len) { vmb_str(&b, ",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"answer\",\"strict\":true,\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
+    } else if (c->anth) {
         vmb_str(&b, ",\"max_tokens\":" "16000");
         if (sys.len > 2) { vmb_str(&b, ",\"system\":"); vmb_raw(&b, sys); }
         vmb_str(&b, ",\"messages\":"); vmb_raw(&b, msgs);
-        if (tools.len > 2) { vmb_str(&b, ",\"tools\":"); vmb_raw(&b, tools); }
+        bool search = vow_ai_searching(chat);
+        if (tools.len > 2 || search) {                /* Claude searches with its own server tool, beside the program's tools */
+            vmb_str(&b, ",\"tools\":[");
+            if (search) vmb_str(&b, "{\"type\":\"web_search_20250305\",\"name\":\"web_search\",\"max_uses\":5}");
+            if (tools.len > 2) { if (search) vmb_put(&b, ",", 1); vmb_put(&b, tools.ptr + 1, (size_t)tools.len - 2); }
+            vmb_str(&b, "]");
+        }
         if (schema.len) { vmb_str(&b, ",\"output_config\":{\"format\":{\"type\":\"json_schema\",\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
         if (!strcmp(c->url, "https://api.anthropic.com/v1/messages") && (ai_prefix(c->model, "claude-opus-5") ||
             ai_prefix(c->model, "claude-sonnet-5-5") || ai_prefix(c->model, "claude-fable-5")) && !strstr(b.p, "\"fallbacks\""))
@@ -271,6 +325,24 @@ static void vow_ai_usage(int64_t in, int64_t out) {
 }
 static VowAiReply vow_ai_parse(VowArena *a, const VowAiCfg *c, VS_u8 resp, VOW_LOCP) {
     VowAiReply r; memset(&r, 0, sizeof r);
+    if (c->resp) {                                     /* Responses API: the text of each output message */
+        VS_u8 out; if (!ai_raw(resp, "output", &out) || out.ptr[0] != '[') return r;
+        VowMB t = {0}; vmb_put(&t, "", 0); VS_u8 item, part;
+        for (int i = 0; ; i++) {
+            char p[24]; snprintf(p, sizeof p, "%d", i); if (!ai_raw(out, p, &item)) break;
+            if (!ai_eq(ai_str(a, item, "type", vf_, vl_), "message")) continue;
+            for (int k = 0; ; k++) {
+                char q[48]; snprintf(q, sizeof q, "content.%d", k); if (!ai_raw(item, q, &part)) break;
+                if (ai_eq(ai_str(a, part, "type", vf_, vl_), "output_text")) vmb_raw(&t, ai_str(a, part, "text", vf_, vl_));
+            }
+        }
+        VowMB o = {0}; vmb_str(&o, "[{\"type\":\"text\",\"text\":"); vmb_json(&o, (const uint8_t *)t.p, (int64_t)t.n); vmb_str(&o, "}]"); free(t.p);
+        r.content = ai_copy(a, o.p, o.n, vf_, vl_); free(o.p);
+        r.stop = ai_eq(ai_str(a, resp, "status", vf_, vl_), "incomplete") ? vow_lit("max_tokens") : vow_lit("end_turn");
+        r.in = vow_json_i64(resp, ai_cs("usage.input_tokens"), 0, vf_, vl_);
+        r.out = vow_json_i64(resp, ai_cs("usage.output_tokens"), 0, vf_, vl_);
+        return r;
+    }
     if (c->anth) {
         if (!ai_raw(resp, "content", &r.content) || r.content.ptr[0] != '[') return r;
         r.stop = ai_str(a, resp, "stop_reason", vf_, vl_);
@@ -328,6 +400,7 @@ static VowAiReply vow_ai_send(VowArena *a, char kind, VS_u8 chat, VS_u8 tools, V
     VowAiCfg c; VS_u8 want = { (uint8_t *)"", 0 };
     if (chat.len) want = ai_str(a, chat, "model", vf_, vl_);
     const char *ce = vow_ai_cfg(&c, want, false);
+    if (!ce) ce = vow_ai_search_cfg(&c, chat, tools.len > 2);
     if (ce) { r.err = ai_cs(ce); return r; }
     size_t bn; char *body = vow_ai_body(a, &c, chat, tools, schema, false, &bn, vf_, vl_);
     S_HttpResponse hr = vow_ai_post(a, &c, body, bn, vf_, vl_); free(body);
@@ -533,7 +606,7 @@ static S_ModelUsage vow_model_usage(VOW_LOCP) {
    text that has arrived, waiting for some, and "" once the reply is complete ---- */
 typedef struct {
     pthread_mutex_t mu; pthread_cond_t cv;
-    VowMB q; bool done, anth; char err[400];
+    VowMB q; bool done, anth, resp, dropped, thinking; char err[400];   /* dropped: chat_stream_stop let it go; the thread frees it */
     VowMB line;                                  /* the server-sent-events line being read */
     VowMB full; char key[20]; bool record;
     int64_t in, out;
@@ -542,21 +615,39 @@ typedef struct {
 #define VOW_AI_STREAMS 64
 static VowAiStream *vow_ai_streams[VOW_AI_STREAMS];
 
+static void vow_ai_stream_free(VowAiStream *s) {
+    pthread_mutex_destroy(&s->mu); pthread_cond_destroy(&s->cv);
+    free(s->q.p); free(s->full.p); free(s->line.p); free(s->body); free(s);
+}
 static void vow_ai_stream_push(VowAiStream *s, VS_u8 t) {
     if (!t.len) return;
     pthread_mutex_lock(&s->mu); vmb_put(&s->q, t.ptr, (size_t)t.len); vmb_put(&s->full, t.ptr, (size_t)t.len);
-    pthread_cond_signal(&s->cv); pthread_mutex_unlock(&s->mu);
+    s->thinking = false; pthread_cond_signal(&s->cv); pthread_mutex_unlock(&s->mu);
 }
+/* the model is reasoning before it writes (its thoughts are not passed on, only that it is thinking) */
+static void vow_ai_stream_thinks(VowAiStream *s) { pthread_mutex_lock(&s->mu); s->thinking = true; pthread_mutex_unlock(&s->mu); }
 static void vow_ai_stream_line(VowAiStream *s, VowArena *a, const char *p, size_t n) {
     if (n < 5 || memcmp(p, "data:", 5)) return;
     p += 5; n -= 5; while (n && *p == ' ') { p++; n--; }
     VS_u8 d = { (uint8_t *)p, (int64_t)n };
     if (!vow_json_valid(d, "ai", 0)) return;                   /* "[DONE]" and keep-alives */
     VowMark m = vow_arena_mark(a);
-    if (s->anth) {
+    if (s->resp) {                                             /* Responses API events */
+        VS_u8 ty = ai_str(a, d, "type", "ai", 0);
+        if (ai_eq(ty, "response.output_text.delta")) vow_ai_stream_push(s, ai_str(a, d, "delta", "ai", 0));
+        else if (ty.len > 18 && !memcmp(ty.ptr, "response.reasoning", 18)) vow_ai_stream_thinks(s);
+        else if (ai_eq(ty, "response.completed")) {
+            s->in = vow_json_i64(d, ai_cs("response.usage.input_tokens"), 0, "ai", 0);
+            s->out = vow_json_i64(d, ai_cs("response.usage.output_tokens"), 0, "ai", 0);
+        } else if (ai_eq(ty, "error") || ai_eq(ty, "response.failed")) {
+            VS_u8 e = ai_str(a, d, ai_eq(ty, "error") ? "message" : "response.error.message", "ai", 0);
+            snprintf(s->err, sizeof s->err, "chat_stream: %.*s", (int)(e.len > 300 ? 300 : e.len), (const char *)e.ptr);
+        }
+    } else if (s->anth) {
         VS_u8 ty = ai_str(a, d, "type", "ai", 0);
         if (ai_eq(ty, "content_block_delta") && ai_eq(ai_str(a, d, "delta.type", "ai", 0), "text_delta"))
             vow_ai_stream_push(s, ai_str(a, d, "delta.text", "ai", 0));
+        else if (ai_eq(ty, "content_block_delta") && ai_eq(ai_str(a, d, "delta.type", "ai", 0), "thinking_delta")) vow_ai_stream_thinks(s);
         else if (ai_eq(ty, "message_start")) s->in = vow_json_i64(d, ai_cs("message.usage.input_tokens"), 0, "ai", 0);
         else if (ai_eq(ty, "message_delta")) s->out = vow_json_i64(d, ai_cs("usage.output_tokens"), s->out, "ai", 0);
         else if (ai_eq(ty, "error")) {
@@ -565,6 +656,8 @@ static void vow_ai_stream_line(VowAiStream *s, VowArena *a, const char *p, size_
         }
     } else {
         vow_ai_stream_push(s, ai_str(a, d, "choices.0.delta.content", "ai", 0));
+        if (ai_str(a, d, "choices.0.delta.reasoning", "ai", 0).len || ai_str(a, d, "choices.0.delta.reasoning_content", "ai", 0).len)
+            vow_ai_stream_thinks(s);                           /* Ollama, vLLM, DeepSeek and others */
         if (vow_json_has(d, ai_cs("usage.prompt_tokens"), "ai", 0)) {
             s->in = vow_json_i64(d, ai_cs("usage.prompt_tokens"), 0, "ai", 0);
             s->out = vow_json_i64(d, ai_cs("usage.completion_tokens"), 0, "ai", 0);
@@ -595,7 +688,9 @@ static void *vow_ai_stream_main(void *arg) {
         VS_u8 e = vow_ai_fail(&a, "chat_stream", hr, "chat_stream", 0);
         snprintf(s->err, sizeof s->err, "%.*s", (int)e.len, (const char *)e.ptr);
     }
-    s->done = true; pthread_cond_signal(&s->cv); pthread_mutex_unlock(&s->mu);
+    s->done = true; pthread_cond_signal(&s->cv);
+    bool dropped = s->dropped; pthread_mutex_unlock(&s->mu);
+    if (dropped) vow_ai_stream_free(s);
     vow_http_thread_done();
     vow_arena_reset(&a, m0); free(a.cur); free(a.spare);
     return NULL;
@@ -619,8 +714,9 @@ static int64_t vow_chat_stream(VowArena *a, VS_u8 chat, VOW_LOCP) {
     }
     s->record = mode == 2;
     const char *ce = vow_ai_cfg(&s->cfg, ai_str(a, chat, "model", vf_, vl_), false);
+    if (!ce) ce = vow_ai_search_cfg(&s->cfg, chat, false);
     if (ce) { snprintf(s->err, sizeof s->err, "chat_stream: %s", ce); s->done = true; return slot + 1; }
-    s->anth = s->cfg.anth;
+    s->anth = s->cfg.anth; s->resp = s->cfg.resp;
     s->body = vow_ai_body(a, &s->cfg, chat, (VS_u8){ (uint8_t *)"", 0 }, (VS_u8){ (uint8_t *)"", 0 }, true, &s->bn, vf_, vl_);
     vow_http_warm();                     /* load the HTTP library here, once, not on several stream threads at once */
     pthread_t th;
@@ -637,8 +733,7 @@ static VS_u8 vow_ai_stream_finish(VowArena *a, int64_t h, VOW_LOCP) {
         if (s->record) vow_ai_cas_put(s->key, (const uint8_t *)s->full.p, (int64_t)s->full.n);
     }
     vow_ai_streams[h - 1] = NULL;
-    pthread_mutex_destroy(&s->mu); pthread_cond_destroy(&s->cv);
-    free(s->q.p); free(s->full.p); free(s->line.p); free(s->body); free(s);
+    vow_ai_stream_free(s);
     return err;
 }
 static VS_u8 vow_ai_stream_drain(VowArena *a, VowAiStream *s, VOW_LOCP) {   /* the text waiting; call with s->mu held */
@@ -654,6 +749,28 @@ static VS_u8 vow_chat_stream_next(VowArena *a, int64_t h, VOW_LOCP) {
     VS_u8 err = vow_ai_stream_finish(a, h, vf_, vl_);
     if (err.len) fprintf(stderr, "%.*s\n", (int)err.len, (const char *)err.ptr);
     return (VS_u8){ (uint8_t *)"", 0 };
+}
+/* the text that has arrived, without waiting: for a loop or an app page that must not stop while the model writes.
+   done is true once the reply is complete (error says why it stopped, if it failed); the stream is then closed.
+   thinking is true while a reasoning model thinks before writing. */
+static S_StreamPiece vow_chat_stream_poll(VowArena *a, int64_t h, VOW_LOCP) {
+    if (h < 1 || h > VOW_AI_STREAMS || !vow_ai_streams[h - 1]) vow_panic("chat_stream_poll: not an open stream from chat_stream (it may have finished already)", vf_, vl_);
+    VowAiStream *s = vow_ai_streams[h - 1];
+    S_StreamPiece p = { vow_lit(""), false, vow_lit(""), false };
+    pthread_mutex_lock(&s->mu);
+    if (s->q.n) { p.text = vow_ai_stream_drain(a, s, vf_, vl_); pthread_mutex_unlock(&s->mu); return p; }
+    bool done = s->done; p.thinking = s->thinking && !done; pthread_mutex_unlock(&s->mu);
+    if (done) { p.done = true; p.error = vow_ai_stream_finish(a, h, vf_, vl_); }
+    return p;
+}
+/* stop reading a stream: it is closed now; a reply still arriving is let go (no usage is counted for it) */
+static void vow_chat_stream_stop(int64_t h, VOW_LOCP) {
+    if (h < 1 || h > VOW_AI_STREAMS || !vow_ai_streams[h - 1]) return;        /* already finished: nothing to stop */
+    VowAiStream *s = vow_ai_streams[h - 1];
+    pthread_mutex_lock(&s->mu);
+    bool done = s->done; s->dropped = !done; vow_ai_streams[h - 1] = NULL;
+    pthread_mutex_unlock(&s->mu);
+    if (done) vow_ai_stream_free(s);
 }
 /* for http_next: is any stream open, and the next piece or end from any of them (0 if none is ready) */
 static bool vow_ai_streams_open(void) { for (int i = 0; i < VOW_AI_STREAMS; i++) if (vow_ai_streams[i]) return true; return false; }

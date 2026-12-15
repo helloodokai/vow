@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Sonos</title>
 <meta name="color-scheme" content="dark">
-<meta name="vow-window" content="titlebar=hidden">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="vow-window" content="titlebar=hidden; min=360x640">
 <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -18,8 +19,10 @@
 
 <div class="stage" id="stage" data-vow-drag hidden>
   <nav class="top">
+    <button id="heard-open">Heard</button>
     <button id="saved-open">Saved songs</button>
     <button id="library-open">Favourites</button>
+    <button id="settings-open">Settings</button>
   </nav>
 
   <section class="now">
@@ -32,7 +35,10 @@
       <h1 id="title"></h1>
       <p class="artist" id="artist"></p>
       <p class="album" id="album"></p>
-      <button class="keep" id="keep">Save song</button>
+      <div class="pills">
+        <button class="keep" id="keep">Save song</button>
+        <button class="pill" id="notes-open">Notes</button>
+      </div>
 
       <div class="time" id="time" data-vow-nodrag>
         <div class="line" id="line"><i id="done"></i></div>
@@ -85,6 +91,80 @@
   <div class="days" id="days"></div>
 </div>
 
+<div class="library heard" id="heard" data-vow-drag hidden>
+  <div class="library-head">
+    <h2>Heard</h2>
+    <span id="heard-count"></span>
+    <input type="search" id="heard-find" placeholder="Find a song, artist or album" data-vow-nodrag>
+    <button id="heard-close">Done</button>
+  </div>
+  <div class="days" id="heard-days"></div>
+</div>
+
+<div class="reading" id="notes" data-vow-drag hidden>
+  <div class="backdrop" id="notes-backdrop" aria-hidden="true"></div>
+  <figure class="plate" id="plate">
+    <div class="photo" id="photo-a"></div>
+    <div class="photo" id="photo-b"></div>
+    <figcaption><span id="photo-caption"></span><small id="photo-credit"></small></figcaption>
+  </figure>
+  <article class="page">
+    <header>
+      <p class="kicker" id="notes-kicker">Now playing</p>
+      <h2 id="notes-title"></h2>
+      <p class="by" id="notes-by"></p>
+    </header>
+    <div class="prose" id="prose" data-vow-nodrag></div>
+    <footer>
+      <span class="status" id="notes-status"></span>
+      <button class="pill" id="notes-follow" hidden>Back to now playing</button>
+      <button class="pill" id="notes-pause">Pause</button>
+      <button class="pill" id="notes-more" hidden>Tell me more</button>
+      <button class="pill" id="notes-close">Done</button>
+    </footer>
+  </article>
+</div>
+
+<div class="library settings" id="settings" data-vow-drag hidden>
+  <div class="library-head">
+    <h2>Settings</h2>
+    <span></span>
+    <button id="settings-close">Done</button>
+  </div>
+  <section class="group-set">
+    <h3>Notes on what is playing</h3>
+    <p class="say">A model writes about each track as it plays. Use OpenAI or Anthropic with your own API key, kept in this computer's keychain, or a model server of your own such as Ollama.</p>
+    <div class="seg" id="ai-provider" role="radiogroup" data-vow-nodrag>
+      <button data-provider="openai" role="radio">OpenAI</button>
+      <button data-provider="anthropic" role="radio">Anthropic</button>
+      <button data-provider="local" role="radio">Your own server</button>
+    </div>
+    <div id="ai-key-row" class="row" data-vow-nodrag>
+      <input type="password" id="ai-key" autocomplete="off" spellcheck="false">
+      <button class="pill" id="ai-connect">Connect</button>
+    </div>
+    <div id="ai-keyed" class="row" data-vow-nodrag hidden><span class="ok">Key saved in the keychain</span><button class="pill" id="ai-disconnect">Remove key</button></div>
+    <div id="ai-address-row" class="row" data-vow-nodrag hidden>
+      <input type="text" id="ai-address" placeholder="http://127.0.0.1:11434" autocomplete="off" spellcheck="false">
+      <button class="pill" id="ai-look">Connect</button>
+    </div>
+    <div id="ai-models" data-vow-nodrag hidden>
+      <label class="row"><span>Model</span><select id="ai-model"></select></label>
+      <label class="row" id="ai-search-row"><span>Search the web while writing</span><input type="checkbox" id="ai-search"></label>
+      <p class="say small" id="ai-local-note" hidden>Your own server can't search the web, so the notes come from what the model already knows.</p>
+    </div>
+    <p class="say warn" id="ai-said" hidden></p>
+  </section>
+  <section class="group-set">
+    <h3>On this computer</h3>
+    <div class="row"><span>Saved songs <i id="n-saved"></i></span><button class="clear" data-clear="saved">Clear</button></div>
+    <div class="row"><span>Everything heard <i id="n-heard"></i></span><button class="clear" data-clear="heard">Clear</button></div>
+    <div class="row"><span>Notes kept <i id="n-notes"></i></span><button class="clear" data-clear="notes">Clear</button></div>
+    <div class="row"><span>Pictures kept <i id="n-pictures"></i></span><button class="clear" data-clear="pictures">Clear</button></div>
+    <div class="row"><span>All of it, and the key</span><button class="clear" data-clear="all">Clear everything</button></div>
+  </section>
+</div>
+
 <div class="splash" id="splash" data-vow-drag>
   <i class="pulse"></i>
   <p id="splash-text">Finding speakers</p>
@@ -92,5 +172,6 @@
 </div>
 
 <script src="app.js"></script>
+<script src="listen.js"></script>
 </body>
 </html>

@@ -149,6 +149,7 @@ function renderNow() {
   $("album").textContent = t.album !== t.title ? t.album : "";
   const kept = t.title && savedSongs.some(x => x.title === t.title && x.artist === t.artist);
   $("keep").hidden = !t.title;
+  $("notes-open").hidden = !t.title;
   $("keep").classList.toggle("kept", Boolean(kept));
   $("keep").textContent = kept ? "Saved" : "Save song";
 
@@ -343,6 +344,7 @@ async function refresh() {
     const g = current();
     if (g) clock = { at: Date.now(), pos: g.track.position };
     render();
+    heardFrom(h);
   } catch (e) {
     failures += 1;
     if (failures >= 3) { failures = 0; speaker = ""; connect(); }
@@ -389,6 +391,7 @@ async function connect() {
   focus = g.id;
   clock = { at: Date.now(), pos: g.track.position };
   render();
+  heardFrom(h);
   vow.favorites(host).then(f => { favorites = f; render(); }).catch(() => { favorites = []; });
 }
 
@@ -431,11 +434,11 @@ $("time").onclick = e => {
   tick();
   act(vow.seek(g.host, s));
 };
-$("library-open").onclick = () => { $("library").hidden = false; renderLibrary(); };
+$("library-open").onclick = () => { for (const id of overlays) $(id).hidden = id !== "library"; renderLibrary(); };
 $("library-close").onclick = () => { $("library").hidden = true; };
 $("retry").onclick = connect;
 $("keep").onclick = keepSong;
-$("saved-open").onclick = () => { $("saved").hidden = false; $("exported").hidden = true; renderSaved(); };
+$("saved-open").onclick = () => { for (const id of overlays) $(id).hidden = id !== "saved"; $("exported").hidden = true; renderSaved(); };
 $("saved-close").onclick = () => { $("saved").hidden = true; };
 $("export-csv").onclick = () => exportSongs("csv");
 $("export-txt").onclick = () => exportSongs("txt");
@@ -443,8 +446,9 @@ vow.songs().then(l => { savedSongs = l; render(); }).catch(() => {});
 
 document.addEventListener("keydown", e => {
   if (!home || e.metaKey || e.ctrlKey) return;
-  if (e.key === "Escape") { $("library").hidden = true; $("saved").hidden = true; }
-  if (document.activeElement && document.activeElement.type === "range") return;
+  if (e.key === "Escape") { if (!$("notes").hidden) closeNotes(); for (const id of overlays) $(id).hidden = true; }
+  const a = document.activeElement;
+  if (a && (a.type === "range" || ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName))) return;
   if (e.key === " ") { e.preventDefault(); toggle(); }
   if (e.key === "ArrowUp") { e.preventDefault(); groupVolume(Number($("gvol").value) + 2); }
   if (e.key === "ArrowDown") { e.preventDefault(); groupVolume(Number($("gvol").value) - 2); }

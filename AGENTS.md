@@ -451,6 +451,10 @@ is the safe check. For Basic auth write the header as `f"Authorization: Basic {u
 starts `Authorization: Basic ` is base64-encoded after the value goes in, so do not encode it yourself.
 Name and host must be literals (E0570), and review cards then say which secret goes to which host.
 The variable is removed from the environment once read, so later `env()` and child programs see nothing.
+A key a person types into an app is kept with `keychain_set(name, value)` (macOS Keychain, the Secret
+Service through `secret-tool` on Linux, Credential Manager on Windows) and taken out with
+`keychain_delete(name)`; `secret`, `has_secret` and the model calls find it there when the environment
+has none. Never write a key to a file.
 Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
 server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
 See `examples/stripe_charge`.
@@ -521,6 +525,13 @@ println(t.text);
   `kind == "model"` (`ev.id` is the stream, `ev.body` the text) and then `kind == "model_end"` (`ev.body` is ""
   or the error), so one loop keeps serving everyone. Remember which request each stream answers (a map from
   stream to request id). See `examples/ai_chat`.
+  In an app page, start the stream in one `pub fn` and read it with `chat_stream_poll(s)` from another:
+  it never waits, gives `p.text` so far, `p.done` at the end (then `p.error`) and `p.thinking` while a
+  reasoning model thinks. `chat_stream_stop(s)` lets it go. See `examples/sonos` (notes.vow, listen.js).
+- `chat_search(c, true)` lets the model search the web while it answers (Claude's web search tool, or
+  OpenAI's Responses API). Local and other servers cannot.
+- `chat_model(c, "NAME@http://HOST:PORT")` uses any OpenAI-compatible server, such as Ollama on another
+  machine, LM Studio or vLLM. It is never sent your OpenAI or Anthropic key.
 - Embeddings for search: `let v = embed(text);` (stops the program on failure; `try_embed` gives `.len == 0`) then `cosine(v, w)` (1.0 means the same meaning). Store a
   vector as text with `vec_json(v)` and read it back with `json_vec(text, "")`. `VOW_EMBED_MODEL` picks the
   model (`ollama:nomic-embed-text` locally, default OpenAI's `text-embedding-3-small`; Claude has none).
@@ -760,7 +771,7 @@ Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
 
-## Desktop apps (vowc --app, macOS for now)
+## Desktop apps (vowc --app)
 
 ```
 vowc new NAME --app              # main.vow and its page in ui/index.html
@@ -777,16 +788,23 @@ The page reaches only its own files: no network, no disk, no devices. Put that w
 An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To install a built app,
 copy it to /Applications (or ~/Applications); it is signed for this Mac only.
 
+On Windows and Linux (or on a Mac with `VOW_APP_SHELL=browser`) the same program runs its page in a
+browser app window instead: Vow serves it on 127.0.0.1 behind a random token, checks Host and Origin,
+and applies the same page policy; Edge or Chrome opens it as an app window, else the default browser.
+`vowc build --app` there makes a folder with the program and its `ui/`. Window chrome and the camera
+need the native shell; the program stops a few seconds after its page is closed.
+
 Window chrome is set in the page, so it reads the same on every platform the shell comes to:
 
 ```
-<meta name="vow-window" content="titlebar=hidden">     <!-- the page fills the window; the buttons stay -->
+<meta name="vow-window" content="titlebar=hidden; min=360x640">   <!-- the page fills the window; smallest size -->
 <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
 ```
 
 With `titlebar=hidden` the page draws the top of the window: leave about 80 by 28 pixels at the top left
 for the window buttons, and mark the parts that move the window with `data-vow-drag` (a double click
-zooms). Buttons, links and fields inside still get their clicks, and so does anything marked
+zooms). `min=WIDTHxHEIGHT` is the smallest the window may be made (360x640 is about a phone; lay the page
+out for that size too). Buttons, links and fields inside still get their clicks, and so does anything marked
 `data-vow-nodrag`. `vow-menubar` puts an item in the menu bar: `icon` is a picture in `ui/` (black on
 clear, about 36 pixels high; macOS tints it), `page` (optional) opens in a popover of `size`, with the
 same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar

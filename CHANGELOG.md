@@ -7,6 +7,18 @@
   opens in a popover with the same `vow` functions (`vowWindow.show()` brings the window back). vowc checks
   the settings everywhere (E0591) and hands them to the shell as `vow_app_chrome`, so the Windows and Linux
   shells read the same tags.
+- Apps on Windows and Linux: the same `--app` program runs its page in a browser app window, served on
+  127.0.0.1 behind a random token with Host and Origin checks and the same page policy (`VOW_APP_SHELL=browser`
+  tries it on a Mac). `vow-window` `min=WIDTHxHEIGHT` sets the smallest window.
+- `keychain_set` and `keychain_delete` keep a typed-in key in the system keychain (macOS, Linux Secret
+  Service, Windows Credential Manager); `secret`, `has_secret` and model calls look there when the
+  environment has none.
+- Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_stream_poll`
+  (never waits; `thinking` while a reasoning model thinks) and `chat_stream_stop`; a model written
+  `NAME@http://HOST:PORT` uses any OpenAI-compatible server and is sent no key.
+- `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or your own
+  server (Ollama and the like), with credited Wikipedia photos of the artist; a log of everything heard
+  with search; settings to clear any of it; and a layout that works down to phone size.
 - `examples/sonos`: a Sonos controller for the local network. Finds speakers with no account or keys, shows
   what each group plays with its album art, regroups rooms by dragging, sets room and group volume, plays
   favourites, and has a menu bar player.

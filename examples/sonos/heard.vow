@@ -1,0 +1,96 @@
+// Everything that has played: one line per track as it started, in which rooms, kept as CSV. Pure: main.vow
+// reads and writes the file.
+
+pub struct Play { at: str, title: str, artist: str, album: str, source: str, rooms: str, }
+
+pub fn play_line(p: Play) -> str uses Alloc
+  example play_line(Play { at: "2026-12-15 16:07", title: "Go!", artist: "PSB", album: "", source: "6 Music", rooms: "Den + Office", }) == "2026-12-15 16:07,Go!,PSB,,6 Music,Den + Office"
+{
+    return csv_line(list_of([p.at, p.title, p.artist, p.album, p.source, p.rooms]));
+}
+
+pub fn plays_csv(all: List[Play]) -> str uses Alloc
+  example plays_csv(list(Play)) == "at,title,artist,album,source,rooms\n"
+{
+    var out = "at,title,artist,album,source,rooms\n";
+    for p in all { out = f"{out}{play_line(p)}\n"; }
+    return out;
+}
+
+// The log back from its CSV, oldest first; rows that are not six fields are skipped.
+pub fn plays_from_csv(text: str) -> List[Play] uses Alloc
+  example plays_from_csv("at,title,artist,album,source,rooms\n2026-12-15 16:07,Go!,\"A, B\",,,Den\n")[0].artist == "A, B"
+  example plays_from_csv("at,title,artist,album,source,rooms\nbroken\n").len == 0
+  example plays_from_csv("").len == 0
+{
+    var out = list(Play);
+    let rows = csv_rows(text);
+    for i in 1..json_len(rows, "") {
+        if json_len(rows, f"{i}") == 6 {
+            out.push(Play { at: json_str(rows, f"{i}.0", ""), title: json_str(rows, f"{i}.1", ""),
+                            artist: json_str(rows, f"{i}.2", ""), album: json_str(rows, f"{i}.3", ""),
+                            source: json_str(rows, f"{i}.4", ""), rooms: json_str(rows, f"{i}.5", ""), });
+        }
+    }
+    return out;
+}
+
+// The same track still playing in the same rooms: a second poll, or the page loaded again.
+pub fn same_play(a: Play, b: Play) -> bool
+  example same_play(Play { at: "1", title: "Go!", artist: "PSB", album: "", source: "", rooms: "Den", }, Play { at: "2", title: "Go!", artist: "PSB", album: "x", source: "", rooms: "Den", })
+  example not same_play(Play { at: "1", title: "Go!", artist: "PSB", album: "", source: "", rooms: "Den", }, Play { at: "2", title: "Go!", artist: "PSB", album: "", source: "", rooms: "Office", })
+{
+    return a.title == b.title and a.artist == b.artist and a.rooms == b.rooms;
+}
+
+// Whether p is new to the log: not what those rooms were last heard playing.
+pub fn is_new(all: List[Play], p: Play) -> bool
+  example is_new(list(Play), Play { at: "1", title: "Go!", artist: "", album: "", source: "", rooms: "Den", })
+  example not is_new(list_of([Play { at: "1", title: "Go!", artist: "", album: "", source: "", rooms: "Den", }]), Play { at: "2", title: "Go!", artist: "", album: "", source: "", rooms: "Den", })
+{
+    var i = all.len - 1;
+    while i >= 0 {
+        if all[i].rooms == p.rooms { return not same_play(all[i], p); }
+        i -= 1;
+    }
+    return true;
+}
+
+// Every word of query appears in the title, artist, album or station (any case).
+pub fn play_matches(p: Play, query: str) -> bool uses Alloc
+  example play_matches(Play { at: "", title: "Siva", artist: "The Smashing Pumpkins", album: "Gish", source: "", rooms: "", }, "pumpkins siva")
+  example not play_matches(Play { at: "", title: "Siva", artist: "The Smashing Pumpkins", album: "Gish", source: "", rooms: "", }, "cure")
+  example play_matches(Play { at: "", title: "Siva", artist: "", album: "", source: "", rooms: "", }, "")
+{
+    let hay = to_lower(f"{p.title} {p.artist} {p.album} {p.source}");
+    for w in to_lower(query).words() {
+        if not hay.contains(w) { return false; }
+    }
+    return true;
+}
+
+// Newest first, only those matching query, at most limit.
+pub fn plays_newest(all: List[Play], query: str, limit: i64) -> List[Play] uses Alloc
+  requires limit > 0
+  example plays_newest(list_of([Play { at: "1", title: "A", artist: "", album: "", source: "", rooms: "", }, Play { at: "2", title: "B", artist: "", album: "", source: "", rooms: "", }]), "", 5)[0].title == "B"
+  example plays_newest(list_of([Play { at: "1", title: "A", artist: "", album: "", source: "", rooms: "", }, Play { at: "2", title: "B", artist: "", album: "", source: "", rooms: "", }]), "a", 5).len == 1
+{
+    var out = list(Play);
+    var i = all.len - 1;
+    while i >= 0 and out.len < limit {
+        if play_matches(all[i], query) { out.push(all[i]); }
+        i -= 1;
+    }
+    return out;
+}
+
+// The log without one play (named by when it started, what it was and where).
+pub fn without_play(all: List[Play], at: str, title: str, rooms: str) -> List[Play] uses Alloc
+  example without_play(list_of([Play { at: "1", title: "A", artist: "", album: "", source: "", rooms: "Den", }, Play { at: "2", title: "B", artist: "", album: "", source: "", rooms: "Den", }]), "1", "A", "Den").len == 1
+{
+    var out = list(Play);
+    for p in all {
+        if not (p.at == at and p.title == title and p.rooms == rooms) { out.push(p); }
+    }
+    return out;
+}

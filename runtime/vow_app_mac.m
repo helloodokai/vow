@@ -404,7 +404,10 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
         self.window.titlebarAppearsTransparent = YES;
         self.window.titleVisibility = NSWindowTitleHidden;
     }
-    self.window.minSize = NSMakeSize(420, 300);
+    NSNumber *mw = chrome[@"window"][@"min_width"], *mh = chrome[@"window"][@"min_height"];   /* vow-window min=WxH */
+    if ([mw isKindOfClass:[NSNumber class]] && [mh isKindOfClass:[NSNumber class]])
+        self.window.contentMinSize = NSMakeSize(mw.doubleValue, mh.doubleValue);
+    else self.window.minSize = NSMakeSize(420, 300);
     self.window.delegate = self;
     self.window.tabbingMode = NSWindowTabbingModeDisallowed;
     if (![self.window setFrameUsingName:@"main"]) [self.window center];   /* reopens where the person left it */
