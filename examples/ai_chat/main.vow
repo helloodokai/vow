@@ -1,0 +1,93 @@
+// A chat assistant in the browser: replies stream in word by word over server-sent events.
+// One Vow loop serves the page, the requests and the model: model pieces arrive from http_next.
+// Each browser tab is a session; its conversation is kept in SQLite.
+//   VOW_MODEL=ollama:llama3.2 vowc run main.vow        then open http://127.0.0.1:8080
+//   (or claude-opus-5-5 with ANTHROPIC_API_KEY; PORT and DB_PATH change the port and the store)
+
+const MAX_TEXT: i64 = 2000;
+
+// a session id from the page: letters and digits only, 8 to 40 of them, or "" if not one
+fn session_of(query: str) -> str
+  example session_of("s=abc12345") == "abc12345"
+  example session_of("s=abc") == ""
+  example session_of("s=abc12345;drop") == ""
+{
+    let s = query_value(query, "s", "");
+    if s.len < 8 or s.len > 40 { return ""; }
+    for i in 0..s.len {
+        let c = s[i];
+        let ok = (c >= '0' and c <= '9') or (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z');
+        if not ok { return ""; }
+    }
+    return s;
+}
+
+fn load_chat(db: i64, session: str) -> str uses Db(read) {
+    let rows = db_query(db, "SELECT chat FROM chats WHERE session = ?", list_of([session]));
+    if json_len(rows, "") == 1 { return json_str(rows, "0.chat", ""); }
+    return chat_new("You are a friendly assistant. Keep answers short.");
+}
+
+fn save_chat(db: i64, session: str, chat: str) uses Db(write) {
+    db_exec(db, "INSERT INTO chats(session, chat) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET chat = excluded.chat", list_of([session, chat]));
+}
+
+fn page() -> str {
+    return "<!doctype html><meta charset=utf-8><title>Vow assistant</title>
+<style>body{font:16px system-ui;max-width:40em;margin:2em auto}#log p{white-space:pre-wrap}.you{color:#555}</style>
+<div id=log></div><form id=f><input id=t size=50 placeholder='Ask something' autofocus> <button>Send</button></form>
+<script>
+const s=sessionStorage.s||(sessionStorage.s=crypto.randomUUID().replaceAll('-',''));
+const log=document.getElementById('log');
+function line(cls,text){const p=document.createElement('p');p.className=cls;p.textContent=text;log.append(p);return p}
+f.onsubmit=async e=>{e.preventDefault();const q=t.value.trim();if(!q)return;t.value='';line('you',q);
+  const p=line('bot','');const r=await fetch('/ask?s='+s,{method:'POST',body:q});
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    let i;while((i=buf.indexOf('\\n\\n'))>=0){const ev=buf.slice(0,i);buf=buf.slice(i+2);
+      p.textContent+=ev.split('\\n').filter(l=>l.startsWith('data: ')).map(l=>l.slice(6)).join('\\n')}}};
+</script>";
+}
+
+fn main() uses Io, Net, Db, Model {
+    let db = db_open(env("DB_PATH", ":memory:"));
+    db_exec(db, "CREATE TABLE IF NOT EXISTS chats(session TEXT PRIMARY KEY, chat TEXT)", list(str));
+    db_exec(db, "CREATE TABLE IF NOT EXISTS replies(stream INTEGER PRIMARY KEY, conn INTEGER, session TEXT, text TEXT)", list(str));
+    let port = parse_i64(env("PORT", "8080"), 8080);
+    let srv = http_listen(port);
+    if srv < 0 { eprintln(f"port {port} is busy"); exit(1); }
+    log_info(f"assistant listening port={port}");
+    while true {
+        arena {
+            let ev = http_next(srv);
+            if ev.kind == "shutdown" { db_close(db); exit(0); }
+            if ev.kind == "request" {
+                let session = session_of(ev.query);
+                if ev.path == "/" { http_respond(ev.id, 200, list_of(["Content-Type: text/html; charset=utf-8"]), page()); }
+                else if ev.path == "/ask" and ev.method == "POST" and session != "" and ev.body.len > 0 and ev.body.len <= MAX_TEXT {
+                    let chat = chat_add(load_chat(db, session), "user", ev.body);
+                    save_chat(db, session, chat);
+                    let stream = chat_stream(chat);
+                    db_exec(db, "INSERT OR REPLACE INTO replies(stream, conn, session, text) VALUES (?, ?, ?, '')", list_of([f"{stream}", f"{ev.id}", session]));
+                    http_stream_start(ev.id, 200, list_of(["Content-Type: text/event-stream", "Cache-Control: no-store"]));
+                }
+                else if ev.path == "/ask" { http_respond(ev.id, 400, list(str), "send a question of 1 to 2000 bytes with ?s=SESSION"); }
+                else { http_respond(ev.id, 404, list(str), "not found"); }
+            }
+            if ev.kind == "model" or ev.kind == "model_end" {
+                let rows = db_query(db, "SELECT conn, session, text FROM replies WHERE stream = ?", list_of([f"{ev.id}"]));
+                let conn = json_i64(rows, "0.conn", 0);
+                if ev.kind == "model" {
+                    http_stream_send(conn, sse_event(ev.body));
+                    db_exec(db, "UPDATE replies SET text = text || ? WHERE stream = ?", list_of([ev.body, f"{ev.id}"]));
+                } else {
+                    let session = json_str(rows, "0.session", "");
+                    if ev.body != "" { log_error(f"model failed why={json_quote(ev.body)}"); http_stream_send(conn, sse_event("(the model is not answering right now)")); }
+                    else { save_chat(db, session, chat_add(load_chat(db, session), "assistant", json_str(rows, "0.text", ""))); }
+                    http_stream_end(conn);
+                    db_exec(db, "DELETE FROM replies WHERE stream = ?", list_of([f"{ev.id}"]));
+                }
+            }
+        }
+    }
+}

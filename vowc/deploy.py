@@ -98,15 +98,19 @@ def vow_ref():
 # ---- the files for each kind
 
 def secrets_env(p, name):
-    keys = list(p["secrets"])
-    if p["model"]:
-        keys += [k for k in ("ANTHROPIC_API_KEY",) if k not in keys]
+    model_keys = ("VOW_MODEL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY") if p["model"] else ()
+    keys = [k for k in p["secrets"] if k not in model_keys]
     if p["postgres"] and "DATABASE_URL" not in keys:
         keys.append("DATABASE_URL")
-    if not keys:
+    if not keys and not model_keys:
         return None
     lines = [f"# values for {name}; copy to secrets.env, fill in, and keep it out of git (chmod 600)"]
     lines += [f"{k}=" for k in keys]
+    if model_keys:
+        lines += ["# the model: claude-opus-5-5 with ANTHROPIC_API_KEY, openai:NAME with OPENAI_API_KEY,",
+                  "# or ollama:NAME for a model on this server (no key). Leave the others empty.",
+                  "# VOW_EMBED_MODEL picks the embedding model the same way, e.g. ollama:nomic-embed-text."]
+        lines += [f"{k}=" for k in model_keys]
     return "\n".join(lines) + "\n"
 
 

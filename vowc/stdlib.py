@@ -19,6 +19,10 @@ STRUCTS = {
 HTTP_RESPONSE = StructT("HttpResponse")
 HTTP_REQUEST = StructT("HttpRequest")
 HTTP_EVENT = StructT("HttpEvent")
+STRUCTS["ToolCall"] = [("id", STR), ("name", STR), ("input", STR)]
+STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("stop", STR), ("chat", STR),
+                        ("tokens_in", I64), ("tokens_out", I64), ("ms", I64)]
+STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
 
 A = {"Alloc"}
 STD = {
@@ -117,6 +121,25 @@ STD = {
     "ask":          ([STR], STR, {"Model", "Alloc"}, "vow_ask"),
     "ask_system":   ([STR, STR], STR, {"Model", "Alloc"}, "vow_ask_system"),
     "try_ask_system": ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_system"),
+    "ask_json":     ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_ask_json"),
+    "try_ask_json": ([STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json"),
+    "ask_image":    ([STR, STR], STR, {"Model", "Alloc", "Fs(read)"}, "vow_ask_image"),
+    "chat_new":     ([STR], STR, A, "vow_chat_new"),
+    "chat_add":     ([STR, STR, STR], STR, A, "vow_chat_add"),
+    "chat_add_image": ([STR, STR, STR], STR, A | {"Fs(read)"}, "vow_chat_add_image"),
+    "chat_model":   ([STR, STR], STR, A, "vow_chat_model"),
+    "chat_tool_result": ([STR, STR, STR], STR, A, "vow_chat_tool_result"),
+    "chat_turn":    ([STR, ListT(STR)], StructT("ModelTurn"), {"Model", "Alloc"}, "vow_chat_turn"),
+    "chat_stream":  ([STR], I64, {"Model", "Alloc"}, "vow_chat_stream"),
+    "chat_stream_next": ([I64], STR, {"Model", "Alloc"}, "vow_chat_stream_next"),
+    "tool":         ([STR, STR, STR], STR, A, "vow_tool"),
+    "json_schema":  ([STR], STR, A, "vow_json_schema"),
+    "embed":        ([STR], SliceT(F64), {"Model", "Alloc"}, "vow_embed"),
+    "try_embed":    ([STR], SliceT(F64), {"Model", "Alloc"}, "vow_try_embed"),
+    "cosine":       ([SliceT(F64), SliceT(F64)], F64, set(), "vow_cosine"),
+    "vec_json":     ([SliceT(F64)], STR, A, "vow_vec_json"),
+    "json_vec":     ([STR, STR], SliceT(F64), A, "vow_json_vec"),
+    "model_usage":  ([], StructT("ModelUsage"), {"Model"}, "vow_model_usage"),
     "json_str":     ([STR, STR, STR], STR, A, "vow_json_str"),
     "json_i64":     ([STR, STR, I64], I64, set(), "vow_json_i64"),
     "json_f64":     ([STR, STR, F64], F64, set(), "vow_json_f64"),

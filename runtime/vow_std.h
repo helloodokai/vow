@@ -1353,14 +1353,7 @@ static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) {
 #endif
 
 
-/* ---------- Model calls (effect Model): ask, ask_system, try_ask_system ----------
-   Live: ANTHROPIC_API_KEY (preferred) or OPENAI_API_KEY; VOW_MODEL picks the model,
-   VOW_MODEL_URL overrides the endpoint, VOW_MODEL_TIMEOUT sets the limit in seconds
-   (default 120), and VOW_MODEL_EXTRA is a JSON object whose fields are added to the
-   request (e.g. {"reasoning_effort":"none"}). Record/replay: VOW_MODEL_CASSETTE=file replays
-   recorded answers (no network); add VOW_MODEL_MODE=record to call live and append.
-   ask and ask_system stop the program on failure; try_ask_system returns its default. */
-#ifndef VOW_WASM   /* Model: a page cannot block on a model call */
+/* ---------- AI models: vow_ai_data.h (pure, pages too) and vow_ai.h (the calls) ---------- */
 #define vow_lit(s) ((VS_u8){ (uint8_t *)(s), (int64_t)(sizeof(s) - 1) })
 typedef struct { char *p; size_t n, cap; } VowMB;
 static void vmb_put(VowMB *b, const void *s, size_t n) {
@@ -1380,123 +1373,10 @@ static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
     }
     vmb_put(b, "\"", 1);
 }
+#include "vow_ai_data.h"
+#ifndef VOW_WASM   /* Model: a page cannot block on a model call */
 #include "vow_http.h"
-static uint64_t vow_fnv(const uint8_t *p, int64_t n, uint64_t h) {
-    for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h;
-}
-/* Returns the answer, or a zero-length answer with *err set to a static or arena message. */
-static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_LOCP) {
-    uint64_t h = 1469598103934665603ULL;
-    h = vow_fnv(sys.ptr, sys.len, h); h = vow_fnv((const uint8_t *)"\x1f", 1, h); h = vow_fnv(prompt.ptr, prompt.len, h);
-    char key[20]; snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
-    const char *cas = getenv("VOW_MODEL_CASSETTE"), *mode = getenv("VOW_MODEL_MODE");
-    bool record = mode && strcmp(mode, "record") == 0;
-    if (cas && *cas && !record) {
-        FILE *f = fopen(cas, "rb");
-        if (f) {
-            char *line = NULL; size_t cap = 0; ssize_t n;
-            while ((n = vow_getline(&line, &cap, f)) > 0) {
-                if (n > 17 && memcmp(line, key, 16) == 0 && line[16] == '\t') {
-                    char *s = line + 17; int64_t m = n - 17; if (m && s[m - 1] == '\n') m--;
-                    uint8_t *q = (uint8_t *)vow_arena_alloc(a, m ? m : 1, 1, vf_, vl_); int64_t k = 0;
-                    for (int64_t i = 0; i < m; i++) {
-                        if (s[i] == '\\' && i + 1 < m) { i++; q[k++] = s[i] == 'n' ? '\n' : s[i] == 't' ? '\t' : (uint8_t)s[i]; }
-                        else q[k++] = (uint8_t)s[i];
-                    }
-                    free(line); fclose(f); return (VS_u8){ q, k };
-                }
-            }
-            free(line); fclose(f);
-        }
-        *err = vow_lit("ask: no recorded answer for this prompt in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record and an API key)");
-        return (VS_u8){ (uint8_t *)"", 0 };
-    }
-    const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *model = getenv("VOW_MODEL");
-    if (!ak || !*ak) ak = vow_secret_value("ANTHROPIC_API_KEY");     /* still usable after secret() took it out of the environment */
-    if (!ok || !*ok) ok = vow_secret_value("OPENAI_API_KEY");
-    bool anth = ak && *ak;
-    if (!anth && !(ok && *ok)) {
-        *err = vow_lit("ask: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or VOW_MODEL_CASSETTE to replay recorded answers");
-        return (VS_u8){ (uint8_t *)"", 0 };
-    }
-    const char *extra = getenv("VOW_MODEL_EXTRA"), *tos = getenv("VOW_MODEL_TIMEOUT");
-    size_t xn = extra ? strlen(extra) : 0;
-    while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
-    while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
-    if (xn && (extra[0] != '{' || extra[xn - 1] != '}')) vow_panic("ask: VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
-    long timeout = vow_net_timeout > 0 ? vow_net_timeout : tos && *tos ? strtol(tos, NULL, 10) : 120;
-    if (timeout <= 0) timeout = 120;
-    const char *m = model && *model ? model : anth ? "claude-sonnet-4-5" : "gpt-4o-mini";
-    VowMB body = {0};
-    vmb_str(&body, "{\"model\":"); vmb_json(&body, (const uint8_t *)m, (int64_t)strlen(m));
-    if (xn > 2) {                                      /* splice the extra object's fields in */
-        const char *in = extra + 1; size_t inn = xn - 2;
-        while (inn && (*in == ' ' || *in == '\n')) { in++; inn--; }
-        if (inn) { vmb_put(&body, ",", 1); vmb_put(&body, in, inn); }
-    }
-    if (anth) {
-        vmb_str(&body, ",\"max_tokens\":4096");
-        if (sys.len) { vmb_str(&body, ",\"system\":"); vmb_json(&body, sys.ptr, sys.len); }
-        vmb_str(&body, ",\"messages\":[");
-    } else {
-        vmb_str(&body, ",\"messages\":[");
-        if (sys.len) { vmb_str(&body, "{\"role\":\"system\",\"content\":"); vmb_json(&body, sys.ptr, sys.len); vmb_str(&body, "},"); }
-    }
-    vmb_str(&body, "{\"role\":\"user\",\"content\":"); vmb_json(&body, prompt.ptr, prompt.len); vmb_str(&body, "}]}");
-    /* the key goes in a header in this process's memory: never on a command line or in a file */
-    char k1[600], k2[64]; int n1 = anth ? snprintf(k1, sizeof k1, "x-api-key: %s", ak) : snprintf(k1, sizeof k1, "Authorization: Bearer %s", ok);
-    int n2 = snprintf(k2, sizeof k2, anth ? "anthropic-version: 2023-06-01" : "Accept: application/json");
-    if (n1 >= (int)sizeof k1 || memchr(k1, '\n', (size_t)n1) || memchr(k1, '\r', (size_t)n1)) { free(body.p); *err = vow_lit("ask: the API key is not valid"); return (VS_u8){ (uint8_t *)"", 0 }; }
-    VS_u8 hs[3] = { { (uint8_t *)k1, n1 }, { (uint8_t *)k2, n2 }, vow_lit("Content-Type: application/json") };
-    VowList hl; memset(&hl, 0, sizeof hl); hl.ptr = (uint8_t *)hs; hl.len = 3;
-    const char *u = getenv("VOW_MODEL_URL");
-    const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
-    long saved = vow_net_timeout; vow_net_timeout = timeout;
-    vow_http_model = 1;           /* the prompt goes as written: a secret's stand-in is never filled in for a model */
-    S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), (VS_u8){ (uint8_t *)url, (int64_t)strlen(url) }, &hl,
-                                    (VS_u8){ (uint8_t *)body.p, (int64_t)body.n }, "", vf_, vl_);
-    vow_http_model = 0;
-    vow_net_timeout = saved; free(body.p);
-    VS_u8 resp = hr.body;
-    VS_u8 none = { (uint8_t *)"", 0 };
-    VS_u8 path = anth ? (VS_u8){ (uint8_t *)"content.0.text", 14 } : (VS_u8){ (uint8_t *)"choices.0.message.content", 25 };
-    VS_u8 ans = vow_json_str(a, resp, path, none, vf_, vl_);
-    if (ans.len == 0) {
-        VS_u8 e2 = vow_json_str(a, resp, (VS_u8){ (uint8_t *)"error.message", 13 }, resp, vf_, vl_);
-        if (resp.len == 0) e2 = hr.error.len ? hr.error : vow_lit("no response (see VOW_MODEL_TIMEOUT)");
-        char msg[400]; int mn = snprintf(msg, sizeof msg, "ask: model call failed: %.*s", (int)(e2.len > 300 ? 300 : e2.len), (const char *)e2.ptr);
-        uint8_t *mp = (uint8_t *)vow_arena_alloc(a, mn, 1, vf_, vl_); memcpy(mp, msg, (size_t)mn);
-        *err = (VS_u8){ mp, mn };
-        return (VS_u8){ (uint8_t *)"", 0 };
-    }
-    if (cas && *cas && record) {
-        FILE *f = fopen(cas, "ab");
-        if (f) {
-            fprintf(f, "%s\t", key);
-            for (int64_t i = 0; i < ans.len; i++) {
-                uint8_t c = ans.ptr[i];
-                if (c == '\\') fputs("\\\\", f); else if (c == '\n') fputs("\\n", f); else if (c == '\t') fputs("\\t", f); else fputc(c, f);
-            }
-            fputc('\n', f); fclose(f);
-        }
-    }
-    return ans;
-}
-static VS_u8 vow_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VOW_LOCP) {
-    VS_u8 err = { (uint8_t *)"", 0 };
-    VS_u8 ans = vow_ask_core(a, sys, prompt, &err, vf_, vl_);
-    if (err.len) vow_panic_s(err.ptr, err.len, vf_, vl_);
-    return ans;
-}
-static VS_u8 vow_try_ask_system(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 dflt, VOW_LOCP) {
-    VS_u8 err = { (uint8_t *)"", 0 };
-    VS_u8 ans = vow_ask_core(a, sys, prompt, &err, vf_, vl_);
-    if (err.len) { fprintf(stderr, "%.*s\n", (int)err.len, (const char *)err.ptr); return dflt; }
-    return ans;
-}
-static inline VS_u8 vow_ask(VowArena *a, VS_u8 prompt, VOW_LOCP) {
-    VS_u8 e = { (uint8_t *)"", 0 }; return vow_ask_system(a, e, prompt, vf_, vl_);
-}
+#include "vow_ai.h"
 
 
 

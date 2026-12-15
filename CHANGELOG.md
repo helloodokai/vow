@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.19
+
+An AI library: large, small and vision models behind one API, with tools, structured output, embeddings and
+streaming. The `Model` effect still marks every function that calls a model.
+
+- One API for Claude, OpenAI and any OpenAI-compatible server. `VOW_MODEL` (or `chat_model` per conversation)
+  picks the model: `claude-opus-5-5`, `openai:NAME`, or `ollama:NAME` for a local model with no key and no
+  network. Keys stay in request headers and can come from `vow secret`.
+- `ask_json(system, prompt, shape)`: a JSON object in a shape written like `name: str, age: i64?, mood: happy|sad`.
+  The model gets a strict JSON schema (structured output) and the schema in the prompt; a reply that is not
+  JSON is asked again once.
+- Conversations as JSON text: `chat_new`, `chat_add`, `chat_add_image`, `chat_tool_result`. `chat_turn(chat, tools)`
+  returns the next `ModelTurn` (text, tool calls, stop reason, the updated conversation, tokens, time) and never
+  stops the program; a failure is `stop == "error"`. `tool(name, description, shape)` defines a tool. Claude
+  replies, thinking blocks included, are kept exactly as sent, so long tool loops keep working.
+- Vision: `ask_image(prompt, path)` and `chat_add_image` (PNG, JPEG, GIF, WebP).
+- Embeddings for search: `embed`, `cosine`, `vec_json` and `json_vec` to keep vectors in SQLite.
+- Streaming: `chat_stream` and `chat_stream_next`; in a server the pieces arrive from `http_next` as `model` and
+  `model_end` events, so one loop serves people and models.
+- `model_usage()`: calls and tokens so far. Cassettes (`VOW_MODEL_CASSETTE`) now cover every kind of call,
+  so tests of AI programs run with no network.
+- Claude calls use API version 2026-10-21 and default to `claude-opus-5-5`, with server-side fallbacks on
+  models that support them. The old reply parsing read only the first text block; now all text is joined.
+- `vowc deploy` of a program that calls models writes `VOW_MODEL`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` into
+  `secrets.env.example`, so a server can use Claude, OpenAI or a local Ollama model with no key.
+- Examples: `examples/ai_agent` (tools over SQLite), `examples/ai_search` (embeddings and RAG),
+  `examples/ai_chat` (streaming chat page). Each ships a cassette and runs with no key.
+
 ## v0.18
 
 Deploying, written from what the program does.

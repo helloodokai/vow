@@ -153,7 +153,7 @@ GROUPS = [
           "kind is \"request\", \"ws_message\", \"ws_close\", \"shutdown\" or, from ws_next, \"timeout\". "
           "path has no query; query is the text after ?; read a header with http_header(ev.headers, name); "
           "remote is the client's IP address. For WebSocket events path is the path it connected to"),
-        ("http_next(server)", "the next event; call it inside arena { } in the loop", ""),
+        ("http_next(server)", "the next event (request, ws_message, ws_close, model, model_end, shutdown); call it inside arena { } in the loop", ""),
         ("http_respond(id, status, headers, body)", "answers a request: headers are \"Name: value\" texts "
          "(Content-Length and Connection are set for you; a header with a line break is dropped). "
          "false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([\"Location: /new\"]), \"\")", ""),
@@ -292,11 +292,42 @@ GROUPS = [
         ("uuid()", "a random version 4 UUID", ""),
         B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand", "seeded, repeatable; not for secrets"),
     ]),
-    ("Model calls", "The Model effect makes every model call visible in a header. VOW_MODEL_CASSETTE replays "
-                    "recorded answers in tests.", [
+    ("AI models", "One API for Claude, OpenAI and local models (Ollama: small and vision models). The Model effect "
+                  "shows every call in a header. VOW_MODEL picks the model: claude-opus-5-5, openai:NAME or ollama:NAME "
+                  "(local, no key). A conversation is JSON text: store it, log it, test it. VOW_MODEL_CASSETTE replays "
+                  "recorded answers with no network.", [
         ("ask(prompt)", "stops the program if the call fails", ""),
         ("ask_system(system, prompt)", "", ""),
         ("try_ask_system(system, prompt, default)", "the default if the call fails; use it in servers and loops", ""),
+        ("ask_json(system, prompt, shape)", "a JSON object in the shape, e.g. \"name: str, age: i64, lang: str 'two-letter code'\" "
+         "(a quoted note after a type tells the model what goes there); asks again once if the reply is not JSON, then stops", ""),
+        ("try_ask_json(system, prompt, shape, default)", "like ask_json, but the default if the call fails; use it in servers and loops", ""),
+        ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must "
+         "see images; for another model in one call use chat_model, chat_add_image and chat_turn", ""),
+        ("chat_new(system)", "a new conversation", 'json_len(chat_new("Be brief."), "messages") == 0'),
+        ("chat_add(chat, role, text)", "role is \"user\" or \"assistant\"",
+         'json_str(chat_add(chat_new(""), "user", "hi"), "messages.0.content.0.text", "") == "hi"'),
+        ("chat_add_image(chat, path, text)", "the image and a question as the user's next message", ""),
+        ("chat_model(chat, model)", "this conversation's model, e.g. \"ollama:llama3.2\" for a small local one",
+         'json_str(chat_model(chat_new(""), "ollama:llama3.2"), "model", "") == "ollama:llama3.2"'),
+        ("chat_turn(chat, tools)", "the model's next turn: t.text, t.calls (ToolCall: id, name, input JSON), t.stop "
+         "(end_turn, tool_use, max_tokens, refusal or error; on error t.text says why), t.chat (the conversation with "
+         "the reply added), t.tokens_in, t.tokens_out, t.ms. Pass list(str) for no tools", ""),
+        ("chat_tool_result(chat, id, result)", "answer a ToolCall; answer every call of a turn before the next chat_turn",
+         'json_str(chat_tool_result(chat_new(""), "c1", "ok"), "messages.0.content.0.tool_use_id", "") == "c1"'),
+        ("tool(name, description, shape)", "a tool the model may call; its input has the shape",
+         'json_str(tool("weather", "Current weather", "city: str"), "input_schema.properties.city.type", "") == "string"'),
+        ("json_schema(shape)", "the JSON Schema for a shape: str, i64, f64, bool, [T], {fields}, a|b|c (one of these words); "
+         "a ? after a type allows null; a note in single quotes after it becomes the field's description", 'json_str(json_schema("mood: happy|sad"), "properties.mood.enum.1", "") == "sad"'),
+        ("chat_stream(chat)", "start the reply as a stream; read it with chat_stream_next, or in a server let http_next "
+         "deliver it as events \"model\" (ev.id the stream, ev.body the text) then \"model_end\" (ev.body any error)", ""),
+        ("chat_stream_next(stream)", "the next piece of text, waiting for it; \"\" when the reply is complete", ""),
+        ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text); stops the program if the call fails", ""),
+        ("try_embed(text)", "like embed, but an empty vector (.len == 0) if the call fails; use it in servers", ""),
+        ("cosine(a, b)", "similarity of two vectors, -1 to 1", "cosine(json_vec(\"[1, 0]\", \"\"), json_vec(\"[2, 0]\", \"\")) == 1.0"),
+        ("vec_json(v)", "a vector as JSON text, to store in a database", 'vec_json(json_vec("[1, 2.5]", "")) == "[1,2.5]"'),
+        ("json_vec(json, path)", "a JSON list of numbers as a vector", 'json_vec("{\\"v\\": [1, 2]}", "v").len == 2'),
+        ("model_usage()", "calls, tokens_in and tokens_out so far in this program", ""),
     ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),

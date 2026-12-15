@@ -15,6 +15,10 @@
 
 typedef struct { long status; VowMB hdr, body; char err[300]; char loc[4096]; } VowHttpRaw;
 
+/* a body sink sees each piece of a response body as it arrives (the AI library streams with it); per thread */
+typedef void (*VowHttpSink)(void *ctx, const char *p, size_t n);
+static VOW_RX_TLS VowHttpSink vow_http_sink;
+static VOW_RX_TLS void *vow_http_sink_ctx;
 static void vow_http_raw_free(VowHttpRaw *r) { free(r->hdr.p); free(r->body.p); memset(r, 0, sizeof *r); }
 
 /* ---- URLs ---- */
@@ -137,7 +141,9 @@ static int vow_http_once(const char *method, const char *url, const char *const 
         if (r->body.n + avail > VOW_HTTP_MAX) { snprintf(r->err, sizeof r->err, "response is larger than %zu MB", VOW_HTTP_MAX >> 20); goto done; }
         char *tmp = (char *)malloc(avail); DWORD got = 0;
         if (!WinHttpReadData(req, tmp, avail, &got)) { free(tmp); vow_winhttp_err(r, "read"); goto done; }
-        vmb_put(&r->body, tmp, got); free(tmp);
+        vmb_put(&r->body, tmp, got);
+        if (vow_http_sink) vow_http_sink(vow_http_sink_ctx, tmp, got);
+        free(tmp);
     }
     rc = 0;
 done:
@@ -192,7 +198,9 @@ static const char *vow_curl_load(void) {
 static size_t vow_curl_body(char *p, size_t sz, size_t n, void *ud) {
     VowMB *b = (VowMB *)ud;
     if (b->n + sz * n > VOW_HTTP_MAX) return 0;
-    vmb_put(b, p, sz * n); return sz * n;
+    vmb_put(b, p, sz * n);
+    if (vow_http_sink) vow_http_sink(vow_http_sink_ctx, p, sz * n);
+    return sz * n;
 }
 static size_t vow_curl_header(char *p, size_t sz, size_t n, void *ud) {
     VowMB *b = (VowMB *)ud;

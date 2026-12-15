@@ -1,0 +1,6 @@
+The office wifi password is changed on the first Monday of each month; ask Priya.
+Expenses under 50 pounds need no receipt; anything above needs a photo of the receipt.
+The build server restarts every night at 02:00 UTC, so long jobs should start after 03:00.
+Holiday requests go in the shared calendar at least two weeks ahead.
+The staging database is copied from production every Sunday with personal data removed.
+Coffee beans are ordered on Thursdays; add requests to the kitchen list by Wednesday.

@@ -166,7 +166,7 @@
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">http_listen(port: i64) -&gt; i64</td><td>Net</td><td>the server, or -1 if the port is taken; one per program. Net(&quot;127.0.0.1&quot;) listens on that address only</td></tr>
       <tr><td class="code">struct HttpEvent { kind: str, id: i64, method: str, path: str, query: str, headers: str, body: str, remote: str, }</td><td>pure</td><td>kind is &quot;request&quot;, &quot;ws_message&quot;, &quot;ws_close&quot;, &quot;shutdown&quot; or, from ws_next, &quot;timeout&quot;. path has no query; query is the text after ?; read a header with http_header(ev.headers, name); remote is the client&#x27;s IP address. For WebSocket events path is the path it connected to</td></tr>
-      <tr><td class="code">http_next(server: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event; call it inside arena { } in the loop</td></tr>
+      <tr><td class="code">http_next(server: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event (request, ws_message, ws_close, model, model_end, shutdown); call it inside arena { } in the loop</td></tr>
       <tr><td class="code">http_respond(id: i64, status: i64, headers: List[str], body: str) -&gt; bool</td><td>Net</td><td>answers a request: headers are &quot;Name: value&quot; texts (Content-Length and Connection are set for you; a header with a line break is dropped). false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([&quot;Location: /new&quot;]), &quot;&quot;)</td></tr>
       <tr><td class="code">http_stream_start(id: i64, status: i64, headers: List[str]) -&gt; bool</td><td>Net</td><td>starts a response sent in pieces (chunked)</td></tr>
       <tr><td class="code">http_stream_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends one piece now; false if the client has gone</td></tr>
@@ -286,12 +286,31 @@ data: b
       <tr><td class="code">uuid() -&gt; str</td><td>Rand</td><td>a random version 4 UUID</td></tr>
       <tr><td class="code">rand_u64() -&gt; u64 / rand_seed(s: u64)</td><td>Rand</td><td>seeded, repeatable; not for secrets</td></tr>
   </table>
-  <h3 class="sub">Model calls</h3>
-  <p>The Model effect makes every model call visible in a header. VOW_MODEL_CASSETTE replays recorded answers in tests.</p>
+  <h3 class="sub">AI models</h3>
+  <p>One API for Claude, OpenAI and local models (Ollama: small and vision models). The Model effect shows every call in a header. VOW_MODEL picks the model: claude-opus-5-5, openai:NAME or ollama:NAME (local, no key). A conversation is JSON text: store it, log it, test it. VOW_MODEL_CASSETTE replays recorded answers with no network.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">ask(prompt: str) -&gt; str</td><td>Model</td><td>stops the program if the call fails</td></tr>
       <tr><td class="code">ask_system(system: str, prompt: str) -&gt; str</td><td>Model</td><td></td></tr>
       <tr><td class="code">try_ask_system(system: str, prompt: str, default: str) -&gt; str</td><td>Model</td><td>the default if the call fails; use it in servers and loops</td></tr>
+      <tr><td class="code">ask_json(system: str, prompt: str, shape: str) -&gt; str</td><td>Model</td><td>a JSON object in the shape, e.g. &quot;name: str, age: i64, lang: str &#x27;two-letter code&#x27;&quot; (a quoted note after a type tells the model what goes there); asks again once if the reply is not JSON, then stops</td></tr>
+      <tr><td class="code">try_ask_json(system: str, prompt: str, shape: str, default: str) -&gt; str</td><td>Model</td><td>like ask_json, but the default if the call fails; use it in servers and loops</td></tr>
+      <tr><td class="code">ask_image(prompt: str, path: str) -&gt; str</td><td>Fs(read), Model</td><td>about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must see images; for another model in one call use chat_model, chat_add_image and chat_turn</td></tr>
+      <tr><td class="code">chat_new(system: str) -&gt; str</td><td>pure</td><td>a new conversation<br><span class="ex">json_len(chat_new(&quot;Be brief.&quot;), &quot;messages&quot;) == 0</span></td></tr>
+      <tr><td class="code">chat_add(chat: str, role: str, text: str) -&gt; str</td><td>pure</td><td>role is &quot;user&quot; or &quot;assistant&quot;<br><span class="ex">json_str(chat_add(chat_new(&quot;&quot;), &quot;user&quot;, &quot;hi&quot;), &quot;messages.0.content.0.text&quot;, &quot;&quot;) == &quot;hi&quot;</span></td></tr>
+      <tr><td class="code">chat_add_image(chat: str, path: str, text: str) -&gt; str</td><td>Fs(read)</td><td>the image and a question as the user&#x27;s next message</td></tr>
+      <tr><td class="code">chat_model(chat: str, model: str) -&gt; str</td><td>pure</td><td>this conversation&#x27;s model, e.g. &quot;ollama:llama3.2&quot; for a small local one<br><span class="ex">json_str(chat_model(chat_new(&quot;&quot;), &quot;ollama:llama3.2&quot;), &quot;model&quot;, &quot;&quot;) == &quot;ollama:llama3.2&quot;</span></td></tr>
+      <tr><td class="code">chat_turn(chat: str, tools: List[str]) -&gt; ModelTurn</td><td>Model</td><td>the model&#x27;s next turn: t.text, t.calls (ToolCall: id, name, input JSON), t.stop (end_turn, tool_use, max_tokens, refusal or error; on error t.text says why), t.chat (the conversation with the reply added), t.tokens_in, t.tokens_out, t.ms. Pass list(str) for no tools</td></tr>
+      <tr><td class="code">chat_tool_result(chat: str, id: str, result: str) -&gt; str</td><td>pure</td><td>answer a ToolCall; answer every call of a turn before the next chat_turn<br><span class="ex">json_str(chat_tool_result(chat_new(&quot;&quot;), &quot;c1&quot;, &quot;ok&quot;), &quot;messages.0.content.0.tool_use_id&quot;, &quot;&quot;) == &quot;c1&quot;</span></td></tr>
+      <tr><td class="code">tool(name: str, description: str, shape: str) -&gt; str</td><td>pure</td><td>a tool the model may call; its input has the shape<br><span class="ex">json_str(tool(&quot;weather&quot;, &quot;Current weather&quot;, &quot;city: str&quot;), &quot;input_schema.properties.city.type&quot;, &quot;&quot;) == &quot;string&quot;</span></td></tr>
+      <tr><td class="code">json_schema(shape: str) -&gt; str</td><td>pure</td><td>the JSON Schema for a shape: str, i64, f64, bool, [T], {fields}, a|b|c (one of these words); a ? after a type allows null; a note in single quotes after it becomes the field&#x27;s description<br><span class="ex">json_str(json_schema(&quot;mood: happy|sad&quot;), &quot;properties.mood.enum.1&quot;, &quot;&quot;) == &quot;sad&quot;</span></td></tr>
+      <tr><td class="code">chat_stream(chat: str) -&gt; i64</td><td>Model</td><td>start the reply as a stream; read it with chat_stream_next, or in a server let http_next deliver it as events &quot;model&quot; (ev.id the stream, ev.body the text) then &quot;model_end&quot; (ev.body any error)</td></tr>
+      <tr><td class="code">chat_stream_next(stream: i64) -&gt; str</td><td>Model</td><td>the next piece of text, waiting for it; &quot;&quot; when the reply is complete</td></tr>
+      <tr><td class="code">embed(text: str) -&gt; []f64</td><td>Model</td><td>a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text); stops the program if the call fails</td></tr>
+      <tr><td class="code">try_embed(text: str) -&gt; []f64</td><td>Model</td><td>like embed, but an empty vector (.len == 0) if the call fails; use it in servers</td></tr>
+      <tr><td class="code">cosine(a: []f64, b: []f64) -&gt; f64</td><td>pure</td><td>similarity of two vectors, -1 to 1<br><span class="ex">cosine(json_vec(&quot;[1, 0]&quot;, &quot;&quot;), json_vec(&quot;[2, 0]&quot;, &quot;&quot;)) == 1.0</span></td></tr>
+      <tr><td class="code">vec_json(v: []f64) -&gt; str</td><td>pure</td><td>a vector as JSON text, to store in a database<br><span class="ex">vec_json(json_vec(&quot;[1, 2.5]&quot;, &quot;&quot;)) == &quot;[1,2.5]&quot;</span></td></tr>
+      <tr><td class="code">json_vec(json: str, path: str) -&gt; []f64</td><td>pure</td><td>a JSON list of numbers as a vector<br><span class="ex">json_vec(&quot;{\&quot;v\&quot;: [1, 2]}&quot;, &quot;v&quot;).len == 2</span></td></tr>
+      <tr><td class="code">model_usage() -&gt; ModelUsage</td><td>Model</td><td>calls, tokens_in and tokens_out so far in this program</td></tr>
   </table>
   <h3 class="sub">Pointers and C</h3>
   <p>For extern fn interop.</p>
