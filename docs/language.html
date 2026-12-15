@@ -150,7 +150,7 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite</pre
     <tr><td class="code">Rand</td><td>Randomness</td><td></td></tr>
     <tr><td class="code">Par</td><td>Parallel <code>par for</code> loops</td><td></td></tr>
     <tr><td class="code">Ffi</td><td>Call C libraries</td><td></td></tr>
-    <tr><td class="code">Model</td><td>Call AI models</td><td></td></tr>
+    <tr><td class="code">Model</td><td>Call AI models (large, small, vision, embeddings)</td><td></td></tr>
   </table>
   <div class="howbar"><b>The host list is enforced, not just declared.</b> A function that declares <code>Net("api.stripe.com")</code> and then calls <code>http_get</code> on any other host is stopped at run time with a clear message. Several hosts: <code>Net("a.com", "b.com")</code>. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> still means unrestricted, so older code keeps working.</div>
 </section>
@@ -214,13 +214,24 @@ let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]
 </section>
 
 <section>
-  <div class="eyebrow">Model calls</div>
+  <div class="eyebrow">AI models</div>
   <h2 class="section-title">AI in the header, not hidden in the body.</h2>
-<pre class="vow"><span class="codelabel">classify.vow</span>fn classify(email: str) -> str uses Model, Alloc {
-    return trim(ask_system("Reply with one word: billing, bug or other.", email));
+<pre class="vow"><span class="codelabel">classify.vow</span>fn classify(email: str) -> str uses Model {
+    return ask_system("Reply with one word: billing, bug or other.", email).trim();
 }</pre>
-  <p><code>ask</code> and <code>ask_system</code> carry the <code>Model</code> effect, so a reviewer sees every place a model is used. Set <code>ANTHROPIC_API_KEY</code> or <code>OPENAI_API_KEY</code>; <code>VOW_MODEL</code> picks the model.</p>
-  <div class="howbar"><b>Tests run offline and free.</b> Record model answers once (<code>VOW_MODEL_MODE=record</code>), then set <code>VOW_MODEL_CASSETTE=answers.cassette</code>: the same tests replay the recorded answers with no network and no cost.</div>
+  <p>Every function that calls a model says <code>uses Model</code>, so a reviewer sees each place a model is used. One API covers large, small and vision models: <code>VOW_MODEL</code> picks <code>claude-opus-5-5</code>, <code>openai:NAME</code>, or <code>ollama:NAME</code> for a model on this machine with no key and no network.</p>
+<pre class="vow"><span class="codelabel">Structured output</span>let t = ask_json("", ticket, "category: billing|bug|other, urgency: i64 '1 to 5', lang: str 'two-letter code'");
+println(json_str(t, "category", "?"));</pre>
+<pre class="vow"><span class="codelabel">A tool loop</span>let tools = list_of([tool("find_order", "Look up an order", "id: i64")]);
+var c = chat_add(chat_new("You work on an orders desk."), "user", question);
+var t = chat_turn(c, tools);
+while t.stop == "tool_use" {
+    c = t.chat;
+    for call in t.calls { c = chat_tool_result(c, call.id, order_text(db, json_i64(call.input, "id", 0))); }
+    t = chat_turn(c, tools);
+}</pre>
+  <p>A conversation is JSON text you can store, log and replay. <code>chat_turn</code> never stops the program: a failure is <code>t.stop == "error"</code>. <code>ask_image</code> and <code>chat_add_image</code> send pictures to vision models; <code>embed</code> and <code>cosine</code> do similarity search over vectors kept in SQLite; <code>chat_stream</code> streams a reply, and in a server its pieces arrive from <code>http_next</code> like any other event. <code>model_usage()</code> counts calls and tokens.</p>
+  <div class="howbar"><b>Tests run offline and free.</b> Record model answers once (<code>VOW_MODEL_MODE=record</code>), then set <code>VOW_MODEL_CASSETTE=answers.cassette</code>: the same tests replay the recorded answers with no network and no cost. See <code>examples/ai_agent</code>, <code>ai_search</code> and <code>ai_chat</code>.</div>
 </section>
 
 <section>
