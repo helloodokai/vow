@@ -1,0 +1,8 @@
+// What Prism may ever do. The map's words reach only the model on this Mac and, when you ask
+// for a report, the one service you picked; only research.vow may open the network.
+allow Model;
+allow Env;
+allow Secret;
+allow Fs(read);
+allow Fs(write);
+allow Net("ollama.com/api/web_search", "api.anthropic.com/v1/messages", "api.openai.com/v1/responses") in "research.vow";

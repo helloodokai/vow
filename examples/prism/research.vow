@@ -1,0 +1,258 @@
+// Research: a written report on the ideas on a map, with sources from the web.
+// Three ways to get there, and each one names the only places the map's words can go:
+//   local     the model on this Mac writes it; only search queries go to ollama.com (with OLLAMA_API_KEY)
+//   anthropic Claude searches and writes it at api.anthropic.com (ANTHROPIC_API_KEY)
+//   openai    an OpenAI model searches and writes it at api.openai.com (OPENAI_API_KEY)
+
+// A web page a report draws on.
+pub struct Source { title: str, url: str, }
+
+// A finished report in Markdown, or why there is none. `how` says who wrote it and where the words went.
+pub struct Report { ok: bool, text: str, sources: List[Source], how: str, }
+
+// Which keys are set, so the page can say what each way will do. Keys are never read here.
+pub struct Keys { anthropic: bool, openai: bool, ollama: bool, }
+
+// Search notes for the local model: numbered snippets and the pages they came from.
+struct Notes { text: str, sources: List[Source], }
+
+pub fn keys() -> Keys uses Secret {
+    return Keys { anthropic: has_secret("ANTHROPIC_API_KEY"), openai: has_secret("OPENAI_API_KEY"), ollama: has_secret("OLLAMA_API_KEY"), };
+}
+
+// ---- local: the model on this Mac, searches through ollama.com --------------------------------------------
+
+pub fn via_local(map: str, model: str) -> Report uses Model, Secret, Net("ollama.com/api/web_search")
+  timeout 180
+  requires map.trim().len > 0
+{
+    let asked = try_ask_json(writer(), f"{map}\n\nGive 4 web search queries that would find the facts that best explain and connect these ideas.", "queries: [str] 'three to six words each'", "{}");
+    let queries = strings(asked, "queries", 4);
+    if queries.len == 0 { return failed("The model on this Mac did not answer. Is Ollama running?"); }
+    if not has_secret("OLLAMA_API_KEY") {
+        let own = try_ask_system(writer(), f"{map}\n\n{brief()} You have no web access: write from what you know and say plainly where you are unsure.", "");
+        return written(own, list(Source), f"Written by {model} on this Mac from its own knowledge. Set OLLAMA_API_KEY for web sources.");
+    }
+    let key = secret("OLLAMA_API_KEY", "ollama.com");
+    var asks = list(HttpRequest);
+    for q in queries {
+        asks.push(HttpRequest { method: "POST", url: "https://ollama.com/api/web_search",
+            headers: list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]),
+            body: f"{{\"query\": {json_quote(q)}, \"max_results\": 4}}", });
+    }
+    var bodies = list(str);
+    for r in http_all(asks) { if r.ok { bodies.push(r.body); } }
+    let notes = gather(bodies, 12);
+    if notes.sources.len == 0 { return failed("ollama.com found nothing, or refused the key."); }
+    let text = try_ask_system(writer(), f"{map}\n\nSearch notes:\n{notes.text}\n{brief()} Use only the search notes for facts and cite them as [1], [2]. Where the notes say nothing, say so.", "");
+    return written(text, notes.sources, f"Written by {model} on this Mac from {queries.len} web searches. Only the search queries left this Mac, to ollama.com.");
+}
+
+// The search results in the bodies ollama.com sent back, each page once, numbered, at most `most`.
+fn gather(bodies: List[str], most: i64) -> Notes
+  requires most >= 0
+  ensures result.sources.len <= most
+  example gather(list_of(["{\"results\": [{\"title\": \"Tides\", \"url\": \"https://a.org\", \"content\": \"The moon pulls.\"}]}"]), 5).text == "[1] Tides (https://a.org): The moon pulls.\n"
+  example gather(list_of(["{\"results\": [{\"title\": \"A\", \"url\": \"https://a.org\"}]}", "{\"results\": [{\"title\": \"A again\", \"url\": \"https://a.org\"}]}"]), 5).sources.len == 1
+  example gather(list_of(["{\"results\": [{\"title\": \"A\", \"url\": \"https://a.org\"}, {\"title\": \"B\", \"url\": \"https://b.org\"}]}"]), 1).sources.len == 1
+  example gather(list_of(["{\"results\": [{\"title\": \"A\", \"url\": \"\"}]}", "not json"]), 5).sources.len == 0
+{
+    var text = "";
+    var sources = list(Source);
+    for body in bodies {
+        let n = json_len(body, "results");
+        for i in 0..n {
+            let url = json_str(body, f"results.{i}.url", "");
+            if url != "" and source_index(sources, url) < 0 and sources.len < most {
+                let title = json_str(body, f"results.{i}.title", url);
+                sources.push(Source { title: title, url: url, });
+                text += f"[{sources.len}] {title} ({url}): {clip(json_str(body, f"results.{i}.content", ""), 700)}\n";
+            }
+        }
+    }
+    return Notes { text: text, sources: sources, };
+}
+
+// ---- anthropic: Claude with its own web search --------------------------------------------------------------
+
+pub fn via_anthropic(map: str, model: str) -> Report uses Secret, Net("api.anthropic.com/v1/messages")
+  timeout 300
+  requires map.trim().len > 0 and model.trim().len > 0
+{
+    if not has_secret("ANTHROPIC_API_KEY") { return failed("Set ANTHROPIC_API_KEY before opening Prism."); }
+    let key = secret("ANTHROPIC_API_KEY", "api.anthropic.com");
+    let headers = list_of([f"x-api-key: {key}", "anthropic-version: 2023-06-01", "content-type: application/json"]);
+    let ask = f"{map}\n\n{brief()} Search the web for the facts that explain and connect these ideas.";
+    var messages = f"{{\"role\": \"user\", \"content\": {json_quote(ask)}}}";
+    var container = "";
+    var turns = 0;
+    while turns < 4 {
+        let extra = if container == "" { "" } else { f", \"container\": {json_quote(container)}" };
+        let body = f"{{\"model\": {json_quote(model)}, \"max_tokens\": 16000, \"system\": {json_quote(writer())}, \"messages\": [{messages}], \"tools\": [{{\"type\": \"web_search_20260318\", \"name\": \"web_search\", \"max_uses\": 8}}]{extra}}}";
+        let r = http_request("POST", "https://api.anthropic.com/v1/messages", headers, body);
+        if r.status == 0 { return failed(f"Could not reach api.anthropic.com: {r.error}"); }
+        if not r.ok { return failed(f"Anthropic said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
+        if json_str(r.body, "stop_reason", "") != "pause_turn" {
+            return anthropic_report(r.body, f"Researched and written by {model} at api.anthropic.com, the only place the map's words went.");
+        }
+        // A long search pauses: send the turn back as it is and the server carries on.
+        messages += f", {{\"role\": \"assistant\", \"content\": {json_raw(r.body, "content")}}}";
+        container = json_str(r.body, "container.id", container);
+        turns += 1;
+    }
+    return failed("The search ran too long. Try again with fewer ideas on the map.");
+}
+
+// A report from a Messages API reply: its text, with [n] after each passage the web backs up.
+fn anthropic_report(body: str, how: str) -> Report
+  example anthropic_report("{\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"text\", \"text\": \"Tides rise.\", \"citations\": [{\"url\": \"https://a.org\", \"title\": \"A\"}]}, {\"type\": \"text\", \"text\": \" Then fall.\"}]}", "").text == "Tides rise.[1] Then fall.\n\n## Sources\n\n1. [A](https://a.org)\n"
+  example anthropic_report("{\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"text\", \"text\": \"x\", \"citations\": [{\"url\": \"https://a.org\", \"title\": \"A\"}, {\"url\": \"https://a.org\", \"title\": \"A\"}]}]}", "").sources.len == 1
+  example anthropic_report("{\"stop_reason\": \"refusal\", \"content\": []}", "").ok == false
+  example anthropic_report("{\"stop_reason\": \"end_turn\", \"content\": [{\"type\": \"server_tool_use\"}]}", "").ok == false
+{
+    if json_str(body, "stop_reason", "") == "refusal" { return failed("Claude declined to write this report."); }
+    var text = "";
+    var sources = list(Source);
+    for i in 0..json_len(body, "content") {
+        if json_str(body, f"content.{i}.type", "") == "text" {
+            text += json_str(body, f"content.{i}.text", "");
+            var marks = "";
+            for j in 0..json_len(body, f"content.{i}.citations") {
+                let url = json_str(body, f"content.{i}.citations.{j}.url", "");
+                if url != "" {
+                    var k = source_index(sources, url);
+                    if k < 0 {
+                        sources.push(Source { title: json_str(body, f"content.{i}.citations.{j}.title", url), url: url, });
+                        k = sources.len - 1;
+                    }
+                    let mark = f"[{k + 1}]";
+                    if not marks.contains(mark) { marks += mark; }
+                }
+            }
+            text += marks;
+        }
+    }
+    return written(text, sources, how);
+}
+
+// ---- openai: an OpenAI model with its own web search ----------------------------------------------------------
+
+pub fn via_openai(map: str, model: str) -> Report uses Secret, Net("api.openai.com/v1/responses")
+  timeout 300
+  requires map.trim().len > 0 and model.trim().len > 0
+{
+    if not has_secret("OPENAI_API_KEY") { return failed("Set OPENAI_API_KEY before opening Prism."); }
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let ask = f"{map}\n\n{brief()} Search the web for the facts that explain and connect these ideas, and cite them.";
+    let body = f"{{\"model\": {json_quote(model)}, \"instructions\": {json_quote(writer())}, \"input\": {json_quote(ask)}, \"tools\": [{{\"type\": \"web_search\"}}]}}";
+    let r = http_request("POST", "https://api.openai.com/v1/responses", list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]), body);
+    if r.status == 0 { return failed(f"Could not reach api.openai.com: {r.error}"); }
+    if not r.ok { return failed(f"OpenAI said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
+    return openai_report(r.body, f"Researched and written by {model} at api.openai.com, the only place the map's words went.");
+}
+
+// A report from a Responses API reply: the message text and the pages it cites.
+fn openai_report(body: str, how: str) -> Report
+  example openai_report("{\"output\": [{\"type\": \"web_search_call\"}, {\"type\": \"message\", \"content\": [{\"type\": \"output_text\", \"text\": \"Tides rise.\", \"annotations\": [{\"type\": \"url_citation\", \"url\": \"https://a.org\", \"title\": \"A\"}]}]}]}", "").text == "Tides rise.\n\n## Sources\n\n1. [A](https://a.org)\n"
+  example openai_report("{\"output\": [{\"type\": \"message\", \"content\": [{\"type\": \"output_text\", \"text\": \"A\", \"annotations\": [{\"url\": \"https://a.org\", \"title\": \"T\"}]}, {\"type\": \"output_text\", \"text\": \"B\", \"annotations\": [{\"url\": \"https://a.org\", \"title\": \"T\"}, {\"url\": \"https://b.org\", \"title\": \"U\"}]}]}]}", "").text == "AB\n\n## Sources\n\n1. [T](https://a.org)\n2. [U](https://b.org)\n"
+  example openai_report("{\"output\": []}", "").ok == false
+{
+    var text = "";
+    var sources = list(Source);
+    for i in 0..json_len(body, "output") {
+        if json_str(body, f"output.{i}.type", "") == "message" {
+            for j in 0..json_len(body, f"output.{i}.content") {
+                let at = f"output.{i}.content.{j}";
+                if json_str(body, f"{at}.type", "") == "output_text" {
+                    text += json_str(body, f"{at}.text", "");
+                    for k in 0..json_len(body, f"{at}.annotations") {
+                        let url = json_str(body, f"{at}.annotations.{k}.url", "");
+                        if url != "" and source_index(sources, url) < 0 {
+                            sources.push(Source { title: json_str(body, f"{at}.annotations.{k}.title", url), url: url, });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return written(text, sources, how);
+}
+
+// ---- shared ----------------------------------------------------------------------------------------------------
+
+fn writer() -> str {
+    return "You are a research writer working from a mind map. You write clear, concrete Markdown for a curious, smart reader, with no preamble and no closing remarks.";
+}
+
+fn brief() -> str {
+    return "Write a report on these ideas: a short summary paragraph, then three to five sections with ## headings that explain the ideas and how they connect, then a section ## Questions worth exploring with three bullets.";
+}
+
+// A report from a model's text: the sources listed at the end. No text means it failed.
+fn written(text: str, sources: List[Source], how: str) -> Report
+  example written("Hi", list(Source), "x").text == "Hi"
+  example written("Hi", list_of([Source { title: "A", url: "https://a.org", }]), "x").text == "Hi\n\n## Sources\n\n1. [A](https://a.org)\n"
+  example written("  ", list(Source), "x").ok == false
+  example written("Hi", list(Source), "x").ok
+{
+    if text.trim() == "" { return failed("The model wrote nothing."); }
+    return Report { ok: true, text: with_sources(text.trim(), sources), sources: sources, how: how, };
+}
+
+fn with_sources(text: str, sources: List[Source]) -> str
+  example with_sources("Hi", list(Source)) == "Hi"
+  example with_sources("Hi", list_of([Source { title: "A [b]", url: "https://a.org", }, Source { title: "C", url: "https://c.org", }])) == "Hi\n\n## Sources\n\n1. [A (b)](https://a.org)\n2. [C](https://c.org)\n"
+{
+    if sources.len == 0 { return text; }
+    var out = f"{text}\n\n## Sources\n\n";
+    for i in 0..sources.len {
+        let title = sources[i].title.replace("[", "(").replace("]", ")");
+        out += f"{i + 1}. [{title}]({sources[i].url})\n";
+    }
+    return out;
+}
+
+fn failed(why: str) -> Report {
+    return Report { ok: false, text: why, sources: list(Source), how: "", };
+}
+
+fn source_index(sources: List[Source], url: str) -> i64
+  example source_index(list_of([Source { title: "A", url: "https://a.org", }]), "https://a.org") == 0
+  example source_index(list(Source), "https://a.org") == -1
+{
+    for i in 0..sources.len { if sources[i].url == url { return i; } }
+    return -1;
+}
+
+// The texts in a JSON list at `path`, trimmed, blanks dropped, at most `most`.
+fn strings(doc: str, path: str, most: i64) -> List[str]
+  requires most >= 0
+  ensures result.len <= most
+  example strings("{\"q\": [\" tides \", \"\", \"moon\"]}", "q", 5) == list_of(["tides", "moon"])
+  example strings("{\"q\": [\"a\", \"b\", \"c\"]}", "q", 2).len == 2
+  example strings("nope", "q", 5).len == 0
+{
+    var out = list(str);
+    for i in 0..json_len(doc, path) {
+        let s = json_str(doc, f"{path}.{i}", "").trim();
+        if s != "" and out.len < most { out.push(s); }
+    }
+    return out;
+}
+
+// At most `most` bytes of a text, cut at a space, with … when cut.
+fn clip(s: str, most: i64) -> str
+  requires most > 0
+  example clip("short", 10) == "short"
+  example clip("one two three", 8) == "one two…"
+  example clip("abcdefghij", 4) == "abcd…"
+  example clip("abcd", 4) == "abcd"
+  example clip("ab cdefg", 5) == "ab…"
+{
+    let t = s.trim().replace("\n", " ");
+    if t.len <= most { return t; }
+    var cut = most;
+    while cut > 0 and t[cut] != " "[0] { cut -= 1; }
+    if cut == 0 { cut = most; }
+    return t[0..cut].trim() + "…";
+}

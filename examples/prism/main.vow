@@ -1,4 +1,5 @@
 // Prism: one thought in, many ways of seeing it out. A local model grows, combines and rereads ideas.
+import "research";
 // vowc run main.vow --app     (start a local model first: see README.md)
 // The page in ui/ draws the map, the dragging and the lens; every model call and every saved file goes through here.
 
@@ -46,6 +47,25 @@ pub fn reframe(name: str, lens: str) -> Idea uses Model
 // Which model is answering, for the corner of the window.
 pub fn model_name() -> str uses Env {
     return short_model(env("VOW_MODEL", ""));
+}
+
+// ---- research --------------------------------------------------------------------------------------------
+
+// A report on the map, researched on the web. `way` picks who writes it and so where the words may go:
+// "local" (this Mac; only search queries go to ollama.com), "anthropic" or "openai". `map` is its outline.
+pub fn research(way: str, model: str, map: str) -> Report
+  uses Model, Env, Secret, Net("ollama.com/api/web_search", "api.anthropic.com/v1/messages", "api.openai.com/v1/responses")
+  requires way == "local" or way == "anthropic" or way == "openai"
+  requires map.trim().len > 0
+{
+    if way == "anthropic" { return via_anthropic(map, model); }
+    if way == "openai" { return via_openai(map, model); }
+    return via_local(map, model_name());
+}
+
+// Which keys are set, for the settings panel.
+pub fn research_keys() -> Keys uses Secret {
+    return keys();
 }
 
 // ---- export ----------------------------------------------------------------------------------------------

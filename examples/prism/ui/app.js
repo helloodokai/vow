@@ -61,12 +61,15 @@ function bounds(list = nodes) {
 }
 
 // Ease the camera so every idea fits above the dock.
+// Ease the camera so every idea fits above the dock, and left of the report when it is open.
 function fit(maxK = 1.1) {
   if (!nodes.length) return;
-  const b = bounds();
-  const k = clampK(Math.min(maxK, W / (b.x1 - b.x0 + 240), (H - 120) / (b.y1 - b.y0 + 200)));
-  goal = { k, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 + 30 / k };
+  const b = bounds(), room = W - reportWidth();
+  const k = clampK(Math.min(maxK, room / (b.x1 - b.x0 + 240), (H - 120) / (b.y1 - b.y0 + 200)));
+  goal = { k, x: (b.x0 + b.x1) / 2 + (W - room) / 2 / k, y: (b.y0 + b.y1) / 2 + 30 / k };
 }
+
+const reportWidth = () => $("report").classList.contains("on") ? $("report").offsetWidth + 32 : 0;
 
 function zoomTo(k, sx = W / 2, sy = H / 2) {
   k = clampK(k);
@@ -359,12 +362,17 @@ function buildLensMenu() {
 function openMenu(on = !$("lenses").classList.contains("on")) {
   $("lenses").classList.toggle("on", on);
   $("lens-pick").setAttribute("aria-expanded", String(on));
-  openExports(false);
+  if (on) { pop("exports", "export", false); pop("settings", "gear", false); }
+  else { openExports(false); openSettings(false); }
+}
+// Shows or hides one of the dock's pop-ups; opening one closes the others.
+function pop(id, button, on) {
+  $(id).classList.toggle("on", on);
+  $(button).setAttribute("aria-expanded", String(on));
 }
 function openExports(on = !$("exports").classList.contains("on")) {
-  $("exports").classList.toggle("on", on);
-  $("export").setAttribute("aria-expanded", String(on));
-  if (on) { $("lenses").classList.remove("on"); $("lens-pick").setAttribute("aria-expanded", "false"); }
+  pop("exports", "export", on);
+  if (on) { pop("lenses", "lens-pick", false); pop("settings", "gear", false); }
 }
 
 // ---- pointer ---------------------------------------------------------------------------------------------
@@ -484,7 +492,8 @@ addEventListener("keydown", e => {
   if (cmd && e.key === "-") { e.preventDefault(); zoomTo(view.k / 1.25); return; }
   if (typing) { if (e.key === "Escape") document.activeElement.blur(); return; }
   if (!live()) return;
-  if (e.key === "Escape") { select(null); openMenu(false); }
+  if (e.key === "Escape") { select(null); openMenu(false); showReport(false); }
+  if (e.key === "r" && !cmd) { e.preventDefault(); openReport(); }
   if (e.key === "n") { e.preventDefault(); $("dock-input").focus(); }
   if (e.key === "l" && selected) lookAtSelected();
   if (e.key === " " && lens.showing) { e.preventDefault(); keepSeen(); }
@@ -686,6 +695,169 @@ async function exportAs(kind) {
     exporting = false;
     for (const b of $("exports").querySelectorAll("button")) b.disabled = false;
   }
+}
+
+// ---- research -------------------------------------------------------------------------------------------
+// A written report on the map, researched on the web. Vow does the asking (vow.research); the settings say
+// who writes it, and so exactly where the map's words may go: Vow only lets them reach those hosts.
+
+const WAYS = {
+  local: { model: "", where: "Your words stay on this Mac.", key: "OLLAMA_API_KEY",
+    has: "Only the search queries go out, to ollama.com.", lacks: "No OLLAMA_API_KEY, so no web: the model writes from what it knows." },
+  anthropic: { model: "claude-opus-5-5", where: "Your words go to api.anthropic.com and nowhere else.", key: "ANTHROPIC_API_KEY",
+    has: "ANTHROPIC_API_KEY is set.", lacks: "Set ANTHROPIC_API_KEY before opening Prism." },
+  openai: { model: "gpt-6.2-sol", where: "Your words go to api.openai.com and nowhere else.", key: "OPENAI_API_KEY",
+    has: "OPENAI_API_KEY is set.", lacks: "Set OPENAI_API_KEY before opening Prism." },
+};
+const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const research = { way: stored("prism.way", "local"), models: stored("prism.models", {}), keys: null, report: null, working: false };
+if (!WAYS[research.way]) research.way = "local";
+
+const modelFor = way => way === "local" ? model : (research.models[way] || "").trim() || WAYS[way].model;
+
+function openSettings(on = !$("settings").classList.contains("on")) {
+  pop("settings", "gear", on);
+  if (!on) return;
+  pop("lenses", "lens-pick", false); pop("exports", "export", false);
+  renderSettings();
+  call(() => vow.research_keys()).then(k => { research.keys = k; renderSettings(); });
+}
+
+function renderSettings() {
+  const way = research.way, w = WAYS[way], input = $("model-input");
+  for (const b of $("settings").querySelectorAll("button")) b.classList.toggle("on", b.dataset.way === way);
+  input.readOnly = way === "local";
+  input.value = modelFor(way);
+  input.placeholder = w.model;
+  const keyed = research.keys ? research.keys[way === "local" ? "ollama" : way] : null;
+  const head = document.createElement("b"), key = document.createElement("span");
+  head.textContent = w.where;
+  key.className = "key" + (keyed === false ? " missing" : "");
+  key.textContent = keyed === null ? "Checking keys…" : keyed ? w.has : w.lacks;
+  $("where").replaceChildren(head, key);
+}
+
+for (const b of $("settings").querySelectorAll("button")) b.addEventListener("click", () => {
+  research.way = b.dataset.way;
+  localStorage.setItem("prism.way", JSON.stringify(research.way));
+  renderSettings();
+});
+$("model-input").addEventListener("input", e => {
+  if (research.way === "local") return;
+  research.models[research.way] = e.target.value;
+  localStorage.setItem("prism.models", JSON.stringify(research.models));
+});
+$("model-input").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); openSettings(false); } });
+
+function showReport(on) {
+  if ($("report").classList.contains("on") === on) return;
+  $("report").classList.toggle("on", on);
+  $("report").setAttribute("aria-hidden", String(!on));
+  fit();
+  if (on && lens.x > W - reportWidth() - 100) placeLens(W - reportWidth() - 120, lens.y);
+}
+
+// The Report button: shows the last report, or researches one if there is none yet.
+function openReport() {
+  if (research.report || research.working) showReport(!$("report").classList.contains("on") || research.working);
+  else startReport();
+}
+
+async function startReport() {
+  if (research.working || !nodes.some(n => !n.pending)) return;
+  research.working = true;
+  const way = research.way, ideas = nodes.filter(n => !n.pending).length;
+  const waiting = document.createElement("div");
+  waiting.className = "waiting";
+  waiting.innerHTML = "<b></b><span></span><i class=shimmer></i><i class=shimmer></i><i class=shimmer></i>";
+  waiting.firstChild.textContent = `Researching ${ideas} ideas…`;
+  waiting.children[1].textContent = `${WAYS[way].where} This can take a minute or two; growing and the lens wait until it is done.`;
+  $("r-body").replaceChildren(waiting);
+  $("r-how").textContent = "";
+  $("report").classList.add("working");
+  body.classList.add("researching");
+  $("r-save").disabled = $("r-again").disabled = true;
+  showReport(true);
+  try {
+    const map = await call(() => vow.outline(outlineNodes(scene())));
+    const r = map && await call(() => vow.research(way, modelFor(way), map));
+    research.report = r && r.ok ? r : null;
+    if (research.report) {
+      $("r-body").replaceChildren(...markdown(r.text));
+      $("r-body").scrollTop = 0;
+      $("r-how").textContent = r.how;
+    } else {
+      const p = document.createElement("p");
+      p.className = "failed";
+      p.textContent = r ? r.text : "The report could not be written.";
+      $("r-body").replaceChildren(p);
+    }
+  } finally {
+    research.working = false;
+    $("report").classList.remove("working");
+    body.classList.remove("researching");
+    $("r-save").disabled = !research.report;
+    $("r-again").disabled = false;
+  }
+}
+
+$("report-btn").addEventListener("click", openReport);
+$("gear").addEventListener("click", () => openSettings());
+$("r-close").addEventListener("click", () => showReport(false));
+$("r-again").addEventListener("click", startReport);
+$("r-save").addEventListener("click", async () => {
+  if (!research.report) return;
+  const name = (roots.length ? roots[0].name : "prism") + " report";
+  const path = await call(() => vow.save_export(name, "md", base64Text(research.report.text)));
+  toast(path ? `Saved to ${path.replace(/^.*\/Downloads\//, "Downloads/")}` : "Couldn’t save the report.", 5200);
+});
+
+// Markdown as page elements, built with textContent so nothing in a report can become markup or script.
+// Headings, paragraphs, lists, bold, italics, links (shown, not followed) and [n] source marks.
+function markdown(text) {
+  const out = [];
+  let list = null;
+  const flush = () => { list = null; };
+  for (const raw of text.split("\n")) {
+    const line = raw.trimEnd();
+    let m;
+    if (!line.trim()) { flush(); continue; }
+    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { flush(); out.push(block(`h${m[1].length}`, m[2])); continue; }
+    if ((m = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/))) {
+      const tag = m[1] ? "ol" : "ul";
+      if (!list || list.tagName.toLowerCase() !== tag) { list = document.createElement(tag); out.push(list); }
+      list.appendChild(block("li", m[2]));
+      continue;
+    }
+    flush();
+    const last = out[out.length - 1];
+    if (last && last.tagName === "P" && !raw.startsWith(" ")) { last.append(" ", ...inline(line)); continue; }
+    out.push(block("p", line));
+  }
+  return out;
+}
+
+function block(tag, text) {
+  const el = document.createElement(tag);
+  el.append(...inline(text));
+  return el;
+}
+
+function inline(text) {
+  const parts = [], re = /\*\*(.+?)\*\*|\*(.+?)\*|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\[(\d+(?:,\s*\d+)*)\]/g;
+  let at = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > at) parts.push(document.createTextNode(text.slice(at, m.index)));
+    let el;
+    if (m[1] !== undefined) { el = document.createElement("strong"); el.textContent = m[1]; }
+    else if (m[2] !== undefined) { el = document.createElement("em"); el.textContent = m[2]; }
+    else if (m[3] !== undefined) { el = document.createElement("a"); el.textContent = m[3]; el.title = m[4]; }
+    else { el = document.createElement("sup"); el.textContent = m[5]; }
+    parts.push(el);
+    at = re.lastIndex;
+  }
+  if (at < text.length) parts.push(document.createTextNode(text.slice(at)));
+  return parts;
 }
 
 // ---- the world turns -------------------------------------------------------------------------------------
