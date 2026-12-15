@@ -83,7 +83,7 @@
 <h3 id="why-can-t-an-example-call-my-function">Why can't an example call my function?</h3>
 <p>Examples run on every test with nothing outside the program, so they may only call pure functions (allocation is fine). Move the logic into a pure helper and give that the examples. For tests that need files, a database or printed output, write a scenario: <code>example "adds a note" { ... check ...; }</code>.</p>
 <h3 id="can-i-pass-a-function-or-write-a-lambda">Can I pass a function, or write a lambda?</h3>
-<p>Named functions are values: <code>xs.sort_by(by_price)</code>. There are no lambdas or closures, so a function's header stays the whole truth about it. See <a href="language.html#pass-a-function-keep-its-header">function values</a>.</p>
+<p>Named functions are values: <code>xs.sort_by(by_price)</code>. There are no lambdas or closures, so a function's header stays the whole truth about it. See <a href="language.html#function-values">function values</a>.</p>
 <h3 id="how-do-i-find-the-right-library-function">How do I find the right library function?</h3>
 <p><code>vowc doc word</code> prints every function whose name starts with the word, with its exact signature and effects. Press <kbd>/</kbd> on this site to search the same list.</p>
 </section>
@@ -103,7 +103,7 @@
 <h3 id="is-it-fast">Is it fast?</h3>
 <p>It compiles through C at <code>-O3</code>. On the benchmark set it beats Rust on four of six programs, most of all on allocation-heavy work. See the <a href="index.html#fast-enough-that-review-is-the-only-cost">benchmarks</a>.</p>
 <h3 id="where-does-it-run">Where does it run?</h3>
-<p>macOS, Linux and Windows build native programs; <code>--web</code> builds the same program for a browser. The OS sandbox from <code>vow.policy</code> is macOS only for now.</p>
+<p>macOS, Linux and Windows build native programs; <code>--web</code> builds the same program for a browser. The OS sandbox from <code>vow.policy</code> works on all three.</p>
 <h3 id="can-i-use-c-libraries">Can I use C libraries?</h3>
 <p>Yes, with <code>link "name";</code> and <code>extern fn</code>, behind the <code>Ffi</code> effect so reviewers can see it. A <code>vow.policy</code> can forbid it.</p>
 <h3 id="is-it-stable">Is it stable?</h3>

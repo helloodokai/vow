@@ -19,7 +19,7 @@ it can do:
   ```
 
 - `vow.policy` says what the whole program may do. The compiler refuses code that goes past it, and the
-  binary locks itself into a macOS sandbox built from it at startup. Only `tools.vow` may read the
+  binary locks itself into an OS sandbox built from it at startup. Only `tools.vow` may read the
   environment or reach GitHub.
 - Every call goes to `log/calls.jsonl` and onto the page, refused ones in red.
 

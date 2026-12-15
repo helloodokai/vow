@@ -30,7 +30,7 @@ On Linux: install a C compiler, Python 3 and SQLite headers
 On Windows: install Python 3 and MSYS2 (msys2.org), then in the MSYS2 UCRT64 shell run
 `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3`. In PowerShell, in the `vow`
 folder, run `powershell -ExecutionPolicy Bypass -File install.ps1`. Programs build to standalone
-`.exe` files. The macOS sandbox from `vow.policy` is not on Windows yet; the compile-time checks are.
+`.exe` files.
 
 ## Your first program
 

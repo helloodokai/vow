@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.23
+
+The OS sandbox from `vow.policy` now works on Linux and Windows, not just macOS.
+
+- Linux: Landlock keeps files to the declared folders (kernel 5.13 or later; older kernels say so on stderr and
+  rely on Vow's own checks), and seccomp takes away sockets when the policy allows no network. Both pass to every
+  program it runs.
+- Windows: the program starts again inside an AppContainer that is given each declared folder for that run
+  only, with no network unless the policy allows it and no child programs without Proc. A sandboxed program
+  cannot reach this machine's own addresses, and a policy that allows any file runs without the file sandbox.
+- Declared write folders that don't exist yet are made at start on Linux and Windows, so the sandbox can name them.
+- The language tour, Trust and policy, and The vowc command pages are rewritten as references, with a working,
+  tested program for each part. The tests now check every program in the language tour too.
+
 ## v0.22
 
 A new docs site, built to help people use Vow.

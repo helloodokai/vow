@@ -73,12 +73,12 @@ fn refund(order: Order, pence: i64) -> Refund
   <div class="eyebrow">What is in it</div>
   <h2 id="built-for-review-not-just-for-writing">Built for review, not just for writing.</h2>
   <div class="grid3">
-    <a class="card" href="language.html#permissions-in-the-signature"><div class="k">Effects</div><h3 id="permissions-you-can-read">Permissions you can read</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> means exactly that, at compile time and, for hosts, at run time.</p></a>
+    <a class="card" href="language.html#effects"><div class="k">Effects</div><h3 id="permissions-you-can-read">Permissions you can read</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> means exactly that, at compile time and, for hosts, at run time.</p></a>
     <a class="card" href="language.html"><div class="k">Contracts</div><h3 id="intent-in-the-header">Intent in the header</h3><p><code>requires</code>, <code>ensures</code>, <code>example</code> and scenarios are checked and run, so the spec cannot drift from the code.</p></a>
     <a class="card" href="tooling.html"><div class="k">Compiler</div><h3 id="errors-an-agent-can-act-on">Errors an agent can act on</h3><p>JSON diagnostics with machine-applicable fixes. <code>vowc fix</code> applies them and checks again.</p></a>
     <a class="card" href="trust.html"><div class="k">Policy</div><h3 id="limits-the-os-enforces">Limits the OS enforces</h3><p>A <code>vow.policy</code> caps the whole program; the binary sandboxes itself to it. <code>vowc review --base main</code> shows only changes in power.</p></a>
-    <a class="card" href="language.html#ai-in-the-header-not-hidden-in-the-body"><div class="k">AI</div><h3 id="model-calls-are-an-effect">Model calls are an effect</h3><p>Claude, OpenAI or a local model, with tools and structured output. Every place a model is used is in a header; tests replay recorded answers.</p></a>
-    <a class="card" href="language.html#your-functions-become-an-agent-s-tools"><div class="k">MCP</div><h3 id="functions-become-tools">Functions become tools</h3><p><code>--mcp</code> serves every <code>pub fn</code> to Claude Code or any MCP client, with schemas from its types.</p></a>
+    <a class="card" href="language.html#ai-models"><div class="k">AI</div><h3 id="model-calls-are-an-effect">Model calls are an effect</h3><p>Claude, OpenAI or a local model, with tools and structured output. Every place a model is used is in a header; tests replay recorded answers.</p></a>
+    <a class="card" href="language.html#mcp"><div class="k">MCP</div><h3 id="functions-become-tools">Functions become tools</h3><p><code>--mcp</code> serves every <code>pub fn</code> to Claude Code or any MCP client, with schemas from its types.</p></a>
   </div>
 </section>
 

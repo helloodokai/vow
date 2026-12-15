@@ -8,7 +8,8 @@
 
 It sits next to the entry file. With no vow.policy nothing changes. With one, every function's
 uses must fit inside the entries for its file, main may only do what the policy allows, and the
-built program also runs inside an operating-system sandbox made from the same entries.
+built program also runs inside an operating-system sandbox made from the same entries (macOS: the system
+sandbox; Linux: Landlock and seccomp; Windows: an AppContainer).
 """
 import os
 import re
@@ -117,3 +118,40 @@ def sandbox_profile(effects):
     if "Db" in bases:
         rules += ['(allow file-read* file-write* (subpath "@CWD@") (subpath "/private/var/tmp"))']
     return "".join(dict.fromkeys(rules))
+
+
+def sandbox_spec(effects):
+    """The same rules for Linux (Landlock and seccomp) and Windows (an AppContainer), one per line:
+    "r PATH" or "w PATH" for a folder and everything in it (@CWD@ is the working folder, @ARGS@ the command-line
+    paths), "R" or "W" for anywhere, "n" network, "p" run programs, "d" the database's files. None when the
+    OS sandbox can't apply. A scope with a control character is left out, so it can only allow less."""
+    from .types import eff_base, scope_parts
+    bases = {eff_base(e) for e in effects}
+    if "Ui" in bases:
+        return None
+
+    def where(s):
+        if s == "args":
+            return "@ARGS@"
+        p = s.strip('"')
+        if p.startswith("/"):
+            return p.rstrip("/") or "/"
+        p = p.removeprefix("./").rstrip("/")
+        return "@CWD@" if p in ("", ".") else f"@CWD@/{p}"
+
+    lines = []
+    for e in sorted(effects):
+        if eff_base(e) != "Fs":
+            continue
+        modes, scopes = scope_parts(e)
+        for m in sorted(modes):
+            if not scopes:
+                lines.append(m[0].upper())
+            lines += [f"{m[0]} {where(s)}" for s in sorted(scopes) if not any(ord(c) < 32 for c in s)]
+    if "Proc" in bases:
+        lines.append("p")
+    if bases & {"Net", "Model", "Mcp"}:
+        lines.append("n")
+    if "Db" in bases:
+        lines.append("d")
+    return "\n".join(dict.fromkeys(lines))

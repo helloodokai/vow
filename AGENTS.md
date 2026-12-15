@@ -684,7 +684,7 @@ dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
 ## vow.policy (what the whole program may ever do)
 
 A person writes `vow.policy` next to the entry file once. With it, every function's `uses` must fit
-inside the policy (E0560), and the built program runs inside a macOS sandbox made from the same lines,
+inside the policy (E0560), and the built program runs inside an OS sandbox made from the same lines (macOS, Linux, Windows),
 so even child programs and C code cannot step outside it. Without a vow.policy nothing changes.
 
 ```

@@ -178,7 +178,7 @@ CODES = [
      "", ""),
     ("W0502", "Effect declared but not used",
      "A function lists an effect it never uses. Headers should say exactly what a function does.",
-     "Remove it from uses. vowc fix does it.",
+     "Remove it from uses.",
      "", ""),
     ("W0505", "Limit with nothing to limit",
      "A timeout or similar limit on a function that makes no network or model calls itself.",

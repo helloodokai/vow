@@ -156,10 +156,10 @@ class CGen(ExprGen):
                          + [""] + list(self.fn_helpers.values()) + [""] + bodies + main) + "\n"
 
     def real_main(self):
-        from .policy import sandbox_profile
+        from .policy import sandbox_profile, sandbox_spec
         pol = getattr(self.ck, "policy", None)
         prof = sandbox_profile(pol.sandbox_effects()) if pol is not None else None
-        sandbox = [] if prof is None else ['    vow_sandbox("' + prof.replace("\\", "\\\\").replace('"', '\\"') + '");']
+        sandbox = [] if prof is None else [f'    vow_sandbox("{c_str(prof.encode())}", "{c_str(sandbox_spec(pol.sandbox_effects()).encode())}");']
         if self.mcp:
             return ["static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",

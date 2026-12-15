@@ -55,16 +55,44 @@ static void vow_sb_pad(VowSB *b, int64_t start, int64_t width, int fill, char al
     memset(b->p + at, fill, (size_t)before);
     if (extra > before) memset(b->p + start + n + before, fill, (size_t)(extra - before));
 }
-/* vow.policy: run inside an operating-system sandbox made from the policy (macOS; elsewhere a no-op for now).
-   tmpl is SBPL with @CWD@ for the working folder and @ARGS@ for the command-line paths. */
+/* vow.policy: run inside an operating-system sandbox made from the policy.
+   macOS: tmpl is SBPL with @CWD@ for the working folder and @ARGS@ for the command-line paths.
+   Linux and Windows: spec says the same thing one rule per line (policy.sandbox_spec): "r PATH" and "w PATH"
+   (a folder and everything in it), "R" and "W" (anywhere), "n" network, "p" run programs, "d" the database. */
 #include <limits.h>
 static char vow_cwd[PATH_MAX];   /* set when a sandbox starts: inside it the working folder itself is not readable */
+#if !defined(__wasm__) && (defined(__linux__) || defined(_WIN32))
+#include <sys/stat.h>
+/* each line of spec in turn: its kind and its path with @CWD@ filled in (@ARGS@ stays for the caller) */
+static const char *vow_spec_next(const char *p, char *kind, char *path, size_t cap, const char *cwd) {
+    if (!*p) return NULL;
+    const char *e = strchr(p, '\n'); size_t n = e ? (size_t)(e - p) : strlen(p);
+    *kind = p[0]; path[0] = 0;
+    if (n > 2) {
+        const char *q = p + 2; size_t k = n - 2;
+        if (k >= 5 && strncmp(q, "@CWD@", 5) == 0) snprintf(path, cap, "%s%.*s", cwd, (int)(k - 5), q + 5);
+        else snprintf(path, cap, "%.*s", (int)k, q);
+    }
+    return e ? e + 1 : p + n;
+}
+static bool vow_spec_has(const char *spec, char kind) {
+    for (const char *p = spec; *p; ) { if (*p == kind && (p[1] == '\n' || !p[1])) return true; const char *e = strchr(p, '\n'); if (!e) break; p = e + 1; }
+    return false;
+}
+/* make a declared write folder that does not exist yet, so the sandbox can name it */
+static void vow_sb_mkdirs(const char *path) {
+    char t[PATH_MAX]; snprintf(t, sizeof t, "%s", path);
+    for (char *q = t + 1; *q; q++) if (*q == '/' || *q == '\\') { char c = *q; *q = 0; mkdir(t, 0777); *q = c; }
+    mkdir(t, 0777);
+}
+#endif
 #if defined(__APPLE__) && !defined(__wasm__)
 int sandbox_init(const char *profile, uint64_t flags, char **errorbuf);
 static void vow_sb_esc(VowSB *b, const char *s) {
     for (; *s; s++) { if (*s == '"' || *s == '\\') vow_sb_add(b, (const uint8_t *)"\\", 1); vow_sb_add(b, (const uint8_t *)s, 1); }
 }
-static void vow_sandbox(const char *tmpl) {
+static void vow_sandbox(const char *tmpl, const char *spec) {
+    (void)spec;
     char *cwd = vow_cwd;
     if (!realpath(".", cwd)) { fprintf(stderr, "vow: cannot find the working folder for the sandbox\n"); exit(101); }
     VowSB b = { NULL, 0, 0 };
@@ -86,8 +114,246 @@ static void vow_sandbox(const char *tmpl) {
     char *err = NULL;
     if (sandbox_init((const char *)b.p, 0, &err) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", err ? err : "?"); exit(101); }
 }
+#elif defined(__linux__) && !defined(__wasm__)
+/* Linux: Landlock (kernel 5.13 and later) limits files to the declared folders; seccomp takes away sockets
+   when the policy allows no network. Both pass to every program this one runs, and neither can be undone. */
+#include <errno.h>
+#include <fcntl.h>
+#include <stddef.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#ifndef __NR_landlock_create_ruleset
+#define __NR_landlock_create_ruleset 444
+#define __NR_landlock_add_rule 445
+#define __NR_landlock_restrict_self 446
+#endif
+#ifndef O_PATH
+#define O_PATH 010000000
+#endif
+#ifndef SECCOMP_RET_KILL_PROCESS
+#define SECCOMP_RET_KILL_PROCESS SECCOMP_RET_KILL
+#endif
+#define VOW_LL_EXEC 1ull
+#define VOW_LL_READ (4ull | 8ull)                                         /* read files, list folders */
+#define VOW_LL_WRITE (2ull | 16 | 32 | 128 | 256 | 512 | 1024 | 4096 | 8192 | 16384)   /* write, remove, make, rename, truncate */
+#define VOW_LL_FILE (1ull | 2 | 4 | 16384)                                 /* the rights a single file can carry */
+static int vow_ll_fd = -1;
+static uint64_t vow_ll_handled;
+static void vow_ll_allow(const char *path, uint64_t access) {
+    int fd = open(path, O_PATH | O_CLOEXEC);
+    if (fd < 0) return;                                                    /* nothing there: nothing to allow */
+    struct stat st;
+    if (fstat(fd, &st) == 0 && !S_ISDIR(st.st_mode)) access &= VOW_LL_FILE;
+    struct { uint64_t allowed; int32_t parent; } __attribute__((packed)) rule = { access & vow_ll_handled, fd };
+    if (rule.allowed && syscall(__NR_landlock_add_rule, vow_ll_fd, 1, &rule, 0) != 0) {
+        fprintf(stderr, "vow: cannot start the sandbox: %s: %s\n", path, strerror(errno)); exit(101);
+    }
+    close(fd);
+}
+static const char *const vow_ll_libs[] = { "/usr", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", "/etc/ssl", "/etc/pki",
+    "/etc/ca-certificates", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/gai.conf", "/etc/host.conf",
+    "/etc/ld.so.cache", "/etc/services", "/etc/protocols", "/run/systemd/resolve", NULL };
+static void vow_sandbox(const char *tmpl, const char *spec) {
+    (void)tmpl;
+    if (!realpath(".", vow_cwd)) { fprintf(stderr, "vow: cannot find the working folder for the sandbox\n"); exit(101); }
+    bool net = vow_spec_has(spec, 'n'), proc = vow_spec_has(spec, 'p');
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", strerror(errno)); exit(101); }
+    long abi = syscall(__NR_landlock_create_ruleset, NULL, 0, 1);
+    if (abi < 1) {
+        fprintf(stderr, "vow: this Linux kernel has no Landlock (5.13 and later), so only Vow's own checks keep files to vow.policy\n");
+    } else {
+        vow_ll_handled = 0x1fffull | (abi >= 2 ? 8192ull : 0) | (abi >= 3 ? 16384ull : 0);
+        struct { uint64_t fs, net, scoped; } attr = { vow_ll_handled, 0, 0 };
+        size_t size = 8;
+        if (abi >= 4 && !net) { attr.net = 3; size = 16; }                /* no TCP bind or connect */
+        if (abi >= 6) { attr.scoped = net ? 2 : 3; size = 24; }           /* no signals out; no abstract sockets without Net */
+        vow_ll_fd = (int)syscall(__NR_landlock_create_ruleset, &attr, size, 0);
+        if (vow_ll_fd < 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", strerror(errno)); exit(101); }
+        vow_ll_allow("/dev/null", 2 | 4); vow_ll_allow("/dev/tty", 2 | 4); vow_ll_allow("/dev/urandom", 4); vow_ll_allow("/dev/random", 4);
+        vow_ll_allow("/etc/localtime", 4); vow_ll_allow("/usr/share/zoneinfo", VOW_LL_READ);
+        if (net || proc) for (int i = 0; vow_ll_libs[i]; i++) vow_ll_allow(vow_ll_libs[i], VOW_LL_READ);
+        if (proc) {
+            const char *bins[] = { "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/opt", "/nix/store", NULL };
+            for (int i = 0; bins[i]; i++) vow_ll_allow(bins[i], VOW_LL_READ | VOW_LL_EXEC);
+            vow_ll_allow("/etc", VOW_LL_READ); vow_ll_allow("/proc", VOW_LL_READ); vow_ll_allow("/dev", VOW_LL_READ);
+        }
+        if (vow_spec_has(spec, 'd')) { vow_ll_allow(vow_cwd, VOW_LL_READ | VOW_LL_WRITE); vow_ll_allow("/var/tmp", VOW_LL_READ | VOW_LL_WRITE); }
+        char kind, path[PATH_MAX];
+        for (const char *p = spec; (p = vow_spec_next(p, &kind, path, sizeof path, vow_cwd)); ) {
+            uint64_t acc = kind == 'r' || kind == 'R' ? VOW_LL_READ : kind == 'w' || kind == 'W' ? VOW_LL_WRITE : 0;
+            if (!acc) continue;
+            if (kind == 'R' || kind == 'W') { vow_ll_allow("/", acc); continue; }
+            if (strcmp(path, "@ARGS@") == 0) {
+                for (int i = 1; i < vow_argc; i++) { char r[PATH_MAX]; if (realpath(vow_argv[i], r)) vow_ll_allow(r, acc); }
+                continue;
+            }
+            if (kind == 'w') vow_sb_mkdirs(path);
+            vow_ll_allow(path, acc);
+        }
+        if (syscall(__NR_landlock_restrict_self, vow_ll_fd, 0) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", strerror(errno)); exit(101); }
+        close(vow_ll_fd);
+    }
+    if (net) return;
+#if defined(__x86_64__)
+#define VOW_AUDIT_ARCH AUDIT_ARCH_X86_64
+#elif defined(__aarch64__)
+#define VOW_AUDIT_ARCH AUDIT_ARCH_AARCH64
+#endif
+#ifdef VOW_AUDIT_ARCH
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, VOW_AUDIT_ARCH, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),                /* another CPU mode: no way round the rules */
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+#if defined(__x86_64__)
+        BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, 0x40000000, 0, 1),               /* x32 system calls */
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+#endif
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 2, 0),
+#ifdef __NR_io_uring_setup
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_io_uring_setup, 1, 0),      /* io_uring can open sockets too */
 #else
-static void vow_sandbox(const char *tmpl) { (void)tmpl; }
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0xffffffff, 1, 0),
+#endif
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EACCES),
+    };
+    struct sock_fprog prog = { (unsigned short)(sizeof f / sizeof f[0]), f };
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", strerror(errno)); exit(101); }
+#else
+    fprintf(stderr, "vow: no network sandbox for this CPU, so only Vow's own checks keep the network to vow.policy\n");
+#endif
+}
+#elif defined(_WIN32)
+/* Windows: the program starts again inside an AppContainer, which sees only what it is given. This process
+   names each declared folder in its access list for this run alone, waits, then takes the names away.
+   No network capability means no network; without "p" the program cannot start other programs. */
+#include <aclapi.h>
+#include <sddl.h>
+#define VOW_SB_MAX 64
+typedef struct { PSID sid; PSID_AND_ATTRIBUTES caps; DWORD ncaps; DWORD reserved; } VowSecCaps;
+static wchar_t vow_sb_granted[VOW_SB_MAX][PATH_MAX]; static int vow_sb_ngranted;
+static PSID vow_sb_sid;
+static void vow_sb_die(const char *what) { fprintf(stderr, "vow: cannot start the sandbox: %s (error %lu)\n", what, (unsigned long)GetLastError()); exit(101); }
+static void vow_sb_acl(const wchar_t *path, DWORD access, bool grant, bool inherit) {
+    PACL old = NULL, acl = NULL; PSECURITY_DESCRIPTOR sd = NULL;
+    if (GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, &old, NULL, &sd) != ERROR_SUCCESS) return;
+    EXPLICIT_ACCESSW ea; memset(&ea, 0, sizeof ea);
+    ea.grfAccessPermissions = access; ea.grfAccessMode = grant ? GRANT_ACCESS : REVOKE_ACCESS;
+    ea.grfInheritance = inherit ? SUB_CONTAINERS_AND_OBJECTS_INHERIT : NO_INHERITANCE;
+    ea.Trustee.TrusteeForm = TRUSTEE_IS_SID; ea.Trustee.TrusteeType = TRUSTEE_IS_GROUP; ea.Trustee.ptstrName = (LPWSTR)vow_sb_sid;
+    if (SetEntriesInAclW(1, &ea, old, &acl) == ERROR_SUCCESS) {
+        if (SetNamedSecurityInfoW((LPWSTR)path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, NULL, NULL, acl, NULL) == ERROR_SUCCESS
+            && grant && vow_sb_ngranted < VOW_SB_MAX) {
+            bool seen = false;
+            for (int i = 0; i < vow_sb_ngranted; i++) if (wcscmp(vow_sb_granted[i], path) == 0) seen = true;
+            if (!seen) wcsncpy(vow_sb_granted[vow_sb_ngranted++], path, PATH_MAX - 1);
+        }
+        LocalFree(acl);
+    }
+    LocalFree(sd);
+}
+static void vow_sb_grant(const char *path, DWORD access) {
+    wchar_t w[PATH_MAX];
+    if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, w, PATH_MAX)) return;
+    for (wchar_t *q = w; *q; q++) if (*q == L'/') *q = L'\\';
+    DWORD at = GetFileAttributesW(w);
+    if (at == INVALID_FILE_ATTRIBUTES) return;
+    vow_sb_acl(w, access, true, (at & FILE_ATTRIBUTE_DIRECTORY) != 0);
+}
+static void vow_sandbox(const char *tmpl, const char *spec) {
+    (void)tmpl;
+    HANDLE tok; DWORD inside = 0, n = 0;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        GetTokenInformation(tok, (TOKEN_INFORMATION_CLASS)29 /* TokenIsAppContainer */, &inside, sizeof inside, &n);
+        CloseHandle(tok);
+    }
+    if (inside) return;                                                    /* this is the run inside the sandbox */
+    if (vow_spec_has(spec, 'R') || vow_spec_has(spec, 'W')) {
+        fprintf(stderr, "vow: Windows cannot sandbox a program that may read or write any file, so only Vow's own checks keep it to vow.policy\n");
+        return;
+    }
+    HMODULE ue = LoadLibraryA("userenv.dll");
+    typedef HRESULT (WINAPI *Create)(PCWSTR, PCWSTR, PCWSTR, PSID_AND_ATTRIBUTES, DWORD, PSID *);
+    typedef HRESULT (WINAPI *Delete)(PCWSTR);
+    typedef HRESULT (WINAPI *Folder)(PCWSTR, PWSTR *);
+    Create create = ue ? (Create)(void *)GetProcAddress(ue, "CreateAppContainerProfile") : NULL;
+    Delete del = ue ? (Delete)(void *)GetProcAddress(ue, "DeleteAppContainerProfile") : NULL;
+    Folder folder = ue ? (Folder)(void *)GetProcAddress(ue, "GetAppContainerFolderPath") : NULL;
+    if (!create || !del) vow_sb_die("this Windows has no AppContainers");
+    bool net = vow_spec_has(spec, 'n'), proc = vow_spec_has(spec, 'p');
+    SID_AND_ATTRIBUTES caps[3]; DWORD ncaps = 0;
+    const wchar_t *capsids[] = { L"S-1-15-3-1", L"S-1-15-3-2", L"S-1-15-3-3" };   /* internet client, server, private network */
+    for (int i = 0; net && i < 3; i++) {
+        if (!ConvertStringSidToSidW(capsids[i], &caps[ncaps].Sid)) vow_sb_die("network capability");
+        caps[ncaps++].Attributes = SE_GROUP_ENABLED;
+    }
+    wchar_t name[64]; _snwprintf(name, 64, L"vow.%lu.%lu", (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount());
+    if (create(name, name, name, ncaps ? caps : NULL, ncaps, &vow_sb_sid) != S_OK) vow_sb_die("AppContainer profile");
+    char cwd[PATH_MAX];
+    if (!realpath(".", cwd)) vow_sb_die("working folder");
+    const DWORD R = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, W = FILE_GENERIC_WRITE | DELETE | FILE_DELETE_CHILD | FILE_READ_ATTRIBUTES;
+    wchar_t exe[PATH_MAX]; GetModuleFileNameW(NULL, exe, PATH_MAX);
+    vow_sb_acl(exe, R, true, false);
+    wchar_t wcwd[PATH_MAX]; GetCurrentDirectoryW(PATH_MAX, wcwd);
+    vow_sb_acl(wcwd, FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE, true, false);
+    if (vow_spec_has(spec, 'd')) vow_sb_grant(cwd, R | W);
+    char kind, path[PATH_MAX];
+    for (const char *p = spec; (p = vow_spec_next(p, &kind, path, sizeof path, cwd)); ) {
+        DWORD acc = kind == 'r' ? R : kind == 'w' ? W : 0;
+        if (!acc) continue;
+        if (strcmp(path, "@ARGS@") == 0) {
+            for (int i = 1; i < vow_argc; i++) { char r[PATH_MAX]; if (realpath(vow_argv[i], r)) vow_sb_grant(r, acc); }
+            continue;
+        }
+        if (kind == 'w') vow_sb_mkdirs(path);
+        vow_sb_grant(path, acc);
+    }
+    if (folder) {                                                           /* scratch files go to the container's own folder */
+        wchar_t *sidtext = NULL, *tmp = NULL;
+        if (ConvertSidToStringSidW(vow_sb_sid, &sidtext) && folder(sidtext, &tmp) == S_OK) {
+            SetEnvironmentVariableW(L"TEMP", tmp); SetEnvironmentVariableW(L"TMP", tmp);
+        }
+    }
+    SIZE_T size = 0; InitializeProcThreadAttributeList(NULL, 2, 0, &size);
+    LPPROC_THREAD_ATTRIBUTE_LIST al = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), 0, size);
+    if (!al || !InitializeProcThreadAttributeList(al, 2, 0, &size)) vow_sb_die("attributes");
+    VowSecCaps sc = { vow_sb_sid, ncaps ? caps : NULL, ncaps, 0 };
+    if (!UpdateProcThreadAttribute(al, 0, 0x00020009 /* SECURITY_CAPABILITIES */, &sc, sizeof sc, NULL, NULL)) vow_sb_die("AppContainer");
+    DWORD nochild = 1;                                                      /* PROCESS_CREATION_CHILD_PROCESS_RESTRICTED */
+    if (!proc && !UpdateProcThreadAttribute(al, 0, 0x0002000E /* CHILD_PROCESS_POLICY */, &nochild, sizeof nochild, NULL, NULL)) vow_sb_die("child process policy");
+    STARTUPINFOEXW si; memset(&si, 0, sizeof si);
+    si.StartupInfo.cb = sizeof si; si.lpAttributeList = al;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    DWORD stds[3] = { STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE };
+    HANDLE hs[3];
+    for (int i = 0; i < 3; i++) { hs[i] = GetStdHandle(stds[i]); if (hs[i] && hs[i] != INVALID_HANDLE_VALUE) SetHandleInformation(hs[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT); }
+    si.StartupInfo.hStdInput = hs[0]; si.StartupInfo.hStdOutput = hs[1]; si.StartupInfo.hStdError = hs[2];
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li; memset(&li, 0, sizeof li);
+    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(exe, GetCommandLineW(), NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED, NULL, NULL, &si.StartupInfo, &pi)) {
+        DWORD e = GetLastError();
+        for (int i = 0; i < vow_sb_ngranted; i++) vow_sb_acl(vow_sb_granted[i], 0, false, false);
+        del(name); SetLastError(e); vow_sb_die("starting the program");
+    }
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    SetConsoleCtrlHandler(NULL, TRUE);                                      /* Ctrl+C is the program's to handle; this one cleans up */
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
+    for (int i = 0; i < vow_sb_ngranted; i++) vow_sb_acl(vow_sb_granted[i], 0, false, false);
+    del(name);
+    ExitProcess(code);
+}
+#else
+static void vow_sandbox(const char *tmpl, const char *spec) { (void)tmpl; (void)spec; }
 #endif
 static inline void vow_sb_str(VowSB *b, VS_u8 s) { vow_sb_add(b, s.ptr, s.len); }
 static inline void vow_sb_bool(VowSB *b, bool v) { vow_sb_add(b, (const uint8_t *)(v ? "true" : "false"), v ? 4 : 5); }
