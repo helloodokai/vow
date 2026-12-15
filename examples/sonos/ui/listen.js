@@ -4,7 +4,7 @@
 const albumOf = t => (t.album === t.source || t.album === t.title ? "" : t.album);
 const trackOf = g => ({ title: g.track.title, artist: g.track.artist, album: albumOf(g.track), source: g.track.source, art: g.track.art });
 const sameTrack = (a, b) => Boolean(a && b && a.title === b.title && a.artist === b.artist);
-const overlays = ["library", "saved", "heard", "notes", "settings"];
+const overlays = ["library", "saved", "heard", "notes", "settings", "playlist"];
 
 // ---------- everything heard: each group's track is logged as it starts ----------
 
@@ -53,7 +53,7 @@ function renderHeard() {
     const read = el("button", "act", "Notes");
     read.onclick = () => openNotes({ title: x.title, artist: x.artist, album: x.album, source: x.source, art: "" }, false);
     const keep = el("button", "act", "Save");
-    keep.onclick = () => act(vow.save_song(stamp(), x.title, x.artist, x.album, x.source).then(l => { savedSongs = l; keep.textContent = "Saved"; }));
+    keep.onclick = () => act(vow.save_song(stamp(), x.title, x.artist, x.album, x.source, "").then(l => { savedSongs = l; keep.textContent = "Saved"; }));
     const drop = el("button", "drop", "Remove");
     drop.onclick = () => act(vow.forget_play(x.at, x.title, x.rooms).then(loadHeard));
     row.append(what, from, read, keep, drop);
@@ -94,7 +94,7 @@ function closeNotes() {
 }
 
 function stopStream() {
-  if (notes.stream) vow.notes_stop(notes.stream).catch(() => {});
+  if (notes.stream) vow.stream_stop(notes.stream).catch(() => {});
   notes.stream = 0;
 }
 
@@ -106,7 +106,7 @@ async function startNotes(track) {
   let s;
   try { s = await vow.notes_start(track.title, track.artist, track.album, track.source); }
   catch (e) { s = { stream: 0, cached: "", error: String(e.message || e), by: "" }; }
-  if (!sameTrack(track, notes.track)) { if (s.stream) vow.notes_stop(s.stream).catch(() => {}); return; }   // moved on meanwhile
+  if (!sameTrack(track, notes.track)) { if (s.stream) vow.stream_stop(s.stream).catch(() => {}); return; }   // moved on meanwhile
   notes.by = s.by;
   if (s.cached) { notes.text = s.cached; notes.done = true; }
   else if (s.error) { notes.error = s.error; notes.done = true; }
@@ -135,7 +135,7 @@ async function pollNotes() {
   reading = true;
   const id = notes.stream;
   try {
-    const p = await vow.notes_poll(id);
+    const p = await vow.stream_poll(id);
     if (id !== notes.stream) return;
     notes.text += p.text;
     if (p.thinking !== notes.thinking) { notes.thinking = p.thinking; renderNotes(); }

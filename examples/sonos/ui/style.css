@@ -141,9 +141,20 @@ input[type=range]::-webkit-slider-thumb {
 
 .hint { font-size: 11px; opacity: .3; margin-top: 12px; text-align: center; }
 
-.top { position: absolute; top: 14px; right: 22px; display: flex; gap: 20px; }
-.top button { font-size: 12px; font-weight: 500; opacity: .55; padding: 5px 2px; transition: opacity .2s; }
-.top button:hover { opacity: 1; }
+.top { position: absolute; top: 12px; right: 18px; display: flex; gap: 6px; }
+.top button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+              font-size: 17px; opacity: .6; transition: opacity .2s, background .2s; }
+.top button:hover, .top button:focus-visible { opacity: 1; background: rgba(255,255,255,.08); }
+svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* tooltips: a small dark label under the icon, after a short wait */
+[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: 50%; z-index: 20;
+                    transform: translate(-50%, -3px); padding: 5px 9px; border-radius: 7px; white-space: nowrap; pointer-events: none;
+                    font-size: 11.5px; font-weight: 500; letter-spacing: .01em; color: #fff;
+                    background: rgba(18,18,22,.92); box-shadow: 0 6px 20px rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.08);
+                    opacity: 0; transition: opacity .15s, transform .15s; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .35s; }
+.top button:last-child::after { left: auto; right: 0; transform: translateY(-3px); }
+.top button:last-child:hover::after, .top button:last-child:focus-visible::after { transform: none; }
 
 /* save what is playing: a quiet outline that fills with the accent once kept */
 .pills { display: flex; gap: 8px; margin-top: 12px; }
@@ -287,8 +298,8 @@ input[type=range]::-webkit-slider-thumb {
   .page h2 { font-size: 28px; }
 }
 @media (max-width: 560px) {
-  .top { left: 0; right: 0; top: 12px; justify-content: center; gap: 16px; }
-  .top button { font-size: 12px; }
+  .top { left: auto; right: 10px; top: 8px; gap: 2px; }
+  @media (hover: none) { [data-tip]::after { display: none; } }
   .stage { padding: 50px 18px 18px; }
   .cover-stack { width: clamp(150px, min(72vw, 38vh), 300px); }
   .where { margin-bottom: 6px; }
@@ -331,3 +342,12 @@ input[type=range]::-webkit-slider-thumb {
   .song .drop, .song .act, .room .mute { opacity: .55; }
 }
 .settings .hint { opacity: .5; font-size: 12px; margin-left: 4px; }
+.song.with-cover { grid-template-columns: 44px 40px minmax(0, 1fr) auto auto auto; align-items: center; }
+.song .cover { width: 40px; height: 40px; border-radius: 6px; background: rgba(255,255,255,.06) center / cover no-repeat;
+               box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+@media (max-width: 560px) { .song.with-cover { grid-template-columns: 36px 36px minmax(0, 1fr) auto auto; gap: 10px; } .song .cover { width: 36px; height: 36px; } }
+.tracks { list-style: none; padding: 0; margin: 0; }
+.song.track { grid-template-columns: 28px minmax(0, 1fr) auto auto; align-items: center; }
+.song.track .n { font-size: 12px; opacity: .4; font-variant-numeric: tabular-nums; text-align: right; }
+.library .writer { margin: 0 0 6px; }
+.hint-line { font-size: 12px; opacity: .45; margin: 18px 0 0; line-height: 1.5; }

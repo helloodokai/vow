@@ -20,6 +20,8 @@
   Ollama and other OpenAI-style servers).
 - Fixes: a function's `timeout` no longer leaks into a model stream or other calls running on another
   thread (it is per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off.
+- `examples/sonos`: saved songs keep their album art and notes; a playlist of 20 from the song playing,
+  made by the chosen model when asked, exported as CSV or text; the top bar uses icons with tooltips.
 - `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or Ollama
   (with web search through each; for Ollama the app searches with Ollama's web search API and hands the
   model what it found), with credited Wikipedia photos of the artist; a log of everything heard

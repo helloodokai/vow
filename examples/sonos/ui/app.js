@@ -150,6 +150,7 @@ function renderNow() {
   const kept = t.title && savedSongs.some(x => x.title === t.title && x.artist === t.artist);
   $("keep").hidden = !t.title;
   $("notes-open").hidden = !t.title;
+  $("playlist-open").hidden = !t.title;
   $("keep").classList.toggle("kept", Boolean(kept));
   $("keep").textContent = kept ? "Saved" : "Save song";
 
@@ -248,14 +249,16 @@ function renderSaved() {
   savedSongs.map((x, i) => ({ x, i })).reverse().forEach(({ x, i }) => {
     const d = day(x.saved);
     if (d !== last) { out.push(el("h3", "day", d)); last = d; }
-    const row = el("div", "song");
-    row.append(el("time", "", x.saved.slice(11)));
+    const row = el("div", "song with-cover");
+    row.append(el("time", "", x.saved.slice(11)), coverOf(x));
     const what = el("div", "what");
     what.append(el("b", "", x.title), el("span", "", [x.artist, x.album].filter(Boolean).join(" · ")));
     const where = el("span", "from", x.source);
+    const read = el("button", "act", "Notes");
+    read.onclick = () => openNotes({ title: x.title, artist: x.artist, album: x.album, source: x.source, art: "" }, false);
     const drop = el("button", "drop", "Remove");
     drop.onclick = () => act(vow.remove_song(i).then(l => { savedSongs = l; render(); }));
-    row.append(what, where, drop);
+    row.append(what, where, read, drop);
     out.push(row);
   });
   $("days").replaceChildren(...out);
@@ -266,7 +269,22 @@ function keepSong() {
   if (!g || !g.track.title) return;
   const t = g.track;
   $("keep").classList.add("kept"); $("keep").textContent = "Saved";
-  act(vow.save_song(stamp(), t.title, t.artist, t.album === t.source ? "" : t.album, t.source).then(l => { savedSongs = l; render(); }));
+  const art = picture(t.art);
+  covers.delete(`${t.title}\n${t.artist}`);
+  act(vow.save_song(stamp(), t.title, t.artist, t.album === t.source ? "" : t.album, t.source, art.startsWith("data:image/") ? art : "")
+    .then(l => { savedSongs = l; render(); }));
+}
+
+// A saved song's album art, kept with it; read once per song
+const covers = new Map();
+function coverOf(x) {
+  const key = `${x.title}\n${x.artist}`;
+  const box = el("i", "cover");
+  const show = d => { if (d) box.style.backgroundImage = `url("${d}")`; };
+  const got = covers.get(key);
+  if (typeof got === "string") show(got);
+  else (got || covers.set(key, vow.cover(x.title, x.artist).catch(() => "").then(d => { covers.set(key, d); return d; })).get(key)).then(show);
+  return box;
 }
 
 async function exportSongs(format) {

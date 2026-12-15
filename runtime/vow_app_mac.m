@@ -244,7 +244,7 @@ static NSEvent *lastDown;
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (!probe || !*probe || wv != mainWeb) return;
     probeLoaded = YES;
-    NSString *body = [NSString stringWithFormat:@"return JSON.stringify(await (async () => { %s })());", probe];
+    NSString *body = [NSString stringWithFormat:@"return JSON.stringify(await (async () => { %@ })());", [NSString stringWithUTF8String:probe]];
     [wv callAsyncJavaScript:body arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
           completionHandler:^(id result, NSError *err) {
         if (err) { fprintf(stdout, "{\"probe_error\": \"%s\"}\n", [[err.userInfo[@"WKJavaScriptExceptionMessage"] ?: err.localizedDescription stringByReplacingOccurrencesOfString:@"\"" withString:@"'"] UTF8String]); }

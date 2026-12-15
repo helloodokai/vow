@@ -13,6 +13,7 @@ import "songs";
 import "heard";
 import "notes";
 import "pictures";
+import "playlist";
 
 pub struct RoomView { id: str, name: str, host: str, volume: i64, muted: bool, }
 pub struct GroupView {
@@ -245,7 +246,7 @@ pub fn art(url: str) -> str
 }
 
 // --- what this app keeps on this computer ---
-//   ~/.config/vow-sonos: songs.csv (saved songs), heard.csv (everything played), model.txt (the chosen model)
+//   ~/.config/vow-sonos: songs.csv (saved songs) with covers/ and song-notes/ (their art and notes), heard.csv (everything played), model.txt (the chosen model)
 //   ~/.cache/vow-sonos: notes/ and pictures/, one file per track or artist, made again when cleared
 // (on Windows under %USERPROFILE%). Keys are in the system's keychain, not in a file.
 
@@ -259,6 +260,20 @@ fn heard_file() -> str uses Env, Alloc { return f"{config_dir()}/heard.csv"; }
 fn settings_file() -> str uses Env, Alloc { return f"{config_dir()}/model.txt"; }
 fn notes_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/notes/{key}.md"; }
 fn pictures_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/pictures/{key}.json"; }
+fn cover_file(title: str, artist: str) -> str uses Env, Alloc { return f"{config_dir()}/covers/{track_key(title, artist)}.txt"; }
+// A saved song's notes, kept with the list (the cache can be cleared; these go only with the song)
+fn saved_notes_file(title: str, artist: str) -> str uses Env, Alloc { return f"{config_dir()}/song-notes/{track_key(title, artist)}.md"; }
+
+fn is_saved(title: str, artist: str) -> bool uses Env, Fs(read) {
+    let s = Song { saved: "", title: title, artist: artist, album: "", source: "", };
+    for x in songs() { if same_song(x, s) { return true; } }
+    return false;
+}
+
+fn keep_saved_notes(title: str, artist: str, kept: str) uses Env, Fs(write) {
+    make_dir(f"{config_dir()}/song-notes");
+    write_file(saved_notes_file(title, artist), kept);
+}
 
 // --- saved songs: a dated list, kept as CSV ---
 
@@ -273,11 +288,19 @@ fn keep(all: List[Song]) -> List[Song] uses Env, Fs(write) {
     return all;
 }
 
-// Adds what is playing, stamped with the page's local time ("2026-12-15 16:07"). The same song twice in a
-// row is kept once.
-pub fn save_song(saved: str, title: str, artist: str, album: str, source: str) -> List[Song] uses Env, Fs
+// Adds what is playing, stamped with the page's local time ("2026-12-15 16:07"), with its album art as the
+// page shows it (a data: URL, or "" for none). The art is kept beside the list, as speakers forget it. The same
+// song twice in a row is kept once.
+pub fn save_song(saved: str, title: str, artist: str, album: str, source: str, cover: str) -> List[Song] uses Env, Fs
   requires title.len > 0
+  requires cover.len == 0 or (starts_with(cover, "data:image/") and cover.len < 4000000)
 {
+    if cover.len > 0 {
+        make_dir(f"{config_dir()}/covers");
+        write_file(cover_file(title, artist), cover);
+    }
+    let notes = try_read_file(notes_file(track_key(title, artist)), "");
+    if notes.len > 0 { keep_saved_notes(title, artist, notes); }
     var all = songs();
     let s = Song { saved: saved, title: title, artist: artist, album: album, source: source, };
     if all.len > 0 and same_song(all[all.len - 1], s) { return all; }
@@ -285,6 +308,12 @@ pub fn save_song(saved: str, title: str, artist: str, album: str, source: str) -
     return keep(all);
 }
 
+// A saved song's album art (a data: URL), or "" if none was kept.
+pub fn cover(title: str, artist: str) -> str uses Env, Fs(read) {
+    return try_read_file(cover_file(title, artist), "");
+}
+
+// Removes a saved song, and its art once no other saved entry is the same song.
 pub fn remove_song(index: i64) -> List[Song] uses Env, Fs
   requires index >= 0
 {
@@ -292,6 +321,14 @@ pub fn remove_song(index: i64) -> List[Song] uses Env, Fs
     var rest = list(Song);
     for i in 0..all.len {
         if i != index { rest.push(all[i]); }
+    }
+    if index < all.len {
+        var still = false;
+        for s in rest { if same_song(s, all[index]) { still = true; } }
+        if not still {
+            remove_file(cover_file(all[index].title, all[index].artist));
+            remove_file(saved_notes_file(all[index].title, all[index].artist));
+        }
     }
     return keep(rest);
 }
@@ -437,7 +474,7 @@ fn web_sources(title: str, artist: str, album: str) -> str uses Secret, Net("oll
 }
 
 // Notes already written for a track (cached), or a stream the model is writing them into (read it with
-// notes_poll), or why there are none.
+// stream_poll), or why there are none.
 pub struct NotesStart { stream: i64, cached: str, error: str, by: str, }
 
 // A conversation about the track with its first ask, and who is writing (shown with the notes).
@@ -463,7 +500,8 @@ pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesSta
   uses Env, Fs(read), Secret, Model, Net("ollama.com")
   requires title.len > 0
 {
-    let cached = try_read_file(notes_file(track_key(title, artist)), "");
+    var cached = try_read_file(saved_notes_file(title, artist), "");
+    if cached.len == 0 { cached = try_read_file(notes_file(track_key(title, artist)), ""); }
     if cached.len > 0 {
         let k = kept_from(cached);
         return NotesStart { stream: 0, cached: k.text, error: "", by: k.by, };
@@ -487,24 +525,63 @@ pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str)
     return NotesStart { stream: chat_stream(chat), cached: "", error: "", by: c.by, };
 }
 
-// What the model has written since the last poll; done once it has finished (error says why, if it failed).
-pub fn notes_poll(stream: i64) -> StreamPiece uses Model
+// What the model has written since the last poll, for notes or a playlist; done once it has finished (error
+// says why, if it failed).
+pub fn stream_poll(stream: i64) -> StreamPiece uses Model
   requires stream > 0
 {
     return chat_stream_poll(stream);
 }
 
-// Lets a stream go: the track changed, or the notes were closed.
-pub fn notes_stop(stream: i64) uses Model {
+// Lets a stream go: the track changed, or the notes or playlist were closed.
+pub fn stream_stop(stream: i64) uses Model {
     chat_stream_stop(stream);
 }
 
-// Keeps finished notes and who wrote them, so the track's notes open at once next time.
+// --- a playlist of 20 from the song playing, by the same model ---
+
+// Starts the model on the playlist (read it with stream_poll, then playlist_songs); "connect" or "model" in error
+// if Settings has no model yet. No web search: the model's own knowledge of music is enough, and quicker.
+pub fn playlist_start(title: str, artist: str, album: str) -> NotesStart uses Env, Fs(read), Secret, Model
+  requires title.len > 0
+{
+    let s = ai_settings();
+    if not s.connected { return NotesStart { stream: 0, cached: "", error: "connect", by: "", }; }
+    if s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "model", by: "", }; }
+    let chat = chat_think(chat_model(chat_new(playlist_system()), model_spec(s)), s.think);
+    return NotesStart { stream: chat_stream(chat_add(chat, "user", playlist_prompt(title, artist, album))), cached: "",
+                        error: "", by: written_by(s, false), };
+}
+
+// The songs in the model's answer so far, the one playing first.
+pub fn playlist_songs(title: str, artist: str, answer: str) -> List[PlaylistSong] uses Alloc
+  requires title.len > 0
+{
+    return playlist_from(title, artist, answer);
+}
+
+// Writes the playlist to Downloads as "Playlist from TITLE 2026-12-15.csv" (or .txt) and gives its path.
+pub fn export_playlist(format: str, title: str, artist: str, answer: str) -> str uses Env, Fs, Clock
+  requires format == "csv" or format == "txt"
+  requires title.len > 0
+{
+    let songs = playlist_from(title, artist, answer);
+    let dir = f"{home()}/Downloads";
+    make_dir(dir);
+    let path = f"{dir}/Playlist from {file_safe(title)} {today_utc()}.{format}";
+    if format == "csv" { write_file(path, playlist_csv(songs)); } else { write_file(path, playlist_text(songs)); }
+    return path;
+}
+
+// Keeps finished notes and who wrote them, so the track's notes open at once next time; a saved song keeps them
+// with the list too.
 pub fn keep_notes(title: str, artist: str, by: str, text: str) -> bool uses Env, Fs
   requires title.len > 0
 {
+    let kept = kept_text(KeptNotes { by: by, text: text, });
     make_dir(f"{cache_dir()}/notes");
-    write_file(notes_file(track_key(title, artist)), kept_text(KeptNotes { by: by, text: text, }));
+    write_file(notes_file(track_key(title, artist)), kept);
+    if is_saved(title, artist) { keep_saved_notes(title, artist, kept); }
     return true;
 }
 
@@ -577,7 +654,11 @@ fn empty_dir(dir: str) uses Fs {
 pub fn clear(what: str) -> Kept uses Env, Fs, Secret
   requires what == "saved" or what == "heard" or what == "notes" or what == "pictures" or what == "key" or what == "all"
 {
-    if what == "saved" or what == "all" { remove_file(songs_file()); }
+    if what == "saved" or what == "all" {
+        remove_file(songs_file());
+        empty_dir(f"{config_dir()}/covers");
+        empty_dir(f"{config_dir()}/song-notes");
+    }
     if what == "heard" or what == "all" { remove_file(heard_file()); }
     if what == "notes" or what == "all" { empty_dir(f"{cache_dir()}/notes"); }
     if what == "pictures" or what == "all" { empty_dir(f"{cache_dir()}/pictures"); }

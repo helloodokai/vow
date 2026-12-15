@@ -1,0 +1,90 @@
+// A playlist the model suggests from the song that is playing: what to ask, and reading its answer. Pure.
+
+pub struct PlaylistSong { title: str, artist: str, }
+
+pub const PLAYLIST_LEN: i64 = 20;
+
+pub fn playlist_system() -> str {
+    return "You are a music curator with deep, wide taste. You make playlists that flow: each song suits the one before it, mixing well-known and lesser-known songs across years. You only name songs that really exist, with their correct artist.";
+}
+
+// One song per line as "Title | Artist", so the answer can be read as it streams.
+pub fn playlist_prompt(title: str, artist: str, album: str) -> str uses Alloc
+  requires title.len > 0
+  example playlist_prompt("Go!", "PSB", "").contains("\"Go!\" by PSB")
+{
+    var song = f"\"{title}\"";
+    if artist.len > 0 { song = f"{song} by {artist}"; }
+    if album.len > 0 { song = f"{song} (from {album})"; }
+    return f"Make a playlist of {PLAYLIST_LEN - 1} songs to follow {song}. Use many different artists: at most two songs by any one artist, this one included. Name only songs you are sure exist, with their real artist. Reply with only the songs, one per line, as: Title | Artist. No numbers, no headings, nothing else.";
+}
+
+// A line of the answer as a song; an empty title if it is not one. Leading "1." or "- " is dropped, so a
+// title that starts with a number ("1979") stays whole.
+pub fn playlist_line(line: str) -> PlaylistSong uses Alloc
+  example playlist_line("Go! | PSB").artist == "PSB"
+  example playlist_line("3. Go! | PSB").title == "Go!"
+  example playlist_line("1979 | The Smashing Pumpkins").title == "1979"
+  example playlist_line("- \"Go!\" | PSB").title == "Go!"
+  example playlist_line("Here is your playlist:").title == ""
+{
+    var s = line.trim();
+    var i = 0;
+    while i < s.len and s[i] >= 48u8 and s[i] <= 57u8 { i += 1; }
+    if i > 0 and i + 1 < s.len and (s[i] == 46u8 or s[i] == 41u8) and s[i + 1] == 32u8 { s = s[i + 2..s.len].trim(); }
+    if s.starts_with("- ") or s.starts_with("* ") { s = s[2..s.len].trim(); }
+    let bar = s.find("|");
+    if bar < 1 { return PlaylistSong { title: "", artist: "", }; }
+    let title = s[0..bar].trim().replace("\"", "").replace("*", "").trim();
+    let artist = s[bar + 1..s.len].trim().replace("*", "").trim();
+    return PlaylistSong { title: title, artist: artist, };
+}
+
+// The playlist: the song playing first, then the model's songs (repeats left out), up to PLAYLIST_LEN.
+pub fn playlist_from(title: str, artist: str, answer: str) -> List[PlaylistSong] uses Alloc
+  example playlist_from("Go!", "PSB", "A | X\nGo! | PSB\nnot a song\nA | X\nB | Y").len == 3
+  example playlist_from("Go!", "PSB", "A | X")[0].title == "Go!"
+{
+    var out = list(PlaylistSong);
+    out.push(PlaylistSong { title: title, artist: artist, });
+    for line in answer.lines() {
+        let s = playlist_line(line);
+        var seen = s.title.len == 0;
+        for o in out {
+            if to_lower(o.title) == to_lower(s.title) and to_lower(o.artist) == to_lower(s.artist) { seen = true; }
+        }
+        if not seen and out.len < PLAYLIST_LEN { out.push(s); }
+    }
+    return out;
+}
+
+// For importing into Spotify or Apple Music through an import service (TuneMyMusic, Soundiiz...).
+pub fn playlist_csv(songs: List[PlaylistSong]) -> str uses Alloc
+  example playlist_csv(list_of([PlaylistSong { title: "Go!", artist: "A, B", }])) == "Title,Artist\nGo!,\"A, B\"\n"
+{
+    var out = "Title,Artist\n";
+    for s in songs { out = f"{out}{csv_line(list_of([s.title, s.artist]))}\n"; }
+    return out;
+}
+
+// "Artist - Title" per line, the form import services read from pasted text.
+pub fn playlist_text(songs: List[PlaylistSong]) -> str uses Alloc
+  example playlist_text(list_of([PlaylistSong { title: "Go!", artist: "PSB", }])) == "PSB - Go!\n"
+  example playlist_text(list_of([PlaylistSong { title: "Go!", artist: "", }])) == "Go!\n"
+{
+    var out = "";
+    for s in songs {
+        if s.artist.len > 0 { out = f"{out}{s.artist} - {s.title}\n"; } else { out = f"{out}{s.title}\n"; }
+    }
+    return out;
+}
+
+// A title made safe for a file name: no slashes, colons or other marks some systems refuse.
+pub fn file_safe(name: str) -> str uses Alloc
+  example file_safe("AC/DC: Live?") == "AC-DC- Live"
+{
+    var out = name;
+    for bad in list_of(["/", "\\", ":"]) { out = out.replace(bad, "-"); }
+    for bad in list_of(["?", "*", "\"", "<", ">", "|"]) { out = out.replace(bad, ""); }
+    return out.trim();
+}
