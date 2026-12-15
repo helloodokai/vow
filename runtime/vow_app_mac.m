@@ -352,14 +352,15 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     [NSApp activateIgnoringOtherApps:YES];
 }
 
-/* the menu bar item: its icon is a picture in ui/, drawn as a template so it follows the menu bar's colour.
+/* the menu bar item: its icon is a picture in ui/, drawn as a template so it follows the menu bar's colour
+   (template=no: in its own colours).
    With a page, a click opens that page in a popover; without one, a click brings the window forward. */
 - (void)menuBar:(NSDictionary *)mb store:(WKWebsiteDataStore *)store {
     NSImage *img = [[NSImage alloc] initWithContentsOfFile:[uiRoot stringByAppendingPathComponent:mb[@"icon"]]];
     if (!img) { fprintf(stderr, "menu bar: could not read ui/%s as a picture\n", [mb[@"icon"] UTF8String]); return; }
     CGFloat h = 18;
     img.size = NSMakeSize(img.size.height > 0 ? img.size.width * h / img.size.height : h, h);
-    img.template = YES;
+    img.template = ![mb[@"template"] isEqual:@"no"];
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     self.status.button.image = img;
     self.status.button.toolTip = self.name;

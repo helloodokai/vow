@@ -809,7 +809,7 @@ for the window buttons, and mark the parts that move the window with `data-vow-d
 zooms). `min=WIDTHxHEIGHT` is the smallest the window may be made (360x640 is about a phone; lay the page
 out for that size too). Buttons, links and fields inside still get their clicks, and so does anything marked
 `data-vow-nodrag`. `vow-menubar` puts an item in the menu bar: `icon` is a picture in `ui/` (black on
-clear, about 36 pixels high; macOS tints it), `page` (optional) opens in a popover of `size`, with the
+clear, about 36 pixels high; macOS tints it; `template=no` shows it in its own colours), `page` (optional) opens in a popover of `size`, with the
 same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar
 item the app keeps running when its window closes. A wrong setting is E0591.
 
@@ -826,6 +826,6 @@ receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site statu
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
-camera preview (`camera_app`) and a Sonos controller with grouping, volume, album art and a menu bar
+camera preview (`camera_app`) and Noson (`noson`), a Sonos controller with grouping, volume, album art and a menu bar
 player (`sonos`).
 `tests/ok/*.vow` show every feature with expected output.

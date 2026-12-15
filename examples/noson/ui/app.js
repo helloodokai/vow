@@ -310,7 +310,11 @@ function moveDrag(e) {
   if (!d.mode && Math.hypot(dx, dy) > 5) {
     d.mode = Math.abs(dy) > Math.abs(dx) ? "level" : "move";
     if (d.mode === "level") d.tile.classList.add("dragging-level");
-    else { d.tile.classList.add("lifted"); document.querySelector(".house").classList.add("dragging"); }
+    else {
+      d.tile.classList.add("lifted");
+      document.querySelector(".house").classList.add("dragging");
+      document.querySelector(".house").classList.toggle("leaving", d.group.rooms.length > 1);
+    }
   }
   if (d.mode === "level") {
     const v = Math.max(0, Math.min(100, Math.round(d.vol - dy / 1.6)));
@@ -335,7 +339,7 @@ function endDrag() {
   const d = drag;
   drag = null;
   if (!d) return;
-  document.querySelector(".house").classList.remove("dragging");
+  document.querySelector(".house").classList.remove("dragging", "leaving");
   if (!d.mode) { focus = d.group.id; render(); return; }
   if (d.mode === "level") { hold(`room:${d.room.id}`); renderHouse(); return; }
   const target = d.target;
@@ -474,4 +478,4 @@ document.addEventListener("keydown", e => {
 
 setInterval(refresh, 2500);
 setInterval(tick, 500);
-connect();
+addEventListener("DOMContentLoaded", connect);   // after listen.js and playlist.js have loaded

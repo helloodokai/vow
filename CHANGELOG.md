@@ -16,6 +16,8 @@
 - Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_stream_poll`
   (never waits; `thinking` while a reasoning model thinks) and `chat_stream_stop`; a model written
   `NAME@http://HOST:PORT` uses any OpenAI-compatible server and is sent no key.
+- Noson: a room can be dragged out of its group again (the drop zone never received the drop); the page connects only once every script has loaded; the Saved pill stays readable on pale covers; the menu bar shows the app icon in colour.
+- `vow-menubar` takes `template=no` to show the menu bar icon in its own colours.
 - `chat_think(chat, false)`: a reasoning model answers without thinking first (OpenAI's gpt-5 models,
   Ollama and other OpenAI-style servers).
 - Fixes: a function's `timeout` no longer leaks into a model stream or other calls running on another

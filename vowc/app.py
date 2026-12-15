@@ -87,11 +87,12 @@ def page_js(ck, tools):
 
 
 # Window settings live in the page, so they read the same on every platform; the shell gets them as JSON
-# in vow_app_chrome: {"window": {"titlebar", "min_width", "min_height"}, "menubar": {"icon", "page", "width", "height"}}
+# in vow_app_chrome: {"window": {"titlebar", "min_width", "min_height"}, "menubar": {"icon", "page", "width", "height", "template"}}
 #   <meta name="vow-window" content="titlebar=hidden; min=360x640">   (min: the smallest the window may be made)
 #   <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x420">
+#     (template=no: the icon shows in its own colours instead of being tinted to match the menu bar)
 CHROME = {"vow-window": {"titlebar": ("standard", "hidden"), "min": None},
-          "vow-menubar": {"icon": None, "page": None, "size": None}}
+          "vow-menubar": {"icon": None, "page": None, "size": None, "template": ("yes", "no")}}
 _META = re.compile(r"<meta\b[^>]*>", re.I)
 
 

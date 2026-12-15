@@ -136,7 +136,8 @@ input[type=range]::-webkit-slider-thumb {
 
 .alone { position: absolute; right: 0; top: 2px; bottom: 2px; width: 116px; background: var(--base); border-radius: 16px; border: 1.5px dashed rgba(var(--on), .25); display: grid; place-items: center;
          text-align: center; padding: 12px; font-size: 11px; opacity: 0; transform: scale(.96); transition: opacity .2s, transform .2s var(--ease); pointer-events: none; }
-.house.dragging .alone { opacity: .6; transform: none; }
+/* only while a grouped room is dragged; it must take pointer events then, or elementFromPoint never finds it */
+.house.leaving .alone { opacity: .6; transform: none; pointer-events: auto; }
 .alone.target { opacity: 1 !important; border-color: rgb(var(--on)); }
 
 .hint { font-size: 11px; opacity: .3; margin-top: 12px; text-align: center; }
@@ -165,7 +166,7 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
         box-shadow: inset 0 0 0 1px rgba(var(--on), .28); opacity: .75; transition: opacity .2s, background .3s, color .3s, box-shadow .3s; }
 .keep::before { content: "+"; margin-right: 6px; font-weight: 400; }
 .keep:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--accent); }
-.keep.kept { opacity: 1; background: var(--accent); color: var(--deep); box-shadow: none; }
+.keep.kept { opacity: 1; background: var(--accent); color: rgba(0, 0, 0, .82); box-shadow: none; }
 .keep.kept::before { content: "\2713"; }
 
 /* ---------- saved songs ---------- */
@@ -190,7 +191,7 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 @keyframes rise { from { transform: translateY(10px); } }
 .library-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 28px; }
 .library-head h2 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
-.library-head span { opacity: .5; flex: 1; }
+.library-head span { opacity: .5; flex: 1; white-space: nowrap; }
 .library-head button { font-weight: 500; opacity: .7; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 28px 20px; }
 .tile { text-align: left; display: grid; gap: 9px; }
@@ -320,6 +321,7 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   .library { padding: 46px 18px 18px; }
   .library-head { flex-wrap: wrap; row-gap: 10px; margin-bottom: 20px; }
   .library-head h2 { font-size: 24px; }
+  .library-head span { flex: 1 0 40%; }   /* the count fills the first row, so the buttons share the next */
   .library-head input[type=search] { order: 9; width: 100%; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 20px 14px; }
   .song { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; }
