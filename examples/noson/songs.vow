@@ -57,3 +57,26 @@ pub fn same_song(a: Song, b: Song) -> bool
 {
     return a.title == b.title and a.artist == b.artist;
 }
+
+// Album art for saved songs, from Apple's public music search (no account or key).
+pub fn cover_search_url(title: str, artist: str) -> str uses Alloc
+  example cover_search_url("Go!", "PSB") == "https://itunes.apple.com/search?entity=song&limit=5&term=Go%21%20PSB"
+{
+    return f"https://itunes.apple.com/search?entity=song&limit=5&term={url_encode(f"{title} {artist}".trim())}";
+}
+
+// The cover of the best match in a search answer, at 600 pixels: the first result by the same artist, else
+// the first result; "" if there is none.
+pub fn cover_from_search(answer: str, artist: str) -> str uses Alloc
+  example cover_from_search("{\"results\":[{\"artistName\":\"X\",\"artworkUrl100\":\"https://a/1/100x100bb.jpg\"},{\"artistName\":\"psb\",\"artworkUrl100\":\"https://a/2/100x100bb.jpg\"}]}", "PSB") == "https://a/2/600x600bb.jpg"
+  example cover_from_search("{\"results\":[]}", "PSB") == ""
+{
+    let n = json_len(answer, "results");
+    var url = "";
+    for i in 0..n {
+        let u = json_str(answer, f"results.{i}.artworkUrl100", "");
+        if url.len == 0 { url = u; }
+        if to_lower(json_str(answer, f"results.{i}.artistName", "")) == to_lower(artist.trim()) and u.len > 0 { url = u; break; }
+    }
+    return url.replace("100x100bb", "600x600bb");
+}

@@ -262,6 +262,10 @@ fn settings_file() -> str uses Env, Alloc { return f"{config_dir()}/model.txt"; 
 fn notes_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/notes/{key}.md"; }
 fn pictures_file(key: str) -> str uses Env, Alloc { return f"{cache_dir()}/pictures/{key}.json"; }
 fn cover_file(title: str, artist: str) -> str uses Env, Alloc { return f"{config_dir()}/covers/{track_key(title, artist)}.txt"; }
+// the picture the speaker showed when the song was saved (on the radio, often the station's logo)
+fn speaker_cover_file(title: str, artist: str) -> str uses Env, Alloc {
+    return f"{config_dir()}/covers/{track_key(title, artist)}.speaker.txt";
+}
 // A saved song's notes, kept with the list (the cache can be cleared; these go only with the song)
 fn saved_notes_file(title: str, artist: str) -> str uses Env, Alloc { return f"{config_dir()}/song-notes/{track_key(title, artist)}.md"; }
 
@@ -289,16 +293,16 @@ fn keep(all: List[Song]) -> List[Song] uses Env, Fs(write) {
     return all;
 }
 
-// Adds what is playing, stamped with the page's local time ("2026-12-15 16:07"), with its album art as the
-// page shows it (a data: URL, or "" for none). The art is kept beside the list, as speakers forget it. The same
-// song twice in a row is kept once.
+// Adds what is playing, stamped with the page's local time ("2026-12-15 16:07"), with the picture the speaker
+// shows (a data: URL, or "" for none), kept in case no album cover is found for it (see cover). The same song
+// twice in a row is kept once.
 pub fn save_song(saved: str, title: str, artist: str, album: str, source: str, cover: str) -> List[Song] uses Env, Fs
   requires title.len > 0
   requires cover.len == 0 or (starts_with(cover, "data:image/") and cover.len < 4000000)
 {
     if cover.len > 0 {
         make_dir(f"{config_dir()}/covers");
-        write_file(cover_file(title, artist), cover);
+        write_file(speaker_cover_file(title, artist), cover);
     }
     let notes = try_read_file(notes_file(track_key(title, artist)), "");
     if notes.len > 0 { keep_saved_notes(title, artist, notes); }
@@ -309,9 +313,27 @@ pub fn save_song(saved: str, title: str, artist: str, album: str, source: str, c
     return keep(all);
 }
 
-// A saved song's album art (a data: URL), or "" if none was kept.
-pub fn cover(title: str, artist: str) -> str uses Env, Fs(read) {
-    return try_read_file(cover_file(title, artist), "");
+// A saved song's album art (a data: URL), or "" if there is none. Found once with Apple's music search and
+// kept; if that finds nothing, the picture the speaker showed when it was saved.
+pub fn cover(title: str, artist: str) -> str
+  uses Env, Fs, Net("itunes.apple.com", "is1-ssl.mzstatic.com", "is2-ssl.mzstatic.com", "is3-ssl.mzstatic.com",
+                   "is4-ssl.mzstatic.com", "is5-ssl.mzstatic.com") timeout 10
+  requires title.len > 0
+{
+    let kept = try_read_file(cover_file(title, artist), "");
+    if kept == "none" { return ""; }
+    if kept.len > 0 { return kept; }
+    var found = "";
+    let r = http_request("GET", cover_search_url(title, artist), list(str), "");
+    if r.ok {
+        let url = cover_from_search(r.body, artist);
+        if url.len > 0 { found = data_url(http_request("GET", url, list(str), "")); }
+    }
+    if found.len == 0 { found = try_read_file(speaker_cover_file(title, artist), ""); }
+    make_dir(f"{config_dir()}/covers");
+    if r.ok and found.len == 0 { write_file(cover_file(title, artist), "none"); }   // asked, and there is none
+    if found.len > 0 { write_file(cover_file(title, artist), found); }
+    return found;
 }
 
 // Removes a saved song, and its art once no other saved entry is the same song.
@@ -328,6 +350,7 @@ pub fn remove_song(index: i64) -> List[Song] uses Env, Fs
         for s in rest { if same_song(s, all[index]) { still = true; } }
         if not still {
             remove_file(cover_file(all[index].title, all[index].artist));
+            remove_file(speaker_cover_file(all[index].title, all[index].artist));
             remove_file(saved_notes_file(all[index].title, all[index].artist));
         }
     }
