@@ -192,7 +192,7 @@ let agent = http_header(req, "User-Agent");      // "" if absent
 let data = http_body(req);
 http_reply_json(fd, 200, "{\"ok\":true}");
 sock_close(fd); sock_close(sock);</pre>
-  <p>HTTP request parsing, multi-packet reads and <code>Content-Length</code> handling live in the runtime, so agents never hand-roll the fiddly, risky part. The HTTP client (<code>http_get</code>, <code>http_post</code>) uses the system <code>curl</code>.</p>
+  <p>HTTP request parsing, multi-packet reads and <code>Content-Length</code> handling live in the runtime, so agents never hand-roll the fiddly, risky part. The HTTP client (<code>http_request</code>) runs in-process over TLS with certificates checked, follows redirects only to hosts the function may reach, and returns failures as values: <code>r.ok</code>, <code>r.status</code>, <code>r.error</code>.</p>
 </section>
 
 <section>

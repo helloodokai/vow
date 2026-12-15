@@ -1,0 +1,4 @@
+// Only http and https: a file URL stops the program even with plain Net.
+fn main() uses Io, Alloc, Net {
+    println(http_get("file:///etc/hosts"));
+}

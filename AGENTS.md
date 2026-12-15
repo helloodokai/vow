@@ -30,7 +30,7 @@ Never guess a library function: run `vow doc word` first.
 1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
-   `Net("api.stripe.com")` (only that host; the runtime refuses other hosts in http_get/http_post).
+   `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
    Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
@@ -200,8 +200,18 @@ let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
 real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
-let body = http_get("https://api.example.com/x"); // Net (uses curl)
-let r = http_send("PATCH", url, list_of([f"Authorization: Bearer {token}"]), body);  // any method, headers kept off the command line
+```
+
+HTTP client (in-process, TLS checked, gzip decoded; failures are values, not crashes):
+
+```
+let r = http_request("GET", "https://api.example.com/x", list_of([f"Authorization: Bearer {token}"]), "");
+if not r.ok { eprintln(f"failed: {r.status} {r.error}"); }   // status 0 + error when no response came
+let n = json_i64(r.body, "count", 0);                      // r.body, r.status, r.headers
+let etag = http_header(r.headers, "etag");                 // any response header, name ignores case
+let posted = http_request("POST", url, list_of(["Content-Type: application/json"]), to_json(order));
+let body = http_get(url);                                  // just the body, when the status does not matter
+```
 
 HTTP server (the fiddly parts are done for you):
 

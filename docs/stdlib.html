@@ -132,12 +132,18 @@
       <tr><td class="code">shell_quote(s: str) -&gt; str</td><td>Alloc</td><td>quotes text for one shell argument; always use it for values in run()</td></tr>
       <tr><td class="code">env(name: str, default: str) -&gt; str</td><td>Alloc, Env</td><td>an environment variable</td></tr>
   </table>
-  <h3 class="sub">Network</h3>
-  <p>Net(&quot;host&quot;) limits a function to named hosts; the runtime refuses any other.</p>
+  <h3 class="sub">HTTP client</h3>
+  <p>Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. Net(&quot;host&quot;) limits a function to named hosts: the runtime refuses any other, on every redirect too, and a redirect to another host never carries your headers. A failure is a value, not a crash: check r.ok, or r.error for why there was no response.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr><td class="code">http_get(url: str) -&gt; str</td><td>Alloc, Net</td><td>the response body</td></tr>
-      <tr><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Alloc, Net</td><td>the response body; never retried</td></tr>
-      <tr><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Alloc, Net</td><td>any method; headers are &quot;Name: value&quot; texts</td></tr>
+      <tr><td class="code">struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }</td><td>pure</td><td>status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)</td></tr>
+      <tr><td class="code">http_request(method: str, url: str, headers: List[str], body: str) -&gt; HttpResponse</td><td>Alloc, Net</td><td>any method; headers are &quot;Name: value&quot; texts; body &quot;&quot; for none. GET and HEAD are retried when the function says retries N</td></tr>
+      <tr><td class="code">http_get(url: str) -&gt; str</td><td>Alloc, Net</td><td>just the body, whatever the status; a failure is reported on stderr</td></tr>
+      <tr><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Alloc, Net</td><td>just the body; never retried</td></tr>
+      <tr><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Alloc, Net</td><td>just the body; http_request also gives the status</td></tr>
+  </table>
+  <h3 class="sub">Sockets</h3>
+  <p>Raw TCP. Sockets are i64 handles; -1 means failure.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">tcp_listen(port: i64) -&gt; i64</td><td>Net</td><td>a listening socket, or -1</td></tr>
       <tr><td class="code">tcp_accept(sock: i64) -&gt; i64</td><td>Net</td><td>the next connection</td></tr>
       <tr><td class="code">tcp_connect(host: str, port: i64) -&gt; i64</td><td>Net</td><td>a socket, or -1</td></tr>

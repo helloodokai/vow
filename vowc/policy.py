@@ -111,11 +111,9 @@ def sandbox_profile(effects):
             rules.append(f"(allow {op} {' '.join(where(s) for s in sorted(scopes))})" if scopes else f"(allow {op})")
     if "Proc" in bases:
         rules += ["(allow process-fork)", "(allow process-exec*)", "(allow mach-lookup)", SYSTEM_READ]
-    if bases & {"Net", "Model"}:     # http goes through curl; hosts are checked by Vow before it runs
+    if bases & {"Net", "Model"}:     # HTTP runs in this process; hosts are checked by Vow on every request and redirect
         rules += ["(allow network-outbound)", "(allow network-bind)", "(allow network-inbound)", "(allow mach-lookup)",
-                  "(allow process-fork)", '(allow process-exec (literal "/bin/sh") (literal "/bin/bash") (literal "/bin/dash") (literal "/bin/zsh") '
-                  '(literal "/usr/bin/curl"))',
-                  SYSTEM_READ, '(allow file-read* file-write* (regex #"^/private/tmp/vow_post_"))']
+                  SYSTEM_READ]
     if "Db" in bases:
         rules += ['(allow file-read* file-write* (subpath "@CWD@") (subpath "/private/var/tmp"))']
     return "".join(dict.fromkeys(rules))

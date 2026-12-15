@@ -1,0 +1,68 @@
+// github_repo: show a GitHub repository's stars, language and latest release.
+// Run:  vowc run main.vow -- helloodokai/vow       (set GITHUB_TOKEN for a higher rate limit)
+// It can reach api.github.com and nothing else: the runtime refuses any other host, redirects included.
+
+struct Repo { name: str, stars: i64, language: str, release: str, }
+
+// The token header, if there is a token. Pure, so it is tested below.
+fn auth_headers(token: str) -> List[str]
+  uses Alloc
+  example auth_headers("").len == 1
+  example auth_headers("t0k").len == 2
+{
+    var h = list_of(["Accept: application/vnd.github+json"]);
+    if token.len > 0 { h.push(f"Authorization: Bearer {token}"); }
+    return h;
+}
+
+// "owner/name", or "" if the argument is not that shape.
+fn repo_path(arg: str) -> str
+  uses Alloc
+  example repo_path("helloodokai/vow") == "helloodokai/vow"
+  example repo_path("https://github.com/helloodokai/vow") == "helloodokai/vow"
+  example repo_path("nope") == ""
+{
+    let s = replace(trim(arg), "https://github.com/", "");
+    let parts = split(s, "/");
+    if parts.len != 2 or parts[0].len == 0 or parts[1].len == 0 { return ""; }
+    return s;
+}
+
+fn parse_repo(doc: str, release_doc: str) -> Repo
+  uses Alloc
+  example parse_repo("{\"full_name\": \"a/b\", \"stargazers_count\": 5, \"language\": null}", "").stars == 5
+  example parse_repo("{\"full_name\": \"a/b\"}", "{\"tag_name\": \"v1\"}").release == "v1"
+{
+    return Repo {
+        name: json_str(doc, "full_name", "?"),
+        stars: json_i64(doc, "stargazers_count", 0),
+        language: json_str(doc, "language", "none"),
+        release: json_str(release_doc, "tag_name", "none"),
+    };
+}
+
+fn fetch(path: str, token: str) -> HttpResponse
+  uses Net("api.github.com"), Alloc
+  timeout 10 retries 2
+{
+    return http_request("GET", f"https://api.github.com/repos/{path}", auth_headers(token), "");
+}
+
+fn main() uses Io, Alloc, Env, Net("api.github.com") {
+    if arg_count() < 2 { eprintln("usage: github_repo owner/name"); exit(2); }
+    let path = repo_path(arg(1));
+    if path.len == 0 { eprintln("give the repository as owner/name"); exit(2); }
+    let token = env("GITHUB_TOKEN", "");
+
+    let r = fetch(path, token);
+    if not r.ok {
+        if r.status == 0 { eprintln(f"could not reach GitHub: {r.error}"); }
+        if r.status == 404 { eprintln(f"no repository {path}"); }
+        if r.status != 0 and r.status != 404 { eprintln(f"GitHub said {r.status}: {json_str(r.body, "message", "")}"); }
+        exit(1);
+    }
+    let rel = fetch(f"{path}/releases/latest", token);   // 404 when there are no releases: that is fine
+    let repo = parse_repo(r.body, rel.body);
+    println(f"{repo.name}: {repo.stars} stars, {repo.language}, latest release {repo.release}");
+    println(f"rate limit left: {http_header(r.headers, "x-ratelimit-remaining")}");
+}

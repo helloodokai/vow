@@ -118,6 +118,51 @@ r = subprocess.run(VOWC + ["review", str(ROOT / "tests/net/limits.vow")], captur
 result("gives up after 5s; retries reads 3 times" in r.stdout and "pure_one() -> i64 | pure |" in r.stdout,
        "review shows timeouts and retries", r.stdout + r.stderr[-300:])
 
+# the HTTP client: statuses, headers, bodies, redirects checked against Net(...), gzip
+import gzip as _gzip
+class _Http(http.server.BaseHTTPRequestHandler):
+    def _send(self, code, body, ctype="text/plain", extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        for k, v in extra: self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def _echo(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n).decode() if n else ""
+        try: parsed = json.loads(raw) if raw else None
+        except ValueError: parsed = None
+        self._send(200, json.dumps({"method": self.command, "auth": self.headers.get("Authorization") or "",
+                                    "body": parsed, "raw": raw}).encode(), "application/json")
+    def do_GET(self):
+        p = self.path
+        if p == "/hello": self._send(200, b"hi", "text/plain; charset=utf-8")
+        elif p == "/redirect-here": self._send(302, b"", extra=[("Location", "/hello")])
+        elif p == "/redirect-localhost": self._send(302, b"", extra=[("Location", "http://localhost:8798/echo")])
+        elif p == "/gzip": self._send(200, _gzip.compress(b"unzipped"), extra=[("Content-Encoding", "gzip")])
+        elif p == "/echo": self._echo()
+        else: self._send(404, b"no such page")
+    def do_POST(self):
+        if self.path == "/redirect-away": self._send(307, b"", extra=[("Location", "http://localhost:8798/echo")])
+        elif self.path == "/see-other":
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            self._send(303, b"", extra=[("Location", "/echo")])
+        else: self._echo()
+    do_PUT = _echo
+    def log_message(self, *a): pass
+_hs = http.server.ThreadingHTTPServer(("127.0.0.1", 8798), _Http)
+threading.Thread(target=_hs.serve_forever, daemon=True).start()
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_client.vow")], capture_output=True, text=True, timeout=60)
+_want = ["hello: 200 true hi type=text/plain; charset=utf-8", "missing: 404 false error=[]",
+         "echo: 200 7 auth=Bearer secret method=POST", "put: PUT", "redirect same host: 200 hi",
+         "redirect to another host: 0 false refused=true", "303 after post: GET body=", "gzip: unzipped",
+         "no server: 0 false true", "old form: hi"]
+result(r.returncode == 0 and r.stdout.splitlines() == _want, "HTTP client", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_open.vow")], capture_output=True, text=True, timeout=60)
+result(r.stdout.strip() == "followed to localhost: 200 auth=[]", "HTTP client drops headers on a cross-host redirect", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_scheme.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 101 and "http:// or https://" in r.stderr, "HTTP client refuses file URLs", r.stdout + r.stderr[-400:])
+_hs.shutdown()
+
 # data rules across the map: without the assume line, card data could reach the model through orders
 _tmp = Path(tempfile.mkdtemp())
 shutil.copytree(ROOT / "examples/shop", _tmp / "shop")
