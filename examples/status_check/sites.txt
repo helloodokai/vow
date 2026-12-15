@@ -1,0 +1,4 @@
+# sites to watch, one per line
+https://example.com/
+https://www.iana.org/
+https://httpbin.org/status/503

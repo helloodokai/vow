@@ -1,0 +1,27 @@
+// many requests at once: answers come back in request order; a slow page delays the batch, not each request
+fn fetch_all(n: i64) -> List[HttpResponse] uses Net("127.0.0.1") {
+    var urls = list(str);
+    for i in 0..n { urls.push(f"http://127.0.0.1:8798/slow/{i}"); }
+    return http_get_all(urls);
+}
+
+fn mixed() -> List[HttpResponse] uses Net("127.0.0.1") {
+    return http_all(list_of([
+        HttpRequest { method: "GET", url: "http://127.0.0.1:8798/hello", headers: list(str), body: "", },
+        HttpRequest { method: "POST", url: "http://127.0.0.1:8798/echo", headers: list_of(["Authorization: Bearer k"]), body: "{\"a\": 1}", },
+        HttpRequest { method: "GET", url: "http://127.0.0.1:8798/nothing", headers: list(str), body: "", },
+        HttpRequest { method: "GET", url: "http://127.0.0.1:1/", headers: list(str), body: "", },
+    ]));
+}
+
+fn main() uses Io, Net("127.0.0.1"), Clock {
+    let start = now_ns();
+    let rs = fetch_all(20);
+    let took = (now_ns() - start) / 1000000;
+    var order = "";
+    for r in rs { order = f"{order}{r.body},"; }
+    println(f"20 slow pages: {rs.len} ok={rs[0].ok} order={order} overlapped={took < 2000}");
+    let m = mixed();
+    println(f"mixed: {m[0].status} {m[0].body} | {m[1].status} {json_str(m[1].body, "auth", "")} {json_i64(m[1].body, "body.a", 0)} | {m[2].status} | {m[3].status} {m[3].error != ""}");
+    println(f"none: {http_get_all(list(str)).len}");
+}

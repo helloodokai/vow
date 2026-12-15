@@ -69,6 +69,13 @@ GROUPS = [
         B("print_f64(x: f64, digits: i64)", "Io"),
         B("write_bytes(s: []u8)", "Io", "raw bytes to stdout"),
         ("eprintln(s)", "to stderr", ""),
+        ("log_info(text)", "one structured line on stderr. Words like key=value become fields, the rest is the message: "
+         "log_info(f\"order placed id={id} total={t}\"). Piped, each line is JSON ({\"time\", \"level\", \"msg\", fields}, numbers "
+         "and true/false typed); on a terminal it is readable text. In an f-string each text value stays one field value, "
+         "whatever it holds, so outside text cannot add fields or lines", ""),
+        ("log_debug(text)", "written only when VOW_LOG_LEVEL=debug", ""),
+        ("log_warn(text)", "", ""),
+        ("log_error(text)", "VOW_LOG_LEVEL=warn or error hides the levels below; VOW_LOG_FORMAT=json or text picks the format", ""),
         B("arg_count() -> i64", "Io",
           "counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() > 1"),
         B("arg_i64(k) -> i64", "Io", "argument k read as a number"),
@@ -116,6 +123,12 @@ GROUPS = [
         ("http_get(url)", "just the body, whatever the status; a failure is reported on stderr", ""),
         ("http_post(url, content_type, body)", "just the body; never retried", ""),
         ("http_send(method, url, headers, body)", "just the body; http_request also gives the status", ""),
+        ("http_get_all(urls)", "fetches every URL at once (up to 16 side by side) and returns the responses in the same "
+         "order. Every URL is checked against Net(...) before any is sent, so one refused host stops the program with "
+         "nothing sent. The function's timeout and retries apply to each request", ""),
+        B("struct HttpRequest { method: str, url: str, headers: List[str], body: str, }", "",
+          "one request for http_all: HttpRequest { method: \"GET\", url: u, headers: list(str), body: \"\", }"),
+        ("http_all(requests)", "like http_get_all for any method, headers and body; secrets in each go only to their own host", ""),
     ]),
     ("Sockets", "Raw TCP. Sockets are i64 handles; -1 means failure.", [
         ("tcp_listen(port)", "a listening socket, or -1", ""),
@@ -202,6 +215,7 @@ GROUPS = [
         B("now_ns() -> i64", "Clock", "monotonic nanoseconds, for timing"),
         ("today_utc()", "2026-12-14", ""),
         ("now_utc()", "2026-12-14 09:05:31", ""),
+        ("sleep_ms(ms)", "pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause", ""),
         ("date_days(date)", "days since 1970-01-01", 'date_days("1970-01-02") == 1'),
         ("date_from_days(days)", "", 'date_from_days(0) == "1970-01-01"'),
         ("date_add_days(date, days)", "", 'date_add_days("2026-12-31", 1) == "2027-01-01"'),

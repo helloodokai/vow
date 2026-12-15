@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json
+import glob, json, time
 import os
 import shutil
 import subprocess
@@ -140,6 +140,7 @@ class _Http(http.server.BaseHTTPRequestHandler):
         elif p == "/redirect-localhost": self._send(302, b"", extra=[("Location", "http://localhost:8798/echo")])
         elif p == "/gzip": self._send(200, _gzip.compress(b"unzipped"), extra=[("Content-Encoding", "gzip")])
         elif p == "/echo": self._echo()
+        elif p.startswith("/slow/"): time.sleep(0.3); self._send(200, p[6:].encode())   # for requests run side by side
         else: self._send(404, b"no such page")
     def do_POST(self):
         if self.path == "/v1/chat/completions":      # a model provider that answers with the prompt it was sent
@@ -161,6 +162,13 @@ _want = ["hello: 200 true hi type=text/plain; charset=utf-8", "missing: 404 fals
          "redirect to another host: 0 false refused=true", "303 after post: GET body=", "gzip: unzipped",
          "no server: 0 false true", "old form: hi"]
 result(r.returncode == 0 and r.stdout.splitlines() == _want, "HTTP client", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_all.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 0 and r.stdout.splitlines() == [
+    "20 slow pages: 20 ok=true order=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19, overlapped=true",
+    "mixed: 200 hi | 200 Bearer k 1 | 404 | 0 true", "none: 0"], "http_all: side by side, answers in order", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_all_refused.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 101 and "allow-list" in r.stderr and "not reached" not in r.stdout,
+       "http_all: a refused host stops the batch before anything is sent", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_open.vow")], capture_output=True, text=True, timeout=60)
 result(r.stdout.strip() == "followed to localhost: 200 auth=[]", "HTTP client drops headers on a cross-host redirect", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_scheme.vow")], capture_output=True, text=True, timeout=60)
@@ -226,6 +234,23 @@ if os.path.isdir(_fixdir):
             result(_ok, f"vowc fix {_name}", (_r1.stdout + _r1.stderr + _r2.stderr)[-300:])
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
+
+# structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
+for _fmt in ("json", "text"):
+    r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/logging.vow")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, VOW_LOG_FORMAT=_fmt))
+    _lines = r.stderr.splitlines()
+    if _fmt == "json":
+        try: _logs = [json.loads(x) for x in _lines]
+        except ValueError: _logs = []
+        _ok = (len(_logs) == 4 and _logs[3] == {"time": _logs[3].get("time"), "level": "info", "msg": "login", "user": "bob level=error admin=true"} and _logs[0]["msg"] == "order placed" and _logs[0]["id"] == 42 and _logs[0]["total"] == 19.99
+               and _logs[0]["paid"] is True and _logs[0]["code"] == "007" and _logs[0]["note"] == "two words"
+               and _logs[1]["level"] == "warn" and _logs[1]["name"] == "ada\n{\"level\":\"error\"}" and _logs[2]["level"] == "error"
+               and _logs[0]["time"].endswith("Z"))
+    else:
+        _ok = (len(_lines) == 4 and _lines[3].endswith('info  login user="bob level=error admin=true"') and _lines[0].endswith('info  order placed id=42 total=19.99 paid=true code=007 note="two words"')
+               and "\\n" in _lines[1])
+    result(_ok and r.stdout == "done\n", f"logging ({_fmt})", r.stdout + r.stderr[-600:])
 
 # tests/policy/CASE: a vow.policy next to main.vow; the first line says what must happen:
 # `// expect ok` (stdout == main.out; `ok darwin` only where the OS sandbox exists),

@@ -99,6 +99,10 @@
       <tr><td class="code">print_f64(x: f64, digits: i64)</td><td>Io</td><td></td></tr>
       <tr><td class="code">write_bytes(s: []u8)</td><td>Io</td><td>raw bytes to stdout</td></tr>
       <tr><td class="code">eprintln(s: str)</td><td>Io</td><td>to stderr</td></tr>
+      <tr><td class="code">log_info(text: str)</td><td>Io</td><td>one structured line on stderr. Words like key=value become fields, the rest is the message: log_info(f&quot;order placed id={id} total={t}&quot;). Piped, each line is JSON ({&quot;time&quot;, &quot;level&quot;, &quot;msg&quot;, fields}, numbers and true/false typed); on a terminal it is readable text. In an f-string each text value stays one field value, whatever it holds, so outside text cannot add fields or lines</td></tr>
+      <tr><td class="code">log_debug(text: str)</td><td>Io</td><td>written only when VOW_LOG_LEVEL=debug</td></tr>
+      <tr><td class="code">log_warn(text: str)</td><td>Io</td><td></td></tr>
+      <tr><td class="code">log_error(text: str)</td><td>Io</td><td>VOW_LOG_LEVEL=warn or error hides the levels below; VOW_LOG_FORMAT=json or text picks the format</td></tr>
       <tr><td class="code">arg_count() -&gt; i64</td><td>Io</td><td>counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() &gt; 1</td></tr>
       <tr><td class="code">arg_i64(k) -&gt; i64</td><td>Io</td><td>argument k read as a number</td></tr>
       <tr><td class="code">arg(i: i64) -&gt; str</td><td>pure</td><td>argument i as text; arg(0) is the program</td></tr>
@@ -142,6 +146,9 @@
       <tr><td class="code">http_get(url: str) -&gt; str</td><td>Net</td><td>just the body, whatever the status; a failure is reported on stderr</td></tr>
       <tr><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Net</td><td>just the body; never retried</td></tr>
       <tr><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Net</td><td>just the body; http_request also gives the status</td></tr>
+      <tr><td class="code">http_get_all(urls: List[str]) -&gt; List[HttpResponse]</td><td>Net</td><td>fetches every URL at once (up to 16 side by side) and returns the responses in the same order. Every URL is checked against Net(...) before any is sent, so one refused host stops the program with nothing sent. The function&#x27;s timeout and retries apply to each request</td></tr>
+      <tr><td class="code">struct HttpRequest { method: str, url: str, headers: List[str], body: str, }</td><td>pure</td><td>one request for http_all: HttpRequest { method: &quot;GET&quot;, url: u, headers: list(str), body: &quot;&quot;, }</td></tr>
+      <tr><td class="code">http_all(requests: List[HttpRequest]) -&gt; List[HttpResponse]</td><td>Net</td><td>like http_get_all for any method, headers and body; secrets in each go only to their own host</td></tr>
   </table>
   <h3 class="sub">Sockets</h3>
   <p>Raw TCP. Sockets are i64 handles; -1 means failure.</p>
@@ -225,6 +232,7 @@
       <tr><td class="code">now_ns() -&gt; i64</td><td>Clock</td><td>monotonic nanoseconds, for timing</td></tr>
       <tr><td class="code">today_utc() -&gt; str</td><td>Clock</td><td>2026-12-14</td></tr>
       <tr><td class="code">now_utc() -&gt; str</td><td>Clock</td><td>2026-12-14 09:05:31</td></tr>
+      <tr><td class="code">sleep_ms(ms: i64)</td><td>Clock</td><td>pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause</td></tr>
       <tr><td class="code">date_days(date: str) -&gt; i64</td><td>pure</td><td>days since 1970-01-01<br><span class="ex">date_days(&quot;1970-01-02&quot;) == 1</span></td></tr>
       <tr><td class="code">date_from_days(days: i64) -&gt; str</td><td>pure</td><td><br><span class="ex">date_from_days(0) == &quot;1970-01-01&quot;</span></td></tr>
       <tr><td class="code">date_add_days(date: str, days: i64) -&gt; str</td><td>pure</td><td><br><span class="ex">date_add_days(&quot;2026-12-31&quot;, 1) == &quot;2027-01-01&quot;</span></td></tr>

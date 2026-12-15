@@ -12,8 +12,10 @@ from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT
 # The C runtime uses them by these names (S_HttpResponse), so fields here are its contract.
 STRUCTS = {
     "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR)],
+    "HttpRequest": [("method", STR), ("url", STR), ("headers", ListT(STR)), ("body", STR)],
 }
 HTTP_RESPONSE = StructT("HttpResponse")
+HTTP_REQUEST = StructT("HttpRequest")
 
 A = {"Alloc"}
 STD = {
@@ -45,12 +47,17 @@ STD = {
     # time and dates (pure calendar maths; today_utc reads the clock)
     "today_utc":    ([], STR, A | {"Clock"}, "vow_today_utc"),
     "now_utc":      ([], STR, A | {"Clock"}, "vow_now_utc"),
+    "sleep_ms":     ([I64], None, {"Clock"}, "vow_sleep_ms"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),
     "date_weekday": ([STR], I64, set(), "vow_date_weekday"),
     "read_line":    ([], STR, A | {"Io"}, "vow_read_line"),
     "eprintln":     ([STR], None, {"Io"}, "vow_eprintln"),
+    "log_debug":    ([STR], None, {"Io"}, "vow_log_debug"),
+    "log_info":     ([STR], None, {"Io"}, "vow_log_info"),
+    "log_warn":     ([STR], None, {"Io"}, "vow_log_warn"),
+    "log_error":    ([STR], None, {"Io"}, "vow_log_error"),
 
     # ---- processes and environment (Proc)
     "run":          ([STR], STR, A | {"Proc"}, "vow_run"),
@@ -72,6 +79,8 @@ STD = {
     "sock_close":   ([I64], None, {"Net*"}, "vow_sock_close"),
     "http_request": ([STR, STR, ListT(STR), STR], HTTP_RESPONSE, A | {"Net*"}, "vow_http_request"),
     "http_get":     ([STR], STR, A | {"Net*"}, "vow_http_get"),
+    "http_all":     ([ListT(HTTP_REQUEST)], ListT(HTTP_RESPONSE), A | {"Net*"}, "vow_http_all"),
+    "http_get_all": ([ListT(STR)], ListT(HTTP_RESPONSE), A | {"Net*"}, "vow_http_get_all"),
     "http_post":    ([STR, STR, STR], STR, A | {"Net*"}, "vow_http_post"),
     "http_send":    ([STR, STR, ListT(STR), STR], STR, A | {"Net*"}, "vow_http_send"),
     "http_read":    ([I64], STR, A | {"Net*"}, "vow_http_read"),

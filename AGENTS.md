@@ -226,6 +226,34 @@ let posted = http_request("POST", url, list_of(["Content-Type: application/json"
 let body = http_get(url);                                  // just the body, when the status does not matter
 ```
 
+Many requests at once: `http_get_all(urls)` and `http_all(requests)` run up to 16 side by side and return
+the responses in the same order as the requests, so `rs[i]` answers `urls[i]`. Every request is checked
+against `Net(...)` (and its secrets filled in) before any is sent, so one bad host stops the program with
+nothing sent. No threads, locks or callbacks to write.
+
+```
+let rs = http_get_all(urls);                                // List[HttpResponse], same order as urls
+for i in 0..urls.len { if not rs[i].ok { log_warn(f"down url={urls[i]} status={rs[i].status}"); } }
+let rs2 = http_all(list_of([
+    HttpRequest { method: "POST", url: u, headers: list_of(["Content-Type: application/json"]), body: doc, },
+]));
+sleep_ms(500);                                              // Clock; for polling and backing off
+```
+
+Logging: `log_info`, `log_warn`, `log_error`, `log_debug` (Io) write one line to stderr. Write fields as
+`key=value` words in an f-string; the other words are the message. Piped or in a container the line is
+JSON, on a terminal it is readable text:
+
+```
+log_info(f"order placed id={id} total={total} paid=true");
+// {"time":"2026-12-14T09:05:31.120Z","level":"info","msg":"order placed","id":42,"total":19.99,"paid":true}
+```
+
+Text values inside the f-string stay one field value whatever they hold, so a user's input cannot add
+fields or lines. Secrets show as their stand-in. `VOW_LOG_LEVEL=debug` shows `log_debug`; `VOW_LOG_FORMAT=json`
+or `text` picks the format. Keep `println` for a program's real output and `log_*` for what it is doing.
+See `examples/status_check`.
+
 HTTP server (the fiddly parts are done for you):
 
 ```
@@ -504,5 +532,5 @@ The same program runs unchanged as a server on Linux.
 ## Examples to copy
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
-receiver, a Postgres todo app and a CSV sales report.
+receiver, a Postgres todo app, a CSV sales report, a Stripe charge and a site status checker.
 `tests/ok/*.vow` show every feature with expected output.

@@ -1013,6 +1013,7 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
 #include "vow_regex.h"
 #include "vow_csv.h"
 #include "vow_zip.h"
+#include "vow_log.h"
 
 /* ---------- JSON (read by path, no tree is built) ---------- */
 static const uint8_t *vj_ws(const uint8_t *p, const uint8_t *e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; return p; }
@@ -1625,6 +1626,16 @@ static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
     char b[32];
     int n = snprintf(b, sizeof b, "%04lld-%02lld-%02lld", (long long)(yoe + era * 400 + (m <= 2)), (long long)m, (long long)d);
     VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, b, (size_t)n); return o;
+}
+static void vow_sleep_ms(int64_t ms, VOW_LOCP) {
+    if (ms < 0 || ms > 86400000) vow_panic("sleep_ms: wait between 0 and 86400000 ms (a day)", vf_, vl_);
+#if defined(VOW_WASM)
+    vow_panic("sleep_ms: a page cannot pause; it would freeze the page", vf_, vl_);
+#elif defined(_WIN32)
+    vow_flush(); Sleep((DWORD)ms);
+#else
+    vow_flush(); struct timespec t = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000L }; while (nanosleep(&t, &t) != 0) {}
+#endif
 }
 static VS_u8 vow_today_utc(VowArena *a, VOW_LOCP) {
     int64_t t = (int64_t)time(NULL);
