@@ -52,20 +52,43 @@ pub fn model_name() -> str uses Env {
 // ---- research --------------------------------------------------------------------------------------------
 
 // A report on the map, researched on the web. `way` picks who writes it and so where the words may go:
-// "local" (this Mac; only search queries go to ollama.com), "anthropic" or "openai". `map` is its outline.
-pub fn research(way: str, model: str, map: str) -> Report
-  uses Model, Env, Secret, Net("ollama.com/api/web_search", "api.anthropic.com/v1/messages", "api.openai.com/v1/responses")
+// "local" (this Mac; only search queries go to ollama.com), "anthropic" or "openai", each at the endpoint
+// saved for it. The page passes no address: the map goes only where the saved settings say.
+pub fn research(way: str, model: str, map: str) -> Report uses Model, Env, Secret, Fs(read), Net
   requires way == "local" or way == "anthropic" or way == "openai"
   requires map.trim().len > 0
 {
-    if way == "anthropic" { return via_anthropic(map, model); }
-    if way == "openai" { return via_openai(map, model); }
-    return via_local(map, model_name());
+    return report(try_read_file(settings_file(), "{}"), way, model, model_name(), map);
 }
 
-// Which keys are set, for the settings panel.
-pub fn research_keys() -> Keys uses Secret {
-    return keys();
+// How each way is set up: where its key comes from and its endpoint. Never a key itself.
+pub fn research_setup() -> Setup uses Env, Secret, Fs(read) {
+    return setup(try_read_file(settings_file(), "{}"));
+}
+
+// Saves a way's key and endpoint and gives back "" or what is wrong. An empty `key` keeps the saved one;
+// `forget` removes it. Endpoints must be https, or http on this machine.
+pub fn save_research(way: str, key: str, endpoint: str, forget: bool) -> str uses Env, Fs(read), Fs(write)
+  requires way == "local" or way == "anthropic" or way == "openai"
+{
+    let e = endpoint.trim();
+    if not endpoint_ok(e) { return "Use an https address, or http://localhost."; }
+    if not make_dir(settings_folder()) { return "Could not make the settings folder."; }
+    let path = settings_file();
+    let doc = try_read_file(path, "{}");
+    let old = saved(doc, way);
+    let k = if forget { "" } else { if key.trim() == "" { old.key } else { key.trim() } };
+    write_file(path, with_saved(doc, way, Saved { key: k, endpoint: if way == "local" { "" } else { e }, }));
+    return "";
+}
+
+// Where Prism keeps research keys and endpoints: in your Library, never in the page.
+fn settings_folder() -> str uses Env {
+    return f"{env("HOME", ".")}/Library/Application Support/Prism";
+}
+
+fn settings_file() -> str uses Env {
+    return f"{settings_folder()}/settings.json";
 }
 
 // ---- export ----------------------------------------------------------------------------------------------

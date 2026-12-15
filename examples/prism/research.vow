@@ -1,8 +1,10 @@
 // Research: a written report on the ideas on a map, with sources from the web.
-// Three ways to get there, and each one names the only places the map's words can go:
-//   local     the model on this Mac writes it; only search queries go to ollama.com (with OLLAMA_API_KEY)
-//   anthropic Claude searches and writes it at api.anthropic.com (ANTHROPIC_API_KEY)
-//   openai    an OpenAI model searches and writes it at api.openai.com (OPENAI_API_KEY)
+// Three ways to get there:
+//   local     the model on this Mac writes it; only search queries go to ollama.com, with an Ollama key
+//   anthropic Claude searches and writes it at api.anthropic.com, or at the endpoint saved in Prism
+//   openai    an OpenAI model searches and writes it at api.openai.com, or at the endpoint saved in Prism
+// Keys and endpoints are typed into Prism and saved by main.vow; a key can also come from the environment
+// (OLLAMA_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY), and is then sent only to the usual host.
 
 // A web page a report draws on.
 pub struct Source { title: str, url: str, }
@@ -10,30 +12,148 @@ pub struct Source { title: str, url: str, }
 // A finished report in Markdown, or why there is none. `how` says who wrote it and where the words went.
 pub struct Report { ok: bool, text: str, sources: List[Source], how: str, }
 
-// Which keys are set, so the page can say what each way will do. Keys are never read here.
-pub struct Keys { anthropic: bool, openai: bool, ollama: bool, }
+// How one way is set up, for the settings panel. `key` says where its key comes from: "saved" (typed into
+// Prism), "environment" or "none"; the key itself never goes back to the page. `endpoint` is "" for the usual one.
+pub struct Access { key: str, endpoint: str, }
+pub struct Setup { local: Access, anthropic: Access, openai: Access, }
+
+// What is saved for one way: the key as typed and the endpoint.
+pub struct Saved { key: str, endpoint: str, }
 
 // Search notes for the local model: numbered snippets and the pages they came from.
 struct Notes { text: str, sources: List[Source], }
 
-pub fn keys() -> Keys uses Secret {
-    return Keys { anthropic: has_secret("ANTHROPIC_API_KEY"), openai: has_secret("OPENAI_API_KEY"), ollama: has_secret("OLLAMA_API_KEY"), };
+// ---- settings --------------------------------------------------------------------------------------------
+
+// How each way is set up, from the saved settings and the environment.
+pub fn setup(doc: str) -> Setup uses Secret {
+    return Setup { local: access(saved(doc, "local"), has_secret("OLLAMA_API_KEY")),
+                   anthropic: access(saved(doc, "anthropic"), has_secret("ANTHROPIC_API_KEY")),
+                   openai: access(saved(doc, "openai"), has_secret("OPENAI_API_KEY")), };
+}
+
+fn access(s: Saved, in_env: bool) -> Access
+  example access(Saved { key: "k", endpoint: "", }, true).key == "saved"
+  example access(Saved { key: "", endpoint: "", }, true).key == "environment"
+  example access(Saved { key: "", endpoint: "https://p.example/v1", }, true) == Access { key: "none", endpoint: "https://p.example/v1", }
+  example access(Saved { key: "", endpoint: "", }, false).key == "none"
+{
+    // A key from the environment may only go to the usual host, so it does not count for another endpoint.
+    let key = if s.key != "" { "saved" } else { if in_env and s.endpoint == "" { "environment" } else { "none" } };
+    return Access { key: key, endpoint: s.endpoint, };
+}
+
+// What the settings file holds for one way.
+pub fn saved(doc: str, way: str) -> Saved
+  example saved("{\"openai\": {\"key\": \"k\", \"endpoint\": \"e\"}}", "openai") == Saved { key: "k", endpoint: "e", }
+  example saved("not json", "openai") == Saved { key: "", endpoint: "", }
+{
+    return Saved { key: json_str(doc, f"{way}.key", ""), endpoint: json_str(doc, f"{way}.endpoint", ""), };
+}
+
+// The settings file with one way's key and endpoint replaced, the others kept.
+pub fn with_saved(doc: str, way: str, s: Saved) -> str
+  example saved(with_saved("{}", "anthropic", Saved { key: "k\"", endpoint: "", }), "anthropic").key == "k\""
+  example saved(with_saved("{\"local\": {\"key\": \"o\"}}", "openai", Saved { key: "k", endpoint: "", }), "local").key == "o"
+{
+    var out = "{";
+    for w in list_of(["local", "anthropic", "openai"]) {
+        let v = if w == way { s } else { saved(doc, w) };
+        if out != "{" { out += ", "; }
+        out += f"{json_quote(w)}: {{\"key\": {json_quote(v.key)}, \"endpoint\": {json_quote(v.endpoint)}}}";
+    }
+    return out + "}";
+}
+
+// An endpoint Prism will send a map to: "" (the usual one), any https address, or plain http on this machine.
+pub fn endpoint_ok(e: str) -> bool
+  example endpoint_ok("")
+  example endpoint_ok("https://llm.example.com/v1")
+  example endpoint_ok("http://localhost:4000")
+  example endpoint_ok("http://127.0.0.1:8080/v1")
+  example not endpoint_ok("http://llm.example.com")
+  example not endpoint_ok("http://localhost.example.com")
+  example not endpoint_ok("https://a b")
+  example not endpoint_ok("ftp://x")
+  example not endpoint_ok("https://")
+{
+    if e == "" { return true; }
+    if e.contains(" ") or e.contains("\n") or host_of(e) == "" { return false; }
+    if e.starts_with("https://") { return true; }
+    return e.starts_with("http://") and (host_of(e) == "localhost" or host_of(e) == "127.0.0.1");
+}
+
+// The host name in an address, without its port: "" if there is none.
+fn host_of(url: str) -> str
+  example host_of("https://api.example.com/v1") == "api.example.com"
+  example host_of("http://localhost:4000") == "localhost"
+  example host_of("nothing") == ""
+  example host_of("://a.example") == "a.example"
+  example host_of("https:///x") == ""
+  example host_of("https://:80/x") == ""
+{
+    let at = url.find("://");
+    if at < 0 { return ""; }
+    var rest = url[at + 3..url.len];
+    let slash = rest.find("/");
+    if slash >= 0 { rest = rest[0..slash]; }
+    let colon = rest.find(":");
+    if colon >= 0 { rest = rest[0..colon]; }
+    return rest;
+}
+
+// Where a way sends its requests: the saved endpoint, or the usual one.
+fn base_of(way: str, endpoint: str) -> str
+  example base_of("anthropic", "") == "https://api.anthropic.com"
+  example base_of("openai", "") == "https://api.openai.com/v1"
+  example base_of("openai", "https://p.example/v1/") == "https://p.example/v1"
+{
+    if endpoint != "" {
+        if endpoint.ends_with("/") { return endpoint[0..endpoint.len - 1]; }
+        return endpoint;
+    }
+    return if way == "anthropic" { "https://api.anthropic.com" } else { "https://api.openai.com/v1" };
+}
+
+// ---- writing a report ------------------------------------------------------------------------------------
+
+// A report the way `way` writes it, with the saved settings `doc`. `local_model` names the model on this Mac.
+// A key from the environment is used only with the usual endpoint, the one host it may go to.
+pub fn report(doc: str, way: str, model: str, local_model: str, map: str) -> Report uses Model, Secret, Net
+  requires map.trim().len > 0
+{
+    let s = saved(doc, way);
+    if way == "local" {
+        if s.key != "" { return via_local(map, local_model, s.key); }
+        if has_secret("OLLAMA_API_KEY") { return via_local(map, local_model, secret("OLLAMA_API_KEY", "ollama.com")); }
+        return via_local(map, local_model, "");
+    }
+    let base = base_of(way, s.endpoint);
+    if not endpoint_ok(s.endpoint) { return failed(f"{s.endpoint} is not an address Prism will send to."); }
+    var key = s.key;
+    if key == "" and s.endpoint == "" {
+        if way == "anthropic" and has_secret("ANTHROPIC_API_KEY") { key = secret("ANTHROPIC_API_KEY", "api.anthropic.com"); }
+        if way == "openai" and has_secret("OPENAI_API_KEY") { key = secret("OPENAI_API_KEY", "api.openai.com"); }
+        if key == "" { return failed("Add a key in the research settings (the gear in the dock)."); }
+    }
+    if way == "anthropic" { return via_anthropic(map, model, key, base); }
+    return via_openai(map, model, key, base);
 }
 
 // ---- local: the model on this Mac, searches through ollama.com --------------------------------------------
 
-pub fn via_local(map: str, model: str) -> Report uses Model, Secret, Net("ollama.com/api/web_search")
+// `key` is an Ollama key; with none the model writes from what it knows.
+fn via_local(map: str, model: str, key: str) -> Report uses Model, Net("ollama.com/api/web_search")
   timeout 180
   requires map.trim().len > 0
 {
     let asked = try_ask_json(writer(), f"{map}\n\nGive 4 web search queries that would find the facts that best explain and connect these ideas.", "queries: [str] 'three to six words each'", "{}");
     let queries = strings(asked, "queries", 4);
     if queries.len == 0 { return failed("The model on this Mac did not answer. Is Ollama running?"); }
-    if not has_secret("OLLAMA_API_KEY") {
+    if key == "" {
         let own = try_ask_system(writer(), f"{map}\n\n{brief()} You have no web access: write from what you know and say plainly where you are unsure.", "");
-        return written(own, list(Source), f"Written by {model} on this Mac from its own knowledge. Set OLLAMA_API_KEY for web sources.");
+        return written(own, list(Source), f"Written by {model} on this Mac from its own knowledge. Add an Ollama key for web sources.");
     }
-    let key = secret("OLLAMA_API_KEY", "ollama.com");
     var asks = list(HttpRequest);
     for q in queries {
         asks.push(HttpRequest { method: "POST", url: "https://ollama.com/api/web_search",
@@ -75,12 +195,12 @@ fn gather(bodies: List[str], most: i64) -> Notes
 
 // ---- anthropic: Claude with its own web search --------------------------------------------------------------
 
-pub fn via_anthropic(map: str, model: str) -> Report uses Secret, Net("api.anthropic.com/v1/messages")
+// `base` is https://api.anthropic.com or an endpoint that speaks the same Messages API.
+fn via_anthropic(map: str, model: str, key: str, base: str) -> Report uses Net
   timeout 300
   requires map.trim().len > 0 and model.trim().len > 0
 {
-    if not has_secret("ANTHROPIC_API_KEY") { return failed("Set ANTHROPIC_API_KEY before opening Prism."); }
-    let key = secret("ANTHROPIC_API_KEY", "api.anthropic.com");
+    let host = host_of(base);
     let headers = list_of([f"x-api-key: {key}", "anthropic-version: 2023-06-01", "content-type: application/json"]);
     let ask = f"{map}\n\n{brief()} Search the web for the facts that explain and connect these ideas.";
     var messages = f"{{\"role\": \"user\", \"content\": {json_quote(ask)}}}";
@@ -89,11 +209,11 @@ pub fn via_anthropic(map: str, model: str) -> Report uses Secret, Net("api.anthr
     while turns < 4 {
         let extra = if container == "" { "" } else { f", \"container\": {json_quote(container)}" };
         let body = f"{{\"model\": {json_quote(model)}, \"max_tokens\": 16000, \"system\": {json_quote(writer())}, \"messages\": [{messages}], \"tools\": [{{\"type\": \"web_search_20260318\", \"name\": \"web_search\", \"max_uses\": 8}}]{extra}}}";
-        let r = http_request("POST", "https://api.anthropic.com/v1/messages", headers, body);
-        if r.status == 0 { return failed(f"Could not reach api.anthropic.com: {r.error}"); }
-        if not r.ok { return failed(f"Anthropic said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
+        let r = http_request("POST", f"{base}/v1/messages", headers, body);
+        if r.status == 0 { return failed(f"Could not reach {host}: {r.error}"); }
+        if not r.ok { return failed(f"{host} said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
         if json_str(r.body, "stop_reason", "") != "pause_turn" {
-            return anthropic_report(r.body, f"Researched and written by {model} at api.anthropic.com, the only place the map's words went.");
+            return anthropic_report(r.body, f"Researched and written by {model} at {host}, the only place the map's words went.");
         }
         // A long search pauses: send the turn back as it is and the server carries on.
         messages += f", {{\"role\": \"assistant\", \"content\": {json_raw(r.body, "content")}}}";
@@ -137,18 +257,18 @@ fn anthropic_report(body: str, how: str) -> Report
 
 // ---- openai: an OpenAI model with its own web search ----------------------------------------------------------
 
-pub fn via_openai(map: str, model: str) -> Report uses Secret, Net("api.openai.com/v1/responses")
+// `base` is https://api.openai.com/v1 or an endpoint that speaks the same Responses API.
+fn via_openai(map: str, model: str, key: str, base: str) -> Report uses Net
   timeout 300
   requires map.trim().len > 0 and model.trim().len > 0
 {
-    if not has_secret("OPENAI_API_KEY") { return failed("Set OPENAI_API_KEY before opening Prism."); }
-    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let host = host_of(base);
     let ask = f"{map}\n\n{brief()} Search the web for the facts that explain and connect these ideas, and cite them.";
     let body = f"{{\"model\": {json_quote(model)}, \"instructions\": {json_quote(writer())}, \"input\": {json_quote(ask)}, \"tools\": [{{\"type\": \"web_search\"}}]}}";
-    let r = http_request("POST", "https://api.openai.com/v1/responses", list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]), body);
-    if r.status == 0 { return failed(f"Could not reach api.openai.com: {r.error}"); }
-    if not r.ok { return failed(f"OpenAI said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
-    return openai_report(r.body, f"Researched and written by {model} at api.openai.com, the only place the map's words went.");
+    let r = http_request("POST", f"{base}/responses", list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]), body);
+    if r.status == 0 { return failed(f"Could not reach {host}: {r.error}"); }
+    if not r.ok { return failed(f"{host} said {r.status}: {json_str(r.body, "error.message", "no message")}"); }
+    return openai_report(r.body, f"Researched and written by {model} at {host}, the only place the map's words went.");
 }
 
 // A report from a Responses API reply: the message text and the pages it cites.

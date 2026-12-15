@@ -1,8 +1,9 @@
-// What Prism may ever do. The map's words reach only the model on this Mac and, when you ask
-// for a report, the one service you picked; only research.vow may open the network.
+// What Prism may ever do: ask the model, read the environment and secrets, read and write files (exports
+// in Downloads, settings in Library), and use the network only from research.vow. That file sends the map
+// to the endpoint saved in Prism's research settings and nowhere else; the page cannot name an address.
 allow Model;
 allow Env;
 allow Secret;
 allow Fs(read);
 allow Fs(write);
-allow Net("ollama.com/api/web_search", "api.anthropic.com/v1/messages", "api.openai.com/v1/responses") in "research.vow";
+allow Net in "research.vow";

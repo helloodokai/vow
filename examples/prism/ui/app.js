@@ -699,46 +699,80 @@ async function exportAs(kind) {
 
 // ---- research -------------------------------------------------------------------------------------------
 // A written report on the map, researched on the web. Vow does the asking (vow.research); the settings say
-// who writes it, and so exactly where the map's words may go: Vow only lets them reach those hosts.
+// who writes it, and so exactly where the map's words may go: Vow sends them only to the saved endpoint.
 
 const WAYS = {
-  local: { model: "", where: "Your words stay on this Mac.", key: "OLLAMA_API_KEY",
-    has: "Only the search queries go out, to ollama.com.", lacks: "No OLLAMA_API_KEY, so no web: the model writes from what it knows." },
-  anthropic: { model: "claude-opus-5-5", where: "Your words go to api.anthropic.com and nowhere else.", key: "ANTHROPIC_API_KEY",
-    has: "ANTHROPIC_API_KEY is set.", lacks: "Set ANTHROPIC_API_KEY before opening Prism." },
-  openai: { model: "gpt-6.2-sol", where: "Your words go to api.openai.com and nowhere else.", key: "OPENAI_API_KEY",
-    has: "OPENAI_API_KEY is set.", lacks: "Set OPENAI_API_KEY before opening Prism." },
+  local: { model: "", env: "OLLAMA_API_KEY" },
+  anthropic: { model: "claude-opus-5-5", env: "ANTHROPIC_API_KEY", base: "https://api.anthropic.com" },
+  openai: { model: "gpt-6.2-sol", env: "OPENAI_API_KEY", base: "https://api.openai.com/v1" },
 };
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
-const research = { way: stored("prism.way", "local"), models: stored("prism.models", {}), keys: null, report: null, working: false };
+// `setup` is what Vow says about each way: where its key comes from and its endpoint. Keys stay in Vow.
+const research = { way: stored("prism.way", "local"), models: stored("prism.models", {}), setup: null, error: "", report: null, working: false };
 if (!WAYS[research.way]) research.way = "local";
 
 const modelFor = way => way === "local" ? model : (research.models[way] || "").trim() || WAYS[way].model;
+const hostOf = url => { try { return new URL(url).hostname; } catch (e) { return url; } };
+const access = way => research.setup ? research.setup[way] : null;
+const whereText = way => way === "local" ? "Your words stay on this Mac."
+  : `Your words go to ${hostOf((access(way) && access(way).endpoint) || WAYS[way].base)} and nowhere else.`;
+
+async function loadSetup() {
+  research.setup = await call(() => vow.research_setup());
+  renderSettings();
+}
 
 function openSettings(on = !$("settings").classList.contains("on")) {
   pop("settings", "gear", on);
   if (!on) return;
   pop("lenses", "lens-pick", false); pop("exports", "export", false);
+  research.error = "";
   renderSettings();
-  call(() => vow.research_keys()).then(k => { research.keys = k; renderSettings(); });
+  loadSetup();
+}
+
+// What the key line says for a way, given where its key comes from.
+function keyText(way, a) {
+  if (way === "local") return a.key === "none" ? "No Ollama key, so no web: the model writes from what it knows."
+    : "Only the search queries go out, to ollama.com.";
+  if (a.key === "saved") return "Key saved in Prism.";
+  if (a.key === "environment") return `Using ${WAYS[way].env} from the environment.`;
+  return a.endpoint ? "No key: fine if your endpoint needs none." : "Add a key to use this.";
 }
 
 function renderSettings() {
-  const way = research.way, w = WAYS[way], input = $("model-input");
-  for (const b of $("settings").querySelectorAll("button")) b.classList.toggle("on", b.dataset.way === way);
+  const way = research.way, w = WAYS[way], a = access(way), input = $("model-input");
+  for (const b of $("settings").querySelectorAll("button[data-way]")) b.classList.toggle("on", b.dataset.way === way);
   input.readOnly = way === "local";
   input.value = modelFor(way);
   input.placeholder = w.model;
-  const keyed = research.keys ? research.keys[way === "local" ? "ollama" : way] : null;
+  $("endpoint-row").hidden = way === "local";
+  $("endpoint-input").value = a ? a.endpoint : "";
+  $("endpoint-input").placeholder = w.base || "";
+  $("key-input").value = "";
+  $("key-input").placeholder = !a ? "" : a.key === "saved" ? "Saved. Type to replace"
+    : a.key === "environment" ? `From ${w.env}` : way === "local" ? "Ollama key, for web search" : "Paste a key";
+  $("key-forget").hidden = !a || a.key !== "saved";
   const head = document.createElement("b"), key = document.createElement("span");
-  head.textContent = w.where;
-  key.className = "key" + (keyed === false ? " missing" : "");
-  key.textContent = keyed === null ? "Checking keys…" : keyed ? w.has : w.lacks;
+  head.textContent = whereText(way);
+  key.className = "key" + (research.error ? " error" : a && a.key === "none" ? " missing" : "");
+  key.textContent = research.error || (a ? keyText(way, a) : "Checking keys…");
   $("where").replaceChildren(head, key);
 }
 
-for (const b of $("settings").querySelectorAll("button")) b.addEventListener("click", () => {
+// Hands the typed key and endpoint to Vow, which saves them in Library; the page keeps neither.
+async function saveWay(forget = false) {
+  const way = research.way, key = $("key-input").value, endpoint = way === "local" ? "" : $("endpoint-input").value;
+  const a = access(way);
+  if (!forget && !key.trim() && a && endpoint.trim() === a.endpoint) return;
+  $("key-input").value = "";
+  research.error = await call(() => vow.save_research(way, key, endpoint, forget)) || "";
+  await loadSetup();
+}
+
+for (const b of $("settings").querySelectorAll("button[data-way]")) b.addEventListener("click", () => {
   research.way = b.dataset.way;
+  research.error = "";
   localStorage.setItem("prism.way", JSON.stringify(research.way));
   renderSettings();
 });
@@ -747,7 +781,12 @@ $("model-input").addEventListener("input", e => {
   research.models[research.way] = e.target.value;
   localStorage.setItem("prism.models", JSON.stringify(research.models));
 });
+for (const id of ["key-input", "endpoint-input"]) {
+  $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveWay(); } });
+  $(id).addEventListener("change", () => saveWay());
+}
 $("model-input").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); openSettings(false); } });
+$("key-forget").addEventListener("click", () => saveWay(true));
 
 function showReport(on) {
   if ($("report").classList.contains("on") === on) return;
@@ -771,7 +810,7 @@ async function startReport() {
   waiting.className = "waiting";
   waiting.innerHTML = "<b></b><span></span><i class=shimmer></i><i class=shimmer></i><i class=shimmer></i>";
   waiting.firstChild.textContent = `Researching ${ideas} ideas…`;
-  waiting.children[1].textContent = `${WAYS[way].where} This can take a minute or two; growing and the lens wait until it is done.`;
+  waiting.children[1].textContent = `${whereText(way)} This can take a minute or two; growing and the lens wait until it is done.`;
   $("r-body").replaceChildren(waiting);
   $("r-how").textContent = "";
   $("report").classList.add("working");
