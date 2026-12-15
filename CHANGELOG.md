@@ -11,6 +11,8 @@
   whose fix is advice rather than an edit.
 - Errors inside f-string braces point at the right line and column.
 - Source paths with backslashes no longer break the generated C; `vowc review --base` needs no shell.
+- Fixed: an array literal passed where a slice is expected could be read after its storage ended
+  (worked with clang by luck, gave wrong values with gcc).
 
 ## v0.10
 
