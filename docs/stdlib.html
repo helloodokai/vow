@@ -202,9 +202,26 @@
       <tr><td class="code">date_add_days(date: str, days: i64) -&gt; str</td><td>Alloc</td><td><br><span class="ex">date_add_days(&quot;2026-12-31&quot;, 1) == &quot;2027-01-01&quot;</span></td></tr>
       <tr><td class="code">date_weekday(date: str) -&gt; i64</td><td>pure</td><td>0 is Sunday<br><span class="ex">date_weekday(&quot;2026-12-13&quot;) == 0</span></td></tr>
   </table>
-  <h3 class="sub">Randomness</h3>
+  <h3 class="sub">Hashing, signing and encoding</h3>
+  <p>Text in, text out: hashes and signatures come back as lower-case hex, the way webhooks print them. Compare a signature you were sent with secure_equal, never ==.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr><td class="code">rand_u64() -&gt; u64 / rand_seed(s: u64)</td><td>Rand</td><td></td></tr>
+      <tr><td class="code">sha256(text: str) -&gt; str</td><td>Alloc</td><td>hex digest<br><span class="ex">sha256(&quot;abc&quot;) == &quot;ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad&quot;</span></td></tr>
+      <tr><td class="code">hmac_sha256(key: str, message: str) -&gt; str</td><td>Alloc</td><td>hex HMAC; checks webhook signatures (Stripe, GitHub, Slack)<br><span class="ex">hmac_sha256(&quot;key&quot;, &quot;hi&quot;) == &quot;1c9dc82e5f8e5ed5a0180aad33b8204dea12fde2fb62ffb5e963035bf324a7a4&quot;</span></td></tr>
+      <tr><td class="code">secure_equal(a: str, b: str) -&gt; bool</td><td>pure</td><td>same text, in time that does not depend on where they differ; for secrets and signatures<br><span class="ex">secure_equal(&quot;abc&quot;, &quot;abc&quot;)</span></td></tr>
+      <tr><td class="code">hex_encode(text: str) -&gt; str</td><td>Alloc</td><td><br><span class="ex">hex_encode(&quot;hi&quot;) == &quot;6869&quot;</span></td></tr>
+      <tr><td class="code">hex_decode(hex: str) -&gt; str</td><td>Alloc</td><td>raw bytes; &quot;&quot; if it is not hex<br><span class="ex">hex_decode(&quot;6869&quot;) == &quot;hi&quot;</span></td></tr>
+      <tr><td class="code">base64_encode(text: str) -&gt; str</td><td>Alloc</td><td>standard alphabet, padded<br><span class="ex">base64_encode(&quot;hello?&gt;&quot;) == &quot;aGVsbG8/Pg==&quot;</span></td></tr>
+      <tr><td class="code">base64url_encode(text: str) -&gt; str</td><td>Alloc</td><td>URL-safe alphabet, no padding (JWT)<br><span class="ex">base64url_encode(&quot;hello?&gt;&quot;) == &quot;aGVsbG8_Pg&quot;</span></td></tr>
+      <tr><td class="code">base64_decode(text: str) -&gt; str</td><td>Alloc</td><td>either alphabet, padding optional; &quot;&quot; if it is not base64<br><span class="ex">base64_decode(&quot;aGVsbG8/Pg==&quot;) == &quot;hello?&gt;&quot;</span></td></tr>
+      <tr><td class="code">url_encode(text: str) -&gt; str</td><td>Alloc</td><td>for one query value or path part: all but A-Z a-z 0-9 - _ . ~ escaped<br><span class="ex">url_encode(&quot;a b&amp;c&quot;) == &quot;a%20b%26c&quot;</span></td></tr>
+      <tr><td class="code">url_decode(text: str) -&gt; str</td><td>Alloc</td><td>%XX and + as a space (query strings and form bodies)<br><span class="ex">url_decode(&quot;a+b%26c&quot;) == &quot;a b&amp;c&quot;</span></td></tr>
+  </table>
+  <h3 class="sub">Randomness</h3>
+  <p>random_token and uuid come from the operating system and are safe for session IDs, API keys and reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">random_token(bytes: i64) -&gt; str</td><td>Alloc, Rand</td><td>2*bytes hex characters; 16 bytes for an ID, 32 for a key</td></tr>
+      <tr><td class="code">uuid() -&gt; str</td><td>Alloc, Rand</td><td>a random version 4 UUID</td></tr>
+      <tr><td class="code">rand_u64() -&gt; u64 / rand_seed(s: u64)</td><td>Rand</td><td>seeded, repeatable; not for secrets</td></tr>
   </table>
   <h3 class="sub">Model calls</h3>
   <p>The Model effect makes every model call visible in a header. VOW_MODEL_CASSETTE replays recorded answers in tests.</p>

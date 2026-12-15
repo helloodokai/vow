@@ -237,6 +237,20 @@ http_reply_html(fd, 200, page);                    // text/html
 sock_close(fd); sock_close(sock);
 ```
 
+Hashing, signing, encoding (pure) and secure randomness (`Rand`):
+
+```
+let sig = hmac_sha256(secret, body);              // lower-case hex, as webhooks send it
+if secure_equal(f"sha256={sig}", header) { ... }  // compare secrets with secure_equal, never ==
+sha256(text);  hex_encode(s);  hex_decode(h);      // hex_decode gives "" for bad input
+base64_encode(s);  base64url_encode(s);  base64_decode(s);   // decode gives "" for bad input
+let q = f"https://x.com/search?q={url_encode(term)}";        // url_decode reads + as a space
+let key = random_token(32);   let id = uuid();     // from the OS: safe for keys, sessions, reset links
+```
+
+`rand_u64` is seeded and repeatable, for simulations; use `random_token`/`uuid` for anything secret.
+See `examples/webhook`.
+
 Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 
 ```

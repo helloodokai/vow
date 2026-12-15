@@ -96,6 +96,20 @@ STD = {
     "json_quote":   ([STR], STR, A, "vow_json_quote"),
     "json_valid":   ([STR], BOOL, set(), "vow_json_valid"),
 
+    # ---- hashing, signing, encoding (pure) and secure randomness (Rand, from the operating system)
+    "sha256":           ([STR], STR, A, "vow_sha256"),
+    "hmac_sha256":      ([STR, STR], STR, A, "vow_hmac_sha256"),
+    "secure_equal":     ([STR, STR], BOOL, set(), "vow_secure_equal"),
+    "hex_encode":       ([STR], STR, A, "vow_hex_encode"),
+    "hex_decode":       ([STR], STR, A, "vow_hex_decode"),
+    "base64_encode":    ([STR], STR, A, "vow_base64_encode"),
+    "base64url_encode": ([STR], STR, A, "vow_base64url_encode"),
+    "base64_decode":    ([STR], STR, A, "vow_base64_decode"),
+    "url_encode":       ([STR], STR, A, "vow_url_encode"),
+    "url_decode":       ([STR], STR, A, "vow_url_decode"),
+    "random_token":     ([I64], STR, A | {"Rand"}, "vow_random_token"),
+    "uuid":             ([], STR, A | {"Rand"}, "vow_uuid"),
+
     # ---- text (str is []u8 holding UTF-8; positions are byte offsets)
     "concat":      ([STR, STR], STR, A, "vow_concat"),
     "contains":    ([STR, STR], BOOL, set(), "vow_contains"),

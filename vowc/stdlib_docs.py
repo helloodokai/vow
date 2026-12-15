@@ -169,8 +169,28 @@ GROUPS = [
         ("date_add_days(date, days)", "", 'date_add_days("2026-12-31", 1) == "2027-01-01"'),
         ("date_weekday(date)", "0 is Sunday", 'date_weekday("2026-12-13") == 0'),
     ]),
-    ("Randomness", "", [
-        B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand"),
+    ("Hashing, signing and encoding", "Text in, text out: hashes and signatures come back as lower-case hex, the way "
+                                      "webhooks print them. Compare a signature you were sent with secure_equal, never ==.", [
+        ("sha256(text)", "hex digest", 'sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'),
+        ("hmac_sha256(key, message)", "hex HMAC; checks webhook signatures (Stripe, GitHub, Slack)",
+         'hmac_sha256("key", "hi") == "1c9dc82e5f8e5ed5a0180aad33b8204dea12fde2fb62ffb5e963035bf324a7a4"'),
+        ("secure_equal(a, b)", "same text, in time that does not depend on where they differ; for secrets and signatures",
+         'secure_equal("abc", "abc")'),
+        ("hex_encode(text)", "", 'hex_encode("hi") == "6869"'),
+        ("hex_decode(hex)", "raw bytes; \"\" if it is not hex", 'hex_decode("6869") == "hi"'),
+        ("base64_encode(text)", "standard alphabet, padded", 'base64_encode("hello?>") == "aGVsbG8/Pg=="'),
+        ("base64url_encode(text)", "URL-safe alphabet, no padding (JWT)", 'base64url_encode("hello?>") == "aGVsbG8_Pg"'),
+        ("base64_decode(text)", "either alphabet, padding optional; \"\" if it is not base64",
+         'base64_decode("aGVsbG8/Pg==") == "hello?>"'),
+        ("url_encode(text)", "for one query value or path part: all but A-Z a-z 0-9 - _ . ~ escaped",
+         'url_encode("a b&c") == "a%20b%26c"'),
+        ("url_decode(text)", "%XX and + as a space (query strings and form bodies)", 'url_decode("a+b%26c") == "a b&c"'),
+    ]),
+    ("Randomness", "random_token and uuid come from the operating system and are safe for session IDs, API keys and "
+                   "reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.", [
+        ("random_token(bytes)", "2*bytes hex characters; 16 bytes for an ID, 32 for a key", ""),
+        ("uuid()", "a random version 4 UUID", ""),
+        B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand", "seeded, repeatable; not for secrets"),
     ]),
     ("Model calls", "The Model effect makes every model call visible in a header. VOW_MODEL_CASSETTE replays "
                     "recorded answers in tests.", [

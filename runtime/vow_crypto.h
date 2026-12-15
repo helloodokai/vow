@@ -144,15 +144,18 @@ static VS_u8 vow_base64_encode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_
 static VS_u8 vow_base64url_encode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_enc(a, s, true, vf_, vl_); }
 static VS_u8 vow_base64_decode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_dec(a, s, vf_, vl_); }
 
+static bool vow_url_safe(uint8_t c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+}
 /* percent-encoding for one URL component: everything but A-Z a-z 0-9 - _ . ~ is escaped */
 static VS_u8 vow_url_encode(VowArena *a, VS_u8 s, VOW_LOCP) {
     static const char d[] = "0123456789ABCDEF";
     int64_t n = 0;
-    for (int64_t i = 0; i < s.len; i++) { uint8_t c = s.ptr[i]; n += (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') ? 1 : 3; }
+    for (int64_t i = 0; i < s.len; i++) { uint8_t c = s.ptr[i]; n += vow_url_safe(c) ? 1 : 3; }
     VS_u8 r = vow_str_new(a, n, vf_, vl_); int64_t o = 0;
     for (int64_t i = 0; i < s.len; i++) {
         uint8_t c = s.ptr[i];
-        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') r.ptr[o++] = c;
+        if (vow_url_safe(c)) r.ptr[o++] = c;
         else { r.ptr[o++] = '%'; r.ptr[o++] = (uint8_t)d[c >> 4]; r.ptr[o++] = (uint8_t)d[c & 15]; }
     }
     return r;
@@ -163,7 +166,7 @@ static VS_u8 vow_url_decode(VowArena *a, VS_u8 s, VOW_LOCP) {
     for (int64_t i = 0; i < s.len; i++) {
         uint8_t c = s.ptr[i];
         if (c == '+') { r.ptr[o++] = ' '; continue; }
-        if (c == '%' && i + 2 < s.len + 0 && vow_hexval(s.ptr[i + 1]) >= 0 && vow_hexval(s.ptr[i + 2]) >= 0) {
+        if (c == '%' && i + 2 < s.len && vow_hexval(s.ptr[i + 1]) >= 0 && vow_hexval(s.ptr[i + 2]) >= 0) {
             r.ptr[o++] = (uint8_t)(vow_hexval(s.ptr[i + 1]) << 4 | vow_hexval(s.ptr[i + 2])); i += 2; continue;
         }
         r.ptr[o++] = c;

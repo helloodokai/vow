@@ -1008,6 +1008,8 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
 
 #endif
 
+#include "vow_crypto.h"
+
 /* ---------- JSON (read by path, no tree is built) ---------- */
 static const uint8_t *vj_ws(const uint8_t *p, const uint8_t *e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; return p; }
 static const uint8_t *vj_skip(const uint8_t *p, const uint8_t *e);
