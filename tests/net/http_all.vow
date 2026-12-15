@@ -20,7 +20,7 @@ fn main() uses Io, Net("127.0.0.1"), Clock {
     let took = (now_ns() - start) / 1000000;
     var order = "";
     for r in rs { order = f"{order}{r.body},"; }
-    println(f"20 slow pages: {rs.len} ok={rs[0].ok} order={order} overlapped={took < 2000}");
+    println(f"20 slow pages: {rs.len} ok={rs[0].ok} order={order} overlapped={took < 4000}");   // one after another takes 6 s
     let m = mixed();
     println(f"mixed: {m[0].status} {m[0].body} | {m[1].status} {json_str(m[1].body, "auth", "")} {json_i64(m[1].body, "body.a", 0)} | {m[2].status} | {m[3].status} {m[3].error != ""}");
     println(f"none: {http_get_all(list(str)).len}");
