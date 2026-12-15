@@ -46,6 +46,7 @@ A production HTTP server with WebSockets, structured logging, and many HTTP requ
   free each request's memory. The escape error (E0420) now suggests it and `vowc fix` adds it.
 - `vowc new --server` uses the new loop. `examples/chat`.
 - Docs on GitHub Pages are versioned: each release under /vX.Y/ with a version picker.
+- The WebSocket client on Windows receives on its own thread, so `ws_next` timeouts hold there too.
 
 - `log_info`, `log_warn`, `log_error`, `log_debug` take one f-string: `log_info(f"order placed id={id} total={t}")`.
   `key=value` words become fields. Piped or in a container each line is JSON with numbers and true/false

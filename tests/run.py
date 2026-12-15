@@ -37,7 +37,9 @@ def result(ok, name, detail=""):
     global passed, failed
     passed += ok
     failed += not ok
-    print(f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}")
+    line = f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}"
+    enc = sys.stdout.encoding or "utf-8"                    # a Windows console may not print every character
+    print(line.encode(enc, "backslashreplace").decode(enc))
 
 
 for mode in ([], ["--release"]):
@@ -284,8 +286,14 @@ def _server_checks():
         result(hs.startswith(b"HTTP/1.1 101") and want in hs and b"echo hello" in got and b"\x8a\x01p" in got and closed[:4] == b"\x88\x02\x03\xef",
                "server: WebSocket handshake, fragments, ping, bad UTF-8 closes 1007", repr(hs[:60]) + repr(got) + repr(closed))
         s.close()
-        r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/ws_client.vow"), "--", str(port)], capture_output=True, text=True, timeout=60)
-        result(r.stdout == "echo one\necho two ✓\ntimeout\n", "ws_connect, ws_send, ws_next", r.stdout + r.stderr[-400:])
+        wexe = os.path.join(tempfile.mkdtemp(), "wsc" + (".exe" if os.name == "nt" else ""))
+        wb = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ws_client.vow"), "-o", wexe], capture_output=True, text=True)
+        # run the program itself, not vowc run: on Windows a timeout cannot stop the child of a child
+        wp = subprocess.Popen([wexe, str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        try: wout, werr = wp.communicate(timeout=30)
+        except subprocess.TimeoutExpired: wp.kill(); wout, werr = wp.communicate(); werr += "\n(stopped after 30 s)"
+        result(wb.returncode == 0 and wout == "echo one\necho two ✓\ntimeout\n", "ws_connect, ws_send, ws_next",
+               wb.stderr[-300:] + wout + werr[-400:])
         if os.name != "nt":                      # SIGTERM mid-request: that request is still answered
             s = socket.create_connection(("127.0.0.1", port))
             s.sendall(b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nhalf")
