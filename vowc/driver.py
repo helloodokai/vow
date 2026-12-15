@@ -26,6 +26,7 @@ USAGE = """usage:
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES...
   vowc manifest FILES...
+  vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered
   vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md"""
 
@@ -195,6 +196,9 @@ def main(argv=None):
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
     web = "--web" in flags
+    if cmd == "map" and files:
+        from .sysmap import run as system_map
+        return system_map(files, out)
     if cmd not in ("check", "build", "run", "test", "manifest", "fix", "review") or not files:
         print(USAGE, file=sys.stderr)
         return 2

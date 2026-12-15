@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>System map</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+:root { --ink:#1b1b1f; --soft:#6b6b76; --line:#d9d9e0; --bg:#fafaf8; --card:#fff;
+        --data:#2f6fdf; --files:#3a9a6a; --network:#c27a12; --model:#8a4fd6; --unchecked:#d0453a; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system, "Inter", system-ui, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 48px 32px 64px; }
+h1 { font-size: 28px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+.sub { color: var(--soft); margin: 0 0 32px; }
+.warn { border-left: 3px solid var(--unchecked); background: #fff4f2; padding: 10px 14px; margin: 0 0 24px; border-radius: 4px; }
+svg { width: 100%; height: auto; display: block; }
+.node rect { fill: var(--card); stroke: var(--line); stroke-width: 1; rx: 8; }
+.node text { font-size: 14px; fill: var(--ink); }
+.node .kind { font-size: 11px; fill: var(--soft); text-transform: uppercase; letter-spacing: .06em; }
+.svc rect { stroke: var(--ink); stroke-width: 1.5; }
+.svc.bad rect { stroke: var(--unchecked); stroke-dasharray: 4 3; }
+.edge { fill: none; stroke-width: 1.6; opacity: .55; transition: opacity .15s; }
+.edge.read { stroke-dasharray: 5 4; }
+.call { fill: none; stroke: var(--ink); stroke-width: 1.6; opacity: .55; marker-end: url(#arrow); }
+svg.focus .edge, svg.focus .call { opacity: .06; }
+svg.focus .node { opacity: .35; }
+svg.focus .on { opacity: 1 !important; }
+.legend { display: flex; gap: 20px; flex-wrap: wrap; color: var(--soft); font-size: 13px; margin-top: 24px; }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid currentColor; margin-right: 6px; vertical-align: middle; }
+.legend .dash::before { border-top-style: dashed; }
+p.foot { color: var(--soft); font-size: 13px; margin-top: 28px; max-width: 70ch; }
+</style></head><body><main><h1>System map</h1><p class="sub">3 services, 6 things they can reach</p><svg viewBox="0 0 1040 526" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b1b1f"/></marker></defs><path class="edge" data-a="s:orders" data-b="r:serves on this machine" stroke="var(--network)" d="M340,66.0 C500,66.0 520,374.0 680,374.0"><title>orders  serves on this machine</title></path><path class="edge" data-a="s:orders" data-b="r:table orders" stroke="var(--data)" d="M340,66.0 C500,66.0 520,66.0 680,66.0"><title>orders read/write table orders</title></path><path class="edge" data-a="s:billing" data-b="r:host api.stripe.com" stroke="var(--network)" d="M340,150.0 C500,150.0 520,306.0 680,306.0"><title>billing /v1/charges host api.stripe.com</title></path><path class="edge" data-a="s:billing" data-b="r:table payments" stroke="var(--data)" d="M340,150.0 C500,150.0 520,134.0 680,134.0"><title>billing read/write table payments</title></path><path class="edge" data-a="s:reports" data-b="r:AI model" stroke="var(--model)" d="M340,234.0 C500,234.0 520,460.0 680,460.0"><title>reports sends data AI model</title></path><path class="edge" data-a="s:reports" data-b="r:files reports/reports" stroke="var(--files)" d="M340,234.0 C500,234.0 520,220.0 680,220.0"><title>reports write files reports/reports</title></path><path class="call" data-a="s:billing" data-b="s:orders" d="M120,150.0 C39.0,150.0 39.0,66.0 120,66.0"><title>billing calls orders/v1/orders</title></path><path class="call" data-a="s:reports" data-b="s:orders" d="M120,234.0 C18.0,234.0 18.0,66.0 120,66.0"><title>reports calls orders/v1/orders</title></path><g class="node svc" data-id="s:orders"><rect x="120" y="40" width="220" height="52"/><text class="kind" x="134" y="59">service</text><text x="134" y="79" font-weight="600">orders</text></g><g class="node svc" data-id="s:billing"><rect x="120" y="124" width="220" height="52"/><text class="kind" x="134" y="143">service</text><text x="134" y="163" font-weight="600">billing</text></g><g class="node svc" data-id="s:reports"><rect x="120" y="208" width="220" height="52"/><text class="kind" x="134" y="227">service</text><text x="134" y="247" font-weight="600">reports</text></g><g class="node" data-id="r:table orders"><rect x="680" y="40" width="300" height="52" style="stroke:var(--data)"/><text class="kind" x="694" y="59">table</text><text x="694" y="79">orders</text></g><g class="node" data-id="r:table payments"><rect x="680" y="108" width="300" height="52" style="stroke:var(--data)"/><text class="kind" x="694" y="127">table</text><text x="694" y="147">payments</text></g><g class="node" data-id="r:files reports/reports"><rect x="680" y="194" width="300" height="52" style="stroke:var(--files)"/><text class="kind" x="694" y="213">files</text><text x="694" y="233">reports/reports</text></g><g class="node" data-id="r:host api.stripe.com"><rect x="680" y="280" width="300" height="52" style="stroke:var(--network)"/><text class="kind" x="694" y="299">host</text><text x="694" y="319">api.stripe.com</text></g><g class="node" data-id="r:serves on this machine"><rect x="680" y="348" width="300" height="52" style="stroke:var(--network)"/><text class="kind" x="694" y="367">network</text><text x="694" y="387">serves on this machine</text></g><g class="node" data-id="r:AI model"><rect x="680" y="434" width="300" height="52" style="stroke:var(--model)"/><text class="kind" x="694" y="453">model</text><text x="694" y="473">AI model</text></g></svg><div class="legend"><span style="color:var(--data)">database</span><span style="color:var(--files)">files</span><span style="color:var(--network)">network</span><span style="color:var(--model)">AI model</span><span style="color:var(--unchecked)">outside Vow's checks</span><span class="dash">read only</span><span style="color:var(--ink)">calls another service</span></div><p class="foot">Built from each service's vow.policy. Every service shown without a warning compiles against its policy, and on macOS runs inside a sandbox made from it, so this is what the services can do, not a drawing of what someone believes they do. Hover a box to see its connections.</p></main><script>
+const svg = document.querySelector('svg');
+svg.querySelectorAll('.node').forEach(n => {
+  n.addEventListener('mouseenter', () => {
+    const id = n.dataset.id;
+    svg.classList.add('focus');
+    n.classList.add('on');
+    svg.querySelectorAll(`[data-a="${id}"], [data-b="${id}"]`).forEach(e => {
+      e.classList.add('on');
+      svg.querySelector(`.node[data-id="${e.dataset.a === id ? e.dataset.b : e.dataset.a}"]`).classList.add('on');
+    });
+  });
+  n.addEventListener('mouseleave', () => {
+    svg.classList.remove('focus');
+    svg.querySelectorAll('.on').forEach(e => e.classList.remove('on'));
+  });
+});
+</script></body></html>

@@ -34,6 +34,7 @@ fn main() uses Io, Clock, Fs(read), Net("example.com") {
     println(read_config("/no-such-file"));
     let db = open_read_db(":memory:");
     println(f"db: {db > 0}");
-    println(f"today: {today_utc()}");
-    println(f"weekday today: {weekday_of(today_utc())}");
+    let t = today_utc();
+    println(f"today looks like a date: {t.len == 10 and date_from_days(date_days(t)) == t}");
+    println(f"weekday in range: {weekday_of(t) >= 0 and weekday_of(t) <= 6}");
 }

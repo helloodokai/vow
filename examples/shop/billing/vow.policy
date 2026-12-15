@@ -1,0 +1,4 @@
+// billing may read orders, charge cards, and keep its own payments table
+allow Net("orders.internal/v1/orders");
+allow Net("api.stripe.com/v1/charges") in "main.vow";
+allow Db("payments");

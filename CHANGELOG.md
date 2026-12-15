@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `vowc map SERVICE_DIRS... [-o map.html]`: what a system of services may do, from their vow.policy files.
+  Lists who calls whom and who can touch each table, host, folder and the model, and draws it as a page.
+  Services without a policy, or that don't compile against it, are flagged. Example: examples/shop.
+- Fix: `db_last_id`, `db_changes` and `db_error` can be called from a function limited to some tables.
+
 - `vow.policy` next to the entry file: what the whole program may ever do. Every function's uses must fit
   inside it (E0560, bad lines E0561), `link` needs `allow link "lib"`, and on macOS the built program runs
   in an OS sandbox made from the policy, which also binds child programs and C code. No policy, no change.

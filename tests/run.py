@@ -48,6 +48,20 @@ for f in sorted((ROOT / "examples").glob("*/main.vow")):
     r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
     result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
 
+# vowc map: a system of services, from their policies
+_shop = ROOT / "examples/shop"
+_html = Path(tempfile.mkdtemp()) / "map.html"
+r = subprocess.run(VOWC + ["map", "orders", "billing", "reports", "-o", str(_html)], cwd=_shop, capture_output=True, text=True)
+result(r.returncode == 0 and "billing -> orders/v1/orders" in r.stdout and "table payments          billing (read/write)" in r.stdout
+       and "AI model                reports (sends data)" in r.stdout and "<svg" in _html.read_text(),
+       "vowc map", r.stdout + r.stderr[-300:])
+r = subprocess.run(VOWC + ["map", str(_shop / "orders"), str(ROOT / "examples/wordcount")], capture_output=True, text=True)
+result(r.returncode == 1 and "wordcount: no vow.policy: it may do anything" in r.stdout, "vowc map flags a service without a policy",
+       r.stdout + r.stderr[-300:])
+for _svc in ("orders", "billing", "reports"):
+    r = subprocess.run(VOWC + ["test", "main.vow"], cwd=_shop / _svc, capture_output=True, text=True)
+    result(r.returncode == 0, f"examples/shop/{_svc}", (r.stdout + r.stderr)[-300:])
+
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])

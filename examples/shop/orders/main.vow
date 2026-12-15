@@ -1,0 +1,32 @@
+// orders: takes orders over HTTP and keeps them in its own table
+fn order_json(id: i64, item: str, pence: i64) -> str
+  example order_json(1, "tea", 250) == "{\"id\":1,\"item\":\"tea\",\"pence\":250}"
+{
+    return f"{{\"id\":{id},\"item\":{json_quote(item)},\"pence\":{pence}}}";
+}
+
+fn save(db: i64, item: str, pence: i64) -> i64 uses Db("orders") {
+    db_exec(db, "INSERT INTO orders(item, pence) VALUES (?, ?)", list_of([item, f"{pence}"]));
+    return db_last_id(db);
+}
+
+fn handle(fd: i64, db: i64) uses Net("127.0.0.1"), Db("orders") {
+    let req = http_read(fd);
+    if http_method(req) == "POST" and http_path(req) == "/v1/orders" {
+        let body = http_body(req);
+        let item = json_str(body, "item", "");
+        let pence = json_i64(body, "pence", 0);
+        http_reply_json(fd, 201, order_json(save(db, item, pence), item, pence));
+    } else {
+        http_reply_json(fd, 200, db_query(db, "SELECT id, item, pence FROM orders", list(str)));
+    }
+    sock_close(fd);
+}
+
+fn main() {
+    let db = db_open("orders.db");
+    db_exec(db, "CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, item TEXT, pence INTEGER)", list(str));
+    let sock = tcp_listen(8081);
+    println("orders on :8081");
+    while true { handle(tcp_accept(sock), db); }
+}
