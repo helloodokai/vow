@@ -198,6 +198,7 @@ static void finish(WebKitURISchemeRequest *req, int status, const char *type, un
     webkit_uri_scheme_response_set_status(r, (guint)status, NULL);
     webkit_uri_scheme_response_set_content_type(r, type);
     SoupMessageHeaders *h = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+    soup_message_headers_append(h, "Content-Type", type);               /* set_http_headers replaces the type above */
     soup_message_headers_append(h, "Content-Security-Policy", csp);
     soup_message_headers_append(h, "Cache-Control", "no-store");
     soup_message_headers_append(h, "X-Content-Type-Options", "nosniff");

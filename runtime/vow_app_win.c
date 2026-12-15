@@ -538,13 +538,13 @@ int vow_app_run(const char *name) {
     HRESULT hr = create(TRUE, 0, data_dir, NULL, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
     if (FAILED(hr)) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)hr); return 1; }
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
-    if (probe && *probe) SetTimer(NULL, 0, 60000, NULL);
+    UINT_PTR probe_timer = probe && *probe ? SetTimer(NULL, 0, 60000, NULL) : 0;
     ShowWindow(hwnd, SW_SHOWDEFAULT);
     UpdateWindow(hwnd);
     MSG m;
     int code = 0;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
-        if (m.message == WM_TIMER && !m.hwnd) probe_print("probe_error", "the page did not load within 60 seconds");
+        if (probe_timer && m.message == WM_TIMER && !m.hwnd && m.wParam == probe_timer) probe_print("probe_error", "the page did not load within 60 seconds");
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
