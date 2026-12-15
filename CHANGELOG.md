@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.20
+
+MCP (Model Context Protocol), both ways: a Vow file becomes a tool server for Claude Code, Claude Desktop or any
+MCP client, and Vow programs call other servers' tools. A new effect, `Mcp`, marks every function that does.
+
+- `vowc build tools.vow --mcp -o tools` (or `vowc run tools.vow --mcp`) serves every `pub fn` of that file as a
+  tool over stdio. The `//` comment above a function is its description, with what it may do (from its effects),
+  its `requires` lines and its examples added. Parameter types become the input schema; a struct result is also
+  sent as structured content with an output schema. Effects become hints: read-only for pure, `Fs(read)` and
+  `Db(read)` tools, open-world for `Net`, `Model`, `Proc` and `Mcp`.
+- Arguments are checked against the schema before the call. `requires` lines of tools are checked on every call,
+  release builds too. A failed check or a panic (an index out of range, `panic`) is that call's error and the
+  server keeps running; the details go to stderr, and the client gets the reason without local paths.
+- In a tool server `println` goes to stderr (stdout carries the protocol), and a tool cannot read stdin or `exit`.
+- Both protocol styles: 2026-07-28 (stateless: `server/discover`, every request carries its version in `_meta`,
+  `UnsupportedProtocolVersionError`) and the older `initialize` one (2025-11-25 back to 2024-11-05).
+- Calling: `mcp_start(command)` (a stdio server; `Proc`), `mcp_connect(url)` (Streamable HTTP, JSON or event-stream
+  answers, the newer headers or the older session; `Net("host")`), `mcp_tools(server)` (in the form `chat_turn`
+  takes), `mcp_call(server, name, args)` (an `McpResult`: `ok`, `text`, `data`; never stops the program) and
+  `mcp_close`. It opens with `server/discover` and falls back to `initialize` for older servers, including ones
+  that never answer the probe. `VOW_MCP_TIMEOUT` limits each request (default 60 seconds).
+- E0580: a tool the protocol cannot carry (a `mut` parameter, a union or a map), or a file with no `pub` functions.
+  W0580: a tool with no description.
+- Every way a program stops (panics, contract failures, bounds) now goes through one place in the runtime.
+- Examples: `examples/mcp_notes` (a notes server over SQLite) and `examples/mcp_agent` (an agent that uses any
+  MCP server's tools; ships a cassette, so it runs with no model).
+
 ## v0.19
 
 An AI library: large, small and vision models behind one API, with tools, structured output, embeddings and

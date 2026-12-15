@@ -76,6 +76,8 @@ def resource_uses(svc, names):
                 out.append(("files " + where, "/".join(sorted(modes))))
         elif base == "Model":
             out.append(("AI model", "sends data"))
+        elif base == "Mcp":
+            out.append(("MCP tools", "calls"))
         elif base == "Proc":
             out.append(("other programs", "runs"))
         elif base == "Ffi":

@@ -374,6 +374,120 @@ def _ai_checks():
 
 _ai_checks()
 
+
+def _mcp_checks():
+    """MCP: a Vow program served as tools (both protocol eras), and Vow calling other servers' tools."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "tools" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/mcp/tools.vow"), "--mcp", "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "mcp: tool server builds", b.stderr[-800:])
+    result("W0580" not in b.stderr, "mcp: every tool has a description", b.stderr[-300:])
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
+
+    def session(msgs):
+        r = subprocess.run([exe], input="".join(json.dumps(m) + "\n" for m in msgs), capture_output=True, text=True, timeout=30)
+        try:
+            return {x.get("id"): x for x in map(json.loads, r.stdout.splitlines())}, r
+        except ValueError:
+            return {}, r
+    call = lambda i, name, args, m=True: {"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                                          "params": dict({"name": name, "arguments": args}, **({"_meta": meta} if m else {}))}
+    text = lambda x: x["result"]["content"][0]["text"] if "result" in x else x
+    got, r = session([{"jsonrpc": "2.0", "id": "d", "method": "server/discover", "params": {}},
+                      {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": meta}},
+                      call(2, "add", {"a": 2, "b": 40}), call(3, "add", {"a": -5000, "b": 1}), call(4, "add", {"a": 1}),
+                      call(5, "add", {"a": 1.5, "b": 1}), call(6, "word", {"text": "a b c", "n": 9}),
+                      call(7, "word", {"text": "a b c", "n": 1}), call(8, "shift", {"p": {"x": 1, "y": 2}, "dx": 0.5, "dy": 1}),
+                      call(9, "fahrenheit", {"c": 100}), call(10, "total", {"counts": [1, 2, 300], "label": "n"}),
+                      call(11, "total", {"counts": [1, 2], "label": "n"}), call(12, "greedy", {}), call(13, "quit", {}),
+                      call(14, "nope", {}), {"jsonrpc": "2.0", "id": 15, "method": "tools/list", "params": {}},
+                      {"jsonrpc": "2.0", "id": 16, "method": "tools/list", "params": {"_meta": dict(meta, **{"io.modelcontextprotocol/protocolVersion": "1999-01-01"})}},
+                      {"jsonrpc": "2.0", "method": "notifications/cancelled"}, {"jsonrpc": "2.0", "id": 17, "method": "resources/list", "params": {"_meta": meta}}])
+    try:
+        tools = {t["name"]: t for t in got[1]["result"]["tools"]}
+        ok = (got["d"]["result"]["supportedVersions"][0] == "2026-07-28" and sorted(tools) == ["add", "fahrenheit", "greedy", "quit", "shift", "total", "word"]
+              and tools["add"]["description"].startswith("Adds two whole numbers.") and "Needs: a > -1000" in tools["add"]["description"]
+              and tools["add"]["annotations"] == {"readOnlyHint": True, "openWorldHint": False}
+              and tools["shift"]["outputSchema"]["required"] == ["x", "y"] and tools["fahrenheit"]["inputSchema"]["properties"]["c"] == {"type": "number"}
+              and tools["total"]["inputSchema"]["properties"]["counts"]["items"] == {"type": "integer", "minimum": 0, "maximum": 255})
+    except (KeyError, TypeError):
+        ok = False
+    result(ok, "mcp: tool list: schemas from types, descriptions from comments, hints from effects", json.dumps(got.get(1))[:500])
+    want = {2: "42", 3: "add needs a > -1000", 4: "Invalid arguments for tool add: missing argument b",
+            5: "Invalid arguments for tool add: a should be a whole number", 6: "index 9 out of bounds for length 3", 7: "b",
+            9: "212.0", 10: "Invalid arguments for tool total: counts[2] should be at most 255", 11: "n: 3"}
+    bad = {k: text(got.get(k, {})) for k, v in want.items() if text(got.get(k, {})) != v}
+    errs = [k for k in (3, 4, 5, 6, 10, 12, 13) if not got.get(k, {}).get("result", {}).get("isError")]
+    result(not bad and not errs and got[8]["result"]["structuredContent"] == {"x": 1.5, "y": 3.0}
+           and "cannot read standard input" in text(got[12]) and "cannot end the server" in text(got[13])
+           and "word 9" in r.stderr and "add needs" in r.stderr and "/" not in text(got[3]),
+           "mcp: calls: results, structured content; bad input, requires and panics are tool errors", f"{bad} {errs} {r.stderr[-300:]}")
+    result(got[14]["error"]["code"] == -32602 and got[15]["error"]["code"] == -32602 and got[16]["error"]["code"] == -32022
+           and got[16]["error"]["data"]["requested"] == "1999-01-01" and got[17]["error"]["code"] == -32601 and None not in got,
+           "mcp: protocol errors: unknown tool, missing _meta, unsupported version, unknown method; notifications unanswered",
+           json.dumps([got.get(k) for k in (14, 15, 16, 17)])[:400])
+    got, r = session([{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+                      {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                      {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, call(3, "add", {"a": 1, "b": 2}, m=False),
+                      {"jsonrpc": "2.0", "id": 4, "method": "ping"}])
+    result(got.get(1, {}).get("result", {}).get("protocolVersion") == "2025-06-18" and len(got.get(2, {}).get("result", {}).get("tools", [])) == 7
+           and text(got.get(3, {})) == "3" and got.get(4, {}).get("result") == {},
+           "mcp: an older client opens with initialize and is served without _meta", r.stdout[-400:])
+    c = subprocess.run(VOWC + ["check", str(ROOT / "tests/mcp/mut_param.vow"), "--mcp"], capture_output=True, text=True)
+    result("E0580" in c.stderr and "is mut" in c.stderr, "mcp: a tool with a mut parameter is refused", c.stderr[-300:])
+    c = subprocess.run(VOWC + ["check", str(ROOT / "tests/ok/args_listof.vow"), "--mcp"], capture_output=True, text=True)
+    result("E0580" in c.stderr and "has none" in c.stderr, "mcp: a file with no pub functions has no tools to serve", c.stderr[-300:])
+
+    # the client: older stdio servers (one says "method not found" to server/discover, one says nothing), a Vow
+    # server, and HTTP servers in both styles (JSON answers; an event stream with a session)
+    client = os.path.join(tmp, "client" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/mcp_client.vow"), "-o", client], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "mcp: client builds", b.stderr[-800:])
+    fake = ROOT / "tests/net/fake_mcp.py"
+    py = f'"{sys.executable}"'
+    want = ('tools: echo a_b_add fail\necho: true hi "there"\nadd: true 42 | [image image/png] 42\nfail: false it broke\n'
+            "unknown: false error -32602: Unknown tool: nope\nnot an object: false the arguments are not a JSON object\n")
+    for mode in ("stdio-legacy", "stdio-silent"):
+        r = subprocess.run([client, f'{py} "{fake}" {mode}'], capture_output=True, text=True, timeout=60)
+        result(r.stdout == want, f"mcp client: an older stdio server ({mode})", r.stdout + r.stderr[-300:])
+    r = subprocess.run([client, f'"{exe}"'], capture_output=True, text=True, timeout=60)
+    result(r.returncode == 0 and r.stdout.startswith("tools: add word shift fahrenheit total greedy quit\n"),
+           "mcp client: a Vow tool server", r.stdout + r.stderr[-300:])
+    port, log = 8794, os.path.join(tmp, "http.log")
+    srv = subprocess.Popen([sys.executable, str(fake), "http", str(port), log])
+    try:
+        wait_port(port)
+        for path in ("modern", "legacy"):
+            r = subprocess.run([client, f"http://127.0.0.1:{port}/{path}"], capture_output=True, text=True, timeout=60)
+            result(r.stdout == want, f"mcp client: HTTP ({path})", r.stdout + r.stderr[-300:])
+        reqs = [json.loads(x) for x in open(log)]
+        modern = [q for q in reqs if q["path"] == "/modern"]
+        legacy = [q for q in reqs if q["path"] == "/legacy" and q["body"].get("method") == "tools/call"]
+        result(all(q["version"] == "2026-07-28" and q["method_header"] == q["body"]["method"] and "_meta" in q["body"]["params"]
+                   and "text/event-stream" in q["accept"] for q in modern)
+               and [q["name_header"] for q in modern if q["body"]["method"] == "tools/call"][:2] == ["echo", "a.b/add"]
+               and all(q["session"] == "sess-1" and q["version"] == "2025-06-18" for q in legacy),
+               "mcp client: HTTP headers (version, method, name) and the older style's session", json.dumps(reqs[:3])[:400])
+    finally:
+        srv.kill()
+    r = subprocess.run([client, f'{py} -c "import sys; sys.exit(0)"'], capture_output=True, text=True, timeout=30)
+    result(r.returncode == 101 and "mcp_start: the server ended before it answered" in r.stderr,
+           "mcp client: a server that exits at once is a clear error", r.stderr[-300:])
+    # the two examples together: a model (replayed) drives the notes server's tools through the agent
+    notes, agent = os.path.join(tmp, "notes" + (".exe" if WINDOWS else "")), os.path.join(tmp, "agent" + (".exe" if WINDOWS else ""))
+    b1 = subprocess.run(VOWC + ["build", str(ROOT / "examples/mcp_notes/main.vow"), "--mcp", "-o", notes], capture_output=True, text=True)
+    b2 = subprocess.run(VOWC + ["build", str(ROOT / "examples/mcp_agent/main.vow"), "-o", agent], capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_"))}
+    env.update(NOTES_DB=os.path.join(tmp, "notes.db"), VOW_MODEL_CASSETTE=str(ROOT / "examples/mcp_agent/answers.cassette"))
+    r = subprocess.run([agent, f'"{notes}"'], capture_output=True, text=True, timeout=60, env=env) if not (b1.returncode or b2.returncode) else b1
+    result(r.stdout.startswith('  find_notes {"text":"milk"} -> []\n  add_note {"body":"eggs, milk, bread","title":"groceries"} -> 1\n'),
+           "mcp: the agent example drives the notes server (model replayed)", (r.stdout + r.stderr + b2.stderr)[-500:])
+
+
+_mcp_checks()
+
 # structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
 for _fmt in ("json", "text"):
     r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/logging.vow")], capture_output=True, text=True, timeout=60,

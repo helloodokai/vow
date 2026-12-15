@@ -821,8 +821,12 @@ static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
     snprintf(msg, sizeof msg, "file access outside the declared Fs folders: %s", path);
     vow_panic(msg, vf_, vl_);
 }
-static inline VS_u8 vow_read_stdin(VowArena *a, VOW_LOCP) { return vow_slurp(a, stdin, vf_, vl_); }
+static inline VS_u8 vow_read_stdin(VowArena *a, VOW_LOCP) {
+    if (vow_mcp_on) vow_panic("an MCP tool cannot read standard input: it carries the MCP messages; take the value as a parameter", vf_, vl_);
+    return vow_slurp(a, stdin, vf_, vl_);
+}
 static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {
+    if (vow_mcp_on) vow_panic("an MCP tool cannot read standard input: it carries the MCP messages; take the value as a parameter", vf_, vl_);
     vow_flush();
     size_t cap = 256, len = 0; char *t = (char *)malloc(cap); int c;
     while ((c = getchar()) != EOF && c != '\n') { if (len + 1 >= cap) { cap *= 2; t = (char *)realloc(t, cap); } t[len++] = (char)c; }
@@ -864,7 +868,10 @@ static inline VS_u8 vow_arg_str(VowArena *a, int64_t k, VOW_LOCP) {
     if (k < 0 || k >= vow_argc) vow_panic("missing command-line argument; check arg_count() first", vf_, vl_);
     int64_t n = (int64_t)strlen(vow_argv[k]); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, vow_argv[k], (size_t)n); return r;
 }
-static inline void vow_exit(int64_t code, VOW_LOCP) { vow_flush(); exit((int)code); }
+static inline void vow_exit(int64_t code, VOW_LOCP) {
+    if (vow_mcp_on) vow_panic("an MCP tool cannot end the server with exit; return the result, or panic to report an error", vf_, vl_);
+    vow_flush(); exit((int)code);
+}
 #ifdef _WIN32
 /* cmd.exe: double quotes, with " written \" (how programs read their own command line) */
 static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
@@ -1498,6 +1505,9 @@ static void vow_http_reply_html(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP
 }
 #endif
 #include "vow_serve.h"
+#ifndef VOW_WASM
+#include "vow_mcp.h"
+#endif
 
 /* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */
 static int64_t vow_days_from_civil(int64_t y, int64_t m, int64_t d) {   /* H. Hinnant's algorithm */
@@ -1559,6 +1569,7 @@ static int64_t vow_date_weekday(VS_u8 s, VOW_LOCP) {
 static bool vow_stdin_ended = false;
 static inline bool vow_stdin_eof(VOW_LOCP) { (void)vf_; (void)vl_; return vow_stdin_ended; }
 static VS_u8 vow_stdin_line(VowArena *a, VOW_LOCP) {
+    if (vow_mcp_on) vow_panic("an MCP tool cannot read standard input: it carries the MCP messages; take the value as a parameter", vf_, vl_);
     vow_flush();      /* whatever was printed must reach the other side before we wait for its answer */
     char *ln = NULL; size_t cap = 0;
     ssize_t r = vow_getline(&ln, &cap, stdin);

@@ -21,6 +21,8 @@ USAGE = """usage:
   vowc check    FILES... [--pretty] [--web]
   vowc build    FILES... --web [-o DIR] [--release]    a folder a browser opens (default: web/ beside the file)
   vowc run      FILES... --web [-- ARGS...]            build it and open it in the browser
+  vowc build    FILE --mcp -o OUT [--release]          an MCP tool server: every pub fn of FILE is a tool
+  vowc run      FILE --mcp                             serve FILE's pub functions as MCP tools on stdio
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
@@ -46,7 +48,8 @@ def import_path(spec, from_file):
     return Path(from_file).resolve().parent / name
 
 
-def front_end(paths, d, web=False):
+def front_end(paths, d, web=False, extra=None):
+    """extra: (name, source, patch) for generated code (vowc --mcp); patch(items) runs before checking."""
     from .policy import load as load_policy
     items, links, done = [], [], set()
     policy = load_policy(paths[0], d) if paths else None
@@ -76,6 +79,10 @@ def front_end(paths, d, web=False):
                     links.append((it.kind, it.lib))
             else:
                 items.append(it)
+    for name, src, patch in extra or ():
+        made = parse(lex(src, name, d), src, d)
+        patch(made)
+        items += made
     if d.has_errors:
         return None
     ck = Checker(items, d, web=web)
@@ -88,6 +95,30 @@ def front_end(paths, d, web=False):
         return None
     analyse(ck, d)
     return None if d.has_errors else ck
+
+
+def mcp_front_end(ck, files, d, web):
+    """vowc --mcp: checks the program again with the generated tool wrappers added."""
+    from . import mcp as M
+    tools = M.tool_fns(ck, files[0])
+    if not tools:
+        d.err("E0580", (files[0], 1, 1), "vowc --mcp serves the pub functions of this file as tools, and it has none",
+              "mark each function a client may call pub, with a // comment above it saying what it does")
+        return None
+    for f, msg in M.problems(ck, tools):
+        d.err("E0580", f, msg)
+    for f in tools:
+        if not getattr(f, "doc", ""):
+            d.warn("W0580", f, f"MCP tool {f.name} has no description; put a // comment right above it saying what it does")
+    if d.has_errors:
+        return None
+    src, uses = M.source(ck, tools)
+    full = front_end(files, d, web=web, extra=[(M.GEN_FILE, src, M.patch_uses(uses))])
+    if full:
+        entry = Path(files[0]).resolve()
+        name = entry.parent.name if entry.stem == "main" else entry.stem     # examples/mcp_notes/main.vow is "mcp_notes"
+        full.mcp = {"tools": M.tools_json(full, tools), "name": name, "fns": {f.name for f in tools}}
+    return full
 
 
 def report(d, pretty):
@@ -275,7 +306,11 @@ def main(argv=None):
         return review(files, base, "--strength" in flags)
     d = Diags()
     ck = front_end(files, d, web=web)
-    if ck and cmd in ("build", "run") and "main" not in ck.fns:
+    mcp = "--mcp" in flags and cmd in ("build", "run", "check")
+    if ck and mcp:
+        d = Diags()           # the second pass reports everything again, with the tool wrappers checked too
+        ck = mcp_front_end(ck, files, d, web)
+    if ck and cmd in ("build", "run") and "main" not in ck.fns and not mcp:
         d.err("E0201", (files[0], 1, 1), "no fn main to run")
         ck = None
     report(d, pretty)
@@ -295,7 +330,7 @@ def main(argv=None):
             if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
                 return 1
             return subprocess.run([exe]).returncode
-    csrc = CGen(ck, release=release).program()
+    csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None)).program()
     if web and cmd in ("build", "run"):
         from . import web as W
         if cmd == "build":

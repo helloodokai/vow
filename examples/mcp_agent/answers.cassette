@@ -1,0 +1,3 @@
+dc3be213add7c5d4	{"content":[{"type":"tool_use","id":"call_y7vy4egc","name":"find_notes","input":{"text":"milk"}}],"stop":"tool_use","in":298,"out":77}
+9e1b8a8ce3f8c05b	{"content":[{"type":"tool_use","id":"call_t24f48um","name":"add_note","input":{"body":"eggs, milk, bread","title":"groceries"}}],"stop":"tool_use","in":329,"out":85}
+4d28e9d61947d2b4	{"content":[{"type":"text","text":"You didn't have a note about milk, so I've created a new note titled \\"groceries\\" with the items: eggs, milk, bread."}],"stop":"end_turn","in":368,"out":34}

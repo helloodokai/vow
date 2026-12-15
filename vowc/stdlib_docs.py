@@ -329,6 +329,22 @@ GROUPS = [
         ("json_vec(json, path)", "a JSON list of numbers as a vector", 'json_vec("{\\"v\\": [1, 2]}", "v").len == 2'),
         ("model_usage()", "calls, tokens_in and tokens_out so far in this program", ""),
     ]),
+    ("MCP tools", "Model Context Protocol, both ways. Serve: vowc build tools.vow --mcp -o tools makes every pub fn of "
+                  "that file a tool (its // comment is the description, its types the schema, its effects the read-only "
+                  "hint; requires lines are checked on every call and a panic is that call's error). Call: start or "
+                  "connect to another server and give its tools to chat_turn. The Mcp effect marks every function that "
+                  "calls tools on a server; what those tools can do is up to the server.", [
+        ("mcp_start(command)", "start an MCP server on stdio (a shell command, e.g. \"npx -y some-server\") and open it; "
+         "a number for the other calls; stops the program if it cannot start or does not answer", ""),
+        ("mcp_connect(url)", "open an MCP server over HTTP (Streamable HTTP); the host must be in the function's "
+         "uses Net(...); stops the program if the server does not answer", ""),
+        ("mcp_tools(server)", "the server's tools in the form chat_turn takes (names a model API refuses, with . or /, "
+         "have them made into _); stops the program if the server fails", ""),
+        ("mcp_call(server, name, args)", "call a tool with a JSON object of arguments (a ToolCall's input); never stops "
+         "the program: r.ok is false when the tool or the server failed, r.text is the text (or why), r.data the "
+         "structured result as JSON (\"\" if none)", ""),
+        ("mcp_close(server)", "stop a server mcp_start began (it gets 2 seconds to finish), or forget an HTTP one", ""),
+    ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
         ("cstr(s)", "NUL-terminated copy", ""),

@@ -27,7 +27,7 @@ Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -501,6 +501,72 @@ println(t.text);
   a model that is down, so an empty cassette file tests your error handling. `example` clauses stay pure: test the
   helpers that build prompts and read replies, and the whole program with a cassette.
 
+## MCP: serving tools and calling them (the Mcp effect)
+
+MCP (Model Context Protocol) is how agents such as Claude Code and Claude Desktop find and call tools.
+
+Serve: put the tools in one file, mark each `pub`, and say what it does in a `//` comment right above it.
+
+```
+// Saves a note and returns its number.
+pub fn add_note(title: str, body: str) -> i64 uses Db, Env, Alloc
+  requires title.trim().len > 0
+{ ... }
+
+// Finds notes whose title or text contains the given text.
+pub fn find_notes(text: str) -> List[Note] uses Db(read), Env, Alloc { ... }
+```
+
+```
+vowc build tools.vow --mcp -o tools        # a stdio MCP server; vowc run tools.vow --mcp runs it without building
+claude mcp add notes -- /full/path/to/tools  # Claude Code. Claude Desktop: "command": "/full/path/to/tools"
+```
+
+- Every `pub fn` of that file (not `main`, not imported files) is a tool named after the function. Parameters are
+  `str`, numbers, `bool`, structs of those and `List[...]` of those; the return is any of those or nothing.
+  A struct result is also sent as structured JSON. No `mut` parameters (E0580).
+- The client sees: the comment (no comment is warning W0580), what the function may do in plain words (from its
+  effects), its `requires` lines and its examples. Effects also give the hints: a tool with only read effects
+  (`Db(read)`, `Fs(read)`, pure) is marked read-only; `Net`, `Model`, `Proc` or `Mcp` mark it as reaching outside.
+- Arguments are checked against the types before the call (`n should be a whole number`, `missing argument b`).
+  `requires` lines are always checked for tools, release builds too, and a failure is that call's error
+  (`add_note needs title.trim().len > 0`). A panic (index out of range, `panic("...")`) is also just that call's
+  error; the server keeps running and prints the details to stderr.
+- `println` in a tool goes to stderr: stdout carries the protocol. A tool cannot read stdin or call `exit`.
+- Each call is its own run of the function: keep state in a database or files, not in memory.
+- Both protocol styles are served: 2026-07-28 (no handshake, every request says its version) and the older one
+  that opens with `initialize`.
+
+Call tools on other servers (any MCP server, in any language):
+
+```
+fn main() uses Io, Proc, Mcp, Model, Alloc {
+    let notes = mcp_start("./tools");                // a program on stdio; mcp_connect(url) for HTTP (uses Net("host"))
+    let tools = mcp_tools(notes);                    // ready for chat_turn
+    var c = chat_add(chat_new("Use the tools."), "user", "What notes mention milk?");
+    var t = chat_turn(c, tools);
+    while t.stop == "tool_use" {
+        c = t.chat;
+        for call in t.calls {
+            let r = mcp_call(notes, call.name, call.input);   // McpResult: ok, text, data (structured JSON or "")
+            c = chat_tool_result(c, call.id, r.text);         // a failed tool is told to the model
+        }
+        t = chat_turn(c, tools);
+    }
+    mcp_close(notes);
+    println(t.text);
+}
+```
+
+- `mcp_start` needs `Proc` (it runs a program) and `mcp_connect` needs `Net`. Everything that uses an open server
+  (`mcp_tools`, `mcp_call`, `mcp_close`) needs `Mcp`: a reviewer sees each function that calls outside tools.
+  What those tools can do is up to the server, so start only servers you trust.
+- `mcp_start` and `mcp_connect` stop the program if the server cannot start or does not answer; `mcp_call`
+  never stops it (check `r.ok`). `VOW_MCP_TIMEOUT` is the limit per request in seconds (default 60).
+- Tool names a model API refuses (with `.` or `/`) are given to the model with `_` instead; `mcp_call` takes
+  either name. A server's questions back to the client (forms, sampling) are answered "not supported".
+- See `examples/mcp_notes` (a server) and `examples/mcp_agent` (an agent using any server's tools).
+
 ## Servers and deploying (Linux or Mac)
 
 `vowc new myapi --server` makes a JSON web service with a SQLite store. It reads `PORT` (default 8080)
@@ -654,8 +720,8 @@ vowc new NAME --web              # a starter that runs the same in a terminal an
 
 The same program runs unchanged: `println` and `eprintln` show on the page, `arg(i)` comes from
 its arguments box, and files are the folder the user drops on the page (in memory: writes stay in
-the page and appear as downloads; `node_modules` and `.git` are left out). Proc, Net, Db, Model
-and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.html` next to
+the page and appear as downloads; `node_modules` and `.git` are left out). Proc, Net, Db, Model,
+Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.html` next to
 `main.vow` replaces the default page; it loads `vow.js` and calls
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
@@ -671,5 +737,6 @@ The same program runs unchanged as a server on Linux.
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
 receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
-embeddings (`ai_search`) and a streaming chat page (`ai_chat`).
+embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
+(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`).
 `tests/ok/*.vow` show every feature with expected output.

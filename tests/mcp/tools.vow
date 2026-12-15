@@ -1,0 +1,49 @@
+// An MCP tool server for the tests: vowc build tests/mcp/tools.vow --mcp
+struct Point { x: f64, y: f64, }
+type Celsius = f64;
+
+// Adds two whole numbers.
+pub fn add(a: i64, b: i64) -> i64
+  requires a > -1000
+  example add(2, 3) == 5
+{
+    return a + b;
+}
+
+// The word at position n (from 0) in a sentence.
+pub fn word(text: str, n: i64) -> str uses Alloc, Io {
+    println(f"word {n}");               // goes to stderr: stdout carries the protocol
+    let ws = text.words();
+    return ws[n];
+}
+
+// Moves a point by dx and dy.
+pub fn shift(p: Point, dx: f64, dy: f64) -> Point {
+    return Point { x: p.x + dx, y: p.y + dy, };
+}
+
+// Converts a temperature to Fahrenheit.
+pub fn fahrenheit(c: Celsius) -> f64 {
+    return (c as f64) * 9.0 / 5.0 + 32.0;
+}
+
+// Sums a list of small counts.
+pub fn total(counts: List[u8], label: str) -> str uses Alloc {
+    var t = 0;
+    for c in counts { t += c as i64; }
+    return f"{label}: {t}";
+}
+
+// Reads a line of input, which a tool may not do.
+pub fn greedy() -> str uses Io, Alloc {
+    return stdin_line();
+}
+
+// Ends the program, which a tool may not do.
+pub fn quit() uses Io {
+    exit(3);
+}
+
+fn helper() -> i64 {             // not pub: not a tool
+    return 1;
+}

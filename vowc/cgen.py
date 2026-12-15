@@ -8,8 +8,9 @@ GEN_INPUTS = 100     # made-up inputs per function with an ensures, in vowc test
 
 
 class CGen(ExprGen):
-    def __init__(self, ck, release=False, test_mode=False, mutate=False):
+    def __init__(self, ck, release=False, test_mode=False, mutate=False, mcp=None):
         self.ck, self.release, self.debug, self.test_mode = ck, release, not release, test_mode
+        self.mcp = mcp              # vowc --mcp: {"tools": JSON, "name": server name, "fns": tool names}
         self.mutate, self.mut_on, self.mutants = mutate, False, []   # vowc test --strength
         self.json_protos, self.json_defs = {}, {}      # to_json/from_json helpers, one per type
         self.types = {}             # c name -> type, in first-use order
@@ -148,6 +149,16 @@ class CGen(ExprGen):
         pol = getattr(self.ck, "policy", None)
         prof = sandbox_profile(pol.sandbox_effects()) if pol is not None else None
         sandbox = [] if prof is None else ['    vow_sandbox("' + prof.replace("\\", "\\\\").replace('"', '\\"') + '");']
+        if self.mcp:
+            return ["static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
+                    "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
+                    "}",
+                    "int main(int argc, char **argv) {",
+                    "    vow_argc = argc; vow_argv = argv;"] + sandbox + [
+                    "    VowArena t_arena = vow_arena_new();",
+                    f'    return vow_mcp_serve(&t_arena, "{c_str(self.mcp["tools"].encode())}", '
+                    f'"{c_str(self.mcp["name"].encode())}", vow_mcp_tool_call);',
+                    "}"]
         return ["int main(int argc, char **argv) {",
                 "    vow_argc = argc; vow_argv = argv;"] + sandbox + [
                 "    VowArena t_arena = vow_arena_new();",
@@ -379,7 +390,11 @@ class CGen(ExprGen):
             if self.has_inv(t):
                 self.emit(self.inv_check(t, f"(*{info.cname})" if mut else info.cname, f.file, f.line))
         for k, c in enumerate(f.requires, 1):
-            if self.debug:
+            if self.mcp and f.name in self.mcp["fns"]:
+                # an MCP tool's input comes from outside: always checked, and a failure is the call's error
+                why = c_str(f"{f.name} needs {c.text}".encode())
+                self.emit(f'if (!{self.g(c.e)}) vow_panic("{why}", "{c_str(c.file.encode())}", {c.line});')
+            elif self.debug:
                 self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c_str(c.file.encode())}", {c.line});')
             else:
                 self.emit(f"VOW_ASSUME({self.g(c.e)});")
