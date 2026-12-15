@@ -19,6 +19,7 @@
     <a href="./start.html">Start here</a>
     <a href="./why-agents.html">Why agents</a>
     <a href="./language.html">Language</a>
+    <a href="./trust.html">Trust</a>
     <a href="./tooling.html" aria-current="page">Tools</a>
     <a href="./stdlib.html">Library</a>
     <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
@@ -55,11 +56,15 @@ $ vowc build main.vow -o app --release</pre>
     <tr><td class="code">vowc build FILES --web [-o DIR]</td><td>The folder to put on any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code>. Your own <code>index.html</code> beside <code>main.vow</code> replaces the default page</td></tr>
     <tr><td class="code">vowc check FILES</td><td>Errors and warnings as JSON lines, many with a machine-applicable fix; with <code>--web</code>, also what a page cannot do (running programs, sockets, SQLite, model calls, C)</td></tr>
     <tr><td class="code">vowc fix FILES [--dry-run]</td><td>Apply the suggested fixes, re-check, repeat until clean</td></tr>
-    <tr><td class="code">vowc test FILES</td><td>Run every <code>example</code> clause as a test</td></tr>
+    <tr><td class="code">vowc test FILES</td><td>Run every <code>example</code> clause as a test, then 100 generated inputs against each pure function's <code>ensures</code></td></tr>
+    <tr><td class="code">vowc test FILES --strength</td><td>Make small deliberate changes to each function (<code>&lt;</code> for <code>&lt;=</code>, <code>and</code> for <code>or</code>...) and report which ones no test catches</td></tr>
     <tr><td class="code">vowc run FILES -- ARGS</td><td>Build in debug mode (overflow and bounds checks on) and run</td></tr>
     <tr><td class="code">vowc build FILES -o OUT --release</td><td>Optimised native binary; <code>VOW_PORTABLE=1</code> for other CPUs of the same architecture</td></tr>
     <tr><td class="code">vowc doc [WORD]</td><td>Every library function with its signature and effects</td></tr>
-    <tr><td class="code">vowc review FILES</td><td>One review card per function: signature, effects in plain English, contract counts</td></tr>
+    <tr><td class="code">vowc review FILES</td><td>One review card per function: signature, effects in plain English, timeouts, contract counts</td></tr>
+    <tr><td class="code">vowc review FILES --base main</td><td>Only what changed in what the program may do since a git ref, policy lines included</td></tr>
+    <tr><td class="code">vowc review FILES --strength</td><td>Adds "tests catch k of n changes" to each card</td></tr>
+    <tr><td class="code">vowc map DIRS [-o map.html]</td><td>One picture of a system of services from their policies: who calls whom, typed or not, with what timeout, and who can touch each table, host and folder. Checks <code>system.policy</code> data rules</td></tr>
     <tr><td class="code">vowc manifest FILES</td><td>JSON of each function's header, for review tooling to consume</td></tr>
   </table>
 </section>
