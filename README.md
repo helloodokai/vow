@@ -22,7 +22,7 @@ program runs in a browser as WebAssembly.
 
 ## Install
 
-On a Mac: unzip `vow-mac.zip`, open Terminal in the `vow` folder and run `./install.sh`.
+Download `vow.zip` from the latest release (one zip for every platform). On a Mac: unzip it, open Terminal in the `vow` folder and run `./install.sh`.
 
 On Linux: install a C compiler, Python 3 and SQLite headers
 (`sudo apt install build-essential python3 libsqlite3-dev`), then run `sh install.sh`.
