@@ -162,7 +162,15 @@ class CGen(ExprGen):
         sandbox = [] if prof is None else [f'    vow_sandbox("{c_str(prof.encode())}", "{c_str(sandbox_spec(pol.sandbox_effects()).encode())}");']
         if self.mcp and self.mcp.get("app"):
             app = self.mcp["app"]
-            return [f'const char vow_app_js[] = "{c_str(app["js"].encode())}";',
+            from .app import embedded
+            files, icon = embedded(app)
+            table = ",\n".join(f'    {{"{c_str(p.encode())}", (const unsigned char *)"{c_str(d)}", {len(d)}}}' for p, d in files)
+            return ["typedef struct { const char *path; const unsigned char *data; unsigned long len; } VowAppFile;",
+                    "const VowAppFile vow_app_files[] = {\n" + (table or "    {0, 0, 0}") + "\n};",
+                    f"const unsigned long vow_app_nfiles = {len(files)};",
+                    f'const unsigned char vow_app_icon[] = "{c_str(icon)}";',
+                    f"const unsigned long vow_app_icon_len = {len(icon)};",
+                    f'const char vow_app_js[] = "{c_str(app["js"].encode())}";',
                     f'const char vow_app_ui[] = "{c_str(app["ui"].encode())}";',
                     f"const bool vow_app_debug = {'false' if self.release else 'true'};",
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",

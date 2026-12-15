@@ -31,8 +31,9 @@ USAGE = """usage:
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
-  vowc build    FILE --app [-o NAME.app] [--release]  a desktop app: a native window around FILE's ui/ folder (macOS)
-  vowc run      FILE --app                             build it and open the window; Cmd-R reloads the page
+  vowc build    FILE --app [-o OUT] [--release]        a desktop app: a native window around FILE's ui/ folder
+                                                       (macOS .app, Windows .exe, Linux executable)
+  vowc run      FILE --app                             build it and open the window; Ctrl/Cmd-R reloads the page
   vowc new NAME [--server | --web | --app]   start a project folder with main.vow and AGENTS.md
   vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
                            files to run it as a service, a scheduled job, a container or a Lambda function,
@@ -323,6 +324,7 @@ def main(argv=None):
         d = Diags()           # the second pass reports everything again, with the wrappers checked too
         ck = mcp_front_end(ck, files, d, web, app)
     if ck and app:
+        ck.mcp["app"]["embed"] = cmd == "build" and platform.system() != "Darwin"   # one file; a Mac bundle keeps ui/ in Resources
         from .app import problems as app_problems
         for msg, hint in app_problems(files[0]):
             d.err("E0591", (files[0], 1, 1), msg, hint)
