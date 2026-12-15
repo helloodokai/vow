@@ -1,11 +1,11 @@
 # Docs site deploy: publishes docs/ to https://helloodokai.github.io/vow/ (the newest version) and each
-# release's docs under /vX.Y/. Runs on every push to main, on each release, and on manual dispatch.
+# release's docs under /vX.Y/. Runs on every push to main and on manual dispatch. After publishing a
+# release, run it on main (gh workflow run pages.yml --ref main) so the new tag becomes the newest version:
+# the github-pages environment only lets main deploy, so a release-triggered run on the tag would be refused.
 name: pages
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
   workflow_dispatch:
 permissions:
   contents: read
