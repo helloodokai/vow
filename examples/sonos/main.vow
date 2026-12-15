@@ -372,13 +372,13 @@ pub fn disconnect(provider: str) -> bool uses Secret
 }
 
 // Chooses who writes the notes. The address is Ollama's.
-pub fn choose(provider: str, address: str, model: str, search: bool) -> AiSettings uses Env, Fs, Secret
+pub fn choose(provider: str, address: str, model: str, search: bool, think: bool) -> AiSettings uses Env, Fs, Secret
   requires is_provider(provider)
   requires provider != "ollama" or address_ok(address)
 {
     make_dir(config_dir());
     write_file(settings_file(), settings_text(AiSettings { provider: provider, address: address, model: model,
-                                                           search: search, connected: false, }));
+                                                           search: search, connected: false, think: think, }));
     return ai_settings();
 }
 
@@ -438,17 +438,25 @@ fn web_sources(title: str, artist: str, album: str) -> str uses Secret, Net("oll
 
 // Notes already written for a track (cached), or a stream the model is writing them into (read it with
 // notes_poll), or why there are none.
-pub struct NotesStart { stream: i64, cached: str, error: str, }
+pub struct NotesStart { stream: i64, cached: str, error: str, by: str, }
 
-// The conversation's first ask: the track, and with Ollama searching, what the search found.
-fn notes_chat(s: AiSettings, title: str, artist: str, album: str, source: str) -> str
+// A conversation about the track with its first ask, and who is writing (shown with the notes).
+struct NotesChat { chat: str, by: str, }
+
+// The first ask is the track; with Ollama searching, what the search found goes with it.
+fn notes_chat(s: AiSettings, title: str, artist: str, album: str, source: str) -> NotesChat
   uses Secret, Net("ollama.com")
   requires s.model.len > 0 and title.len > 0
 {
     var ask = notes_prompt(title, artist, album, source);
-    if app_searches(s) { ask = f"{ask}{web_sources(title, artist, album)}"; }
-    let chat = chat_search(chat_model(chat_new(notes_system()), model_spec(s)), model_searches(s));
-    return chat_add(chat, "user", ask);
+    var searched = model_searches(s);
+    if app_searches(s) {
+        let found = web_sources(title, artist, album);
+        searched = found.len > 0;
+        ask = f"{ask}{found}";
+    }
+    let chat = chat_think(chat_search(chat_model(chat_new(notes_system()), model_spec(s)), model_searches(s)), s.think);
+    return NotesChat { chat: chat_add(chat, "user", ask), by: written_by(s, searched), };
 }
 
 pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesStart
@@ -456,22 +464,27 @@ pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesSta
   requires title.len > 0
 {
     let cached = try_read_file(notes_file(track_key(title, artist)), "");
-    if cached.len > 0 { return NotesStart { stream: 0, cached: cached, error: "", }; }
+    if cached.len > 0 {
+        let k = kept_from(cached);
+        return NotesStart { stream: 0, cached: k.text, error: "", by: k.by, };
+    }
     let s = ai_settings();
-    if not s.connected { return NotesStart { stream: 0, cached: "", error: "connect", }; }
-    if s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "model", }; }
-    return NotesStart { stream: chat_stream(notes_chat(s, title, artist, album, source)), cached: "", error: "", };
+    if not s.connected { return NotesStart { stream: 0, cached: "", error: "connect", by: "", }; }
+    if s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "model", by: "", }; }
+    let c = notes_chat(s, title, artist, album, source);
+    return NotesStart { stream: chat_stream(c.chat), cached: "", error: "", by: c.by, };
 }
 
-// More on the same track, after what has been written so far.
-pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str) -> i64
+// More on the same track, after what has been written so far (by the model chosen now).
+pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str) -> NotesStart
   uses Env, Fs(read), Secret, Model, Net("ollama.com")
   requires title.len > 0
 {
     let s = ai_settings();
-    if not s.connected or s.model.len == 0 { return 0; }
-    let chat = chat_add(notes_chat(s, title, artist, album, source), "assistant", so_far);
-    return chat_stream(chat_add(chat, "user", more_prompt()));
+    if not s.connected or s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "connect", by: "", }; }
+    let c = notes_chat(s, title, artist, album, source);
+    let chat = chat_add(chat_add(c.chat, "assistant", so_far), "user", more_prompt());
+    return NotesStart { stream: chat_stream(chat), cached: "", error: "", by: c.by, };
 }
 
 // What the model has written since the last poll; done once it has finished (error says why, if it failed).
@@ -486,12 +499,12 @@ pub fn notes_stop(stream: i64) uses Model {
     chat_stream_stop(stream);
 }
 
-// Keeps finished notes, so the track's notes open at once next time.
-pub fn keep_notes(title: str, artist: str, text: str) -> bool uses Env, Fs
+// Keeps finished notes and who wrote them, so the track's notes open at once next time.
+pub fn keep_notes(title: str, artist: str, by: str, text: str) -> bool uses Env, Fs
   requires title.len > 0
 {
     make_dir(f"{cache_dir()}/notes");
-    write_file(notes_file(track_key(title, artist)), text);
+    write_file(notes_file(track_key(title, artist)), kept_text(KeptNotes { by: by, text: text, }));
     return true;
 }
 

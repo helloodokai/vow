@@ -339,6 +339,9 @@ GROUPS = [
         ("chat_stream_stop(stream)", "let a stream go before it is complete", ""),
         ("chat_search(chat, on)", "let the model search the web as it answers: Claude's web search tool, or OpenAI's "
          "Responses API; other servers refuse it", 'json_str(chat_search(chat_new(""), true), "search", "") == "true"'),
+        ("chat_think(chat, on)", "false asks a reasoning model to answer without thinking first: quicker, above all on "
+         "a local model (OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only thinks when asked)",
+         'json_str(chat_think(chat_new(""), false), "think", "") == "false"'),
         ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text); stops the program if the call fails", ""),
         ("try_embed(text)", "like embed, but an empty vector (.len == 0) if the call fails; use it in servers", ""),
         ("cosine(a, b)", "similarity of two vectors, -1 to 1", "cosine(json_vec(\"[1, 0]\", \"\"), json_vec(\"[2, 0]\", \"\")) == 1.0"),

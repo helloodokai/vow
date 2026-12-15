@@ -142,6 +142,7 @@ STD = {
     "chat_stream_poll": ([I64], StructT("StreamPiece"), {"Model", "Alloc"}, "vow_chat_stream_poll"),
     "chat_stream_stop": ([I64], None, {"Model"}, "vow_chat_stream_stop"),
     "chat_search":  ([STR, BOOL], STR, A, "vow_chat_search"),
+    "chat_think":   ([STR, BOOL], STR, A, "vow_chat_think"),
     "tool":         ([STR, STR, STR], STR, A, "vow_tool"),
     "mcp_start":    ([STR], I64, {"Proc"}, "vow_mcp_start"),
     "mcp_connect":  ([STR], I64, {"Net*"}, "vow_mcp_connect"),

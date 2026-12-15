@@ -70,6 +70,7 @@ const notes = {
   text: "",
   done: false,
   error: "",
+  by: "",             // the model and provider writing them, as "gemma4 · Ollama · web search"
   thinking: false,    // a reasoning model is thinking before it writes
   paused: false,      // the person stopped the words for now; they wait, and the notes stay on this track
   following: true,    // the notes move on with the speakers (false: a track opened from what was heard)
@@ -99,13 +100,14 @@ function stopStream() {
 
 async function startNotes(track) {
   stopStream();
-  Object.assign(notes, { track, text: "", done: false, error: "", thinking: false, frames: [], frame: 0 });
+  Object.assign(notes, { track, text: "", done: false, error: "", by: "", thinking: false, frames: [], frame: 0 });
   renderNotes();
   showPictures(track);
   let s;
   try { s = await vow.notes_start(track.title, track.artist, track.album, track.source); }
-  catch (e) { s = { stream: 0, cached: "", error: String(e.message || e) }; }
+  catch (e) { s = { stream: 0, cached: "", error: String(e.message || e), by: "" }; }
   if (!sameTrack(track, notes.track)) { if (s.stream) vow.notes_stop(s.stream).catch(() => {}); return; }   // moved on meanwhile
+  notes.by = s.by;
   if (s.cached) { notes.text = s.cached; notes.done = true; }
   else if (s.error) { notes.error = s.error; notes.done = true; }
   else notes.stream = s.stream;
@@ -118,7 +120,12 @@ async function moreNotes() {
   notes.done = false;
   notes.text += "\n\n";
   renderNotes();
-  try { notes.stream = await vow.notes_more(t.title, t.artist, t.album, t.source, notes.text.trim()); }
+  try {
+    const s = await vow.notes_more(t.title, t.artist, t.album, t.source, notes.text.trim());
+    if (s.error) throw new Error(s.error);
+    notes.stream = s.stream;
+    if (s.by && s.by !== notes.by) notes.by = notes.by ? `${notes.by}, then ${s.by}` : s.by;
+  }
   catch (e) { notes.error = String(e.message || e); notes.done = true; renderNotes(); }
 }
 
@@ -136,7 +143,7 @@ async function pollNotes() {
       notes.stream = 0;
       notes.done = true;
       if (p.error) notes.error = p.error;
-      else if (notes.text.trim()) vow.keep_notes(notes.track.title, notes.track.artist, notes.text.trim()).catch(() => {});
+      else if (notes.text.trim()) vow.keep_notes(notes.track.title, notes.track.artist, notes.by, notes.text.trim()).catch(() => {});
     }
     if (p.text || p.done) renderNotes();
   } catch (e) {
@@ -171,6 +178,8 @@ function renderNotes() {
   $("notes-kicker").textContent = notes.following ? "Now playing" : "From what you heard";
   $("notes-title").textContent = t.title;
   $("notes-by").textContent = [t.artist, t.album].filter(Boolean).join(" · ");
+  $("notes-writer").hidden = !notes.by;
+  $("notes-writer").textContent = notes.by ? `Written by ${notes.by}` : "";
   const prose = $("prose");
   const writing = Boolean(notes.stream) && !notes.paused;
   prose.replaceChildren(prose_(notes.text, writing));
@@ -323,6 +332,7 @@ async function loadModels() {
   $("ai-model").replaceChildren(...c.models.map(m => { const o = el("option", "", m); o.value = m; return o; }));
   $("ai-model").value = chosen;
   $("ai-search").checked = same ? ai.search : true;
+  $("ai-think").checked = same ? ai.think : false;
   $("ai-models").hidden = false;
   showSearchKey();
   if (!same || chosen !== ai.model) await saveChoice();
@@ -339,7 +349,7 @@ async function showSearchKey() {
 
 async function saveChoice() {
   const address = showing === "ollama" ? $("ai-address").value.trim() : "";
-  ai = await vow.choose(showing, address, $("ai-model").value, $("ai-search").checked).catch(e => { say(String(e.message || e)); return ai; });
+  ai = await vow.choose(showing, address, $("ai-model").value, $("ai-search").checked, $("ai-think").checked).catch(e => { say(String(e.message || e)); return ai; });
 }
 
 const NO_KEYCHAIN = "This computer's keychain would not keep the key. On Linux, install secret-tool (libsecret-tools), or set the key in the environment before starting the app.";
@@ -362,6 +372,7 @@ $("ai-look").onclick = () => {
 };
 $("ai-address").onkeydown = e => { if (e.key === "Enter") $("ai-look").click(); };
 $("ai-model").onchange = saveChoice;
+$("ai-think").onchange = saveChoice;
 $("ai-search").onchange = () => { saveChoice(); showSearchKey(); };
 $("ai-ollama-connect").onclick = async () => {
   const key = $("ai-ollama-key").value.trim();

@@ -16,6 +16,8 @@
 - Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_stream_poll`
   (never waits; `thinking` while a reasoning model thinks) and `chat_stream_stop`; a model written
   `NAME@http://HOST:PORT` uses any OpenAI-compatible server and is sent no key.
+- `chat_think(chat, false)`: a reasoning model answers without thinking first (OpenAI's gpt-5 models,
+  Ollama and other OpenAI-style servers).
 - Fixes: a function's `timeout` no longer leaks into a model stream or other calls running on another
   thread (it is per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off.
 - `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or Ollama

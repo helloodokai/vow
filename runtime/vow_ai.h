@@ -19,7 +19,8 @@
    Record/replay: VOW_MODEL_CASSETTE=file replays recorded answers with no network or key;
    VOW_MODEL_MODE=record calls live and appends. Keys never go on a command line or into a file.
    A key not in the environment is looked for in the OS keychain (keychain_set), so an app can ask for it once.
-   chat_search turns on web search: Claude's web search tool, or OpenAI's Responses API. */
+   chat_search turns on web search: Claude's web search tool, or OpenAI's Responses API.
+   chat_think(chat, false) asks a reasoning model to answer without thinking first (OpenAI's gpt-5, Ollama...). */
 
 #define VOW_AI_MAX_TOKENS 16000
 typedef struct { bool anth; bool keyless; bool resp; char url[1024]; char model[256]; char key[600]; } VowAiCfg;   /* resp: OpenAI's Responses API */
@@ -290,6 +291,9 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
         }
         if (schema.len) { vmb_str(&b, ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"answer\",\"strict\":true,\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
     }
+    /* chat_think(chat, false): OpenAI's older models refuse the field, so there only gpt-5 models get it */
+    if (!c->anth && !vow_ai_thinks(chat) && (!strstr(c->url, "://api.openai.com/") || ai_prefix(c->model, "gpt-5")))
+        vmb_str(&b, c->resp ? ",\"reasoning\":{\"effort\":\"none\"}" : ",\"reasoning_effort\":\"none\"");
     vmb_str(&b, "}");
     *bn = b.n; return b.p;
 }

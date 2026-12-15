@@ -225,6 +225,8 @@ input[type=range]::-webkit-slider-thumb {
 .kicker { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
 .page h2 { font-size: 34px; font-weight: 650; letter-spacing: -.025em; line-height: 1.1; margin-top: 8px; }
 .by { opacity: .6; margin-top: 4px; }
+.writer { font-size: 11px; letter-spacing: .02em; opacity: .45; margin-top: 10px; }
+.writer::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
 .prose { overflow-y: auto; min-height: 0; padding-right: 12px; font: 15px/1.62 ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   -webkit-user-select: text; user-select: text; cursor: auto; mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 28px), transparent); padding-top: 14px; }
 .prose h3 { font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; letter-spacing: .1em; text-transform: uppercase;
@@ -328,3 +330,4 @@ input[type=range]::-webkit-slider-thumb {
 @media (hover: none) {
   .song .drop, .song .act, .room .mute { opacity: .55; }
 }
+.settings .hint { opacity: .5; font-size: 12px; margin-left: 4px; }

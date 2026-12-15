@@ -5,7 +5,7 @@
 // anything that speaks OpenAI's API works), which is sent no key. OpenAI and Anthropic search the web
 // themselves; with Ollama the app searches first with Ollama's web search (an ollama.com key) and hands the
 // model what it found.
-pub struct AiSettings { provider: str, address: str, model: str, search: bool, connected: bool, }
+pub struct AiSettings { provider: str, address: str, model: str, search: bool, connected: bool, think: bool, }
 
 // What the model is told once: who it is writing for, and how.
 pub fn notes_system() -> str {
@@ -95,8 +95,8 @@ pub fn models_url(address: str) -> str uses Alloc
 // The model as the model calls take it: "openai:NAME", "anthropic:NAME", or "NAME@ADDRESS" for your own server.
 pub fn model_spec(s: AiSettings) -> str uses Alloc
   requires s.model.len > 0
-  example model_spec(AiSettings { provider: "ollama", address: "http://127.0.0.1:11434/", model: "gemma4", search: false, connected: true, }) == "gemma4@http://127.0.0.1:11434"
-  example model_spec(AiSettings { provider: "anthropic", address: "", model: "claude-sonnet-5-5", search: true, connected: true, }) == "anthropic:claude-sonnet-5-5"
+  example model_spec(AiSettings { provider: "ollama", address: "http://127.0.0.1:11434/", model: "gemma4", search: false, connected: true, think: false, }) == "gemma4@http://127.0.0.1:11434"
+  example model_spec(AiSettings { provider: "anthropic", address: "", model: "claude-sonnet-5-5", search: true, connected: true, think: false, }) == "anthropic:claude-sonnet-5-5"
 {
     if s.provider == "ollama" { return f"{s.model}@{server_root(s.address)}"; }
     return f"{s.provider}:{s.model}";
@@ -104,14 +104,14 @@ pub fn model_spec(s: AiSettings) -> str uses Alloc
 
 // Whether the model searches the web itself (OpenAI, Anthropic)...
 pub fn model_searches(s: AiSettings) -> bool
-  example not model_searches(AiSettings { provider: "ollama", address: "x", model: "m", search: true, connected: true, })
+  example not model_searches(AiSettings { provider: "ollama", address: "x", model: "m", search: true, connected: true, think: false, })
 {
     return s.search and s.provider != "ollama";
 }
 
 // ...or the app searches for it first (your own server).
 pub fn app_searches(s: AiSettings) -> bool
-  example app_searches(AiSettings { provider: "ollama", address: "x", model: "m", search: true, connected: true, })
+  example app_searches(AiSettings { provider: "ollama", address: "x", model: "m", search: true, connected: true, think: false, })
 {
     return s.search and s.provider == "ollama";
 }
@@ -194,26 +194,65 @@ pub fn first_choice(models: List[str]) -> str uses Alloc
 
 // The settings file, a line each: provider, address, model, "search" or "no search".
 pub fn settings_text(s: AiSettings) -> str uses Alloc
-  example settings_text(AiSettings { provider: "ollama", address: "http://h:1", model: "m", search: false, connected: true, }) == "ollama\nhttp://h:1\nm\nno search\n"
+  example settings_text(AiSettings { provider: "ollama", address: "http://h:1", model: "m", search: false, connected: true, think: false, }) == "ollama\nhttp://h:1\nm\nno search\nquick\n"
 {
     var search = "no search";
     if s.search { search = "search"; }
-    return f"{s.provider}\n{s.address}\n{s.model}\n{search}\n";
+    var think = "quick";
+    if s.think { think = "think"; }
+    return f"{s.provider}\n{s.address}\n{s.model}\n{search}\n{think}\n";
 }
 
-// Read back; anything unknown starts over with OpenAI and search on.
+// Read back; anything unknown starts over with OpenAI and search on. Models answer without thinking first
+// unless asked to ("think"), as thinking makes notes slow to start, above all on a local model.
 pub fn settings_from(text: str) -> AiSettings uses Alloc
   example settings_from("anthropic\n\nclaude-sonnet-5-5\nno search\n").model == "claude-sonnet-5-5"
   example settings_from("").provider == "openai"
   example settings_from("gpt-5.4-mini\nsearch\n").provider == "openai"
   example settings_from("ollama\nhttp://h:1\ngemma4\nsearch\n").address == "http://h:1"
+  example not settings_from("ollama\nhttp://h:1\ngemma4\nsearch\n").think
+  example settings_from("ollama\nhttp://h:1\ngemma4\nsearch\nthink\n").think
 {
     let lines = text.lines();
-    var s = AiSettings { provider: "openai", address: "", model: "", search: true, connected: false, };
+    var s = AiSettings { provider: "openai", address: "", model: "", search: true, connected: false, think: false, };
     if lines.len < 4 or not is_provider(lines[0].trim()) { return s; }
     s.provider = lines[0].trim();
     if address_ok(lines[1].trim()) { s.address = lines[1].trim(); }
     s.model = lines[2].trim();
     s.search = lines[3].trim() != "no search";
+    s.think = lines.len > 4 and lines[4].trim() == "think";
     return s;
+}
+
+// Who wrote the notes, as the page shows it: "gemma4:latest · Ollama · web search".
+pub fn written_by(s: AiSettings, searched: bool) -> str uses Alloc
+  example written_by(AiSettings { provider: "ollama", address: "x", model: "gemma4:latest", search: true, connected: true, think: false, }, true) == "gemma4:latest · Ollama · web search"
+  example written_by(AiSettings { provider: "openai", address: "", model: "gpt-5.4-mini", search: false, connected: true, think: false, }, false) == "gpt-5.4-mini · OpenAI"
+{
+    var name = "Ollama";
+    if s.provider == "openai" { name = "OpenAI"; }
+    if s.provider == "anthropic" { name = "Anthropic"; }
+    if searched { return f"{s.model} · {name} · web search"; }
+    return f"{s.model} · {name}";
+}
+
+// Notes as kept on disk: who wrote them on the first line ("by: ..."), then the notes.
+pub struct KeptNotes { by: str, text: str, }
+
+pub fn kept_text(k: KeptNotes) -> str uses Alloc
+  example kept_text(KeptNotes { by: "m · Ollama", text: "## Hi", }) == "by: m · Ollama\n## Hi"
+{
+    return f"by: {k.by.replace("\n", " ")}\n{k.text}";
+}
+
+// Read back; notes kept before the "by:" line show no writer.
+pub fn kept_from(text: str) -> KeptNotes uses Alloc
+  example kept_from("by: m · Ollama\n## Hi").by == "m · Ollama"
+  example kept_from("by: m · Ollama\n## Hi").text == "## Hi"
+  example kept_from("## Old").by == ""
+{
+    if not text.starts_with("by: ") { return KeptNotes { by: "", text: text, }; }
+    let nl = text.find("\n");
+    if nl < 0 { return KeptNotes { by: text[4..text.len], text: "", }; }
+    return KeptNotes { by: text[4..nl], text: text[nl + 1..text.len], };
 }

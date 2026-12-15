@@ -530,6 +530,9 @@ println(t.text);
   reasoning model thinks. `chat_stream_stop(s)` lets it go. See `examples/sonos` (notes.vow, listen.js).
 - `chat_search(c, true)` lets the model search the web while it answers (Claude's web search tool, or
   OpenAI's Responses API). Local and other servers cannot.
+- `chat_think(c, false)` asks a reasoning model to answer without thinking first, which is much quicker on
+  a local model. It reaches OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only
+  thinks when asked, so it changes nothing there.
 - `chat_model(c, "NAME@http://HOST:PORT")` uses any OpenAI-compatible server, such as Ollama on another
   machine, LM Studio or vLLM. It is never sent your OpenAI or Anthropic key.
 - Embeddings for search: `let v = embed(text);` (stops the program on failure; `try_embed` gives `.len == 0`) then `cosine(v, w)` (1.0 means the same meaning). Store a
