@@ -406,7 +406,10 @@ if os.name != "nt":
     _b1 = subprocess.run(VOWC + ["build", os.path.join(_d, "main.vow"), "-o", os.path.join(_lam, "handler")], capture_output=True, text=True)
     _b2 = subprocess.run(VOWC + ["build", os.path.join(_o, "bootstrap.vow"), "-o", os.path.join(_lam, "bootstrap")], capture_output=True, text=True)
     _fake = subprocess.Popen([sys.executable, str(ROOT / "tests/deploy/fake_lambda.py")], stdout=subprocess.PIPE, text=True)
-    time.sleep(0.5)
+    import socket
+    for _ in range(100):                                  # the Runtime API is up before Lambda starts the bootstrap
+        try: socket.create_connection(("127.0.0.1", 9001), timeout=0.2).close(); break
+        except OSError: time.sleep(0.1)
     _boot = subprocess.Popen([os.path.join(_lam, "bootstrap")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env=dict(os.environ, AWS_LAMBDA_RUNTIME_API="127.0.0.1:9001", LAMBDA_TASK_ROOT=_lam))
     try: _got = json.loads(_fake.communicate(timeout=30)[0])
