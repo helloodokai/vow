@@ -1,45 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Noson: a speaker cone with matching waves either side (the name reads the same both ways) -->
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a1d45"/><stop offset=".55" stop-color="#160f26"/><stop offset="1" stop-color="#0b0812"/>
-    </linearGradient>
-    <radialGradient id="halo" cx=".5" cy=".5" r=".5">
-      <stop offset="0" stop-color="#ff6a5c" stop-opacity=".55"/><stop offset=".6" stop-color="#b13fd0" stop-opacity=".12"/><stop offset="1" stop-color="#b13fd0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="warm" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffc36b"/><stop offset=".4" stop-color="#ff6a5c"/><stop offset=".75" stop-color="#d4479f"/><stop offset="1" stop-color="#7b3ff2"/>
-    </linearGradient>
-    <linearGradient id="waves" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ff8a5c"/><stop offset=".5" stop-color="#ff6a7a"/><stop offset="1" stop-color="#a24cf0"/>
-    </linearGradient>
-    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="cone" cx=".42" cy=".38" r=".7">
-      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#1a0b2a" stop-opacity=".45"/>
-    </radialGradient>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
-    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
-  </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
-  <g clip-path="url(#tile)">
-    <circle cx="512" cy="512" r="380" fill="url(#halo)"/>
-    <!-- waves: the same on both sides -->
-    <g fill="none" stroke="url(#waves)" stroke-linecap="round">
-      <path d="M 314 392 A 232 232 0 0 0 314 632" stroke-width="36" opacity=".9"/>
-      <path d="M 710 392 A 232 232 0 0 1 710 632" stroke-width="36" opacity=".9"/>
-      <path d="M 240 330 A 318 318 0 0 0 240 694" stroke-width="32" opacity=".45"/>
-      <path d="M 784 330 A 318 318 0 0 1 784 694" stroke-width="32" opacity=".45"/>
-    </g>
-    <!-- the cone -->
-    <circle cx="512" cy="512" r="150" fill="url(#warm)" filter="url(#glow)" opacity=".7"/>
-    <circle cx="512" cy="512" r="146" fill="url(#warm)"/>
-    <circle cx="512" cy="512" r="146" fill="url(#cone)"/>
-    <circle cx="512" cy="512" r="96" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="10"/>
-    <circle cx="512" cy="512" r="40" fill="#fff"/>
-    <circle cx="512" cy="512" r="40" fill="#fff" filter="url(#glow)" opacity=".6"/>
-    <rect x="100" y="100" width="824" height="412" fill="url(#sheen)"/>
-  </g>
-  <rect x="101.5" y="101.5" width="821" height="821" rx="185" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="3"/>
-</svg>
+<!-- Noson: a speaker with matching waves either side (the name reads the same both ways). Flat, in the Odokai family: black tile, white mark, one coral accent. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><filter id="s" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity=".28"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="#0E0E10" filter="url(#s)"/>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="none" stroke="#2A2A2E" stroke-width="4"/>
+<g fill="none" stroke="#fff" stroke-linecap="round" stroke-width="52">
+<circle cx="512" cy="512" r="128"/>
+<path d="M 318 362 A 215 215 0 0 0 318 662"/><path d="M 706 362 A 215 215 0 0 1 706 662"/>
+</g><circle cx="512" cy="512" r="50" fill="#FF5A4A"/></svg>
