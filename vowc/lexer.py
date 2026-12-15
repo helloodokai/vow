@@ -161,12 +161,14 @@ def lex(src, file, diags):
         bad = next((b for b in ("&&", "||") if src.startswith(b, i)), None)
         if bad:
             word = "and" if bad == "&&" else "or"
-            diags.err("E0001", (file, line, i - ls + 1), f"'{bad}' is not Vow syntax",
-                      f"write '{word}' instead of '{bad}'")
+            pad = (" " if i and not src[i - 1].isspace() else "") + word + ("" if src[i + 2:i + 3].isspace() else " ")
+            diags.err("E0001", (file, line, i - ls + 1), f"'{bad}' is not Vow syntax: write '{word}'",
+                      {"kind": "rename", "old": bad, "new": pad})
             i += 2; tok("kw", start, word); continue
         if c == "!" and not src.startswith("!=", i):
-            diags.err("E0001", (file, line, i - ls + 1), "'!' is not Vow syntax",
-                      "write 'not x' instead of '!x'")
+            pad = (" " if i and (src[i - 1].isalnum() or src[i - 1] in "_)") else "") + "not "
+            diags.err("E0001", (file, line, i - ls + 1), "'!' is not Vow syntax: write 'not x'",
+                      {"kind": "rename", "old": "!", "new": pad})
             i += 1; tok("kw", start, "not"); continue
         for op in OPS:
             if src.startswith(op, i):
