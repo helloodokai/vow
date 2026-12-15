@@ -1187,7 +1187,7 @@ static inline sqlite3 *vow_db_get(int64_t h, VOW_LOCP) {
 }
 /* Db tables: while a statement runs, vow_db_scope is the calling function's "rw:orders,r:*" list
    ("" = any table). SQLite's authorizer asks about every table a statement touches. */
-static const char *vow_db_scope, *vow_db_scope_f; static int vow_db_scope_l;
+static const char *vow_db_scope, *vow_db_scope_f; static int vow_db_scope_l; static bool vow_db_scope_query;
 static bool vow_db_table_ok(const char *scope, const char *table, char mode) {
     size_t tl = strlen(table);
     for (const char *s = scope; *s; ) {
@@ -1220,6 +1220,8 @@ static int vow_db_auth(void *u, int action, const char *a1, const char *a2, cons
     }
     if (table && strncmp(table, "sqlite_", 7) == 0) return SQLITE_OK;   /* the schema SQLite keeps for itself */
     if (table && vow_db_table_ok(scope, table, mode)) return SQLITE_OK;
+    /* an UPDATE or DELETE reads its own table for the WHERE; db_exec returns no rows, so writing a table covers that */
+    if (table && mode == 'r' && !vow_db_scope_query && vow_db_table_ok(scope, table, 'w')) return SQLITE_OK;
     char m[300];
     if (table) snprintf(m, sizeof m, "database access outside the declared Db tables: %s %s",
                         mode == 'r' ? "read from" : "write to", table);
@@ -1304,7 +1306,8 @@ static inline VS_u8 vow_db_query(VowArena *a, int64_t h, VS_u8 sql, VowList *par
     vow_db_get(h, vf_, vl_);
     if (vow_pgs[h]) return vow_pg_query(a, h, sql, params, scope, vf_, vl_);
     vow_db_scope = scope; vow_db_scope_f = vf_; vow_db_scope_l = vl_;
-    VS_u8 r = vow_db_query_(a, h, sql, params, vf_, vl_); vow_db_scope = NULL; return r;
+    vow_db_scope_query = true;
+    VS_u8 r = vow_db_query_(a, h, sql, params, vf_, vl_); vow_db_scope = NULL; vow_db_scope_query = false; return r;
 }
 static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
     sqlite3 *d = vow_db_get(h, vf_, vl_); VS_u8 none = { NULL, 0 };

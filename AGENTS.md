@@ -37,6 +37,7 @@ Never guess a library function: run `vowc doc word` first.
    file outside them, and a function with a folder limit may only call functions limited the same way.
    Database access can be limited to tables, `Db(read, "orders")`, `Db(write, "orders", "items")`, and the
    network to a path, `Net("api.stripe.com/v1/refunds")`. The runtime stops on any other table or URL.
+   `Db(write, "t")` covers `db_exec` statements that read `t` too (an `UPDATE t ... WHERE`); `db_query` needs `Db(read, "t")`.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
@@ -329,11 +330,17 @@ let ok = secure_equal(f"sha256={hmac_sha256(secret("WEBHOOK_SECRET", ""), body)}
 ```
 
 `secret` returns a stand-in, not the value, so printing it, logging it, writing it to a file or putting it
-in a prompt only ever shows the stand-in. The value goes in only when an HTTP request or `db_open` sends
-it to the host named in `secret`; sending it anywhere else stops the program. `hmac_sha256` and
-`secure_equal` read through it. For Basic auth write `f"Authorization: Basic {user}:{key}"`; Vow encodes it.
-Name and host must be literals (E0520). The variable is removed from the environment once read, so
-`has_secret(name)` checks for it. `env("..._KEY")` is a warning (W0510). See `examples/stripe_charge`.
+in a prompt only ever shows the stand-in (its 8 hex digits are random each run, not derived from the value).
+The value goes in only when an HTTP request or `db_open` sends it to the host named in `secret`; sending it
+anywhere else, even `localhost` for a secret bound to `127.0.0.1`, stops the program. `hmac_sha256` and
+`secure_equal` read through it, so comparing an incoming API key with `secure_equal(given, secret("KEY", ""))`
+is the safe check. For Basic auth write the header as `f"Authorization: Basic {user}:{key}"`: a header that
+starts `Authorization: Basic ` is base64-encoded after the value goes in, so do not encode it yourself.
+Name and host must be literals (E0570), and review cards then say which secret goes to which host.
+The variable is removed from the environment once read, so later `env()` and child programs see nothing.
+Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
+server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
+See `examples/stripe_charge`.
 
 ## AI model calls (the Model effect)
 

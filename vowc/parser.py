@@ -430,7 +430,10 @@ class Parser:
 
     # -- expressions
     def expr(self, ns=False):
-        return self.binop(1, ns)
+        start = self.peek()
+        e = self.binop(1, ns)
+        e.src = (start.line, start.col, self.src[start.pos:self.peek(-1).end])   # for fixes that rewrite the whole expression
+        return e
 
     def binop(self, lvl, ns):
         if lvl == 3:

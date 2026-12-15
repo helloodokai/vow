@@ -1,6 +1,9 @@
 fn orders_only(db: i64) uses Db(write, "orders") {
     db_exec(db, "CREATE TABLE orders(id INTEGER PRIMARY KEY, total INTEGER)", list(str));
     db_exec(db, "INSERT INTO orders(total) VALUES (?)", list_of(["7"]));
+    db_exec(db, "INSERT INTO orders(total) VALUES (?)", list_of(["8"]));
+    db_exec(db, "UPDATE orders SET total = total + 1 WHERE total = ?", list_of(["8"]));   // reads its own table
+    db_exec(db, "DELETE FROM orders WHERE total > ?", list_of(["8"]));
 }
 fn totals(db: i64) -> str uses Db(read, "orders") { return db_query(db, "SELECT total FROM orders", list(str)); }
 fn everything(db: i64) -> str uses Db {

@@ -429,6 +429,8 @@ class Checker(ExprMixin):
     def use_effects(self, effects, where, callee, callee_sig=None):
         if callee_sig is not None or "Alloc" in effects:
             self.note_alloc(where, callee, callee_sig)
+        if callee_sig is not None and "Secret" in effects and self.ctx == "body" and self.fn is not None:
+            self.fn.secret_calls = getattr(self.fn, "secret_calls", set()) | {callee_sig}   # for review cards
         for eff in sorted(effects):
             if eff == "Alloc":
                 continue

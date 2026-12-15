@@ -406,6 +406,19 @@ def permission_diff(old, new):
     return lines
 
 
+def secrets_reached(sig):
+    """Every (name, host) secret this function reads, itself or through the functions it calls."""
+    seen, todo, out = set(), [sig] if sig else [], []
+    while todo:
+        f = todo.pop()
+        if id(f) in seen:
+            continue
+        seen.add(id(f))
+        out += [p for p in getattr(f, "secrets", []) if p not in out]
+        todo += list(getattr(f, "secret_calls", ()))
+    return sorted(out)
+
+
 def review_cards(ck, caught=None):
     from .driver import manifest
     from .types import satisfies
@@ -418,9 +431,10 @@ def review_cards(ck, caught=None):
             cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
         parts = fn_effects(r)
-        named = getattr(ck.fns.get(r["name"]), "secrets", None)
+        named = secrets_reached(ck.fns.get(r["name"]))
         if named:
-            said = "; ".join(f"secret {n} only to {h}" if h else f"secret {n} for signing only" for n, h in named)
+            said = "; ".join(f"secret {n} only to {h}" if h else f"secret {n} kept in the program (hmac, secure_equal)"
+                             for n, h in named)
             parts = [said if p.startswith("reads secrets") else p for p in parts]
         lim = (r.get("limits") or {}) if any(u.split("(")[0].rstrip("*") in ("Net", "Model") for u in r["uses"]) else {}
         if lim.get("timeout"):

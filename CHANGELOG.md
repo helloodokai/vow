@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.16
+
+Secrets that cannot leak: a new `Secret` effect.
+
+- `secret("STRIPE_KEY", "api.stripe.com")` returns a stand-in, not the value. Printing, logging, files, child
+  programs and model prompts only ever see the stand-in. The value goes in only when an HTTP request or
+  `db_open` sends it to the named host; sending it anywhere else stops the program, and a redirect off that
+  host is refused. The variable leaves the environment once read, and the value is wiped after each use.
+- `hmac_sha256` and `secure_equal` read through stand-ins (host `""` keeps a secret local). Basic auth is
+  encoded after the value goes in. A Postgres password in a `postgres://` URL works the same way.
+- Name and host must be literals (E0570), so review cards say "secret STRIPE_KEY only to api.stripe.com",
+  for the function and everything that calls it. `env("..._KEY")` warns (W0510). A page refuses `Secret`.
+- `has_secret(name)` checks for one at startup. `examples/stripe_charge`.
+- `Db(write, "t")` lets `db_exec` read `t` too, so `UPDATE t ... WHERE` no longer stops at run time.
+- `vowc fix` applies the `x as Pence` conversion for a named type, wrapping the expression when needed.
+
 ## v0.15
 
 Regular expressions, CSV, gzip and ZIP, with no library and in a page too.

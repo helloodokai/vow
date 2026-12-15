@@ -203,6 +203,15 @@ class ExprMixin:
         """For a hint on `p + n`: suggest converting to the named side, Pence rather than i64."""
         return (b, a) if plain(a) == a != b else (a, b)
 
+    def cast_fix(self, e, want, got):
+        """A fix that converts the expression `e` (of type `got`) to the named type `want`, e.g. `x as Pence`."""
+        src = getattr(e, "src", None)
+        if not src or plain(want) != plain(got) or want == got:
+            return None
+        line, col, text = src
+        wrapped = f"({text})" if type(e).__name__ in ("Binary", "Unary", "Cast", "IfE") else text
+        return {"kind": "change_binding", "line": line, "col": col, "old": text, "new": f"{wrapped} as {want}"}
+
     def cast_hint(self, want, got):
         """How to fix a mismatch between `want` (the type needed) and `got`."""
         if plain(want) == plain(got) and want != got:
@@ -501,7 +510,8 @@ class ExprMixin:
             pn, pt, pm = sig.params[i]
             a, at = self.whole_slice(e, i, self.check(a, pt), pt)
             if not same(at, pt):
-                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at),
+                           fix=self.cast_fix(a, pt, at))
             if pm:
                 self.check_mut_arg(a, pt, sig.name)
         self.use_effects(sig.uses, e, sig.name, sig)
@@ -541,7 +551,8 @@ class ExprMixin:
             else:
                 a, at = self.whole_slice(e, i, self.check(a, pt), pt)
                 if not same(at, pt):
-                    self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+                    self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at),
+                           fix=self.cast_fix(a, pt, at))
         missing = [tp for tp in sig.tparams if tp not in env]
         if missing:
             self.d.err("E0202", e, f"cannot infer {', '.join(missing)} for {sig.name} from the arguments")
@@ -552,7 +563,8 @@ class ExprMixin:
             pn, pt, pm = sig2.params[i]
             a, at = self.whole_slice(e, i, self.check(a, pt), pt)
             if not same(at, pt):
-                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at))
+                self.d.err("E0202", a, f"argument '{pn}' of {sig.name} is {pt}, not {at}" + self.cast_hint(pt, at),
+                           fix=self.cast_fix(a, pt, at))
             if pm:
                 self.check_mut_arg(a, pt, sig.name)
         self.use_effects(sig2.uses, e, sig.name, sig2)
@@ -691,7 +703,7 @@ class ExprMixin:
             for a, t in zip(args, types):
                 at = self.check(a, t)
                 if not same(at, t):
-                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}" + self.cast_hint(t, at))
+                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}" + self.cast_hint(t, at), fix=self.cast_fix(a, t, at))
             for a in args[len(types):]:
                 self.check(a)
             return ret
@@ -788,7 +800,7 @@ class ExprMixin:
             if name == "secret" and len(args) == 2:
                 for a, what in ((args[0], "name"), (args[1], "host")):
                     if type(a).__name__ != "Str":
-                        self.d.err("E0520", a, f"secret's {what} must be written in the code, so a reviewer can see which "
+                        self.d.err("E0570", a, f"secret's {what} must be written in the code, so a reviewer can see which "
                                    "secret goes to which host", "write it as a literal: secret(\"STRIPE_KEY\", \"api.stripe.com\")")
                 if all(type(a).__name__ == "Str" for a in args) and self.fn is not None:
                     pair = tuple(bytes(a.val).decode("utf-8", "replace") for a in args)
