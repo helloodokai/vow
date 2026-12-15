@@ -24,7 +24,7 @@ USAGE = """usage:
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
-  vowc test     FILES...
+  vowc test     FILES... [--strength]
   vowc manifest FILES...
   vowc doc [WORD]          every library function, optionally filtered
   vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md"""
@@ -153,6 +153,56 @@ def manifest(ck):
     return out
 
 
+def strength_run(ck, emit_c=None):
+    """Build the tests once with every deliberate change to function bodies behind a switch and run them
+    once per change. Returns [(fn, file, line, what, caught)], or None if the examples fail as written."""
+    from concurrent.futures import ThreadPoolExecutor
+    gen = CGen(ck, release=False, test_mode=True, mutate=True)
+    csrc = gen.program()
+    with tempfile.TemporaryDirectory() as td:
+        exe = os.path.join(td, "vow_test")
+        if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
+            return None
+        base = subprocess.run([exe], capture_output=True, text=True)
+        if base.returncode:
+            return None
+        gens = [line for line in base.stdout.splitlines() if " generated inputs" in line]
+        skip = "," + ",".join(str(i) for i, line in enumerate(gens, 1) if not line.startswith("PASS")) + ","
+        quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def caught(k):
+            env = dict(os.environ, VOW_MUT=str(k), VOW_GEN_SKIP=skip)
+            try:
+                return subprocess.run([exe], env=env, timeout=60, **quiet).returncode != 0
+            except subprocess.TimeoutExpired:
+                return True
+        with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
+            results = list(pool.map(caught, range(1, len(gen.mutants) + 1)))
+    return [m + (c,) for m, c in zip(gen.mutants, results)]
+
+
+def strength(ck, emit_c):
+    """vowc test --strength: for each function, how many deliberate changes to its body the examples and
+    generated inputs notice, worst first, with each change that went unnoticed."""
+    runs = strength_run(ck, emit_c)
+    if runs is None:
+        print("strength: the examples fail as written; fix them first (vowc test)", file=sys.stderr)
+        return 1
+    by_fn = {}
+    for fn, file, line, what, ok in runs:
+        by_fn.setdefault((fn, os.path.relpath(file)), []).append((line, what, ok))
+    rows = sorted(by_fn.items(), key=lambda kv: sum(ok for *_, ok in kv[1]) / len(kv[1]))
+    for (fn, file), ms in rows:
+        print(f"{sum(ok for *_, ok in ms)} of {len(ms)} caught  fn {fn}  {file}")
+        for line, what, ok in ms:
+            if not ok:
+                print(f"    missed {file}:{line}  {what}")
+    caught = sum(r[-1] for r in runs)
+    pct = f" ({100 * caught // len(runs)}%)" if runs else ""
+    print(f"strength: {caught} of {len(runs)} deliberate changes caught{pct}; each miss is behaviour no example pins down")
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
@@ -203,7 +253,7 @@ def main(argv=None):
         return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
     if cmd == "review":
         from .agent_cmds import review
-        return review(files, base)
+        return review(files, base, "--strength" in flags)
     d = Diags()
     ck = front_end(files, d, web=web)
     if ck and cmd in ("build", "run") and "main" not in ck.fns:
@@ -217,6 +267,8 @@ def main(argv=None):
     if cmd == "manifest":
         print(json.dumps(manifest(ck), indent=2))
         return 0
+    if cmd == "test" and "--strength" in flags:
+        return strength(ck, emit_c)
     if cmd == "test":
         csrc = CGen(ck, release=False, test_mode=True).program()
         with tempfile.TemporaryDirectory() as td:

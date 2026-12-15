@@ -295,7 +295,7 @@ def effects_in_english(effs):
     return parts
 
 
-def review(files, base=None):
+def review(files, base=None, strength=False):
     """`vowc review FILES` — one review card per function, so a person can audit
     what every function may do without reading any body.
     `--base REF` instead shows only what changed in what the program may do since git REF."""
@@ -314,7 +314,18 @@ def review(files, base=None):
         lines = permission_diff(old, permissions(ck))
         print("\n".join(lines) if lines else f"no change in what the program may do since {base}")
         return 0
-    for card in review_cards(ck):
+    caught = None
+    if strength:
+        from .driver import strength_run
+        runs = strength_run(ck)
+        if runs is None:
+            print("strength: the examples fail as written; fix them first (vowc test)", file=sys.stderr)
+            return 1
+        caught = {}
+        for fn, *_, ok in runs:
+            n, k = caught.get(fn, (0, 0))
+            caught[fn] = (n + 1, k + ok)
+    for card in review_cards(ck, caught):
         print(card)
     return 0
 
@@ -391,7 +402,7 @@ def permission_diff(old, new):
     return lines
 
 
-def review_cards(ck):
+def review_cards(ck, caught=None):
     from .driver import manifest
     from .types import satisfies
     cards = []
@@ -408,6 +419,9 @@ def review_cards(ck):
         if r["requires"]: counts.append(f"{len(r['requires'])} requires")
         if r["ensures"]: counts.append(f"{len(r['ensures'])} ensures")
         if r["examples"]: counts.append(f"{len(r['examples'])} examples")
+        if caught is not None and r["name"] in caught:
+            n, k = caught[r["name"]]
+            counts.append(f"tests catch {k} of {n} changes")
         if counts:
             card += " | " + ", ".join(counts)
         card += f" | {r['file']}:{r['line']}"

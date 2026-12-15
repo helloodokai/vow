@@ -242,6 +242,59 @@ static inline void vow_list_close(VowList *L, int64_t i, size_t es) {
     L->len--;
 }
 
+/* ---------- generated inputs (vowc test): small, ordinary values, the same every run ---------- */
+static uint64_t vow_gen_state;
+static const char *vow_gen_input;            /* what the function under test was given, shown if it fails */
+static int vow_mut;                          /* vowc strength: which deliberate change is switched on (0 = none) */
+static void vow_gen_report(void) { if (vow_gen_input) fprintf(stderr, "  with generated input %s\n", vow_gen_input); }
+/* --strength: generated runs that already failed before any change are left out, so they catch nothing */
+static bool vow_gen_skipped(int g) {
+    const char *s = getenv("VOW_GEN_SKIP");
+    for (int n = -1; s && *s; s++) {
+        if (*s >= '0' && *s <= '9') n = (n < 0 ? 0 : n * 10) + (*s - '0');
+        else { if (n == g) return true; n = -1; }
+    }
+    return false;
+}
+static void vow_gen_slow(int sig) {
+    (void)sig;
+    if (vow_gen_input) fprintf(stderr, "  too slow on generated input %s\n", vow_gen_input);
+    _exit(vow_mut ? 128 : 3);
+}
+static void vow_gen_seed(uint64_t k) { vow_gen_state = 0x9E3779B97F4A7C15ull * (k + 1); }
+static uint64_t vow_gen_next(void) {
+    uint64_t z = (vow_gen_state += 0x9E3779B97F4A7C15ull);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull; z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    return z ^ (z >> 31);
+}
+static int64_t vow_gen_i64(int64_t lo, int64_t hi) {
+    static const int64_t edge[] = { 0, 1, -1, 2, -2, 10, 100 };
+    int64_t v;
+    switch (vow_gen_next() % 10) {
+    case 0: case 1: v = edge[vow_gen_next() % 7]; break;
+    case 2: case 3: case 4: v = (int64_t)(vow_gen_next() % 21) - 10; break;
+    case 9: v = (int64_t)(vow_gen_next() % 2000001) - 1000000; break;
+    default: v = (int64_t)(vow_gen_next() % 2001) - 1000;
+    }
+    if (v < lo) v = lo + (lo - v) % (hi - lo + 1);
+    if (v > hi) v = hi - (v - hi) % (hi - lo + 1);
+    return v;
+}
+static double vow_gen_f64(void) {
+    static const double edge[] = { 0.0, 1.0, -1.0, 0.5, 2.5, 100.0 };
+    if (vow_gen_next() % 4 == 0) return edge[vow_gen_next() % 6];
+    return (double)((int64_t)(vow_gen_next() % 200001) - 100000) / 100.0;
+}
+static bool vow_gen_bool(void) { return vow_gen_next() & 1; }
+static int64_t vow_gen_len(void) { return (int64_t)(vow_gen_next() % 7); }
+static VS_u8 vow_gen_str(VowArena *a) {
+    static const char cs[] = "abcxyzAZ09 ,.-_";
+    int64_t n = vow_gen_len() + (vow_gen_next() % 3 == 0 ? (int64_t)(vow_gen_next() % 10) : 0);
+    VS_u8 r = vow_str_new(a, n, "generated input", 0);
+    for (int64_t i = 0; i < n; i++) r.ptr[i] = (uint8_t)cs[vow_gen_next() % (sizeof cs - 1)];
+    return r;
+}
+
 /* typed introsort: quicksort (median of 3) + insertion sort + heapsort fallback */
 #define VOW_SORT(name, T, LT) \
 static void vow_isort_##name(T *a, int64_t n) { \

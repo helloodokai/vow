@@ -23,6 +23,8 @@ def c_str(b):
     return "".join(out)
 
 
+SWAP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "=="}   # strength changes
+
 class ExprGen:
     def g(self, e):
         return getattr(self, "g_" + type(e).__name__)(e)
@@ -120,6 +122,11 @@ class ExprGen:
 
     # ----- leaves
     def g_Int(self, e):
+        if self.mut_on and e.ty.name == "i64" and e.val < 2 ** 62:
+            self.mut_on = False
+            v = self.g_Int(e)
+            self.mut_on = True
+            return self.mutant(e, v, f"INT64_C({e.val + 1})", f"`{e.val}` became `{e.val + 1}`")
         t, v = e.ty.name, e.val
         if t == "i64":
             return f"INT64_C({v})" if v < 2 ** 63 else "INT64_MIN"
@@ -143,7 +150,21 @@ class ExprGen:
         return f'((VS_u8){{(uint8_t *)"{c_str(e.val)}", {len(e.val)}}})'
 
     def g_Bool(self, e):
-        return "true" if e.val else "false"
+        v = "true" if e.val else "false"
+        return self.mutant(e, v, "false" if e.val else "true", f"`{v}` became `{'false' if e.val else 'true'}`")
+
+    def mutant(self, e, orig, alt, what):
+        """vowc test --strength: one deliberate change to the function body, switched on by VOW_MUT."""
+        if not self.mut_on:
+            return orig
+        self.mutants.append((self.fn.name, getattr(e, "file", "?"), getattr(e, "line", 0), what))
+        return f"(vow_mut == {len(self.mutants)} ? {alt} : {orig})"
+
+    def mutant_id(self, e, what):
+        """Like mutant, for callers that build the switch themselves so no operand is written out twice
+        (copying both sides makes nested expressions grow exponentially)."""
+        self.mutants.append((self.fn.name, getattr(e, "file", "?"), getattr(e, "line", 0), what))
+        return f"(vow_mut == {len(self.mutants)})"
 
     def g_Name(self, e):
         if getattr(e, "is_result", False):
@@ -173,7 +194,10 @@ class ExprGen:
     def g_Unary(self, e):
         a = self.g(e.e)
         if e.op == "not":
-            return f"(!{a})"
+            if not self.mut_on:
+                return f"(!{a})"
+            t = self.tmp()
+            return f"({{ bool {t} = {a}; {self.mutant_id(e, '`not` was dropped')} ? {t} : !{t}; }})"
         if is_float(e.ty):
             return f"(-{a})"
         if e.op == "-" and isinstance(e.e, A.Int) and a in ("INT64_MIN", "INT32_MIN"):
@@ -217,7 +241,13 @@ class ExprGen:
     def g_Binary(self, e):
         op = e.op
         if op in ("and", "or"):
-            return f"({self.g(e.l)} {'&&' if op == 'and' else '||'} {self.g(e.r)})"
+            a, b = self.g(e.l), self.g(e.r)
+            if not self.mut_on:
+                return f"({a} {'&&' if op == 'and' else '||'} {b})"
+            # and needs b when a is true, or when a is false; the switch flips which, so b is written once
+            m, t = self.mutant_id(e, f"`{op}` became `{'or' if op == 'and' else 'and'}`"), self.tmp()
+            need = f"({t} != {m})" if op == "and" else f"({t} == {m})"
+            return f"({{ bool {t} = {a}; {need} ? (bool)({b}) : {t}; }})"
         if getattr(e, "deep_eq", False):
             ta, tb = self.tmp(), self.tmp()
             st = self.cty(e.l.ty)
@@ -228,8 +258,19 @@ class ExprGen:
         if getattr(e, "str_cmp", False):
             return f'(vow_compare({self.g(e.l)}, {self.g(e.r)}, "", 0) {op} 0)'
         if op in ("==", "!=", "<", "<=", ">", ">="):
-            return f"({self.g(e.l)} {op} {self.g(e.r)})"
-        return self.arith(op, self.g(e.l), self.g(e.r), e.ty, e)
+            a, b = self.g(e.l), self.g(e.r)
+            if not self.mut_on:
+                return f"({a} {op} {b})"
+            alt, ta, tb = SWAP[op], self.tmp(), self.tmp()
+            m = self.mutant_id(e, f"`{op}` became `{alt}`")
+            return f"({{ __auto_type {ta} = {a}; __auto_type {tb} = {b}; {m} ? ({ta} {alt} {tb}) : ({ta} {op} {tb}); }})"
+        a, b = self.g(e.l), self.g(e.r)
+        if op in ("+", "-") and self.mut_on:
+            alt, ta, tb = ("-" if op == "+" else "+"), self.tmp(), self.tmp()
+            m = self.mutant_id(e, f"`{op}` became `{alt}`")
+            return (f"({{ __auto_type {ta} = {a}; __auto_type {tb} = {b}; "
+                    f"{m} ? {self.arith(alt, ta, tb, e.ty, e)} : {self.arith(op, ta, tb, e.ty, e)}; }})")
+        return self.arith(op, a, b, e.ty, e)
 
     def equal(self, t, a, b):
         """C bool expression: are the values at lvalues a and b equal? Text and sequences compare

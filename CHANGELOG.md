@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `vow test` tries 100 generated inputs on each pure function with an `ensures`, and shows the input that
+  breaks it. A finding is a warning, so existing tests keep passing.
+- `vow test --strength`: deliberate small changes to function bodies, each rerun against the examples and
+  generated inputs; lists every change nothing noticed. `vowc review --strength` adds the count to each card.
+- examples/keyscan and examples/viewer: two contracts were missing a `requires` that generated inputs found.
+- Fix: tests/ok/effects_fine no longer depends on today's date.
+
 - `vow.policy` next to the entry file: what the whole program may ever do. Every function's uses must fit
   inside it (E0560, bad lines E0561), `link` needs `allow link "lib"`, and on macOS the built program runs
   in an OS sandbox made from the policy, which also binds child programs and C code. No policy, no change.
