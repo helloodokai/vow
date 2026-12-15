@@ -18,6 +18,7 @@
     <a href="./start.html">Start here</a>
     <a href="./why-agents.html">Why agents</a>
     <a href="./language.html" aria-current="page">Language</a>
+    <a href="./trust.html">Trust</a>
     <a href="./tooling.html">Tools</a>
     <a href="./stdlib.html">Library</a>
     <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
@@ -140,10 +141,11 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite</pre
     <tr><th>Effect</th><th>Means</th><th>Fine-grained forms</th></tr>
     <tr><td class="code">Io</td><td>Terminal input and output</td><td></td></tr>
     <tr><td class="code">Alloc</td><td>Allocate: slices, lists, maps, new text. Needed by any function returning them</td><td></td></tr>
-    <tr><td class="code">Fs</td><td>Read and write files</td><td class="code">Fs(read) &nbsp; Fs(write)</td></tr>
-    <tr><td class="code">Net</td><td>Network</td><td class="code">Net("api.stripe.com")</td></tr>
-    <tr><td class="code">Db</td><td>SQLite database</td><td class="code">Db(read) &nbsp; Db(write)</td></tr>
-    <tr><td class="code">Proc</td><td>Run other programs, read the environment</td><td></td></tr>
+    <tr><td class="code">Fs</td><td>Read and write files</td><td class="code">Fs(read) &nbsp; Fs(write, "reports")</td></tr>
+    <tr><td class="code">Net</td><td>Network</td><td class="code">Net("api.stripe.com/v1/charges")</td></tr>
+    <tr><td class="code">Db</td><td>SQLite database</td><td class="code">Db(read) &nbsp; Db(write, "orders")</td></tr>
+    <tr><td class="code">Proc</td><td>Run other programs</td><td></td></tr>
+    <tr><td class="code">Env</td><td>Read environment variables</td><td></td></tr>
     <tr><td class="code">Clock</td><td>Read the clock</td><td></td></tr>
     <tr><td class="code">Rand</td><td>Randomness</td><td></td></tr>
     <tr><td class="code">Par</td><td>Parallel <code>par for</code> loops</td><td></td></tr>
@@ -151,6 +153,15 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite</pre
     <tr><td class="code">Model</td><td>Call AI models</td><td></td></tr>
   </table>
   <div class="howbar"><b>The host list is enforced, not just declared.</b> A function that declares <code>Net("api.stripe.com")</code> and then calls <code>http_get</code> on any other host is stopped at run time with a clear message. Several hosts: <code>Net("a.com", "b.com")</code>. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> still means unrestricted, so older code keeps working.</div>
+</section>
+
+<section id="failure">
+  <div class="eyebrow">Failure</div>
+  <h2 class="section-title">How it fails is in the header too.</h2>
+<pre class="vow"><span class="codelabel">orders.vow</span>fn new_orders() -> List[Order] uses Net("orders.internal/v1/orders") timeout 5 retries 2 {
+    return from_json(http_get("http://orders.internal/v1/orders"), no_orders());
+}</pre>
+  <p><code>timeout 5</code> gives up on each network or model call in the function after five seconds (the defaults are 30, and 120 for models). <code>retries 2</code> repeats a read after a timeout, a refused connection or a 408, 429 or 5xx. Posts are never repeated, so nothing is charged twice. The review card says it in words: <em>gives up after 5s; retries reads 2 times</em>.</p>
 </section>
 
 <section>
@@ -190,10 +201,15 @@ sock_close(fd); sock_close(sock);</pre>
 <pre class="vow"><span class="codelabel">store.vow</span>let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON safely
 
+struct Order { id: i64, item: str, pence: i64, }
+let body = to_json(order);                        // {"id":7,"item":"tea","pence":250}
+let back = from_json(body, Order { id: 0, item: "", pence: 0, });   // missing fields keep the default
+
 let db = db_open("app.db");                      // ":memory:" for scratch
 db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)", list(str));
 db_exec(db, "INSERT INTO todo(title) VALUES (?)", list_of([title]));   // always bind
 let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]));</pre>
+  <p><code>to_json</code> and <code>from_json</code> work on numbers, bool, text, structs, and lists or slices of those, nested. Put the structs two services share in one <code>api.vow</code> and import it at both ends, so a message has a single definition.</p>
   <div class="howbar"><b>Never build SQL with f-strings from user input.</b> Values go in the list and the SQL uses <code>?</code>, so injection through values is not possible. <code>Db(read)</code> functions cannot change the database; the checker rejects it.</div>
 </section>
 
@@ -211,6 +227,7 @@ let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]
   <div class="eyebrow">Dates, C interop, modules</div>
   <h2 class="section-title">The rest of the toolbox.</h2>
 <pre class="vow"><span class="codelabel">misc.vow</span>let t = today_utc();               // "2026-12-14" (Clock)
+let now = now_utc();               // "2026-12-14 09:05:31"
 let s = date_add_days(t, 30);      // "2027-01-13"
 let w = date_weekday(t);           // 0=Sunday..6=Saturday
 

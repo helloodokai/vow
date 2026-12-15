@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.10
+
+Running code you didn't read: a policy the OS enforces, permission diffs, tests that report their own
+strength, a map of whole systems with typed calls, timeouts and data rules, and Airlock, the first app
+built on all of it.
 
 - Typed messages: `to_json(value)` and `from_json(text, default)` for numbers, bool, str, structs, lists and
   slices of those. A service's `api.vow` holds the structs; `vowc map` marks each call typed or untyped.

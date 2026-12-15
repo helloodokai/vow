@@ -18,6 +18,7 @@
     <a href="./start.html">Start here</a>
     <a href="./why-agents.html">Why agents</a>
     <a href="./language.html">Language</a>
+    <a href="./trust.html">Trust</a>
     <a href="./tooling.html">Tools</a>
     <a href="./stdlib.html">Library</a>
     <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
@@ -26,7 +27,7 @@
 <main>
 
 <section class="hero">
-  <div class="eyebrow">Vow v0.9 &middot; compiles to C &middot; macOS and Linux</div>
+  <div class="eyebrow">Vow v0.10 &middot; compiles to C &middot; macOS and Linux</div>
   <h1>A language agents <em>write</em>.<br>A header humans <em>trust</em>.</h1>
   <div class="startbanner"><a href="./start.html">New here? <strong>Start here</strong>: the whole idea in plain words, in five minutes.</a></div>
   <p class="lead">Vow is a small compiled language for AI agents to write and people to review. Every function header states what it may touch and what it promises. The compiler checks both. The agent writes the body.</p>
@@ -38,7 +39,8 @@
     <span class="pill">Effects in every signature</span>
     <span class="pill">Contracts in the header</span>
     <span class="pill">JSON diagnostics with autofix</span>
-    <span class="pill">103 tests passing</span>
+    <span class="pill">Policies the OS enforces</span>
+    <span class="pill">279 tests passing</span>
   </div>
 </section>
 
@@ -75,7 +77,21 @@ fn total(items: List[Item]) -> i64
     <div class="card"><div class="k">Generics</div><h3>One template, checked per use</h3><p><code>fn first&lt;T&gt;(xs: List[T], def: T) -&gt; T</code>. Type parameters are inferred from arguments and each call site gets its own specialised, fully checked function.</p></div>
     <div class="card"><div class="k">Modules</div><h3>Interfaces are explicit</h3><p>Declarations are private to their file unless marked <code>pub</code>. Named imports (<code>import "lib/geometry" as geo;</code>) expose only the public surface.</p></div>
     <div class="card"><div class="k">Compiler</div><h3>Errors you can act on</h3><p>Errors are JSON lines with machine-applicable fixes, and <code>vowc fix</code> applies them and re-checks. Agents loop with the compiler instead of guessing.</p><a class="more" href="./tooling.html">See the tools</a></div>
+    <div class="card"><div class="k">Policy</div><h3>Limits the OS holds it to</h3><p>A <code>vow.policy</code> file says what the whole program may do. The compiler refuses code past it and the binary sandboxes itself from it. <code>vowc review --base main</code> shows only what changed in power. <a href="./trust.html">More</a></p></div>
+    <div class="card"><div class="k">Systems</div><h3>A map of many services</h3><p><code>vowc map</code> draws who calls whom and who can touch what, from the policies. Typed messages, timeouts in headers, and rules like <code>never table "cards" -&gt; Model</code>. <a href="./trust.html">More</a></p></div>
     <div class="card"><div class="k">Model calls</div><h3>AI calls are an effect</h3><p><code>ask</code> and <code>ask_system</code> carry the <code>Model</code> effect, so every place a model is used is visible in a header. Recorded cassettes replay answers so tests run offline and free.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Built with Vow</div>
+  <h2 class="section-title">Airlock: your agent uses your keys.<br>It never holds them.</h2>
+  <p class="section-sub">An MCP server written in Vow. Your agent sees a few tools; Airlock holds the tokens and files, does exactly what each tool's card says, and logs every call to a local page. Ask the agent for your token and it can't give it to you.</p>
+<pre class="plain"><span class="codelabel">vowc review tools.vow</span>note_read(name) -&gt; Answer | reads files only under "notes"
+github_issues(repo) -&gt; Answer | reads environment variables; network only to api.github.com/repos; gives up after 15s; retries reads 2 times</pre>
+  <div class="cta-row">
+    <a class="btn sec" href="https://github.com/helloodokai/vow/tree/main/apps/airlock">Airlock on GitHub</a>
+    <a class="btn sec" href="./trust.html">How the trust works</a>
   </div>
 </section>
 
@@ -86,7 +102,7 @@ fn total(items: List[Item]) -> i64
   <div class="stats-row">
     <div class="stat"><div class="stat-num">0.16&times;</div><div class="stat-label">Vow time vs Rust, binary_trees: arena allocation is a pointer bump</div></div>
     <div class="stat"><div class="stat-num">4 of 6</div><div class="stat-label">programs faster than Rust on the Mac</div></div>
-    <div class="stat"><div class="stat-num">103</div><div class="stat-label">tests in the suite, run before every checkpoint</div></div>
+    <div class="stat"><div class="stat-num">279</div><div class="stat-label">tests in the suite, run before every checkpoint</div></div>
   </div>
   <table class="dtable">
     <tr><th>Program</th><th>Vow (s)</th><th>Rust (s)</th><th>Vow &divide; Rust</th></tr>
@@ -128,7 +144,7 @@ $ vowc new myapi --server</pre>
   <div class="grid3">
     <div class="card"><div class="k">01</div><h3><a href="./why-agents.html">Why agents</a></h3><p>Why Vow is built this way: writing code is now cheap, so checking it should be cheap too.</p></div>
     <div class="card"><div class="k">02</div><h3><a href="./language.html">The language</a></h3><p>Types, effects, contracts, generics, modules, model calls and C interop, end to end.</p></div>
-    <div class="card"><div class="k">03</div><h3><a href="./tooling.html">The tools</a></h3><p>check, fix, test, review, doc, manifest: the loop an agent actually runs.</p></div>
+    <div class="card"><div class="k">03</div><h3><a href="./trust.html">Trust</a></h3><p>Policies, sandboxing, permission diffs, strength checks and system maps: running code you didn't read.</p></div>
   </div>
 </section>
 

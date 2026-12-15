@@ -18,6 +18,7 @@
     <a href="./start.html">Start here</a>
     <a href="./why-agents.html">Why agents</a>
     <a href="./language.html">Language</a>
+    <a href="./trust.html">Trust</a>
     <a href="./tooling.html">Tools</a>
     <a href="./stdlib.html" aria-current="page">Library</a>
     <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
@@ -45,6 +46,7 @@
   <h3 class="sub">Lists</h3>
   <p>Methods, called on a list value: xs.push(3).</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">list_of([a, b, c]) -&gt; List[T]</td><td>Alloc</td><td>a list from an array literal</td></tr>
       <tr><td class="code">xs.push(v) / xs.pop() -&gt; T / xs.last() -&gt; T</td><td>pure</td><td>list end operations (xs must be var or mut)</td></tr>
       <tr><td class="code">xs.insert(i, v) / xs.remove_at(i) -&gt; T / xs.clear()</td><td>pure</td><td>list edits</td></tr>
       <tr><td class="code">xs.extend(ys) / xs.sort() / xs.to_slice() -&gt; []T</td><td>pure</td><td>sort works on numbers and str</td></tr>
@@ -96,7 +98,8 @@
       <tr><td class="code">write_bytes(s: []u8)</td><td>Io</td><td>raw bytes to stdout</td></tr>
       <tr><td class="code">arg_count() -&gt; i64 / arg_i64(k) -&gt; i64</td><td>Io</td><td>number of arguments INCLUDING arg(0), the program; first user argument is arg(1) when arg_count() &gt; 1</td></tr>
       <tr><td class="code">read_stdin() -&gt; str</td><td>Alloc, Io</td><td></td></tr>
-      <tr><td class="code">stdin_line() -&gt; str</td><td>Alloc, Io</td><td></td></tr>
+      <tr><td class="code">stdin_line() -&gt; str</td><td>Alloc, Io</td><td>one line; "" at the end of input</td></tr>
+      <tr><td class="code">stdin_eof() -&gt; bool</td><td>Io</td><td>true once stdin_line has reached the end</td></tr>
       <tr><td class="code">read_line() -&gt; str</td><td>Alloc, Io</td><td></td></tr>
       <tr><td class="code">eprintln(str)</td><td>Io</td><td></td></tr>
       <tr><td class="code">printed() -&gt; str</td><td>Alloc</td><td>scenarios only: everything the scenario has printed so far</td></tr>
@@ -108,7 +111,7 @@
       <tr><td class="code">read_file(str) -&gt; str</td><td>Alloc, Fs(read)</td><td></td></tr>
       <tr><td class="code">try_read_file(str, str) -&gt; str</td><td>Alloc, Fs(read)</td><td></td></tr>
       <tr><td class="code">write_file(str, str)</td><td>Fs(write)</td><td></td></tr>
-      <tr><td class="code">append_file(str, str)</td><td>Fs</td><td></td></tr>
+      <tr><td class="code">append_file(str, str)</td><td>Fs(write)</td><td></td></tr>
       <tr><td class="code">file_exists(str) -&gt; bool</td><td>Fs(read)</td><td></td></tr>
       <tr><td class="code">is_dir(str) -&gt; bool</td><td>Fs(read)</td><td></td></tr>
       <tr><td class="code">file_size(str) -&gt; i64</td><td>Fs(read)</td><td></td></tr>
@@ -122,7 +125,7 @@
       <tr><td class="code">run(str) -&gt; str</td><td>Alloc, Proc</td><td></td></tr>
       <tr><td class="code">run_status(str) -&gt; i64</td><td>Proc</td><td></td></tr>
       <tr><td class="code">last_status() -&gt; i64</td><td>Proc</td><td></td></tr>
-      <tr><td class="code">env(str, str) -&gt; str</td><td>Alloc, Proc</td><td></td></tr>
+      <tr><td class="code">env(str, str) -&gt; str</td><td>Alloc, Env</td><td>Proc also covers it, for older code</td></tr>
       <tr><td class="code">exit(i64)</td><td>Io</td><td>ends the program with that status</td></tr>
       <tr><td class="code">shell_quote(str) -&gt; str</td><td>Alloc</td><td></td></tr>
   </table>
@@ -136,7 +139,8 @@
       <tr><td class="code">sock_write(i64, str) -&gt; bool</td><td>Net*</td><td></td></tr>
       <tr><td class="code">sock_close(i64)</td><td>Net*</td><td></td></tr>
       <tr><td class="code">http_get(str) -&gt; str</td><td>Alloc, Net*</td><td></td></tr>
-      <tr><td class="code">http_post(str, str, str) -&gt; str</td><td>Alloc, Net*</td><td></td></tr>
+      <tr><td class="code">http_post(str, str, str) -&gt; str</td><td>Alloc, Net*</td><td>url, body, content type; never retried</td></tr>
+      <tr><td class="code">http_send(str, str, List[str], str) -&gt; str</td><td>Alloc, Net*</td><td>method, url, headers, body. Headers never appear on a command line, so a key in one stays private</td></tr>
   </table>
   <h3 class="sub">HTTP server</h3>
   <p>http_read takes a socket and returns one complete request, headers and body, handling multi-packet reads and Content-Length for you.</p>
@@ -148,6 +152,7 @@
       <tr><td class="code">http_body(str) -&gt; str</td><td>Alloc</td><td></td></tr>
       <tr><td class="code">http_reply(i64, i64, str)</td><td>Net*</td><td></td></tr>
       <tr><td class="code">http_reply_json(i64, i64, str)</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">http_reply_html(i64, i64, str)</td><td>Net*</td><td>text/html</td></tr>
   </table>
   <h3 class="sub">JSON</h3>
   <p>Paths like user.name and items.0.id reach nested values.</p>
@@ -161,6 +166,8 @@
       <tr><td class="code">json_len(str, str) -&gt; i64</td><td>pure</td><td></td></tr>
       <tr><td class="code">json_keys(str, str) -&gt; List[str]</td><td>Alloc</td><td></td></tr>
       <tr><td class="code">json_quote(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">to_json(v) -&gt; str</td><td>Alloc</td><td>numbers, bool, str, structs, and lists or slices of those, nested</td></tr>
+      <tr><td class="code">from_json(str, default: T) -&gt; T</td><td>Alloc</td><td>the default's type; anything missing keeps the default's value</td></tr>
       <tr><td class="code">json_valid(str) -&gt; bool</td><td>pure</td><td></td></tr>
   </table>
   <h3 class="sub">Database</h3>
@@ -179,6 +186,7 @@
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">now_ns() -&gt; i64</td><td>Clock</td><td>monotonic nanoseconds</td></tr>
       <tr><td class="code">today_utc() -&gt; str</td><td>Alloc, Clock</td><td></td></tr>
+      <tr><td class="code">now_utc() -&gt; str</td><td>Alloc, Clock</td><td>2026-12-14 09:05:31</td></tr>
       <tr><td class="code">date_days(str) -&gt; i64</td><td>pure</td><td></td></tr>
       <tr><td class="code">date_from_days(i64) -&gt; str</td><td>Alloc</td><td></td></tr>
       <tr><td class="code">date_add_days(str, i64) -&gt; str</td><td>Alloc</td><td></td></tr>
@@ -193,6 +201,7 @@
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr><td class="code">ask(str) -&gt; str</td><td>Alloc, Model</td><td></td></tr>
       <tr><td class="code">ask_system(str, str) -&gt; str</td><td>Alloc, Model</td><td></td></tr>
+      <tr><td class="code">try_ask_system(str, str, str) -&gt; str</td><td>Alloc, Model</td><td>returns the third argument if the call fails</td></tr>
   </table>
   <h3 class="sub">Pointers and C</h3>
   <p>For extern fn interop; panic stops with exit code 101.</p>
