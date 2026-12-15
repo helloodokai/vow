@@ -251,6 +251,25 @@ let key = random_token(32);   let id = uuid();     // from the OS: safe for keys
 `rand_u64` is seeded and repeatable, for simulations; use `random_token`/`uuid` for anything secret.
 See `examples/webhook`.
 
+Regular expressions, CSV and compression (all pure; they need only `Alloc`):
+
+```
+if re_test(email, "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$") { ... }   // text first, then pattern; write \d as "\\d"
+let n = re_find(s, "\\d+");               // first match, "" if none; re_find_all gives every match
+let parts = re_groups("2026-12-15", "(\\d+)-(\\d+)-(\\d+)");   // [whole, "2026", "12", "15"]; empty if no match
+re_replace(s, "(\\w+) (\\w+)", "$2 $1");  re_split(s, ",\\s*");
+let rows = csv_parse(text);                // same JSON as db_query: [{"name":"Pen","qty":"3"}, ...]
+for i in 0..json_len(rows, "") { let q = json_i64(rows, f"{i}.qty", 0); }   // json_i64 reads "3" as 3
+let line = csv_line(list_of([name, note]));   // quotes only fields that need it; csv_rows(text) gives arrays
+let gz = gzip(text);  let back = gunzip(gz);   // gunzip gives "" for bad or oversized data
+let z = zip_write(list_of(["a.csv", "b.txt"]), list_of([a, b]));  zip_names(z);  zip_read(z, "a.csv");
+```
+
+Regex matching never backtracks, so a user's text or pattern cannot hang a server. A bad pattern stops
+the program at once with what is wrong (patterns are code: an `example` catches it); check a pattern
+that comes from a user with `re_valid(p)` first. `zip_names` leaves
+out names that could escape a folder. See `examples/sales_report`.
+
 Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 
 ```
@@ -452,5 +471,6 @@ The same program runs unchanged as a server on Linux.
 
 ## Examples to copy
 
-`examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app.
+`examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
+receiver, a Postgres todo app and a CSV sales report.
 `tests/ok/*.vow` show every feature with expected output.

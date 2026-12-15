@@ -1,0 +1,11 @@
+true #123 2026-12-15/2026/12/15
+café|crème|brûlée
+World, Hello $
+a|b|c||d
+true <<a>> false
+false true
+2 Smith, J 7
+[["a","b\"c"],["1","2"]]
+x,"y,z","q""r"
+true true []
+a.txt,dir/b.txt true bee []

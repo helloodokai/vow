@@ -136,8 +136,8 @@ GROUPS = [
         ("http_reply_html(sock, status, html)", "text/html", ""),
     ]),
     ("JSON", "Paths like user.name and items.0.id reach nested values; missing values give the default.", [
-        ("json_str(doc, path, default)", "", 'json_str("{\\"a\\": {\\"b\\": \\"x\\"}}", "a.b", "") == "x"'),
-        ("json_i64(doc, path, default)", "", 'json_i64("[5, 6]", "1", 0) == 6'),
+        ("json_str(doc, path, default)", "a number or true/false comes back as its text", 'json_str("{\\"a\\": {\\"b\\": \\"x\\"}}", "a.b", "") == "x"'),
+        ("json_i64(doc, path, default)", "also reads a number written as text, as csv_parse gives: \"42\"", 'json_i64("[5, \\"6\\"]", "1", 0) == 6'),
         ("json_f64(doc, path, default)", "", 'json_f64("{\\"p\\": 1.5}", "p", 0.0) == 1.5'),
         ("json_bool(doc, path, default)", "", 'json_bool("{\\"ok\\": true}", "ok", false)'),
         ("json_has(doc, path)", "", 'json_has("{\\"a\\": 1}", "a")'),
@@ -149,6 +149,41 @@ GROUPS = [
         B("to_json(v) -> str", "Alloc", "numbers, bool, str, structs, and lists or slices of those, nested", 'to_json(list_of([1, 2])) == "[1,2]"'),
         B("from_json(s: str, default: T) -> T", "Alloc", "the default's type; anything missing keeps the default's value",
           'from_json("7", 0) == 7'),
+    ]),
+    ("Regular expressions", "Text first, pattern second. Matching takes time linear in the text for every pattern "
+                            "(no backtracking), so untrusted text or patterns cannot hang the program. Syntax: . [a-z] [^...] "
+                            "\\d \\w \\s \\b ( ) (?: ) | * + ? {n,m}, lazy *? +?, ^ $ for the start and end of the text, (?i) "
+                            "at the start to ignore case. In a Vow string write \\d as \"\\\\d\". A bad pattern stops the program "
+                            "with what is wrong, so an example finds it at once.", [
+        ("re_test(text, pattern)", "true if the pattern matches anywhere", 're_test("order #123", "#\\\\d+")'),
+        ("re_valid(pattern)", "true if the pattern compiles; check a pattern that comes from a user first",
+         'not re_valid("(a")'),
+        ("re_find(text, pattern)", "the first match; \"\" if none", 're_find("a1b22", "\\\\d+") == "1"'),
+        ("re_find_all(text, pattern)", "every match, left to right", 're_find_all("a1b22", "\\\\d+").len == 2'),
+        ("re_groups(text, pattern)", "the first match then each ( ) group; empty if no match", 
+         're_groups("2026-12-15", "(\\\\d+)-(\\\\d+)")[2] == "12"'),
+        ("re_split(text, pattern)", "the pieces between matches", 're_split("a, b,c", ",\\\\s*").len == 3'),
+        ("re_replace(text, pattern, with)", "every match replaced; $0 is the match, $1..$9 its groups, $$ a dollar",
+         're_replace("Ada Lovelace", "(\\\\w+) (\\\\w+)", "$2, $1") == "Lovelace, Ada"'),
+    ]),
+    ("CSV", "RFC 4180: quoted fields, \"\" inside quotes, commas and line breaks in quotes, CRLF or LF. csv_parse gives the "
+            "same JSON db_query does, so json_len, json_str and json_i64 read a spreadsheet export and a table alike.", [
+        ("csv_parse(text)", "a JSON array of objects named by the header row; every value is text (json_i64 still reads numbers)",
+         'json_str(csv_parse("name,qty\\nPen,3\\n"), "0.name", "") == "Pen"'),
+        ("csv_rows(text)", "a JSON array of arrays, the header row included", 'json_len(csv_rows("a,b\\n1,2\\n"), "") == 2'),
+        ("csv_line(fields)", "one CSV line (no line break), quoting only what needs it",
+         'csv_line(list_of(["a", "b,c"])) == "a,\\"b,c\\""'),
+    ]),
+    ("Compression", "gzip and ZIP with no library, in a page too. Unpacking stops at 512 MB and checks every checksum; "
+                    "damaged or hostile data gives \"\" instead of stopping.", [
+        ("gzip(text)", "gzip bytes; the same text always gives the same bytes", 'gunzip(gzip("hello")) == "hello"'),
+        ("gunzip(data)", "\"\" if it is not gzip, is damaged or is too large", 'gunzip("not gzip") == ""'),
+        ("zip_write(names, contents)", "a ZIP file; names are relative paths without .. or backslashes",
+         'zip_read(zip_write(list_of(["a.txt"]), list_of(["hi"])), "a.txt") == "hi"'),
+        ("zip_names(data)", "the entries' names, leaving out any that could escape a folder (/x, ../x, C:x)",
+         'zip_names(zip_write(list_of(["a.txt"]), list_of(["hi"]))).len == 1'),
+        ("zip_read(data, name)", "one entry's contents; \"\" if missing, encrypted or damaged",
+         'zip_read(zip_write(list_of(["a"]), list_of(["x"])), "b") == ""'),
     ]),
     ("Database", "SQLite for a file, Postgres for a postgres:// URL; the same functions for both. Values are always "
                  "bound with ?, never built into the SQL with f-strings. db_query returns a JSON array of row objects. "

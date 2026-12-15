@@ -167,8 +167,8 @@
   <h3 class="sub">JSON</h3>
   <p>Paths like user.name and items.0.id reach nested values; missing values give the default.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr><td class="code">json_str(doc: str, path: str, default: str) -&gt; str</td><td>pure</td><td><br><span class="ex">json_str(&quot;{\&quot;a\&quot;: {\&quot;b\&quot;: \&quot;x\&quot;}}&quot;, &quot;a.b&quot;, &quot;&quot;) == &quot;x&quot;</span></td></tr>
-      <tr><td class="code">json_i64(doc: str, path: str, default: i64) -&gt; i64</td><td>pure</td><td><br><span class="ex">json_i64(&quot;[5, 6]&quot;, &quot;1&quot;, 0) == 6</span></td></tr>
+      <tr><td class="code">json_str(doc: str, path: str, default: str) -&gt; str</td><td>pure</td><td>a number or true/false comes back as its text<br><span class="ex">json_str(&quot;{\&quot;a\&quot;: {\&quot;b\&quot;: \&quot;x\&quot;}}&quot;, &quot;a.b&quot;, &quot;&quot;) == &quot;x&quot;</span></td></tr>
+      <tr><td class="code">json_i64(doc: str, path: str, default: i64) -&gt; i64</td><td>pure</td><td>also reads a number written as text, as csv_parse gives: &quot;42&quot;<br><span class="ex">json_i64(&quot;[5, \&quot;6\&quot;]&quot;, &quot;1&quot;, 0) == 6</span></td></tr>
       <tr><td class="code">json_f64(doc: str, path: str, default: f64) -&gt; f64</td><td>pure</td><td><br><span class="ex">json_f64(&quot;{\&quot;p\&quot;: 1.5}&quot;, &quot;p&quot;, 0.0) == 1.5</span></td></tr>
       <tr><td class="code">json_bool(doc: str, path: str, default: bool) -&gt; bool</td><td>pure</td><td><br><span class="ex">json_bool(&quot;{\&quot;ok\&quot;: true}&quot;, &quot;ok&quot;, false)</span></td></tr>
       <tr><td class="code">json_has(doc: str, path: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">json_has(&quot;{\&quot;a\&quot;: 1}&quot;, &quot;a&quot;)</span></td></tr>
@@ -179,6 +179,33 @@
       <tr><td class="code">json_valid(s: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">not json_valid(&quot;{&quot;)</span></td></tr>
       <tr><td class="code">to_json(v) -&gt; str</td><td>pure</td><td>numbers, bool, str, structs, and lists or slices of those, nested<br><span class="ex">to_json(list_of([1, 2])) == &quot;[1,2]&quot;</span></td></tr>
       <tr><td class="code">from_json(s: str, default: T) -&gt; T</td><td>pure</td><td>the default&#x27;s type; anything missing keeps the default&#x27;s value<br><span class="ex">from_json(&quot;7&quot;, 0) == 7</span></td></tr>
+  </table>
+  <h3 class="sub">Regular expressions</h3>
+  <p>Text first, pattern second. Matching takes time linear in the text for every pattern (no backtracking), so untrusted text or patterns cannot hang the program. Syntax: . [a-z] [^...] \d \w \s \b ( ) (?: ) | * + ? {n,m}, lazy *? +?, ^ $ for the start and end of the text, (?i) at the start to ignore case. In a Vow string write \d as &quot;\\d&quot;. A bad pattern stops the program with what is wrong, so an example finds it at once.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">re_test(text: str, pattern: str) -&gt; bool</td><td>pure</td><td>true if the pattern matches anywhere<br><span class="ex">re_test(&quot;order #123&quot;, &quot;#\\d+&quot;)</span></td></tr>
+      <tr><td class="code">re_valid(pattern: str) -&gt; bool</td><td>pure</td><td>true if the pattern compiles; check a pattern that comes from a user first<br><span class="ex">not re_valid(&quot;(a&quot;)</span></td></tr>
+      <tr><td class="code">re_find(text: str, pattern: str) -&gt; str</td><td>pure</td><td>the first match; &quot;&quot; if none<br><span class="ex">re_find(&quot;a1b22&quot;, &quot;\\d+&quot;) == &quot;1&quot;</span></td></tr>
+      <tr><td class="code">re_find_all(text: str, pattern: str) -&gt; List[str]</td><td>pure</td><td>every match, left to right<br><span class="ex">re_find_all(&quot;a1b22&quot;, &quot;\\d+&quot;).len == 2</span></td></tr>
+      <tr><td class="code">re_groups(text: str, pattern: str) -&gt; List[str]</td><td>pure</td><td>the first match then each ( ) group; empty if no match<br><span class="ex">re_groups(&quot;2026-12-15&quot;, &quot;(\\d+)-(\\d+)&quot;)[2] == &quot;12&quot;</span></td></tr>
+      <tr><td class="code">re_split(text: str, pattern: str) -&gt; List[str]</td><td>pure</td><td>the pieces between matches<br><span class="ex">re_split(&quot;a, b,c&quot;, &quot;,\\s*&quot;).len == 3</span></td></tr>
+      <tr><td class="code">re_replace(text: str, pattern: str, with: str) -&gt; str</td><td>pure</td><td>every match replaced; $0 is the match, $1..$9 its groups, $$ a dollar<br><span class="ex">re_replace(&quot;Ada Lovelace&quot;, &quot;(\\w+) (\\w+)&quot;, &quot;$2, $1&quot;) == &quot;Lovelace, Ada&quot;</span></td></tr>
+  </table>
+  <h3 class="sub">CSV</h3>
+  <p>RFC 4180: quoted fields, &quot;&quot; inside quotes, commas and line breaks in quotes, CRLF or LF. csv_parse gives the same JSON db_query does, so json_len, json_str and json_i64 read a spreadsheet export and a table alike.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">csv_parse(text: str) -&gt; str</td><td>pure</td><td>a JSON array of objects named by the header row; every value is text (json_i64 still reads numbers)<br><span class="ex">json_str(csv_parse(&quot;name,qty\nPen,3\n&quot;), &quot;0.name&quot;, &quot;&quot;) == &quot;Pen&quot;</span></td></tr>
+      <tr><td class="code">csv_rows(text: str) -&gt; str</td><td>pure</td><td>a JSON array of arrays, the header row included<br><span class="ex">json_len(csv_rows(&quot;a,b\n1,2\n&quot;), &quot;&quot;) == 2</span></td></tr>
+      <tr><td class="code">csv_line(fields: List[str]) -&gt; str</td><td>pure</td><td>one CSV line (no line break), quoting only what needs it<br><span class="ex">csv_line(list_of([&quot;a&quot;, &quot;b,c&quot;])) == &quot;a,\&quot;b,c\&quot;&quot;</span></td></tr>
+  </table>
+  <h3 class="sub">Compression</h3>
+  <p>gzip and ZIP with no library, in a page too. Unpacking stops at 512 MB and checks every checksum; damaged or hostile data gives &quot;&quot; instead of stopping.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">gzip(text: str) -&gt; str</td><td>pure</td><td>gzip bytes; the same text always gives the same bytes<br><span class="ex">gunzip(gzip(&quot;hello&quot;)) == &quot;hello&quot;</span></td></tr>
+      <tr><td class="code">gunzip(data: str) -&gt; str</td><td>pure</td><td>&quot;&quot; if it is not gzip, is damaged or is too large<br><span class="ex">gunzip(&quot;not gzip&quot;) == &quot;&quot;</span></td></tr>
+      <tr><td class="code">zip_write(names: List[str], contents: List[str]) -&gt; str</td><td>pure</td><td>a ZIP file; names are relative paths without .. or backslashes<br><span class="ex">zip_read(zip_write(list_of([&quot;a.txt&quot;]), list_of([&quot;hi&quot;])), &quot;a.txt&quot;) == &quot;hi&quot;</span></td></tr>
+      <tr><td class="code">zip_names(data: str) -&gt; List[str]</td><td>pure</td><td>the entries&#x27; names, leaving out any that could escape a folder (/x, ../x, C:x)<br><span class="ex">zip_names(zip_write(list_of([&quot;a.txt&quot;]), list_of([&quot;hi&quot;]))).len == 1</span></td></tr>
+      <tr><td class="code">zip_read(data: str, name: str) -&gt; str</td><td>pure</td><td>one entry&#x27;s contents; &quot;&quot; if missing, encrypted or damaged<br><span class="ex">zip_read(zip_write(list_of([&quot;a&quot;]), list_of([&quot;x&quot;])), &quot;b&quot;) == &quot;&quot;</span></td></tr>
   </table>
   <h3 class="sub">Database</h3>
   <p>SQLite for a file, Postgres for a postgres:// URL; the same functions for both. Values are always bound with ?, never built into the SQL with f-strings. db_query returns a JSON array of row objects. Db(read) alone makes the database refuse writes. Postgres: libpq is loaded at run time, a remote host gets TLS with certificate checks unless the URL sets sslmode, and Db tables are SQLite only.</p>

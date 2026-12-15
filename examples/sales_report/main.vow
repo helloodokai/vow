@@ -1,0 +1,85 @@
+// Sales report: read orders from a CSV (plain or .gz), keep the rows that pass checks,
+// total them per product and write report.zip holding summary.csv and rejected.csv.
+//   vowc run main.vow -- orders.csv
+//   gzip -k orders.csv && vowc run main.vow -- orders.csv.gz
+
+fn valid_email(s: str) -> bool
+  example valid_email("ada@example.com")
+  example not valid_email("not-an-email")
+  example not valid_email("Hopper, Grace <grace@example.org>")
+{
+    return re_test(s, "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
+}
+
+fn valid_sku(s: str) -> bool
+  example valid_sku("PEN-01")
+  example not valid_sku("pen01")
+{
+    return re_test(s, "^[A-Z]+-\\d+$");
+}
+
+// why a row is refused, or "" if it is fine
+fn problem(email: str, sku: str, qty: i64) -> str uses Alloc
+  example problem("ada@example.com", "PEN-01", 3) == ""
+  example problem("x", "PEN-01", 3) == "bad email"
+  example problem("ada@example.com", "PEN-01", 0) == "bad qty"
+{
+    if not valid_email(email) { return "bad email"; }
+    if not valid_sku(sku) { return "bad sku"; }
+    if qty <= 0 { return "bad qty"; }
+    return "";
+}
+
+fn money(pence: i64) -> str uses Alloc
+  example money(1599) == "15.99"
+  example money(5) == "0.05"
+{
+    let p = pence % 100;
+    if p < 10 { return f"{pence / 100}.0{p}"; }
+    return f"{pence / 100}.{p}";
+}
+
+// orders.csv.gz is unpacked; anything else is read as it is
+fn load(path: str) -> str uses Fs(read), Alloc {
+    let raw = read_file(path);
+    if path.ends_with(".gz") {
+        let text = gunzip(raw);
+        if text == "" { panic(f"{path} is not valid gzip"); }
+        return text;
+    }
+    return raw;
+}
+
+fn main() uses Io, Fs, Alloc {
+    if arg_count() < 2 { eprintln("usage: sales_report ORDERS.csv[.gz]"); exit(2); }
+    let rows = csv_parse(load(arg(1)));
+    var skus = list(str);
+    var units = map(str, i64);
+    var takings = map(str, i64);
+    var rejected = list(str);
+    rejected.push(csv_line(list_of(["order_id", "reason"])));
+    for i in 0..json_len(rows, "") {
+        let email = json_str(rows, f"{i}.email", "");
+        let sku = json_str(rows, f"{i}.sku", "");
+        let qty = json_i64(rows, f"{i}.qty", 0);
+        let why = problem(email, sku, qty);
+        if why != "" {
+            rejected.push(csv_line(list_of([json_str(rows, f"{i}.order_id", "?"), why])));
+            continue;
+        }
+        if not units.has(sku) { skus.push(sku); }
+        units.set(sku, units.get_or(sku, 0) + qty);
+        takings.set(sku, takings.get_or(sku, 0) + qty * json_i64(rows, f"{i}.pence", 0));
+    }
+    skus.sort();
+    var summary = list(str);
+    summary.push(csv_line(list_of(["sku", "units", "takings"])));
+    for sku in skus {
+        summary.push(csv_line(list_of([sku, f"{units.get(sku)}", money(takings.get(sku))])));
+        println(f"{sku}: {units.get(sku)} sold, {money(takings.get(sku))}");
+    }
+    let names = list_of(["summary.csv", "rejected.csv"]);
+    let files = list_of([f"{join(summary, "\n")}\n", f"{join(rejected, "\n")}\n"]);
+    write_file("report.zip", zip_write(names, files));
+    println(f"{rejected.len - 1} rows rejected; wrote report.zip");
+}

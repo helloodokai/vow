@@ -110,6 +110,27 @@ STD = {
     "random_token":     ([I64], STR, A | {"Rand"}, "vow_random_token"),
     "uuid":             ([], STR, A | {"Rand"}, "vow_uuid"),
 
+    # ---- regular expressions (linear time, no backtracking); text first so line.re_test(p) reads well
+    "re_test":     ([STR, STR], BOOL, set(), "vow_re_test"),
+    "re_valid":    ([STR], BOOL, set(), "vow_re_valid"),
+    "re_find":     ([STR, STR], STR, set(), "vow_re_find"),
+    "re_find_all": ([STR, STR], ListT(STR), A, "vow_re_find_all"),
+    "re_groups":   ([STR, STR], ListT(STR), A, "vow_re_groups"),
+    "re_split":    ([STR, STR], ListT(STR), A, "vow_re_split"),
+    "re_replace":  ([STR, STR, STR], STR, A, "vow_re_replace"),
+
+    # ---- CSV: rows as the same JSON db_query returns
+    "csv_parse":   ([STR], STR, A, "vow_csv_parse"),
+    "csv_rows":    ([STR], STR, A, "vow_csv_rows"),
+    "csv_line":    ([ListT(STR)], STR, A, "vow_csv_line"),
+
+    # ---- gzip and ZIP (no library; works in a page too)
+    "gzip":        ([STR], STR, A, "vow_gzip"),
+    "gunzip":      ([STR], STR, A, "vow_gunzip"),
+    "zip_names":   ([STR], ListT(STR), A, "vow_zip_names"),
+    "zip_read":    ([STR, STR], STR, A, "vow_zip_read"),
+    "zip_write":   ([ListT(STR), ListT(STR)], STR, A, "vow_zip_write"),
+
     # ---- text (str is []u8 holding UTF-8; positions are byte offsets)
     "concat":      ([STR, STR], STR, A, "vow_concat"),
     "contains":    ([STR, STR], BOOL, set(), "vow_contains"),
