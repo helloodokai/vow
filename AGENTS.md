@@ -38,7 +38,7 @@ Never guess a library function: run `vowc doc word` first.
    Database access can be limited to tables, `Db(read, "orders")`, `Db(write, "orders", "items")`, and the
    network to a path, `Net("api.stripe.com/v1/refunds")`. The runtime stops on any other table or URL.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
-2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
+2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
 3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
    A `mut` argument may not share memory with another argument in the same call.
@@ -103,6 +103,9 @@ parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 Name the values that mean something: `type UserId = i64;` `type Pence = i64;` `type Email = str;`.
 A `UserId` is not an `i64` or an `OrderId`: mixing them is an error. Literals fit (`let u: UserId = 7;`),
 and `as` converts on purpose (`n as UserId`, `e as str` to use text functions). No run-time cost.
+Use them for the IDs and amounts a function's header talks about; values straight out of text, CSV, JSON or
+regex are plain `str`/`i64`, so convert once at the edge rather than naming every intermediate.
+`const` holds numbers and bools only; for fixed text write `fn header() -> str { return "a,b"; }`.
 
 ```
 struct Item { name: str, pence: i64, }
@@ -250,6 +253,26 @@ let key = random_token(32);   let id = uuid();     // from the OS: safe for keys
 
 `rand_u64` is seeded and repeatable, for simulations; use `random_token`/`uuid` for anything secret.
 See `examples/webhook`.
+
+Regular expressions, CSV and compression (all pure; they need only `Alloc`):
+
+```
+if re_test(email, "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$") { ... }   // text first, then pattern; write \d as "\\d"
+let n = re_find(s, "\\d+");               // first match, "" if none; re_find_all gives every match
+let parts = re_groups("2026-12-15", "(\\d+)-(\\d+)-(\\d+)");   // [whole, "2026", "12", "15"]; empty if no match
+re_replace(s, "(\\w+) (\\w+)", "$2 $1");  re_split(s, ",\\s*");
+let rows = csv_parse(text);                // same JSON as db_query: [{"name":"Pen","qty":"3"}, ...]
+for i in 0..json_len(rows, "") { let q = json_i64(rows, f"{i}.qty", 0); }   // json_i64 reads "3" as 3
+let line = csv_line(list_of([name, note]));   // quotes only fields that need it; csv_rows(text) gives arrays
+let gz = gzip(text);  let back = gunzip(gz);   // gunzip gives "" for bad or oversized data
+let z = zip_write(list_of(["a.csv", "b.txt"]), list_of([a, b]));  zip_names(z);  zip_read(z, "a.csv");
+```
+
+Regex matching never backtracks, so a user's text or pattern cannot hang a server. A bad pattern stops
+the program at once with what is wrong (patterns are code: an `example` catches it); check a pattern
+that comes from a user with `re_valid(p)` first. `zip_names` leaves
+out names that could escape a folder. `read_file`/`write_file` keep bytes exactly, so they read and write
+.gz and .zip files. csv_parse skips blank lines. See `examples/sales_report`.
 
 Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 
@@ -452,5 +475,6 @@ The same program runs unchanged as a server on Linux.
 
 ## Examples to copy
 
-`examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app.
+`examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
+receiver, a Postgres todo app and a CSV sales report.
 `tests/ok/*.vow` show every feature with expected output.

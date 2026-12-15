@@ -1009,6 +1009,9 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
 #endif
 
 #include "vow_crypto.h"
+#include "vow_regex.h"
+#include "vow_csv.h"
+#include "vow_zip.h"
 
 /* ---------- JSON (read by path, no tree is built) ---------- */
 static const uint8_t *vj_ws(const uint8_t *p, const uint8_t *e) { while (p < e && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++; return p; }
@@ -1072,7 +1075,11 @@ static inline bool vow_json_has(VS_u8 j, VS_u8 path, VOW_LOCP) { const uint8_t *
 static inline bool vow_json_valid(VS_u8 j, VOW_LOCP) { const uint8_t *e = j.ptr + j.len, *p = vj_skip(j.ptr, e); return p && vj_ws(p, e) == e; }
 static int vj_hex(uint8_t c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
 static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, VOW_LOCP) {
-    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || *v != '"') return dflt;
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return dflt;
+    if (*v != '"') {                     /* a number, true or false reads as its text; null, objects and arrays do not */
+        if (*v == '{' || *v == '[' || *v == 'n') return dflt;
+        VS_u8 t = vow_str_new(a, ve - v, vf_, vl_); memcpy(t.ptr, v, (size_t)(ve - v)); return t;
+    }
     VS_u8 r = vow_str_new(a, ve - v, vf_, vl_); int64_t n = 0;
     for (const uint8_t *p = v + 1; p < ve - 1; p++) {
         if (*p != '\\') { r.ptr[n++] = *p; continue; }
@@ -1097,11 +1104,13 @@ static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, V
 }
 static inline double vow_json_f64(VS_u8 j, VS_u8 path, double d, VOW_LOCP) {
     const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
+    if (*v == '"') { v++; ve--; if (ve <= v) return d; }          /* a number written as text, as in CSV: "42" */
     char b[64]; int64_t n = ve - v; if (n >= 64) return d; memcpy(b, v, (size_t)n); b[n] = 0;
     char *end; double x = strtod(b, &end); return *end ? d : x;
 }
 static inline int64_t vow_json_i64(VS_u8 j, VS_u8 path, int64_t d, VOW_LOCP) {
     const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
+    if (*v == '"') { v++; ve--; if (ve <= v) return d; }          /* a number written as text, as in CSV: "42" */
     char b[64]; int64_t n = ve - v; if (n >= 64) return d; memcpy(b, v, (size_t)n); b[n] = 0;
     char *end; long long x = strtoll(b, &end, 10); return *end ? d : (int64_t)x;
 }

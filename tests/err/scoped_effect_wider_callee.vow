@@ -1,0 +1,5 @@
+// expect E0501
+// report is limited to one folder; calling an unrestricted reader is an error with advice, never an automatic widening
+fn load(p: str) -> str uses Fs(read) { return read_file(p); }
+fn report(p: str) -> str uses Fs(read, "data") { return load(p); }
+fn main() uses Io, Fs { println(report("data/x")); }

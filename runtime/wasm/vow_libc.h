@@ -92,6 +92,13 @@ static void *realloc(void *p, size_t n) {
     if (q) { memcpy(q, p, have); free(p); }
     return q;
 }
+void *memset(void *d, int c, size_t n);
+static void *calloc(size_t n, size_t es) {
+    if (es && n > (size_t)-1 / es) return NULL;
+    void *p = malloc(n * es);
+    if (p) memset(p, 0, n * es);
+    return p;
+}
 
 /* the compiler may call these four itself, so they are real functions */
 void *memcpy(void *d, const void *s, size_t n) { return __builtin_memcpy(d, s, n); }
@@ -125,6 +132,12 @@ static int strncasecmp(const char *a, const char *b, size_t n) {
     return 0;
 }
 static int isalnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static int isdigit(int c) { return c >= '0' && c <= '9'; }
+static int isupper(int c) { return c >= 'A' && c <= 'Z'; }
+static int islower(int c) { return c >= 'a' && c <= 'z'; }
+static int isalpha(int c) { return isupper(c) || islower(c); }
+static int tolower(int c) { return isupper(c) ? c + 32 : c; }
+static int toupper(int c) { return islower(c) ? c - 32 : c; }
 
 /* insertion sort: list_dir is its only caller, and vow.js already lists names in order */
 static void vow_swap_bytes(unsigned char *a, unsigned char *b, size_t n) { while (n--) { unsigned char t = *a; *a++ = *b; *b++ = t; } }

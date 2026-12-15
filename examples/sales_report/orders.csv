@@ -1,0 +1,8 @@
+order_id,email,sku,qty,pence
+1001,ada@example.com,PEN-01,3,250
+1002,grace@example.org,BOOK-12,1,1599
+1003,not-an-email,PEN-01,2,250
+1004,linus@example.net,"MUG-7",4,899
+1005,"Hopper, Grace <grace@example.org>",BOOK-12,2,1599
+1006,ken@example.com,pen01,1,250
+1007,ada@example.com,MUG-7,1,899

@@ -1,0 +1,19 @@
+// regex, CSV, gzip and ZIP: the same answers natively and in a page
+fn main() uses Io, Alloc {
+    println(f"{re_test("order #123", "#\\d+")} {re_find("order #123 and #45", "#(\\d+)")} {join(re_groups("2026-12-15", "(\\d{4})-(\\d\\d)-(\\d\\d)"), "/")}");
+    println(join(re_find_all("café crème brûlée", "\\w+"), "|"));
+    println(re_replace("Hello World", "(\\w+) (\\w+)", "$2, $1 $$"));
+    println(join(re_split("a, b ,c,,d", "\\s*,\\s*"), "|"));
+    println(f"{re_test("HELLO", "(?i)^hello$")} {re_find("<<a>><<b>>", "<<.+?>>")} {re_test("cat", "\\bca\\b")}");
+    let long = f"{"a".repeat(50000)}!";
+    println(f"{re_test(long, "(a+)+$")} {re_test(long, "(a|aa)+!$")}");
+    let rows = csv_parse("name,qty\n\"Smith, J\",3\nLee,\"4\"\n");
+    println(f"{json_len(rows, "")} {json_str(rows, "0.name", "")} {json_i64(rows, "0.qty", 0) + json_i64(rows, "1.qty", 0)}");
+    println(csv_rows("a,\"b\"\"c\"\r\n1,2"));
+    println(csv_line(list_of(["x", "y,z", "q\"r"])));
+    let text = "to be or not to be, that is the question; ".repeat(200);
+    let g = gzip(text);
+    println(f"{g.len < text.len / 10} {gunzip(g) == text} [{gunzip("not gzip")}]");
+    let z = zip_write(list_of(["a.txt", "dir/b.txt"]), list_of([text, "bee"]));
+    println(f"{join(zip_names(z), ",")} {zip_read(z, "a.txt") == text} {zip_read(z, "dir/b.txt")} [{zip_read(z, "none")}]");
+}
