@@ -25,9 +25,11 @@ def _timed_run(*a, **k):
         return _run(*a, **k)
     except subprocess.TimeoutExpired as e:
         text = k.get("text")
-        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) and text else (e.stdout or ("" if text else b""))
+        def keep(b):
+            return b.decode(errors="replace") if isinstance(b, bytes) and text else (b or ("" if text else b""))
+        out, err = keep(e.stdout), keep(e.stderr)
         print(f"TIMEOUT after {k['timeout']}s: {' '.join(map(str, e.cmd))[-200:]}", flush=True)
-        return subprocess.CompletedProcess(e.cmd, 124, out, "TIMEOUT" if text else b"TIMEOUT")
+        return subprocess.CompletedProcess(e.cmd, 124, out, err + "TIMEOUT" if text else err + b"TIMEOUT")
 subprocess.run = _timed_run
 WINDOWS = os.name == "nt"
 passed = failed = 0
@@ -680,7 +682,7 @@ def _ios_checks():
                        w: innerWidth, top: getComputedStyle(document.documentElement).getPropertyValue("--vow-titlebar") };"""
     try:
         p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(os.environ, VOW_APP_PROBE=probe),
-                           capture_output=True, text=True, timeout=600)
+                           capture_output=True, text=True, timeout=900)
         out = p.stdout + p.stderr[-800:]
     except subprocess.TimeoutExpired as e:
         p, out = None, f"timed out: {e.stdout!r} {e.stderr!r}"[-800:]

@@ -265,14 +265,20 @@ def run(ck, csrc, entry, release, emit_c=None):
         return 1
     probe = bool(os.environ.get("VOW_APP_PROBE"))
     if state != "Booted":
+        print(f"starting the Simulator {udid} (the first start can take a few minutes)", file=sys.stderr, flush=True)
         subprocess.run(["xcrun", "simctl", "boot", udid], capture_output=True)
     if not probe:
         subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", udid], capture_output=True)
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], capture_output=True)
+    try:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], capture_output=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        _err(f"the Simulator {udid} did not finish starting within 10 minutes")
+        return 1
     with tempfile.TemporaryDirectory() as td:
         bundle = Path(td) / f"{ck.mcp['app']['title']}.app"
         if not _bundle(ck, csrc, entry, bundle, release, emit_c, simulator=True):
             return 1
+        print("installing the app", file=sys.stderr, flush=True)
         r = subprocess.run(["xcrun", "simctl", "install", udid, str(bundle)], capture_output=True, text=True)
         if r.returncode:
             _err("could not install the app in the Simulator: " + r.stderr.strip()[-300:])
@@ -282,9 +288,14 @@ def run(ck, csrc, entry, release, emit_c=None):
         if k.startswith(FORWARD):
             env["SIMCTL_CHILD_" + k] = v
     try:
+        print("launching it", file=sys.stderr, flush=True)
         r = subprocess.run(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", udid, bundle_id(ck)],
-                           env=env)
+                           env=env, timeout=300 if probe else None)   # a probe ends itself; the page gets 60 s to load
         return r.returncode
+    except subprocess.TimeoutExpired:
+        subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id(ck)], capture_output=True)
+        _err("the probe did not finish within 5 minutes")
+        return 1
     except KeyboardInterrupt:
         subprocess.run(["xcrun", "simctl", "terminate", udid, bundle_id(ck)], capture_output=True)
         return 130
