@@ -38,19 +38,26 @@ If the model isn't running the app keeps going and says so in a toast; every cal
 - Drag an idea onto another to combine them.
 - Drag the lens over an idea. 1 to 6 (or the menu in the dock) change what it sees through; click it or press Space to keep the result.
 - Drag the background to pan, pinch or ⌘-scroll to zoom. ⌘1 fits everything, ⌘0 is 100%, ⌘K starts again.
+- ⌘E exports the map to Downloads/Prism: an image (PNG), a vector drawing (SVG), a film of the map
+  growing idea by idea (MP4, recorded by the window itself), or an outline (Markdown). The page draws
+  each one; Vow's `save_export` picks the file name and is the only code that writes to disk.
 
 ## What it may do
 
 ```
 $ vowc review main.vow
-seed(thought) -> List[Star] | calls AI models | 1 requires | main.vow:11
-grow(name, root, taken) -> List[Star] | calls AI models | 1 requires | main.vow:20
-fuse(a, b) -> Star | calls AI models | 1 requires | main.vow:29
-reframe(name, lens) -> Star | calls AI models | 1 requires | main.vow:38
+seed(thought) -> List[Idea] | calls AI models | 1 requires | main.vow:11
+grow(name, root, taken) -> List[Idea] | calls AI models | 1 requires | main.vow:20
+fuse(a, b) -> Idea | calls AI models | 1 requires | main.vow:29
+reframe(name, lens) -> Idea | calls AI models | 1 requires | main.vow:38
 model_name() -> str | reads environment variables | main.vow:47
+outline(nodes) -> str | allocates; otherwise pure | main.vow:59
+save_export(name, ext, base64) -> str | reads environment variables; reads files; writes, creates or deletes files | 1 requires | main.vow:72
 ```
 
-Those five are the page's whole API (`vow.seed`, `vow.grow`, `vow.fuse`, `vow.reframe`, `vow.model_name`).
+Those seven are the page's whole API (`vow.seed`, `vow.grow`, `vow.fuse`, `vow.reframe`, `vow.model_name`,
+`vow.outline`, `vow.save_export`). Only `save_export` touches files. Its effect is plain `Fs(write)`, since
+Downloads is not a fixed folder; the code keeps it there by cutting every name down to letters, digits and dashes.
 Everything else, reading the model's JSON, dropping repeats and tidying names, is pure and
 pinned by examples (`vowc test main.vow`). The page itself has no network and no disk.
 

@@ -359,6 +359,12 @@ function buildLensMenu() {
 function openMenu(on = !$("lenses").classList.contains("on")) {
   $("lenses").classList.toggle("on", on);
   $("lens-pick").setAttribute("aria-expanded", String(on));
+  openExports(false);
+}
+function openExports(on = !$("exports").classList.contains("on")) {
+  $("exports").classList.toggle("on", on);
+  $("export").setAttribute("aria-expanded", String(on));
+  if (on) { $("lenses").classList.remove("on"); $("lens-pick").setAttribute("aria-expanded", "false"); }
 }
 
 // ---- pointer ---------------------------------------------------------------------------------------------
@@ -453,6 +459,8 @@ $("dock-form").addEventListener("submit", e => {
 });
 $("lens-pick").addEventListener("click", () => openMenu());
 $("fit").addEventListener("click", () => fit(1.6));
+$("export").addEventListener("click", () => openExports());
+for (const b of $("exports").querySelectorAll("button")) b.addEventListener("click", () => { openExports(false); exportAs(b.dataset.kind); });
 $("c-grow").addEventListener("click", () => selected && grow(selected));
 $("c-remove").addEventListener("click", () => selected && remove(selected));
 $("c-look").addEventListener("click", lookAtSelected);
@@ -471,6 +479,7 @@ addEventListener("keydown", e => {
   if (cmd && e.key === "k") { e.preventDefault(); reset(); return; }
   if (cmd && e.key === "0") { e.preventDefault(); zoomTo(1); return; }
   if (cmd && e.key === "1") { e.preventDefault(); fit(1.6); return; }
+  if (cmd && e.key === "e" && live()) { e.preventDefault(); openExports(); return; }
   if (cmd && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(view.k * 1.25); return; }
   if (cmd && e.key === "-") { e.preventDefault(); zoomTo(view.k / 1.25); return; }
   if (typing) { if (e.key === "Escape") document.activeElement.blur(); return; }
@@ -483,6 +492,201 @@ addEventListener("keydown", e => {
   if ((e.key === "Backspace" || e.key === "Delete") && selected) remove(selected);
   if (e.key === "Enter" && selected) grow(selected);
 });
+
+// ---- export --------------------------------------------------------------------------------------------
+// The map leaves the app as a picture, a vector drawing, a film of it growing, or an outline. The page draws
+// each one; Vow decides where the file goes (vow.save_export). Nothing here touches the disk.
+
+// What is on the map now, in the order it grew, with each idea's box measured in export type.
+function scene() {
+  const list = nodes.filter(n => !n.pending);
+  const m = document.createElement("canvas").getContext("2d");
+  const items = list.map(n => {
+    const f = fonts(n.kind);
+    m.font = f.main;
+    const w = m.measureText(n.name).width;
+    const h = f.size * 1.2 + (n.kind === "reframe" ? 14 : 0);
+    return { n, x: n.x, y: n.y, w, h, f };
+  });
+  const at = new Map(items.map((it, i) => [it.n, i]));
+  const lines = links.filter(l => at.has(l.a) && at.has(l.b)).map(l => {
+    const [i, j] = [at.get(l.a), at.get(l.b)].sort((p, q) => p - q);
+    return { from: items[i], to: items[j], appears: j, seen: l.kind === "seen" };
+  });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const it of items) {
+    x0 = Math.min(x0, it.x - it.w / 2); x1 = Math.max(x1, it.x + it.w / 2);
+    y0 = Math.min(y0, it.y - it.h / 2); y1 = Math.max(y1, it.y + it.h / 2);
+  }
+  const pad = 90;
+  return { items, lines, x0: x0 - pad, y0: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
+}
+
+function fonts(kind) {
+  const sans = '-apple-system, "SF Pro Text", system-ui, sans-serif', serif = 'ui-serif, "New York", Georgia, serif';
+  if (kind === "seed") return { main: `500 30px ${serif}`, size: 30, strong: true };
+  if (kind === "fusion") return { main: `600 15px ${sans}`, size: 15, strong: true };
+  if (kind === "reframe") return { main: `italic 17px ${serif}`, size: 17, strong: true, kicker: `500 9.5px ${sans}` };
+  return { main: `14px ${sans}`, size: 14, strong: false };
+}
+
+function palette() {
+  const css = getComputedStyle(document.documentElement), v = k => css.getPropertyValue(k).trim();
+  return { bg: v("--bg"), ink: v("--ink"), ink2: v("--ink-2"), ink3: v("--ink-3"), line: v("--line-2") };
+}
+
+const SPECTRUM = ["#ff9f0a", "#ff375f", "#bf5af2", "#0a84ff", "#64d2ff", "#ffd60a"];
+
+// Where a line from a to b leaves a's box, with a little air.
+function trim(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+  const k = it => Math.min(Math.abs(ux) > 1e-6 ? (it.w / 2 + 10) / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-6 ? (it.h / 2 + 8) / Math.abs(uy) : Infinity);
+  const ta = k(a), tb = k(b);
+  if (d < ta + tb + 4) return null;
+  return { x0: a.x + ux * ta, y0: a.y + uy * ta, x1: b.x - ux * tb, y1: b.y - uy * tb };
+}
+
+// Draws the scene with ideas appearing one after another: `t` seconds in, one every `gap` seconds.
+// A large `t` draws the finished map. Each new idea arrives with the model's colours behind it for a moment.
+function paint(ctx, sc, p, t, gap) {
+  ctx.fillStyle = p.bg; ctx.fillRect(sc.x0, sc.y0, sc.w, sc.h);
+  const since = i => t - i * gap;
+  ctx.lineCap = "round"; ctx.lineWidth = 1; ctx.strokeStyle = p.line;
+  for (const l of sc.lines) {
+    const k = ease(since(l.appears) / .7);
+    const s = k > 0 && trim(l.from, l.to);
+    if (!s) continue;
+    ctx.setLineDash(l.seen ? [2, 4] : []);
+    ctx.beginPath(); ctx.moveTo(s.x0, s.y0); ctx.lineTo(s.x0 + (s.x1 - s.x0) * k, s.y0 + (s.y1 - s.y0) * k); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  sc.items.forEach((it, i) => {
+    const age = since(i);
+    if (age <= 0) return;
+    const glow = 1 - clamp(age / 1.4, 0, 1);
+    if (glow > 0) halo(ctx, it, glow, age);
+    const k = ease(age / .6);
+    ctx.globalAlpha = k;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const y = it.y + (1 - k) * 6;
+    if (it.f.kicker) {
+      ctx.font = it.f.kicker; ctx.fillStyle = p.ink3;
+      ctx.fillText((it.n.lensName || "").toUpperCase(), it.x, y - it.h / 2 + 5);
+    }
+    ctx.font = it.f.main; ctx.fillStyle = it.f.strong ? p.ink : p.ink2;
+    ctx.fillText(it.n.name, it.x, it.f.kicker ? y + 7 : y);
+    ctx.globalAlpha = 1;
+  });
+}
+
+// A soft, turning wash of the spectrum behind a word.
+function halo(ctx, it, k, age) {
+  const r = Math.max(it.w, 40) * .55 + 24;
+  SPECTRUM.slice(0, 4).forEach((c, j) => {
+    const a = age * 2.4 + j * Math.PI / 2;
+    const cx = it.x + Math.cos(a) * it.w * .28, cy = it.y + Math.sin(a) * 8;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, c + "55"); g.addColorStop(1, c + "00");
+    ctx.globalAlpha = k; ctx.fillStyle = g;
+    ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+  });
+  ctx.globalAlpha = 1;
+}
+
+// A canvas showing the scene at `scale`, fitted inside `box` (or its own size) with the background around it.
+function stage(sc, scale, box) {
+  const c = document.createElement("canvas");
+  const W = box ? box.w : Math.round(sc.w * scale), H = box ? box.h : Math.round(sc.h * scale);
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  const k = box ? Math.min(W / sc.w, H / sc.h) : scale;
+  const draw = (t, gap) => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = palette().bg; ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(k, 0, 0, k, (W - sc.w * k) / 2 - sc.x0 * k, (H - sc.h * k) / 2 - sc.y0 * k);
+    paint(ctx, sc, palette(), t, gap);
+  };
+  return { canvas: c, draw };
+}
+
+function svgOf(sc) {
+  const p = palette(), esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${sc.x0} ${sc.y0} ${sc.w} ${sc.h}" width="${Math.round(sc.w)}" height="${Math.round(sc.h)}">`,
+    `<rect x="${sc.x0}" y="${sc.y0}" width="${sc.w}" height="${sc.h}" fill="${p.bg}"/>`];
+  for (const l of sc.lines) {
+    const s = trim(l.from, l.to);
+    if (s) out.push(`<line x1="${s.x0.toFixed(1)}" y1="${s.y0.toFixed(1)}" x2="${s.x1.toFixed(1)}" y2="${s.y1.toFixed(1)}" stroke="${p.line}" stroke-linecap="round"${l.seen ? ' stroke-dasharray="2 4"' : ""}/>`);
+  }
+  for (const it of sc.items) {
+    const fill = it.f.strong ? p.ink : p.ink2, font = it.f.main.replace(/"/g, "'");
+    if (it.f.kicker) out.push(`<text x="${it.x.toFixed(1)}" y="${(it.y - it.h / 2 + 5).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" style="font: ${it.f.kicker.replace(/"/g, "'")}" fill="${p.ink3}">${esc((it.n.lensName || "").toUpperCase())}</text>`);
+    out.push(`<text x="${it.x.toFixed(1)}" y="${(it.y + (it.f.kicker ? 7 : 0)).toFixed(1)}" text-anchor="middle" dominant-baseline="middle" style="font: ${font}" fill="${fill}">${esc(it.n.name)}</text>`);
+  }
+  out.push("</svg>");
+  return out.join("\n");
+}
+
+// The map as Vow's export nodes: each idea with the place of the one it came from.
+function outlineNodes(sc) {
+  const index = new Map(sc.items.map((it, i) => [it.n.name, i]));
+  return sc.items.map((it, i) => {
+    const n = it.n, p = n.from.length ? index.get(n.from[0]) : undefined;
+    return { name: n.name, note: n.note || "", kind: n.kind, parent: p === undefined || p >= i ? -1 : p,
+      other: n.kind === "fusion" ? n.from[1] || "" : "", lens: n.lensName || "" };
+  });
+}
+
+const base64Text = s => { let b = ""; for (const c of new TextEncoder().encode(s)) b += String.fromCharCode(c); return btoa(b); };
+const base64Blob = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.readAsDataURL(blob); });
+
+// Films the map growing, idea by idea, then holds the finished map for a moment.
+async function film(sc, onProgress) {
+  const st = stage(sc, 1, { w: 1920, h: 1080 });
+  const gap = Math.min(.45, 12 / Math.max(1, sc.items.length));
+  const length = sc.items.length * gap + 1.4 + 2;
+  const type = ["video/mp4;codecs=avc1", "video/mp4"].find(t => MediaRecorder.isTypeSupported(t)) || "";
+  const rec = new MediaRecorder(st.canvas.captureStream(30), { mimeType: type, videoBitsPerSecond: 10e6 });
+  const parts = [];
+  rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  const done = new Promise(ok => { rec.onstop = ok; });
+  st.draw(0, gap);
+  rec.start();
+  const start = performance.now();
+  await new Promise(ok => {
+    const tick = () => {
+      const t = (performance.now() - start) / 1000 - .4;
+      st.draw(t, gap);
+      onProgress(clamp(t / length, 0, 1));
+      if (t < length) setTimeout(tick, 1000 / 30); else ok();
+    };
+    tick();
+  });
+  rec.stop();
+  await done;
+  return new Blob(parts, { type: "video/mp4" });
+}
+
+let exporting = false;
+async function exportAs(kind) {
+  if (exporting || !nodes.some(n => !n.pending)) return;
+  exporting = true;
+  for (const b of $("exports").querySelectorAll("button")) b.disabled = true;
+  try {
+    const sc = scene(), name = roots.length ? roots[0].name : "prism";
+    let data = "";
+    if (kind === "png") data = (() => { const st = stage(sc, Math.min(3, 8000 / Math.max(sc.w, sc.h))); st.draw(1e9, 1); return st.canvas.toDataURL("image/png").split(",")[1]; })();
+    if (kind === "svg") data = base64Text(svgOf(sc));
+    if (kind === "md") data = base64Text(await vow.outline(outlineNodes(sc)));
+    if (kind === "mp4") data = await base64Blob(await film(sc, p => toast(`Filming the map… ${Math.round(p * 100)}%`, 2000)));
+    const path = data ? await vow.save_export(name, kind, data) : "";
+    toast(path ? `Saved to ${path.replace(/^.*\/Downloads\//, "Downloads/")}` : "Couldn’t save the export.", 5200);
+  } catch (e) {
+    toast("Couldn’t save the export.", 5200);
+  } finally {
+    exporting = false;
+    for (const b of $("exports").querySelectorAll("button")) b.disabled = false;
+  }
+}
 
 // ---- the world turns -------------------------------------------------------------------------------------
 

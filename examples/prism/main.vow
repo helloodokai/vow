@@ -1,78 +1,215 @@
 // Prism: one thought in, many ways of seeing it out. A local model grows, combines and rereads ideas.
 // vowc run main.vow --app     (start a local model first: see README.md)
-// The page in ui/ draws the sky, the dragging and the lens; every model call goes through these functions.
+// The page in ui/ draws the map, the dragging and the lens; every model call and every saved file goes through here.
 
 // One idea on the map: its name and a short note on why it is there.
-struct Star { name: str, note: str, }
+struct Idea { name: str, note: str, }
 
 const MAX_NAME: i64 = 32;
 
-// The concepts that orbit a new thought, near ones and surprising far ones. Empty if the model is not there.
-pub fn seed(thought: str) -> List[Star] uses Model
+// The concepts around a new thought, near ones and surprising far ones. Empty if the model is not there.
+pub fn seed(thought: str) -> List[Idea] uses Model
   requires thought.trim().len > 0
 {
     let ask = f"Give 7 concepts that orbit the idea \"{thought.trim()}\". Mix close ones with surprising far ones: an object, a feeling, a field of study, a person or place, a fact.";
-    let reply = try_ask_json(system(), ask, star_shape(), "{}");
-    return stars_from(reply, list_of([thought]), 7);
+    let reply = try_ask_json(system(), ask, idea_shape(), "{}");
+    return ideas_from(reply, list_of([thought]), 7);
 }
 
-// More ideas growing out of one star, none already on the map.
-pub fn grow(name: str, root: str, taken: List[str]) -> List[Star] uses Model
+// More ideas growing out of one, none already on the map.
+pub fn grow(name: str, root: str, taken: List[str]) -> List[Idea] uses Model
   requires name.trim().len > 0
 {
     let ask = f"A map of ideas grew from \"{root}\" and already holds: {join(taken, ", ")}. Give 4 new concepts that grow out of \"{name}\", none of them already on the map.";
-    let reply = try_ask_json(system(), ask, star_shape(), "{}");
-    return stars_from(reply, taken, 4);
+    let reply = try_ask_json(system(), ask, idea_shape(), "{}");
+    return ideas_from(reply, taken, 4);
 }
 
-// The idea born when two stars collide: unexpected but true. A star with no name if the model is not there.
-pub fn fuse(a: str, b: str) -> Star uses Model
+// The idea born when two meet: unexpected but true. An idea with no name if the model is not there.
+pub fn fuse(a: str, b: str) -> Idea uses Model
   requires a.trim().len > 0 and b.trim().len > 0
 {
     let ask = f"Two ideas collide: \"{a}\" and \"{b}\". Name the one concept born from both, unexpected but true. Not a mix of the two words.";
     let reply = try_ask_json(system(), ask, "name: str 'one to three words', note: str 'why it joins them, under 14 words'", "{}");
-    return star_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+    return idea_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
 }
 
 // The same idea seen through a lens: as a child would see it, in the year 2100, as its opposite.
-pub fn reframe(name: str, lens: str) -> Star uses Model
+pub fn reframe(name: str, lens: str) -> Idea uses Model
   requires name.trim().len > 0 and lens.trim().len > 0
 {
     let ask = f"Look at the idea \"{name}\" through this lens: {lens}. What does it become? Name what you see, not the lens.";
     let reply = try_ask_json(system(), ask, "name: str 'one to three words', note: str 'what changed, under 12 words'", "{}");
-    return star_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+    return idea_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
 }
 
-// Which model draws the sky, for the corner of the window.
+// Which model is answering, for the corner of the window.
 pub fn model_name() -> str uses Env {
     return short_model(env("VOW_MODEL", ""));
+}
+
+// ---- export ----------------------------------------------------------------------------------------------
+
+// One idea as the page hands it over to be written down. `kind` is seed, idea, fusion or reframe;
+// `parent` is the place in the list of the idea it came from (-1 for a thought you typed), `other` the
+// second idea of a fusion, `lens` the lens a reframe was seen through.
+pub struct Node { name: str, note: str, kind: str, parent: i64, other: str, lens: str, }
+
+// The map as a Markdown outline: each thought you typed is a heading, everything that grew from it nests below.
+pub fn outline(nodes: List[Node]) -> str {
+    var out = "";
+    for i in 0..nodes.len {
+        if is_root(nodes, i) {
+            if out != "" { out += "\n"; }
+            out += heading(nodes[i]) + branch(nodes, i, 0);
+        }
+    }
+    return out;
+}
+
+// Saves an export in Downloads/Prism under a name of its own and gives back where it went, or "" if it
+// could not. `base64` is the file's bytes; `name` is cut down to letters, digits and dashes.
+pub fn save_export(name: str, ext: str, base64: str) -> str uses Env, Fs(read), Fs(write)
+  requires ext == "png" or ext == "svg" or ext == "mp4" or ext == "md"
+{
+    let home = env("HOME", "");
+    if home == "" { return ""; }
+    let folder = f"{home}/Downloads/Prism";
+    if not make_dir(folder) { return ""; }
+    let stem = file_stem(name);
+    var path = f"{folder}/{stem}.{ext}";
+    var n = 2;
+    while file_exists(path) {
+        path = f"{folder}/{stem}-{n}.{ext}";
+        n += 1;
+    }
+    write_file(path, base64_decode(base64));
+    return path;
+}
+
+// A thought you typed, or an idea whose parent is gone.
+fn is_root(nodes: List[Node], i: i64) -> bool
+  requires i >= 0 and i < nodes.len
+  example is_root(list_of([node("Tides", "seed", -1)]), 0)
+  example is_root(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0)]), 1) == false
+  example is_root(list_of([node("Moon", "idea", 0)]), 0)
+{
+    let p = nodes[i].parent;
+    return p < 0 or p >= i;
+}
+
+// Everything that grew from nodes[at], one bullet per idea, indented by depth. A child always comes after
+// its parent in the list, so this always ends.
+fn branch(nodes: List[Node], at: i64, depth: i64) -> str
+  requires depth >= 0
+  example branch(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0), node("Gravity", "idea", 1)]), 0, 0) == "- **Moon**\n  - **Gravity**\n"
+  example branch(list_of([node("Tides", "seed", -1), node("Moon", "idea", 0)]), 1, 0) == ""
+{
+    var out = "";
+    for i in at + 1..nodes.len {
+        if nodes[i].parent == at {
+            out += indent(depth) + bullet(nodes[i]) + "\n" + branch(nodes, i, depth + 1);
+        }
+    }
+    return out;
+}
+
+fn heading(n: Node) -> str
+  example heading(node("Tides", "seed", -1)) == "# Tides\n\n"
+  example heading(Node { name: "Tides", note: "the sea breathing", kind: "seed", parent: -1, other: "", lens: "", }) == "# Tides\n\nthe sea breathing\n\n"
+{
+    if n.note == "" { return f"# {n.name}\n\n"; }
+    return f"# {n.name}\n\n{n.note}\n\n";
+}
+
+// One idea as a bullet: bold, a fusion says what it joined, a reframe is in italics with its lens.
+fn bullet(n: Node) -> str
+  example bullet(node("Moon", "idea", 0)) == "- **Moon**"
+  example bullet(Node { name: "Moon", note: "pulls the sea", kind: "idea", parent: 0, other: "", lens: "", }) == "- **Moon**: pulls the sea"
+  example bullet(Node { name: "Orbit", note: "", kind: "fusion", parent: 0, other: "Sea", lens: "", }) == "- **Orbit** (with Sea)"
+  example bullet(Node { name: "Orbit", note: "", kind: "fusion", parent: 0, other: "", lens: "", }) == "- **Orbit**"
+  example bullet(Node { name: "Splash Kingdom", note: "", kind: "reframe", parent: 0, other: "", lens: "A child", }) == "- *Splash Kingdom* (A child)"
+{
+    var s = f"- **{n.name}**";
+    if n.kind == "reframe" { s = f"- *{n.name}* ({n.lens})"; }
+    if n.kind == "fusion" and n.other != "" { s = f"- **{n.name}** (with {n.other})"; }
+    if n.note != "" { s += f": {n.note}"; }
+    return s;
+}
+
+fn indent(depth: i64) -> str
+  requires depth >= 0
+  example indent(0) == ""
+  example indent(2) == "    "
+{
+    var s = "";
+    for i in 0..depth { s += "  "; }
+    return s;
+}
+
+// A file name from an idea: lower case letters, digits and single dashes, never empty, at most 40 long.
+fn file_stem(name: str) -> str
+  ensures result.len > 0 and result.len <= 40
+  example file_stem("Hands free") == "hands-free"
+  example file_stem("../../etc/passwd") == "etc-passwd"
+  example file_stem("  Cities at night!  ") == "cities-at-night"
+  example file_stem("") == "prism"
+  example file_stem("Ünïcode") == "n-code"
+  example file_stem("az 09") == "az-09"
+  example file_stem("`{/:") == "prism"
+  example file_stem("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bc") == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  example file_stem("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+{
+    let low = to_lower(name);
+    var s = "";
+    var dash = false;
+    for i in 0..low.len {
+        let c = low[i];
+        let keep = (c >= "a"[0] and c <= "z"[0]) or (c >= "0"[0] and c <= "9"[0]);
+        if keep {
+            if dash and s.len > 0 { s += "-"; }
+            s += c as str;
+            dash = false;
+        } else {
+            dash = true;
+        }
+    }
+    if s.len > 40 { s = s[0..40]; }
+    if s.len > 0 and s[s.len - 1] == "-"[0] { s = s[0..s.len - 1]; }
+    if s == "" { return "prism"; }
+    return s;
+}
+
+// A bare node for examples.
+fn node(name: str, kind: str, parent: i64) -> Node {
+    return Node { name: name, note: "", kind: kind, parent: parent, other: "", lens: "", };
 }
 
 fn system() -> str {
     return "You are a mind-mapping engine. You answer with short, vivid concept names, never sentences, and notes a curious person would enjoy.";
 }
 
-fn star_shape() -> str {
-    return "stars: [{name: str 'one to three words', note: str 'why it belongs, under 10 words'}]";
+fn idea_shape() -> str {
+    return "ideas: [{name: str 'one to three words', note: str 'why it belongs, under 10 words'}]";
 }
 
-// The stars in a model's reply, cleaned, without repeats or anything already taken, at most `most`.
-fn stars_from(reply: str, taken: List[str], most: i64) -> List[Star]
+// The ideas in a model's reply, cleaned, without repeats or anything already taken, at most `most`.
+fn ideas_from(reply: str, taken: List[str], most: i64) -> List[Idea]
   requires most >= 0
   ensures result.len <= most
-  example stars_from("{\"stars\": [{\"name\": \"Moon\", \"note\": \"pulls\"}]}", list(str), 5)[0].name == "Moon"
-  example stars_from("{\"stars\": [{\"name\": \"moon\"}, {\"name\": \"Moon.\"}, {\"name\": \"Sea\"}]}", list(str), 5).len == 2
-  example stars_from("{\"stars\": [{\"name\": \"Tide\"}, {\"name\": \"Sea\"}]}", list_of(["tide"]), 5).len == 1
-  example stars_from("{\"stars\": [{\"name\": \"A\"}, {\"name\": \"B\"}, {\"name\": \"C\"}]}", list(str), 2).len == 2
-  example stars_from("not json", list(str), 5).len == 0
+  example ideas_from("{\"ideas\": [{\"name\": \"Moon\", \"note\": \"pulls\"}]}", list(str), 5)[0].name == "Moon"
+  example ideas_from("{\"ideas\": [{\"name\": \"moon\"}, {\"name\": \"Moon.\"}, {\"name\": \"Sea\"}]}", list(str), 5).len == 2
+  example ideas_from("{\"ideas\": [{\"name\": \"Tide\"}, {\"name\": \"Sea\"}]}", list_of(["tide"]), 5).len == 1
+  example ideas_from("{\"ideas\": [{\"name\": \"A\"}, {\"name\": \"B\"}, {\"name\": \"C\"}]}", list(str), 2).len == 2
+  example ideas_from("not json", list(str), 5).len == 0
 {
     var seen = map(str, bool);
     for t in taken { seen.set(to_lower(clean_name(t)), true); }
-    var out = list(Star);
-    let n = json_len(reply, "stars");
+    var out = list(Idea);
+    let n = json_len(reply, "ideas");
     var i = 0;
     while i < n and out.len < most {
-        let s = star_of(json_str(reply, f"stars.{i}.name", ""), json_str(reply, f"stars.{i}.note", ""));
+        let s = idea_of(json_str(reply, f"ideas.{i}.name", ""), json_str(reply, f"ideas.{i}.note", ""));
         let key = to_lower(s.name);
         if s.name != "" and not seen.has(key) {
             seen.set(key, true);
@@ -83,11 +220,11 @@ fn stars_from(reply: str, taken: List[str], most: i64) -> List[Star]
     return out;
 }
 
-// A star from a name and note as a model wrote them.
-fn star_of(name: str, note: str) -> Star
-  example star_of(" \"Moon\". ", " pulls the sea ") == Star { name: "Moon", note: "pulls the sea", }
+// An idea from a name and note as a model wrote them.
+fn idea_of(name: str, note: str) -> Idea
+  example idea_of(" \"Moon\". ", " pulls the sea ") == Idea { name: "Moon", note: "pulls the sea", }
 {
-    return Star { name: clean_name(name), note: note.trim(), };
+    return Idea { name: clean_name(name), note: note.trim(), };
 }
 
 // A name without quotes, stray full stops or extra space, and never longer than MAX_NAME.
