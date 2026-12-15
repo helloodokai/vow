@@ -330,6 +330,96 @@ for _fmt in ("json", "text"):
                and "\\n" in _lines[1])
     result(_ok and r.stdout == "done\n", f"logging ({_fmt})", r.stdout + r.stderr[-600:])
 
+# vowc deploy: files from main's effects; the cron job runs; the Lambda loop answers a fake Runtime API
+def _deploy(kind, src, *extra):
+    d = tempfile.mkdtemp()
+    shutil.copy(ROOT / "tests/deploy" / src, os.path.join(d, "main.vow"))
+    r = subprocess.run(VOWC + ["deploy", kind, os.path.join(d, "main.vow"), "--name", "t", *extra],
+                       capture_output=True, text=True, timeout=300)
+    return d, os.path.join(d, "deploy", kind), r
+def _read(*p):
+    try: return open(os.path.join(*p), encoding="utf-8").read()
+    except OSError: return ""
+_d, _o, r = _deploy("systemd", "job.vow", "--every", "daily 09:30")
+_svc, _tmr = _read(_o, "t.service"), _read(_o, "t.timer")
+result(r.returncode == 0 and "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" in _svc and "PrivateNetwork" not in _svc
+       and "EnvironmentFile=/etc/t/secrets.env" in _svc and "NoExecPaths=/" in _svc and "StateDirectory" not in _svc
+       and "Type=oneshot" in _svc and "OnCalendar=*-*-* 09:30:00" in _tmr and "PING_KEY=" in _read(_o, "secrets.env.example")
+       and "network to api.example.com" in r.stdout, "deploy systemd: sandbox from effects", r.stdout + r.stderr[-400:] + _svc)
+_d2, _o2, r = _deploy("systemd", "offline.vow", "--", "a b", "100%")
+_svc2 = _read(_o2, "t.service")
+result(r.returncode == 0 and "PrivateNetwork=yes" in _svc2 and "Restart=on-failure" in _svc2
+       and 'ExecStart=/opt/t/t "a b" "100%%"' in _svc2 and not os.path.exists(os.path.join(_o2, "secrets.env.example")),
+       "deploy systemd: no network, arguments quoted", r.stdout + r.stderr[-400:] + _svc2)
+_d3, _o3, r = _deploy("systemd", "writer.vow", "--", "/srv/in", "/srv/out")
+_svc3 = _read(_o3, "t.service")
+result(r.returncode == 0 and "ReadWritePaths=-/srv/in -/srv/out" in _svc3 and "ProtectSystem=strict" in _svc3,
+       "deploy systemd: folders given on the command line are writable", r.stdout + r.stderr[-400:] + _svc3)
+if shutil.which("systemd-analyze"):
+    for _u in (os.path.join(_o, "t.service"), os.path.join(_o, "t.timer"), os.path.join(_o2, "t.service")):
+        _vd = tempfile.mkdtemp(); _txt = _read(_u).replace("ExecStart=/opt/t/t", "ExecStart=/bin/true")
+        open(os.path.join(_vd, os.path.basename(_u)), "w").write(_txt)
+        if _u.endswith(".timer"): open(os.path.join(_vd, "t.service"), "w").write(_read(_o, "t.service").replace("ExecStart=/opt/t/t", "ExecStart=/bin/true"))
+        r = subprocess.run(["systemd-analyze", "verify", os.path.join(_vd, os.path.basename(_u))], capture_output=True, text=True)
+        result(r.returncode == 0, f"deploy systemd: systemd-analyze verify {os.path.basename(_u)}", r.stdout + r.stderr[-600:])
+_d4, _o4, r = _deploy("systemd", "server.vow", "--domain", "API.Example.com")
+_svc4, _cd4, _in4 = _read(_o4, "t.service"), _read(_o4, "t.caddy"), _read(_o4, "install.sh")
+_sh4 = subprocess.run(["sh", "-n", os.path.join(_o4, "install.sh")], capture_output=True, text=True) if os.name != "nt" else None
+result(r.returncode == 0 and "Environment=VOW_LISTEN_HOST=127.0.0.1" in _svc4 and "Environment=PORT=8080" in _svc4
+       and "api.example.com {" in _cd4 and "reverse_proxy 127.0.0.1:8080" in _cd4 and "/etc/caddy/sites/t.caddy" in _in4
+       and "import /etc/caddy/sites/*.caddy" in _in4 and (_sh4 is None or _sh4.returncode == 0) and "behind Caddy" in r.stdout,
+       "deploy systemd --domain: Caddy in front, the program on 127.0.0.1", r.stdout + r.stderr[-400:] + _svc4 + _cd4)
+for _bad, _why in ((["systemd", "server.vow", "--domain", "a.com;reboot"], "host name"),
+                   (["container", "server.vow", "--domain", "a.example.com"], "Caddy"),
+                   (["systemd", "offline.vow", "--domain", "a.example.com"], "Caddy")):
+    r = subprocess.run(VOWC + ["deploy", _bad[0], str(ROOT / "tests/deploy" / _bad[1]), *_bad[2:]], capture_output=True, text=True)
+    result(r.returncode == 2 and _why in r.stderr, f"deploy --domain refused: {' '.join(_bad)}", r.stderr)
+_lh = os.path.join(tempfile.mkdtemp(), "lh" + (".exe" if os.name == "nt" else ""))
+if subprocess.run(VOWC + ["build", str(ROOT / "tests/deploy/listen_host.vow"), "-o", _lh], capture_output=True).returncode == 0:
+    _r1 = subprocess.run([_lh], capture_output=True, text=True, env=dict(os.environ, VOW_LISTEN_HOST="127.0.0.1"))
+    _r2 = subprocess.run([_lh], capture_output=True, text=True, env=dict(os.environ, VOW_LISTEN_HOST="192.0.2.1"))
+    result(_r1.stdout.strip() == "true" and _r2.stdout.strip() == "false", "VOW_LISTEN_HOST narrows where a server listens",
+           _r1.stdout + _r2.stdout + _r1.stderr + _r2.stderr)
+else:
+    result(False, "VOW_LISTEN_HOST narrows where a server listens", "build failed")
+_d, _o, r = _deploy("container", "job.vow")
+_df = _read(_o, "Dockerfile")
+_rt = _df.split("FROM debian:bookworm-slim\n")[-1]     # the image that runs: only what the program needs
+result(r.returncode == 0 and "USER 65532:65532" in _rt and "libcurl4" in _rt and "libsqlite3" not in _rt
+       and "--read-only" in _df and "--network none" not in _df and os.path.exists(os.path.join(_d, ".dockerignore")),
+       "deploy container", r.stdout + r.stderr[-400:] + _df)
+_d, _o, r = _deploy("container", "offline.vow")
+result(r.returncode == 0 and "--network none" in _read(_o, "Dockerfile") and "apt-get install" not in _read(_o, "Dockerfile").split("FROM debian:bookworm-slim\n")[-1],
+       "deploy container: no network, no packages", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["deploy", "lambda", str(ROOT / "tests/deploy/job.vow"), "--every", "5m"], capture_output=True, text=True)
+result(r.returncode == 2 and "EventBridge" in r.stderr, "deploy lambda refuses --every", r.stderr)
+r = subprocess.run(VOWC + ["deploy", "systemd", str(ROOT / "tests/deploy/job.vow"), "--every", "7m"], capture_output=True, text=True)
+result(r.returncode == 2 and "divide an hour" in r.stderr, "deploy: a bad schedule is refused", r.stderr)
+if os.name != "nt":
+    _d, _o, r = _deploy("cron", "job.vow", "--every", "15m", "--", "--dry")
+    _cr = subprocess.run(["sh", os.path.join(_o, "run.sh")], capture_output=True, text=True, env=dict(os.environ, PING_KEY="k"))
+    result(r.returncode == 0 and "*/15 * * * * " in _read(_o, "install.sh") and _cr.returncode == 0
+           and _read(_o, "t.log").strip() == "dry run, key set: true", "deploy cron: run.sh runs the job once",
+           r.stdout + r.stderr[-400:] + _read(_o, "t.log"))
+    _d, _o, r = _deploy("lambda", "handler.vow")
+    _lam = os.path.join(_d, "lam"); os.makedirs(_lam)
+    _b1 = subprocess.run(VOWC + ["build", os.path.join(_d, "main.vow"), "-o", os.path.join(_lam, "handler")], capture_output=True, text=True)
+    _b2 = subprocess.run(VOWC + ["build", os.path.join(_o, "bootstrap.vow"), "-o", os.path.join(_lam, "bootstrap")], capture_output=True, text=True)
+    _fake = subprocess.Popen([sys.executable, str(ROOT / "tests/deploy/fake_lambda.py")], stdout=subprocess.PIPE, text=True)
+    import socket
+    for _ in range(100):                                  # the Runtime API is up before Lambda starts the bootstrap
+        try: socket.create_connection(("127.0.0.1", 9001), timeout=0.2).close(); break
+        except OSError: time.sleep(0.1)
+    _boot = subprocess.Popen([os.path.join(_lam, "bootstrap")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             env=dict(os.environ, AWS_LAMBDA_RUNTIME_API="127.0.0.1:9001", LAMBDA_TASK_ROOT=_lam))
+    try: _got = json.loads(_fake.communicate(timeout=30)[0])
+    except Exception: _fake.kill(); _got = {}
+    _boot.kill(); _boot.wait()
+    result(r.returncode == 0 and _b1.returncode == 0 and _b2.returncode == 0
+           and _got.get("/2018-06-01/runtime/invocation/r1/response", "").strip() == '{"message": "hello Ada"}'
+           and _got.get("/2018-06-01/runtime/invocation/r2/response", "").strip() == '{"message": "hello world"}',
+           "deploy lambda: the bootstrap answers events", r.stdout + r.stderr[-300:] + _b2.stderr[-300:] + json.dumps(_got))
+
 # tests/policy/CASE: a vow.policy next to main.vow; the first line says what must happen:
 # `// expect ok` (stdout == main.out; `ok darwin` only where the OS sandbox exists),
 # `// expect CODE "words"` or `// expect trap "words"`. Each runs in its own folder.

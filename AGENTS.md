@@ -441,11 +441,36 @@ fn classify(email: str) -> str uses Model, Alloc {
 - Tests: set `VOW_MODEL_CASSETTE=answers.cassette` to replay recorded answers with no
   network. Record them once with `VOW_MODEL_MODE=record` and a key.
 
-## Servers (Linux or Mac)
+## Servers and deploying (Linux or Mac)
 
-`vowc new myapi --server` makes a JSON web service with a SQLite store, a `Dockerfile` and a
-`myapi.service` file for systemd. Build with `vowc build main.vow -o myapi --release` and
-run it behind a reverse proxy; it reads `PORT` (default 8080) and `DB_PATH` from the environment.
+`vowc new myapi --server` makes a JSON web service with a SQLite store. It reads `PORT` (default 8080)
+and `DB_PATH` from the environment; run it behind a reverse proxy.
+
+`vowc deploy KIND main.vow` writes everything needed to run a program into `deploy/KIND/` next to `main.vow`,
+and prints the one command that installs it. It sends nothing anywhere. The sandbox comes from what `main` actually does:
+no `Net` means no network, no `Proc` means it may run no other program, no file writes means a read-only
+system, and each secret becomes a line in `secrets.env.example`.
+
+```
+vowc deploy systemd main.vow                      # a service; on the Linux server, then: sudo sh deploy/systemd/install.sh
+vowc deploy systemd main.vow --domain api.example.com   # the same, with HTTPS from Caddy in front
+vowc deploy systemd main.vow --every "daily 09:30"   # a systemd timer instead
+vowc deploy cron main.vow --every 15m -- sites.txt   # crontab + run.sh (no overlapping runs); args after --
+vowc deploy container main.vow                    # Dockerfile (non-root, read-only) + run.sh
+vowc deploy lambda main.vow                       # AWS Lambda container image with a Vow runtime loop
+```
+
+Arguments after `--` are copied as given into ExecStart, run.sh or the image's CMD: give the paths as they
+are on the server. Folders the program writes through `Fs(write, args)` become writable in the systemd unit.
+cron has no OS sandbox; there the effects are enforced only by the program itself.
+`--every`: `5m`, `15m`, `hourly`, `daily`, `"daily 09:30"` (server time), `weekly`, or a cron line for cron. `--name` and
+`--port` override the defaults (the folder name, 8080 when main calls `http_listen` or `tcp_listen`).
+`--domain` (a systemd server) adds a Caddy site: Caddy gets and renews the HTTPS certificate and passes requests
+to the program, which then listens on 127.0.0.1 only (`VOW_LISTEN_HOST`). The visitor's address is then in the
+`X-Forwarded-For` header, not `ev.remote`. Vow itself serves plain HTTP: for HTTPS put a proxy in front.
+A Lambda handler is an ordinary program: the event is the JSON file `arg(1)`, the answer is what it prints,
+and a non-zero exit fails that invocation. Test it locally with `vowc run main.vow -- event.json`.
+See `examples/lambda_greeter`.
 
 ## Calling C and macOS frameworks
 
@@ -584,5 +609,6 @@ The same program runs unchanged as a server on Linux.
 ## Examples to copy
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
-receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker and a WebSocket chat room.
+receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
+room and a Lambda function.
 `tests/ok/*.vow` show every feature with expected output.

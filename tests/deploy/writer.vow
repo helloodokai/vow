@@ -1,0 +1,4 @@
+// copies one file into a folder named on the command line
+fn main() uses Io, Fs(read, args), Fs(write, args) {
+    write_file(f"{arg(2)}/copy.txt", read_file(f"{arg(1)}/in.txt"));
+}

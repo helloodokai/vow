@@ -1,0 +1,32 @@
+// An AWS Lambda function in Vow. The event is the JSON file named by arg(1); the answer is what it prints.
+//   vowc run main.vow -- event.json          try it locally
+//   vowc deploy lambda main.vow              writes deploy/lambda: a container image with a Vow runtime loop
+// A non-zero exit fails that one invocation; Lambda shows what it wrote to stderr.
+
+struct Greeting { message: str, words: i64, }
+
+// what to say, from the event's "name" and "language"
+fn greet(name: str, language: str) -> str
+  example greet("Ada", "fr") == "bonjour Ada"
+  example greet("", "en") == "hello world"
+{
+    var who = name;
+    if who == "" { who = "world"; }
+    if language == "fr" { return f"bonjour {who}"; }
+    if language == "es" { return f"hola {who}"; }
+    return f"hello {who}";
+}
+
+fn answer(event: str) -> Greeting
+  example answer("{\"name\": \"Ada\", \"language\": \"es\"}") == Greeting { message: "hola Ada", words: 2, }
+{
+    let m = greet(json_str(event, "name", ""), json_str(event, "language", "en"));
+    return Greeting { message: m, words: m.words().len, };
+}
+
+fn main() uses Io, Fs(read, args) {
+    if arg_count() < 2 { eprintln("usage: lambda_greeter EVENT_FILE"); exit(2); }
+    let event = read_file(arg(1));
+    if json_len(event, "") < 0 { eprintln("the event is not JSON"); exit(1); }
+    println(to_json(answer(event)));
+}
