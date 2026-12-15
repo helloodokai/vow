@@ -68,6 +68,7 @@ class CGen(ExprGen):
         for name in list(self.ck.unions):
             self.cty(UnionT(name))
         self.cty(STR)
+        self.cty(SliceT(F64))          # the runtime's vector functions (embed, cosine) use []f64
         defs = {}
         while len(defs) < len(self.types):
             for n, t in list(self.types.items()):

@@ -1,0 +1,34 @@
+// The AI library against tests/net/fake_model.py: one conversation with tools, structured output,
+// vision and embeddings. arg(1) is a PNG to look at.
+fn main() uses Io, Model, Fs(read) {
+    println(ask_system("Be brief.", "hello"));
+    let person = ask_json("", "Make up a person.", "name: str, age: i64");
+    println(f"{json_str(person, "name", "?")} {json_i64(person, "age", 0)}");
+    let tools = list_of([tool("weather", "Current weather for a city", "city: str")]);
+    var c = chat_new("You help with travel.");
+    c = chat_add(c, "user", "Weather in Paris and Rome?");
+    var t = chat_turn(c, tools);
+    c = t.chat;
+    println(f"{t.stop} {t.calls.len}");
+    for call in t.calls {
+        c = chat_tool_result(c, call.id, f"{json_str(call.input, "city", "?")}: 14C");
+    }
+    t = chat_turn(c, tools);
+    println(f"{t.stop} {t.text}");
+    c = chat_add_image(t.chat, arg(1), "What is this?");
+    t = chat_turn(c, list(str));
+    println(t.text);
+    println(f"{cosine(embed("a cat"), embed("a cat")):.2} {cosine(embed("a cat"), embed("a dog")):.2}");
+    let bad = chat_turn(chat_model(chat_add(chat_new(""), "user", "hi"), "broken"), list(str));
+    println(f"{bad.stop}: {bad.text}");
+    let s = chat_stream(chat_add(chat_new(""), "user", "stream me"));
+    var got = "";
+    var piece = chat_stream_next(s);
+    while piece != "" {
+        got = f"{got}[{piece}]";
+        piece = chat_stream_next(s);
+    }
+    println(got);
+    let u = model_usage();
+    println(f"calls {u.calls}");
+}

@@ -1,0 +1,8 @@
+{"type":"object","properties":{"name":{"type":"string"},"age":{"anyOf":[{"type":"integer"},{"type":"null"}]},"mood":{"type":"string","enum":["happy","sad"]},"tags":{"type":"array","items":{"type":"string"}},"home":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"],"additionalProperties":false}},"required":["name","age","mood","tags","home"],"additionalProperties":false}
+{"type":"object","properties":{},"required":[],"additionalProperties":false}
+{"name":"lookup","description":"Find a book","input_schema":{"type":"object","properties":{"isbn":{"type":"string"}},"required":["isbn"],"additionalProperties":false}}
+{"model":"ollama:llama3.2","system":"Be kind.","messages":[{"role":"user","content":[{"type":"text","text":"hi"}]},{"role":"assistant","content":[{"type":"text","text":"hello"}]},{"role":"user","content":[{"type":"text","text":"two"},{"type":"text","text":"parts"},{"type":"tool_result","tool_use_id":"t1","content":"done \"quoted\""}]}]}
+3
+[1,0.5,-2000]
+1.000
+0

@@ -1,0 +1,19 @@
+// The AI library's pure parts: shapes, tools, conversations and vectors need no model.
+fn main() uses Io {
+    println(json_schema("name: str, age: i64?, mood: happy|sad, tags: [str], home: {city: str}"));
+    println(json_schema(""));
+    println(tool("lookup", "Find a book", "isbn: str"));
+    var c = chat_new("Be kind.");
+    c = chat_add(c, "user", "hi");
+    c = chat_add(c, "assistant", "hello");
+    c = chat_add(c, "user", "two");
+    c = chat_add(c, "user", "parts");
+    c = chat_tool_result(c, "t1", "done \"quoted\"");
+    c = chat_model(c, "ollama:llama3.2");
+    println(c);
+    println(json_len(c, "messages"));
+    let v = json_vec("{\"v\": [1, 0.5, -2e3]}", "v");
+    println(vec_json(v));
+    println(f"{cosine(v, v):.3}");
+    println(json_vec("{}", "v").len);
+}

@@ -305,6 +305,60 @@ def _server_checks():
         result(p.returncode == 0 and "clean exit" in out, "server: SIGTERM ends with a shutdown event", f"{p.returncode} {out}")
 _server_checks()
 
+
+def _ai_checks():
+    """The AI library against a stand-in model server, in Claude's and OpenAI's formats, then replayed."""
+    port, tmp = 8796, tempfile.mkdtemp()
+    log, exe, png = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai" + (".exe" if WINDOWS else "")), os.path.join(tmp, "red.png")
+    import zlib, struct
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    with open(png, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\x00" + b"\xff\x00\x00" * 2 + b"\x00" + b"\xff\x00\x00" * 2)) + chunk(b"IEND", b""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: builds", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_", "VOW_EMBED"))}
+    base.update(VOW_EMBED_URL=f"http://127.0.0.1:{port}/v1/embeddings", VOW_EMBED_MODEL="openai:e")
+    want = ("{p}:hello\nAda 36\ntool_use {n}\nend_turn {last}\n{p}:What is this?\n1.00 0.00\n"
+            "error: model: model call failed with HTTP 500: the model is down\n[{p}:stream me]\ncalls 10\n")
+    try:
+        time.sleep(0.5)
+        claude = dict(base, ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/messages")
+        r = subprocess.run([exe, png], capture_output=True, text=True, env=claude)
+        result(r.stdout == want.format(p="anth", n=2, last="anth:"), "ai: Claude format: text, JSON, parallel tools, vision, embeddings, stream", r.stdout + r.stderr[-300:])
+        reqs = [json.loads(l) for l in open(log)]
+        msgs = [q["body"] for q in reqs if q["path"].endswith("/messages")]
+        follow = msgs[3]["messages"]
+        result(all(q["version"] == "2026-10-21" and q["key"] for q in reqs if q["path"].endswith("/messages"))
+               and follow[1]["content"][0] == {"type": "thinking", "thinking": "", "signature": "sig-1"}
+               and [x["tool_use_id"] for x in follow[2]["content"]] == ["toolu_1", "toolu_2"]
+               and msgs[1]["output_config"]["format"]["schema"]["required"] == ["name", "age"]
+               and "fallbacks" not in msgs[0],
+               "ai: Claude requests: API version, thinking kept verbatim, tool results together, structured output", json.dumps(msgs[3])[:400])
+        open(log, "w").close()
+        oai = dict(base, VOW_MODEL="openai:gpt-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/chat/completions")
+        r = subprocess.run([exe, png], capture_output=True, text=True, env=oai)
+        result(r.stdout == want.format(p="oai", n=1, last="oai:Paris: 14C"), "ai: OpenAI format, no key for a local server", r.stdout + r.stderr[-300:])
+        reqs = [json.loads(l)["body"] for l in open(log) if "/chat/" in l]
+        m3, m4 = reqs[3]["messages"], reqs[4]["messages"]
+        result(m3[2]["tool_calls"][0]["function"]["arguments"] == '{"city": "Paris"}' and m3[3] == {"role": "tool", "tool_call_id": "call_1", "content": "Paris: 14C"}
+               and m4[-1]["content"][0]["image_url"]["url"].startswith("data:image/png;base64,iVBOR")
+               and reqs[1]["response_format"]["json_schema"]["strict"] is True,
+               "ai: OpenAI requests: tool calls, tool role, image data URL, strict schema", json.dumps(m3)[:400])
+        cas = os.path.join(tmp, "ai.cassette")
+        rec = subprocess.run([exe, png], capture_output=True, text=True, env=dict(claude, VOW_MODEL_CASSETTE=cas, VOW_MODEL_MODE="record"))
+    finally:
+        srv.kill()
+    rep = subprocess.run([exe, png], capture_output=True, text=True, env=dict(base, VOW_MODEL_CASSETTE=cas))
+    keep = lambda out: [l for l in out.splitlines() if not l.startswith(("error:", "calls"))]
+    result(rec.returncode == 0 and keep(rep.stdout) == keep(rec.stdout) and len(keep(rep.stdout)) > 5,
+           "ai: a recorded cassette replays every call with no server or key", rep.stdout + rep.stderr[-300:])
+
+
+_ai_checks()
+
 # structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
 for _fmt in ("json", "text"):
     r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/logging.vow")], capture_output=True, text=True, timeout=60,
