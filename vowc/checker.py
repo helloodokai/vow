@@ -24,6 +24,7 @@ WEB_HINTS = {
     "Db": "a page has no SQLite; read the data from a file the user drops on the page instead",
     "Model": "a page cannot wait on a model call; keep this in the native build",
     "Ffi": "a page cannot load C libraries; keep this in the native build",
+    "Secret": "a page cannot keep a secret: everything in it is visible to the user; call the API from a server",
 }
 
 class Checker(ExprMixin):
@@ -428,6 +429,8 @@ class Checker(ExprMixin):
     def use_effects(self, effects, where, callee, callee_sig=None):
         if callee_sig is not None or "Alloc" in effects:
             self.note_alloc(where, callee, callee_sig)
+        if callee_sig is not None and "Secret" in effects and self.ctx == "body" and self.fn is not None:
+            self.fn.secret_calls = getattr(self.fn, "secret_calls", set()) | {callee_sig}   # for review cards
         for eff in sorted(effects):
             if eff == "Alloc":
                 continue

@@ -142,7 +142,11 @@ class _Http(http.server.BaseHTTPRequestHandler):
         elif p == "/echo": self._echo()
         else: self._send(404, b"no such page")
     def do_POST(self):
-        if self.path == "/redirect-away": self._send(307, b"", extra=[("Location", "http://localhost:8798/echo")])
+        if self.path == "/v1/chat/completions":      # a model provider that answers with the prompt it was sent
+            n = int(self.headers.get("Content-Length") or 0)
+            got = json.loads(self.rfile.read(n))["messages"][-1]["content"]
+            self._send(200, json.dumps({"choices": [{"message": {"content": got}}]}).encode(), "application/json")
+        elif self.path == "/redirect-away": self._send(307, b"", extra=[("Location", "http://localhost:8798/echo")])
         elif self.path == "/see-other":
             n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
             self._send(303, b"", extra=[("Location", "/echo")])
@@ -161,6 +165,16 @@ r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_open.vow")], captur
 result(r.stdout.strip() == "followed to localhost: 200 auth=[]", "HTTP client drops headers on a cross-host redirect", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_scheme.vow")], capture_output=True, text=True, timeout=60)
 result(r.returncode == 101 and "http:// or https://" in r.stderr, "HTTP client refuses file URLs", r.stdout + r.stderr[-400:])
+_senv = {k: v for k, v in os.environ.items() if k not in ("VOW_MODEL_CASSETTE", "ANTHROPIC_API_KEY")}
+_senv.update(VOW_TEST_SECRET="s3/+&", OPENAI_API_KEY="test", VOW_MODEL_URL="http://127.0.0.1:8798/v1/chat/completions")
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/secrets.vow")], capture_output=True, text=True, timeout=60, env=_senv)
+_want = ["stand-in: true env=[]", "sent: Bearer s3/+& raw=body s3/+&", "basic: Basic YWRhOnMzLysm",
+         "redirect away: 0 true", "hmac: true true true", "model saw: true"]
+result(r.returncode == 0 and r.stdout.splitlines() == _want, "secrets: sent only to their host, never printed or given to a model",
+       r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/secret_wrong_host.vow")], capture_output=True, text=True, timeout=60, env=_senv)
+result(r.returncode == 101 and "may only be sent to api.example.com" in r.stderr and "s3/" not in r.stdout + r.stderr,
+       "secrets: a request to another host stops the program", r.stdout + r.stderr[-400:])
 _hs.shutdown()
 
 # data rules across the map: without the assume line, card data could reach the model through orders

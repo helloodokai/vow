@@ -77,17 +77,22 @@ static VS_u8 vow_sha256(VowArena *a, VS_u8 s, VOW_LOCP) {
     vow_sha_init(&h); vow_sha_put(&h, s.ptr, (size_t)s.len); vow_sha_done(&h, out);
     return vow_hex_of(a, out, 32, vf_, vl_);
 }
+/* a key from secret() is read through its stand-in: the digest does not reveal it */
 static VS_u8 vow_hmac_sha256(VowArena *a, VS_u8 key, VS_u8 msg, VOW_LOCP) {
+    char *k; size_t kn; key = vow_secret_local(key, &k, &kn, vf_, vl_);
     uint8_t out[32]; vow_hmac_raw(key.ptr, (size_t)key.len, msg.ptr, (size_t)msg.len, out);
+    vow_secret_free(k, kn);
     return vow_hex_of(a, out, 32, vf_, vl_);
 }
-/* same length and same bytes, in time that does not depend on where they differ */
+/* same length and same bytes, in time that does not depend on where they differ; stand-ins from secret() read through */
 static bool vow_secure_equal(VS_u8 x, VS_u8 y, VOW_LOCP) {
-    (void)vf_; (void)vl_;
-    if (x.len != y.len) return false;
+    char *kx, *ky; size_t nx, ny;
+    x = vow_secret_local(x, &kx, &nx, vf_, vl_); y = vow_secret_local(y, &ky, &ny, vf_, vl_);
+    bool same = x.len == y.len;
     volatile uint8_t d = 0;
-    for (int64_t i = 0; i < x.len; i++) d |= (uint8_t)(x.ptr[i] ^ y.ptr[i]);
-    return d == 0;
+    if (same) for (int64_t i = 0; i < x.len; i++) d |= (uint8_t)(x.ptr[i] ^ y.ptr[i]);
+    vow_secret_free(kx, nx); vow_secret_free(ky, ny);
+    return same && d == 0;
 }
 static VS_u8 vow_hex_encode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_hex_of(a, s.ptr, (size_t)s.len, vf_, vl_); }
 static int vow_hexval(uint8_t c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }

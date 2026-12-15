@@ -244,6 +244,12 @@
       <tr><td class="code">url_encode(text: str) -&gt; str</td><td>pure</td><td>for one query value or path part: all but A-Z a-z 0-9 - _ . ~ escaped<br><span class="ex">url_encode(&quot;a b&amp;c&quot;) == &quot;a%20b%26c&quot;</span></td></tr>
       <tr><td class="code">url_decode(text: str) -&gt; str</td><td>pure</td><td>%XX and + as a space (query strings and form bodies)<br><span class="ex">url_decode(&quot;a+b%26c&quot;) == &quot;a b&amp;c&quot;</span></td></tr>
   </table>
+  <h3 class="sub">Secrets</h3>
+  <p>secret(name, host) reads an environment variable once and returns a stand-in like [secret STRIPE_KEY 3f9a0c1d], never the value. Build headers, URLs and bodies with it like any text: the HTTP and database layers put the value in at the moment of sending, and only for that host. Printing, logging, files, other programs and model calls only ever see the stand-in. &quot;Authorization: Basic user:{pw}&quot; is base64-encoded after the value goes in.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">secret(name: str, host: str) -&gt; str</td><td>Secret</td><td>the stand-in; name and host are written in the code so a reviewer sees where it goes. host &quot;&quot; means it is only for hmac_sha256 and secure_equal. Stops if the variable is not set; it is then taken out of the environment, so env() and child programs no longer see it</td></tr>
+      <tr><td class="code">has_secret(name: str) -&gt; bool</td><td>Secret</td><td>true if the variable is set (or already read with secret)</td></tr>
+  </table>
   <h3 class="sub">Randomness</h3>
   <p>random_token and uuid come from the operating system and are safe for session IDs, API keys and reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>

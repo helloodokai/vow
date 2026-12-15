@@ -253,6 +253,32 @@ static void vow_http_sleep_ms(long ms) {
     struct timespec t = { ms / 1000, (ms % 1000) * 1000000L }; nanosleep(&t, NULL);
 #endif
 }
+/* set while a model call is on the wire: its prompt is sent as written, stand-ins and all, never filled in */
+static VOW_RX_TLS int vow_http_model;
+/* a header line with stand-ins from secret() filled in for host; "Authorization: Basic user:password" is
+ * base64-encoded after filling in, so a password can stay a stand-in. NULL if the line holds no secret. */
+static char *vow_http_secret_header(const char *h, const char *host, size_t *outn, VOW_LOCP) {
+    size_t n = strlen(h), en;
+    char *e = vow_secret_expand((const uint8_t *)h, n, host, VOW_SECRET_RAW, &en, vf_, vl_);
+    if (!e) return NULL;
+    const char *basic = "Authorization: Basic ";
+    size_t bl = strlen(basic);
+    if (en > bl && !strncasecmp(e, basic, bl) && memchr(e + bl, ':', en - bl)) {
+        static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        const uint8_t *c = (const uint8_t *)e + bl; size_t cn = en - bl;
+        size_t on = bl + (cn + 2) / 3 * 4;
+        char *o = (char *)malloc(on + 1); memcpy(o, e, bl); size_t k = bl;
+        for (size_t i = 0; i < cn; i += 3) {
+            uint32_t v = (uint32_t)c[i] << 16 | (i + 1 < cn ? (uint32_t)c[i + 1] << 8 : 0) | (i + 2 < cn ? c[i + 2] : 0);
+            o[k++] = T[v >> 18 & 63]; o[k++] = T[v >> 12 & 63];
+            o[k++] = i + 1 < cn ? T[v >> 6 & 63] : '='; o[k++] = i + 2 < cn ? T[v & 63] : '=';
+        }
+        o[k] = 0; vow_secret_free(e, en); *outn = k;
+        return o;
+    }
+    *outn = en;
+    return e;
+}
 static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
     char m[16];
     if (method.len < 1 || method.len >= (int64_t)sizeof m) vow_panic("http: method must be GET, POST, PUT, PATCH, DELETE or HEAD", vf_, vl_);
@@ -276,6 +302,18 @@ static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList 
     char *cur = (char *)malloc((size_t)url.len + 1); memcpy(cur, url.ptr, (size_t)url.len); cur[url.len] = 0;
     { const char *s = cur; while (*s == ' ') s++; memmove(cur, s, strlen(s) + 1); }
     const uint8_t *bp = body.ptr; size_t bl = (size_t)body.len;
+    /* secrets: filled in here, for this host only, and wiped when the request is done */
+    char shost[512]; vow_secret_url_host(cur, shost, sizeof shost);
+    size_t *hvn = (size_t *)calloc((size_t)nh + 1, sizeof(size_t)), sun = 0, sbn = 0;
+    bool carries = false;
+    for (int i = 0; i < nh && !vow_http_model; i++) {
+        size_t en; char *e = vow_http_secret_header(hv[i], shost, &en, vf_, vl_);
+        if (e) { vow_secret_free(hv[i], strlen(hv[i])); hv[i] = e; hvn[i] = en; carries = true; }
+    }
+    char *su = vow_http_model ? NULL : vow_secret_expand((const uint8_t *)cur, strlen(cur), shost, VOW_SECRET_URL, &sun, vf_, vl_);
+    if (su) { free(cur); cur = su; carries = true; }
+    char *sb = vow_http_model ? NULL : vow_secret_expand(bp, bl, shost, VOW_SECRET_RAW, &sbn, vf_, vl_);
+    if (sb) { bp = (const uint8_t *)sb; bl = sbn; carries = true; }
     bool send_headers = true;
     long timeout = vow_net_timeout > 0 ? vow_net_timeout : 30L;
     bool idempotent = !strcmp(m, "GET") || !strcmp(m, "HEAD");
@@ -299,12 +337,15 @@ static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList 
         const char *why = vow_host_problem(next, strlen(next), hosts);
         if (why) { snprintf(r.err, sizeof r.err, "redirect to %.200s refused: %s", next, why); break; }
         vow_url_split(cur, s1, sizeof s1, h1, sizeof h1, NULL);
-        if (strcasecmp(h1, h2) || (!strcmp(s1, "https") && !strcmp(s2, "http"))) send_headers = false;
+        if (strcasecmp(h1, h2) || (!strcmp(s1, "https") && !strcmp(s2, "http"))) {
+            if (carries) { snprintf(r.err, sizeof r.err, "redirect to %.200s refused: the request carries a secret bound to %s", next, shost); break; }
+            send_headers = false;
+        }
         if (r.status == 303 || ((r.status == 301 || r.status == 302) && strcmp(m, "GET") && strcmp(m, "HEAD"))) {
             if (strcmp(m, "HEAD")) strcpy(m, "GET");
             bp = NULL; bl = 0; idempotent = true;
         }
-        free(cur); cur = (char *)malloc(strlen(next) + 1); strcpy(cur, next);
+        vow_secret_free(cur, strlen(cur)); cur = (char *)malloc(strlen(next) + 1); strcpy(cur, next);
     }
     S_HttpResponse out; memset(&out, 0, sizeof out);
     out.status = r.err[0] ? 0 : r.status;
@@ -315,8 +356,8 @@ static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList 
     if (!r.err[0] && r.hdr.n) memcpy(out.headers.ptr, r.hdr.p, r.hdr.n);
     size_t en = strlen(r.err); out.error = vow_str_new(a, (int64_t)en, vf_, vl_); memcpy(out.error.ptr, r.err, en);
     vow_http_raw_free(&r);
-    for (int i = 0; i < nh; i++) free(hv[i]);
-    free(hv); free(cur);
+    for (int i = 0; i < nh; i++) vow_secret_free(hv[i], hvn[i] ? hvn[i] : strlen(hv[i]));
+    free(hv); free(hvn); vow_secret_free(cur, strlen(cur)); vow_secret_free(sb, sbn);
     return out;
 }
 

@@ -27,7 +27,7 @@ Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -37,6 +37,7 @@ Never guess a library function: run `vowc doc word` first.
    file outside them, and a function with a folder limit may only call functions limited the same way.
    Database access can be limited to tables, `Db(read, "orders")`, `Db(write, "orders", "items")`, and the
    network to a path, `Net("api.stripe.com/v1/refunds")`. The runtime stops on any other table or URL.
+   `Db(write, "t")` covers `db_exec` statements that read `t` too (an `UPDATE t ... WHERE`); `db_query` needs `Db(read, "t")`.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
@@ -313,6 +314,33 @@ Postgres needs libpq at run time (`brew install libpq`, `apt install libpq5`); a
 with certificate checks unless the URL says `sslmode=...`. Postgres DDL: `id BIGSERIAL PRIMARY KEY`
 (SQLite: `id INTEGER PRIMARY KEY`); `RETURNING` works on both. Use `INSERT ... RETURNING id` with `db_query`
 to get new ids. `Db(read, "orders")`-style table lists are checked for SQLite only. See `examples/pg_todo`.
+
+## Secrets (the Secret effect)
+
+API keys, tokens and passwords come from `secret(name, host)`, never `env()`:
+
+```
+fn charge(pence: i64) -> HttpResponse uses Secret, Net("api.stripe.com") {
+    let key = secret("STRIPE_KEY", "api.stripe.com");     // a stand-in: "[secret STRIPE_KEY 3f9a0c1d]"
+    return http_request("POST", "https://api.stripe.com/v1/charges",
+                        list_of([f"Authorization: Bearer {key}"]), f"amount={pence}");
+}
+let db = db_open(f"postgres://app:{secret("DB_PASSWORD", "db.example.com")}@db.example.com/app");
+let ok = secure_equal(f"sha256={hmac_sha256(secret("WEBHOOK_SECRET", ""), body)}", sig);   // "" = local use only
+```
+
+`secret` returns a stand-in, not the value, so printing it, logging it, writing it to a file or putting it
+in a prompt only ever shows the stand-in (its 8 hex digits are random each run, not derived from the value).
+The value goes in only when an HTTP request or `db_open` sends it to the host named in `secret`; sending it
+anywhere else, even `localhost` for a secret bound to `127.0.0.1`, stops the program. `hmac_sha256` and
+`secure_equal` read through it, so comparing an incoming API key with `secure_equal(given, secret("KEY", ""))`
+is the safe check. For Basic auth write the header as `f"Authorization: Basic {user}:{key}"`: a header that
+starts `Authorization: Basic ` is base64-encoded after the value goes in, so do not encode it yourself.
+Name and host must be literals (E0570), and review cards then say which secret goes to which host.
+The variable is removed from the environment once read, so later `env()` and child programs see nothing.
+Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
+server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
+See `examples/stripe_charge`.
 
 ## AI model calls (the Model effect)
 

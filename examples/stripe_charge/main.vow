@@ -1,0 +1,43 @@
+// Create a Stripe PaymentIntent. The key never appears as text anywhere in the program:
+// secret() hands back a stand-in, and only the request to api.stripe.com carries the real value.
+//   STRIPE_KEY=sk_test_... vowc run main.vow -- 1999 gbp
+
+union Charge { Created(str, str), Refused(i64, str), Failed(str), }
+
+// Stripe takes form fields; amounts are in the smallest unit (pence)
+fn form(pence: i64, currency: str) -> str uses Alloc
+  requires pence > 0
+  example form(1999, "gbp") == "amount=1999&currency=gbp&automatic_payment_methods%5Benabled%5D=true"
+{
+    return f"amount={pence}&currency={url_encode(currency)}&{url_encode("automatic_payment_methods[enabled]")}=true";
+}
+
+// what the response means, from its status and body alone
+fn outcome(status: i64, body: str) -> Charge uses Alloc
+  example outcome(200, "{\"id\": \"pi_1\", \"status\": \"requires_payment_method\"}") == Charge.Created("pi_1", "requires_payment_method")
+  example outcome(402, "{\"error\": {\"message\": \"Your card was declined.\"}}") == Charge.Refused(402, "Your card was declined.")
+{
+    if status == 200 { return Charge.Created(json_str(body, "id", ""), json_str(body, "status", "")); }
+    return Charge.Refused(status, json_str(body, "error.message", "no message"));
+}
+
+fn charge(pence: i64, currency: str) -> Charge uses Secret, Net("api.stripe.com"), Rand
+  timeout 20 retries 2
+{
+    let key = secret("STRIPE_KEY", "api.stripe.com");
+    let headers = list_of([f"Authorization: Bearer {key}", f"Idempotency-Key: {uuid()}",
+                           "Content-Type: application/x-www-form-urlencoded"]);
+    let r = http_request("POST", "https://api.stripe.com/v1/payment_intents", headers, form(pence, currency));
+    if r.status == 0 { return Charge.Failed(r.error); }
+    return outcome(r.status, r.body);
+}
+
+fn main() uses Io, Secret, Net("api.stripe.com"), Rand {
+    if arg_count() < 3 or not is_i64(arg(1)) { eprintln("usage: stripe_charge PENCE CURRENCY"); exit(2); }
+    if not has_secret("STRIPE_KEY") { eprintln("set STRIPE_KEY (a test key starts sk_test_)"); exit(2); }
+    match charge(parse_i64(arg(1), 0), arg(2)) {
+        Created(id, status) => { println(f"created {id}: {status}"); }
+        Refused(code, why) => { eprintln(f"Stripe said {code}: {why}"); exit(1); }
+        Failed(why) => { eprintln(f"could not reach Stripe: {why}"); exit(1); }
+    }
+}
