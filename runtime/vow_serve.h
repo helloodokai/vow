@@ -775,10 +775,38 @@ static bool vow_ws_accept(int64_t id, VOW_LOCP) {
 /* ---- WebSocket client: ws:// and wss://, checked against the function's Net allow-list.
    POSIX: libcurl connects (TCP and TLS) and Vow does the WebSocket protocol on top; Windows: WinHTTP. */
 #define VOW_WSC_BASE ((int64_t)1 << 40)
+#ifdef _WIN32
+/* WinHTTP's WebSocket receive ignores timeouts, so a thread receives and ws_next waits on it with a deadline */
+typedef struct {
+    HINTERNET ws; pthread_t th; pthread_mutex_t mu; pthread_cond_t cv;
+    VowMB q;                       /* complete messages: 4-byte length, then the bytes */
+    bool closed;
+} VowWscRx;
+static void *vow_wsc_rx_main(void *p) {
+    VowWscRx *r = (VowWscRx *)p; VowMB frag = {0}; char buf[16384];
+    for (;;) {
+        DWORD got = 0; WINHTTP_WEB_SOCKET_BUFFER_TYPE bt;
+        DWORD rc = WinHttpWebSocketReceive(r->ws, buf, sizeof buf, &got, &bt);
+        if (rc == ERROR_WINHTTP_TIMEOUT) continue;
+        if (rc || bt == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE || frag.n + got > (8u << 20)) break;
+        vmb_put(&frag, buf, got);
+        if (bt == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || bt == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
+            uint32_t n = (uint32_t)frag.n;
+            pthread_mutex_lock(&r->mu);
+            vmb_put(&r->q, &n, 4); vmb_put(&r->q, frag.p, frag.n);
+            pthread_cond_broadcast(&r->cv); pthread_mutex_unlock(&r->mu);
+            frag.n = 0;
+        }
+    }
+    vmb_free(&frag);
+    pthread_mutex_lock(&r->mu); r->closed = true; pthread_cond_broadcast(&r->cv); pthread_mutex_unlock(&r->mu);
+    return NULL;
+}
+#endif
 typedef struct {
     int64_t id; bool open; VowMB in, frag; int frag_op;
 #ifdef _WIN32
-    HINTERNET ses, con, req, ws;
+    HINTERNET ses, con, req, ws; VowWscRx *rx;
 #else
     VowCurl *cu; int64_t sock;
 #endif
@@ -863,6 +891,13 @@ static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
     w.ws = WinHttpWebSocketCompleteUpgrade(w.req, 0);
     WinHttpCloseHandle(w.req); w.req = NULL;
     if (!w.ws) { WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1; }
+    DWORD forever = 0; WinHttpSetOption(w.ws, WINHTTP_OPTION_RECEIVE_TIMEOUT, &forever, sizeof forever);
+    w.rx = (VowWscRx *)calloc(1, sizeof *w.rx);
+    if (!w.rx) { WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1; }
+    w.rx->ws = w.ws; pthread_mutex_init(&w.rx->mu, NULL); pthread_cond_init(&w.rx->cv, NULL);
+    if (pthread_create(&w.rx->th, NULL, vow_wsc_rx_main, w.rx) != 0) {
+        free(w.rx); WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1;
+    }
     (void)path;
 #else
     if (vow_curl_load()) return -1;
@@ -910,8 +945,11 @@ static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
 }
 static void vow_wsc_shut(VowWsc *w) {
 #ifdef _WIN32
-    WinHttpWebSocketClose(w->ws, 1000, NULL, 0);
-    WinHttpCloseHandle(w->ws); WinHttpCloseHandle(w->con); WinHttpCloseHandle(w->ses);
+    WinHttpWebSocketShutdown(w->ws, 1000, NULL, 0);       /* say goodbye without waiting for the reply */
+    WinHttpCloseHandle(w->ws);                            /* ends the receive the thread is waiting in */
+    pthread_join(w->rx->th, NULL);
+    pthread_mutex_destroy(&w->rx->mu); pthread_cond_destroy(&w->rx->cv); vmb_free(&w->rx->q); free(w->rx); w->rx = NULL;
+    WinHttpCloseHandle(w->con); WinHttpCloseHandle(w->ses);
 #else
     vow_cu.cleanup(w->cu);
 #endif
@@ -924,20 +962,22 @@ static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
     if (ms < 0) ms = 0;
     vow_flush();
 #ifdef _WIN32
-    DWORD t = (DWORD)(ms > 0 ? ms : 1);
-    WinHttpSetOption(w->ws, WINHTTP_OPTION_RECEIVE_TIMEOUT, &t, sizeof t);
-    char buf[16384];
-    for (;;) {
-        DWORD got = 0; WINHTTP_WEB_SOCKET_BUFFER_TYPE bt;
-        DWORD rc = WinHttpWebSocketReceive(w->ws, buf, sizeof buf, &got, &bt);
-        if (rc == ERROR_WINHTTP_TIMEOUT) return vow_wsc_event(a, "timeout", id, NULL, 0, vf_, vl_);
-        if (rc || bt == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) { vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
-        if (w->frag.n + got > (8u << 20)) { vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
-        vmb_put(&w->frag, buf, got);
-        if (bt == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE || bt == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
-            S_HttpEvent ev = vow_wsc_event(a, "ws_message", id, w->frag.p, w->frag.n, vf_, vl_); w->frag.n = 0; return ev;
-        }
+    VowWscRx *r = w->rx;
+    struct timespec until; clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += (time_t)(ms / 1000); until.tv_nsec += (long)(ms % 1000) * 1000000L;
+    if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+    pthread_mutex_lock(&r->mu);
+    while (!r->q.n && !r->closed && pthread_cond_timedwait(&r->cv, &r->mu, &until) == 0) {}
+    if (r->q.n) {
+        uint32_t n; memcpy(&n, r->q.p, 4);
+        S_HttpEvent ev = vow_wsc_event(a, "ws_message", id, r->q.p + 4, n, vf_, vl_);
+        memmove(r->q.p, r->q.p + 4 + n, r->q.n - 4 - n); r->q.n -= 4 + (size_t)n;
+        pthread_mutex_unlock(&r->mu); return ev;
     }
+    bool closed = r->closed;
+    pthread_mutex_unlock(&r->mu);
+    if (closed) { vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
+    return vow_wsc_event(a, "timeout", id, NULL, 0, vf_, vl_);
 #else
     int64_t until = vow_http_now_ms() + ms;
     for (;;) {
