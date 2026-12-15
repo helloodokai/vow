@@ -637,10 +637,10 @@ class ExprGen:
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_get", "http_post", "tcp_listen", "tcp_connect"):
+            if n in ("http_get", "http_post", "http_send", "tcp_listen", "tcp_connect"):
                 args.append(f'"{self.net_hosts()}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None
-            if lim and n in ("http_get", "http_post", "ask", "ask_system", "try_ask_system"):
+            if lim and n in ("http_get", "http_post", "http_send", "ask", "ask_system", "try_ask_system"):
                 t, r = lim.get("timeout", (0, None))[0], lim.get("retries", (0, None))[0]
                 v, ot, orr = self.tmp(), self.tmp(), self.tmp()
                 return (f"({{ long {ot} = vow_net_timeout, {orr} = vow_net_retries; vow_net_timeout = {t}; vow_net_retries = {r}; "

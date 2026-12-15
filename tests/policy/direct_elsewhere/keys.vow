@@ -1,0 +1,1 @@
+pub fn secret_len() -> i64 uses Env { return env("VOW_TEST_UNSET_VARIABLE", "abc").len; }

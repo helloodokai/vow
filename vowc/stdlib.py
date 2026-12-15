@@ -20,7 +20,7 @@ STD = {
     "read_file":    ([STR], STR, A | {"Fs(read)"}, "vow_read_file"),
     "try_read_file":([STR, STR], STR, A | {"Fs(read)"}, "vow_try_read_file"),
     "write_file":   ([STR, STR], None, {"Fs(write)"}, "vow_write_file"),
-    "append_file":  ([STR, STR], None, {"Fs"}, "vow_append_file"),
+    "append_file":  ([STR, STR], None, {"Fs(write)"}, "vow_append_file"),
     "file_exists":  ([STR], BOOL, {"Fs(read)"}, "vow_file_exists"),
     "is_dir":       ([STR], BOOL, {"Fs(read)"}, "vow_is_dir"),
     "file_size":    ([STR], I64, {"Fs(read)"}, "vow_file_size"),
@@ -30,22 +30,16 @@ STD = {
     "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),   # symlinks followed, absolute; "" if missing
     "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
     "stdin_line":   ([], STR, A | {"Io"}, "vow_stdin_line"),
+    "stdin_eof":    ([], BOOL, {"Io"}, "vow_stdin_eof"),
     "printed":      ([], STR, A, "vow_printed"),       # scenarios only: what they have printed so far
     "pow_f64":      ([F64, F64], F64, set(), "pow"),
     # time and dates (pure calendar maths; today_utc reads the clock)
     "today_utc":    ([], STR, A | {"Clock"}, "vow_today_utc"),
+    "now_utc":      ([], STR, A | {"Clock"}, "vow_now_utc"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),
     "date_weekday": ([STR], I64, set(), "vow_date_weekday"),
-    # HTTP serving without hand-rolled request parsing
-    "http_read":    ([I64], STR, A | {"Net*"}, "vow_http_read"),
-    "http_method":  ([STR], STR, A | set(), "vow_http_method"),
-    "http_path":    ([STR], STR, A | set(), "vow_http_path"),
-    "http_header":  ([STR, STR], STR, A | set(), "vow_http_header"),
-    "http_body":    ([STR], STR, A | set(), "vow_http_body"),
-    "http_reply":   ([I64, I64, STR], None, {"Net*"}, "vow_http_reply"),
-    "http_reply_json": ([I64, I64, STR], None, {"Net*"}, "vow_http_reply_json"),
     "read_line":    ([], STR, A | {"Io"}, "vow_read_line"),
     "eprintln":     ([STR], None, {"Io"}, "vow_eprintln"),
 
@@ -67,6 +61,7 @@ STD = {
     "sock_close":   ([I64], None, {"Net*"}, "vow_sock_close"),
     "http_get":     ([STR], STR, A | {"Net*"}, "vow_http_get"),
     "http_post":    ([STR, STR, STR], STR, A | {"Net*"}, "vow_http_post"),
+    "http_send":    ([STR, STR, ListT(STR), STR], STR, A | {"Net*"}, "vow_http_send"),
     "http_read":    ([I64], STR, A | {"Net*"}, "vow_http_read"),
     "http_method":  ([STR], STR, A, "vow_http_method"),
     "http_path":    ([STR], STR, A, "vow_http_path"),
@@ -74,6 +69,7 @@ STD = {
     "http_body":     ([STR], STR, A, "vow_http_body"),
     "http_reply":   ([I64, I64, STR], None, {"Net*"}, "vow_http_reply"),
     "http_reply_json": ([I64, I64, STR], None, {"Net*"}, "vow_http_reply_json"),
+    "http_reply_html": ([I64, I64, STR], None, {"Net*"}, "vow_http_reply_html"),
 
     # ---- JSON. Paths look like "user.tags.0". Missing values give the default.
     "json_raw":     ([STR, STR], STR, set(), "vow_json_raw"),

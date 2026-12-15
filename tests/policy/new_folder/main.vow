@@ -1,0 +1,5 @@
+// expect ok
+// a declared folder that does not exist yet can be made and written to
+fn save() uses Fs(write, "out") { make_dir("out"); write_file("out/a.txt", "hi"); append_file("out/a.txt", "!"); }
+fn load() -> str uses Fs(read, "out") { return read_file("out/a.txt"); }
+fn main() { save(); println(load()); }

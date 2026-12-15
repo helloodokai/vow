@@ -11,6 +11,16 @@
   checked by `vowc map` along every call; a broken rule shows the path and exits 1.
 - `Env` effect for `env()`. Code that declared `Proc` for it still compiles unchanged.
 - examples/shop uses all of the above.
+- apps/airlock: an MCP server in Vow that lets agents use your keys and files without holding them. Each
+  tool's header is its review card, the policy and OS sandbox hold it there, and every call is logged and
+  shown on a local page.
+- `http_send(method, url, headers, body)`: any method, with headers, kept off the command line.
+  `http_reply_html`, `stdin_eof()`, `now_utc()`.
+- Policy `in "file"` now limits which file's code touches an effect; functions in other files may name it
+  in their header to pass it through (before, the effect could only be used from main or that file).
+- Fixes: a declared Fs folder that did not exist yet could never be created; network calls failed under
+  the sandbox when the program started with a clean environment (macOS /bin/sh hands off to bash);
+  `append_file` needs only `Fs(write)`; duplicate HTTP entries removed from the library table.
 
 - `vowc map SERVICE_DIRS... [-o map.html]`: what a system of services may do, from their vow.policy files.
   Lists who calls whom and who can touch each table, host, folder and the model, and draws it as a page.

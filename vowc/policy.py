@@ -113,7 +113,8 @@ def sandbox_profile(effects):
         rules += ["(allow process-fork)", "(allow process-exec*)", "(allow mach-lookup)", SYSTEM_READ]
     if bases & {"Net", "Model"}:     # http goes through curl; hosts are checked by Vow before it runs
         rules += ["(allow network-outbound)", "(allow network-bind)", "(allow network-inbound)", "(allow mach-lookup)",
-                  "(allow process-fork)", '(allow process-exec (literal "/bin/sh") (literal "/usr/bin/curl"))',
+                  "(allow process-fork)", '(allow process-exec (literal "/bin/sh") (literal "/bin/bash") (literal "/bin/dash") (literal "/bin/zsh") '
+                  '(literal "/usr/bin/curl"))',
                   SYSTEM_READ, '(allow file-read* file-write* (regex #"^/private/tmp/vow_post_"))']
     if "Db" in bases:
         rules += ['(allow file-read* file-write* (subpath "@CWD@") (subpath "/private/var/tmp"))']

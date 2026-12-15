@@ -666,39 +666,46 @@ static const char *vow_fs_abs(const char *p, char *out, size_t cap) {
     snprintf(out, cap, "%s/%s", vow_cwd, p);
     return out;
 }
-static int vow_fs_inside(const char *real, const char *scope) {
-    char s[PATH_MAX], j[PATH_MAX];
-    if (!realpath(vow_fs_abs(scope, j, sizeof j), s)) return 0;
-    size_t n = strlen(s);
-    if (n == 1 && s[0] == '/') return 1;
-    return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
-}
-static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
-    char b[PATH_MAX], real[PATH_MAX], head[PATH_MAX];
-    char j[PATH_MAX];
-    const char *path = vow_fs_abs(vow_cpath(p, b, sizeof b, vf_, vl_), j, sizeof j);
+/* the real path of p, which may not exist yet: its deepest existing folder, resolved, then the rest as written.
+   Returns 0 if the part that does not exist yet climbs with "..". */
+static int vow_fs_resolve(const char *p, char *real, VOW_LOCP) {
+    char head[PATH_MAX], j[PATH_MAX];
+    const char *path = vow_fs_abs(p, j, sizeof j);
     snprintf(head, sizeof head, "%s", path);
     const char *rest = "";
     while (!realpath(head[0] ? head : ".", real)) {
         char *slash = 0; for (char *q = head; *q; q++) if (*q == '/') slash = q;
         if (!head[0]) vow_panic("cannot resolve the working folder", vf_, vl_);
         if (!slash) { head[0] = 0; rest = path; continue; }
-        if (slash == head) { snprintf(real, sizeof real, "/"); rest = path + 1; break; }
+        if (slash == head) { snprintf(real, PATH_MAX, "/"); rest = path + 1; break; }
         *slash = 0; rest = path + (slash - head) + 1;
     }
     for (const char *r = rest; *r; ) {   /* no climbing out through a folder that does not exist yet */
         size_t l = vow_span(r, '/');
-        if (l == 2 && r[0] == '.' && r[1] == '.') vow_panic("file path climbs out of the declared Fs folders", vf_, vl_);
+        if (l == 2 && r[0] == '.' && r[1] == '.') return 0;
         r += l; if (*r) r++;
     }
-    if (*rest) { size_t n = strlen(real); snprintf(real + n, sizeof real - n, "%s%s", n > 1 ? "/" : "", rest); }
+    if (*rest) { size_t n = strlen(real); snprintf(real + n, PATH_MAX - n, "%s%s", n > 1 ? "/" : "", rest); }
+    return 1;
+}
+static int vow_fs_inside(const char *real, const char *scope, VOW_LOCP) {
+    char s[PATH_MAX];
+    if (!vow_fs_resolve(scope, s, vf_, vl_)) return 0;
+    size_t n = strlen(s);
+    if (n == 1 && s[0] == '/') return 1;
+    return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
+}
+static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
+    char b[PATH_MAX], real[PATH_MAX];
+    const char *path = vow_cpath(p, b, sizeof b, vf_, vl_);
+    if (!vow_fs_resolve(path, real, vf_, vl_)) vow_panic("file path climbs out of the declared Fs folders", vf_, vl_);
     for (const char *sc = scopes; *sc; ) {
         char one[PATH_MAX]; size_t l = vow_span(sc, '\n');
         if (l >= sizeof one) l = sizeof one - 1;
         memcpy(one, sc, l); one[l] = 0;
         if (strcmp(one, "*args") == 0) {
-            for (int i = 1; i < vow_argc; i++) if (vow_fs_inside(real, vow_argv[i])) return;
-        } else if (vow_fs_inside(real, one)) return;
+            for (int i = 1; i < vow_argc; i++) if (vow_fs_inside(real, vow_argv[i], vf_, vl_)) return;
+        } else if (vow_fs_inside(real, one, vf_, vl_)) return;
         sc += l; if (*sc) sc++;
     }
     static char msg[PATH_MAX + 64];
@@ -885,6 +892,39 @@ static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 bod
         vow_net_timeout > 0 ? vow_net_timeout : 30L, (int)qh.len, (const char *)qh.ptr, tmpl, (int)qu.len, (const char *)qu.ptr);
     VS_u8 c = { (uint8_t *)cmd, n };
     VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
+}
+
+/* http_send: any method, with headers. Headers and body go through private temp files, so a key in a
+   header never appears on a command line where other programs on the machine could see it. */
+static VS_u8 vow_http_send(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
+    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
+    char m[16];
+    if (method.len < 1 || method.len >= (int64_t)sizeof m) vow_panic("http_send: method must be GET, POST, PUT, PATCH or DELETE", vf_, vl_);
+    for (int64_t i = 0; i < method.len; i++) {
+        if (method.ptr[i] < 'A' || method.ptr[i] > 'Z') vow_panic("http_send: method must be GET, POST, PUT, PATCH or DELETE", vf_, vl_);
+        m[i] = (char)method.ptr[i];
+    }
+    m[method.len] = 0;
+    char ht[] = "/tmp/vow_post_hXXXXXX", bt[] = "/tmp/vow_post_bXXXXXX";
+    int hf = mkstemp(ht), bf = mkstemp(bt);
+    for (int64_t i = 0; i < headers->len; i++) {
+        VS_u8 h = ((VS_u8 *)headers->ptr)[i];
+        for (int64_t k = 0; k < h.len; k++)
+            if (h.ptr[k] == '\n' || h.ptr[k] == '\r') vow_panic("http_send: a header may not contain a line break", vf_, vl_);
+        ssize_t w = write(hf, h.ptr, (size_t)h.len); w = write(hf, "\n", 1); (void)w;
+    }
+    if (body.len) { ssize_t w = write(bf, body.ptr, (size_t)body.len); (void)w; }
+    close(hf); close(bf);
+    bool get = strcmp(m, "GET") == 0;
+    long t = vow_net_timeout > 0 ? vow_net_timeout : 30L;
+    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_);
+    char *cmd = (char *)malloc(256 + (size_t)qu.len);
+    int n = snprintf(cmd, 256 + (size_t)qu.len, "curl -sSL --max-time %ld%s%.0ld -X %s -H @%s%s%s %.*s", t,
+        get && vow_net_retries > 0 ? " --retry-connrefused --retry " : "", get && vow_net_retries > 0 ? vow_net_retries : 0L,
+        m, ht, body.len ? " --data-binary @" : "", body.len ? bt : "", (int)qu.len, (const char *)qu.ptr);
+    VS_u8 r = vow_run(a, (VS_u8){ (uint8_t *)cmd, n }, vf_, vl_);
+    free(cmd); remove(ht); remove(bt);
+    return r;
 }
 
 #endif
@@ -1404,25 +1444,26 @@ static VS_u8 vow_http_body(VowArena *a, VS_u8 r, VOW_LOCP) {
     return vow_str_new(a, 0, vf_, vl_);
 }
 #ifndef VOW_WASM
-static void vow_http_reply(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
-    char hdr[160];
-    int n = snprintf(hdr, sizeof hdr,
-        "HTTP/1.1 %lld OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n",
-        (long long)status, (long long)body.len);
-    size_t off = 0; const char *p = hdr; size_t left = (size_t)n;
-    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
-    off = 0; p = (const char *)body.ptr; left = (size_t)body.len;
+static void vow_http_send_all(int64_t fd, const char *p, size_t left) {
+    size_t off = 0;
     while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
 }
-static void vow_http_reply_json(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
-    char hdr[160];
+static void vow_http_reply_as(int64_t fd, int64_t status, const char *ctype, VS_u8 body) {
+    char hdr[200];
     int n = snprintf(hdr, sizeof hdr,
-        "HTTP/1.1 %lld OK\r\nContent-Type: application/json\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n",
-        (long long)status, (long long)body.len);
-    size_t off = 0; const char *p = hdr; size_t left = (size_t)n;
-    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
-    off = 0; p = (const char *)body.ptr; left = (size_t)body.len;
-    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+        "HTTP/1.1 %lld OK\r\nContent-Type: %s\r\nContent-Length: %lld\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        (long long)status, ctype, (long long)body.len);
+    vow_http_send_all(fd, hdr, (size_t)n);
+    vow_http_send_all(fd, (const char *)body.ptr, (size_t)body.len);
+}
+static void vow_http_reply(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
+    vow_http_reply_as(fd, status, "text/plain; charset=utf-8", body);
+}
+static void vow_http_reply_json(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
+    vow_http_reply_as(fd, status, "application/json", body);
+}
+static void vow_http_reply_html(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP) {
+    vow_http_reply_as(fd, status, "text/html; charset=utf-8", body);
 }
 #endif
 
@@ -1445,6 +1486,15 @@ static VS_u8 vow_today_utc(VowArena *a, VOW_LOCP) {
     int64_t t = (int64_t)time(NULL);
     return vow_date_from_days(a, (t >= 0 ? t : t - 86399) / 86400, vf_, vl_);
 }
+static VS_u8 vow_now_utc(VowArena *a, VOW_LOCP) {      /* "2026-12-14 09:05:31" */
+    int64_t t = (int64_t)time(NULL), s = ((t % 86400) + 86400) % 86400;
+    VS_u8 d = vow_today_utc(a, vf_, vl_), out = vow_str_new(a, 19, vf_, vl_);
+    memcpy(out.ptr, d.ptr, 10);
+    char hms[16];
+    snprintf(hms, sizeof hms, " %02d:%02d:%02d", (int)(s / 3600), (int)(s / 60 % 60), (int)(s % 60));
+    memcpy(out.ptr + 10, hms, 9);
+    return out;
+}
 static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
     int64_t v[3] = { 0, 0, 0 }, k = 0;
     bool ok = s.len == 10 && s.ptr[4] == '-' && s.ptr[7] == '-';
@@ -1464,10 +1514,13 @@ static int64_t vow_date_weekday(VS_u8 s, VOW_LOCP) {
 }
 
 /* ---------- one line from stdin, "" at end of input (always the end, in a page) ---------- */
+static bool vow_stdin_ended = false;
+static inline bool vow_stdin_eof(VOW_LOCP) { (void)vf_; (void)vl_; return vow_stdin_ended; }
 static VS_u8 vow_stdin_line(VowArena *a, VOW_LOCP) {
+    vow_flush();      /* whatever was printed must reach the other side before we wait for its answer */
     char *ln = NULL; size_t cap = 0;
     ssize_t r = getline(&ln, &cap, stdin);
-    if (r < 0) { free(ln); VS_u8 e = { (uint8_t *)"", 0 }; return e; }
+    if (r < 0) { free(ln); vow_stdin_ended = true; VS_u8 e = { (uint8_t *)"", 0 }; return e; }
     if (r > 0 && ln[r - 1] == '\n') r--;
     VS_u8 out = vow_str_new(a, r, vf_, vl_);
     if (r) memcpy(out.ptr, ln, (size_t)r);

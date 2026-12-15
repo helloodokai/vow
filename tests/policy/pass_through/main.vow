@@ -1,0 +1,5 @@
+// expect ok
+// `in "keys.vow"`: only keys.vow touches the environment; a caller elsewhere may pass the effect through
+import "keys";
+fn greet() -> str uses Env { return f"key is {secret_len()} long"; }
+fn main() { println(greet()); }

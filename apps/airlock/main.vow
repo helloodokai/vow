@@ -1,0 +1,131 @@
+// Airlock: an MCP server that lets an agent use your keys and files without ever holding them.
+// The agent sees tools; Airlock holds the secrets, does only what each tool's header allows, and logs every call.
+//   airlock        speak MCP on stdin/stdout (what an agent connects to)
+//   airlock ui     show the tools and the log at http://127.0.0.1:7878
+import "mcp";
+import "tools";
+
+fn about() -> str {
+    return "Airlock runs tools on the user's behalf with their keys, which you never see. Every call is logged for the user.";
+}
+
+struct Entry { at: str, tool: str, args: str, ok: bool, answer: str, }
+
+fn preview(s: str) -> str
+  example preview("short") == "short"
+  example preview("0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789").len == 123
+{
+    if s.len <= 120 { return s; }
+    return s[0..120] + "...";
+}
+
+fn log_call(tool: str, args: str, a: Answer) uses Fs(write, "log"), Clock {
+    make_dir("log");
+    append_file("log/calls.jsonl", to_json(Entry { at: now_utc(), tool: tool, args: args, ok: not a.failed,
+                                                   answer: preview(a.text), }) + "\n");
+}
+
+// one reply line for one request line; "" when the request is a notification
+fn answer(line: str) -> str uses Fs("notes"), Fs(write, "log"), Env, Net("api.github.com/repos"), Clock {
+    let r = parse(line);
+    if r.method == "tools/call" {
+        let a = run_tool(r.tool, r.args);
+        log_call(r.tool, r.args, a);
+        return reply(r.id, text_result(a.text, a.failed));
+    }
+    if r.id.len == 0 { return ""; }
+    if r.method == "initialize" { return reply(r.id, initialize_result(line, about())); }
+    if r.method == "tools/list" { return reply(r.id, catalogue()); }
+    if r.method == "ping" { return reply(r.id, "{}"); }
+    return fail(r.id, -32601, f"Airlock does not handle {r.method}");
+}
+
+fn serve() uses Io, Fs("notes"), Fs(write, "log"), Env, Net("api.github.com/repos"), Clock {
+    while true {
+        let line = stdin_line();
+        if line.len == 0 and stdin_eof() { return; }
+        if line.trim().len > 0 {
+            arena {
+                let out = answer(line);
+                if out.len > 0 { println(out); }
+            }
+        }
+    }
+}
+
+// ---------- the page: what each tool may do, and everything it has done
+
+fn esc(s: str) -> str
+  example esc("<b>&\"") == "&lt;b&gt;&amp;&quot;"
+{
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+}
+
+// one review card line, "name(args) -> T | what it may do | contracts | where", if it is one of the agent's tools
+fn card_html(line: str, tools: str) -> str
+  example card_html("note_read(name) -> Answer | reads files in notes | tools.vow:45", "{\"name\":\"note_read\"}").contains("<b>note_read</b>")
+  example card_html("safe_name(name) -> bool | pure | tools.vow:11", "{\"name\":\"note_read\"}") == ""
+  example card_html("", "") == ""
+{
+    let parts = line.split(" | ");
+    if parts.len < 2 { return ""; }
+    let sig = parts[0];
+    let open = sig.find("(");
+    var name = sig;
+    if open > 0 { name = sig[0..open]; }
+    if not tools.contains(f"\"name\":\"{name}\"") { return ""; }
+    let may = parts[1];
+    return f"<div class=\"card\"><div class=\"sig\"><b>{esc(name)}</b>{esc(sig[name.len..sig.len])}</div><div class=\"may\">{esc(may)}</div></div>";
+}
+
+fn entry_html(e: Entry) -> str
+  example entry_html(Entry { at: "t", tool: "x", args: "{}", ok: false, answer: "no", }).contains("class=\"row bad\"")
+{
+    var cls = "row";
+    if not e.ok { cls = "row bad"; }
+    return f"<div class=\"{cls}\"><span class=\"at\">{esc(e.at)}</span><span class=\"tool\">{esc(e.tool)}</span>"
+         + f"<code>{esc(e.args)}</code><div class=\"ans\">{esc(e.answer)}</div></div>";
+}
+
+fn page() -> str uses Fs(read, "ui"), Fs(read, "log") {
+    var cards = list(str);
+    for line in try_read_file("ui/cards.txt", "").lines() {
+        let c = card_html(line, catalogue());
+        if c.len > 0 { cards.push(c); }
+    }
+    let lines = try_read_file("log/calls.jsonl", "").lines();
+    var rows = list(str);
+    var calls = 0;
+    var i = lines.len - 1;
+    while i >= 0 {
+        if lines[i].len > 0 {
+            calls += 1;
+            if rows.len < 200 {
+                rows.push(entry_html(from_json(lines[i], Entry { at: "", tool: "?", args: "", ok: false, answer: "", })));
+            }
+        }
+        i -= 1;
+    }
+    var log = join(rows, "");
+    if rows.len == 0 { log = "<p class=\"empty\">No calls yet. Connect an agent and ask it to use a tool.</p>"; }
+    return try_read_file("ui/head.html", "<!doctype html><title>Airlock</title>")
+         + f"<main><section><h2>What the tools may do</h2><p class=\"note\">Read from the code by the compiler and enforced by the OS. Nothing else is possible.</p>{join(cards, "")}</section>"
+         + f"<section><h2>What they have done <span class=\"count\">{calls}</span></h2>{log}</section></main></body></html>";
+}
+
+fn ui() uses Io, Net("127.0.0.1"), Fs(read, "ui"), Fs(read, "log") {
+    let sock = tcp_listen(7878);
+    println("Airlock: http://127.0.0.1:7878");
+    while true {
+        arena {
+            let fd = tcp_accept(sock);
+            let req = http_read(fd);
+            if http_path(req) == "/" { http_reply_html(fd, 200, page()); } else { http_reply(fd, 404, "not found"); }
+            sock_close(fd);
+        }
+    }
+}
+
+fn main() {
+    if arg_count() > 1 and arg(1) == "ui" { ui(); } else { serve(); }
+}
