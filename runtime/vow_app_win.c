@@ -161,7 +161,9 @@ void vow_app_camera_stop(void) {
 
 /* ---------- COM handlers: one static object each; WebView2 holds them only while the app runs ---------- */
 #define HANDLER(T, invoke_args, ...)                                                                          \
-    static HRESULT STDMETHODCALLTYPE h_##T##_qi(T *This, REFIID riid, void **out) { (void)riid; *out = This; return S_OK; } \
+    static HRESULT STDMETHODCALLTYPE h_##T##_qi(T *This, REFIID riid, void **out) {                          \
+        if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_##T)) { *out = This; return S_OK; }   \
+        *out = NULL; return E_NOINTERFACE; }                                                                \
     static ULONG STDMETHODCALLTYPE h_##T##_addref(T *This) { (void)This; return 1; }                         \
     static ULONG STDMETHODCALLTYPE h_##T##_release(T *This) { (void)This; return 1; }                        \
     static HRESULT STDMETHODCALLTYPE h_##T##_invoke invoke_args __VA_ARGS__                                   \
@@ -177,7 +179,9 @@ static HRESULT respond(ICoreWebView2WebResourceRequestedEventArgs *args, int sta
     wchar_t *wh = wide(head, strlen(head));
     ICoreWebView2WebResourceResponse *r = NULL;
     HRESULT hr = ICoreWebView2Environment_CreateWebResourceResponse(env, st, status, status == 200 ? L"OK" : L"", wh, &r);
-    if (SUCCEEDED(hr)) { ICoreWebView2WebResourceRequestedEventArgs_put_Response(args, r); ICoreWebView2WebResourceResponse_Release(r); }
+    if (SUCCEEDED(hr)) hr = ICoreWebView2WebResourceRequestedEventArgs_put_Response(args, r);
+    if (r) ICoreWebView2WebResourceResponse_Release(r);
+    if (FAILED(hr)) { char was[160]; memcpy(was, stage, sizeof was); snprintf(stage, sizeof stage, "%.110s, but the response failed (0x%08lx)", was, (unsigned long)hr); }
     free(wh);
     if (st) IStream_Release(st);
     free(body);
@@ -214,6 +218,7 @@ HANDLER(ICoreWebView2WebResourceRequestedEventHandler,
     const char *path = uri && !strncmp(uri, "https://app.vow.localhost/", 26) ? uri + 25 : NULL;
     uint64_t after;
     char rel[1024];
+    snprintf(stage, sizeof stage, "answering a request for %.100s", uri ? uri : "(none)");
     if (!path) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);          /* the network: never */
     else if (vow_app_is_frame(path, &after)) {
         FrameJob *j = (FrameJob *)calloc(1, sizeof *j);
@@ -301,6 +306,7 @@ HANDLER(ICoreWebView2NavigationStartingEventHandler,
     BOOL user = FALSE;
     ICoreWebView2NavigationStartingEventArgs_get_Uri(args, &uri);
     ICoreWebView2NavigationStartingEventArgs_get_IsUserInitiated(args, &user);
+    snprintf(stage, sizeof stage, "a navigation started; no request reached the app");
     if (uri && wcsncmp(uri, ORIGIN L"/", wcslen(ORIGIN) + 1) && wcscmp(uri, L"about:blank")) {
         ICoreWebView2NavigationStartingEventArgs_put_Cancel(args, TRUE);
         if (user) open_outside(uri);
