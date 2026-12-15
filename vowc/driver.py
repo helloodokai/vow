@@ -29,7 +29,10 @@ USAGE = """usage:
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered
-  vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md"""
+  vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md
+  vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
+                           files to run it as a service, a scheduled job, a container or a Lambda function,
+                           with a sandbox no wider than main's effects"""
 
 
 STD = RUNTIME.parent / "std"
@@ -229,6 +232,9 @@ def main(argv=None):
             print("usage: vowc new NAME [--server | --web]", file=sys.stderr)
             return 2
         return new(names[0], server="--server" in rest, web="--web" in rest)
+    if cmd == "deploy":
+        from .deploy import deploy
+        return deploy(rest)
     run_args = []
     if "--" in rest:
         k = rest.index("--")

@@ -1,0 +1,2 @@
+// no network, no files, no programs: the tightest sandbox
+fn main() uses Io { println("tick"); }

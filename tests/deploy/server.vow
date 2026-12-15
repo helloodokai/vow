@@ -1,0 +1,12 @@
+// a web server: listens, calls out to nothing
+fn main() uses Io, Net {
+    let srv = http_listen(parse_i64(env("PORT", "8080"), 8080));
+    if srv < 0 { println("busy"); exit(1); }
+    while true {
+        arena {
+            let ev = http_next(srv);
+            if ev.kind == "shutdown" { exit(0); }
+            if ev.kind == "request" { http_respond(ev.id, 200, list(str), "ok"); }
+        }
+    }
+}

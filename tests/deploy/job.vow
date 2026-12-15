@@ -1,0 +1,8 @@
+// a scheduled job with a secret, one host and no files: the deploy sandbox should say exactly that
+fn ping() -> HttpResponse uses Secret, Net("api.example.com") {
+    return http_request("GET", "https://api.example.com/ping", list_of([f"Authorization: Bearer {secret("PING_KEY", "api.example.com")}"]), "");
+}
+fn main() uses Io, Secret, Net("api.example.com") {
+    if arg_count() > 1 and arg(1) == "--dry" { println(f"dry run, key set: {has_secret("PING_KEY")}"); return; }
+    println(f"{ping().status}");
+}

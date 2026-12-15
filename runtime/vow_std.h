@@ -891,13 +891,15 @@ static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
 #include <netdb.h>
 #endif
 /* hosts is the function's Net(...) allow-list: "" listens on every interface,
-   otherwise only on the first host's address (Net("127.0.0.1") = this machine only) */
+   otherwise only on the first host's address (Net("127.0.0.1") = this machine only).
+   VOW_LISTEN_HOST narrows "" the same way, e.g. 127.0.0.1 behind a reverse proxy. */
 static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) {
 #ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
 #endif
     struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
+    if (!hosts || !*hosts) hosts = getenv("VOW_LISTEN_HOST");
     if (hosts && *hosts) {
         char h[256]; size_t l = 0;
         while (hosts[l] && hosts[l] != ',' && hosts[l] != '/') l++;

@@ -132,7 +132,7 @@ $ vowc run main.vow -- you</pre>
 <pre class="sh"><span class="codelabel">Shell</span>$ sudo apt install build-essential python3 libsqlite3-dev
 $ sh install.sh
 $ vowc new myapi --server</pre>
-      <p>The <code>--server</code> scaffold is a JSON web service with SQLite, a <code>Dockerfile</code> and a systemd unit in <code>deploy/</code>.</p>
+      <p>The <code>--server</code> scaffold is a JSON web service with SQLite, a <code>Dockerfile</code> and a systemd unit in <code>deploy/</code>. <code>vowc deploy systemd main.vow</code> writes a unit sandboxed to what the program actually does.</p>
     </div>
     <div>
       <h3 class="sub">On Windows</h3>

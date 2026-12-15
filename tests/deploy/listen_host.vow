@@ -1,0 +1,2 @@
+// VOW_LISTEN_HOST narrows where a server listens
+fn main() uses Io, Net { println(f"{http_listen(0) >= 0}"); }

@@ -26,6 +26,22 @@ streaming. The `Model` effect still marks every function that calls a model.
 - Examples: `examples/ai_agent` (tools over SQLite), `examples/ai_search` (embeddings and RAG),
   `examples/ai_chat` (streaming chat page). Each ships a cassette and runs with no key.
 
+## v0.18
+
+Deploying, written from what the program does.
+
+- `vowc deploy systemd|cron|container|lambda main.vow` writes everything needed to run a program into
+  `deploy/KIND/` and prints the one command that installs it. Nothing is sent anywhere.
+- The sandbox comes from main's effects: no `Net` means no network, no `Proc` means no other programs, no
+  file writes means a read-only system, `Fs(write, ...)` folders become the only writable ones, and each secret
+  becomes a line in `secrets.env.example`. A server (`http_listen` or `tcp_listen`) gets its port.
+- systemd services and timers (`--every "daily 09:30"`), cron jobs that never overlap, non-root read-only
+  containers, and AWS Lambda container images with a small Vow runtime loop: the event is the JSON file
+  `arg(1)` and the answer is what the program prints. `examples/lambda_greeter`.
+- HTTPS: `vowc deploy systemd main.vow --domain api.example.com` adds a Caddy site. Caddy gets and renews
+  the certificate; the program listens on 127.0.0.1 only, set by the new `VOW_LISTEN_HOST`. Vow carries no TLS
+  server code of its own.
+
 ## v0.17
 
 A production HTTP server with WebSockets, structured logging, and many HTTP requests at once.
