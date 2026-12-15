@@ -1,9 +1,11 @@
-# Docs site deploy: publishes docs/ to https://helloodokai.github.io/vow/
-# Runs on every push to main (PR merges included) and on manual dispatch.
+# Docs site deploy: publishes docs/ to https://helloodokai.github.io/vow/ (the newest version) and each
+# release's docs under /vX.Y/. Runs on every push to main, on each release, and on manual dispatch.
 name: pages
 on:
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,9 +22,13 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0          # the release tags, for the older versions
+      - run: python3 tools/build_site.py _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: _site
       - id: deploy
         uses: actions/deploy-pages@v4

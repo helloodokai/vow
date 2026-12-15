@@ -19,6 +19,8 @@ GROUPS = [
         B("make(T, n: i64) -> []T", "Alloc", "zeroed slice in the arena", "make(i64, 3).len == 3"),
         B("x.len", "", "length of a slice, str, list or map"),
         B("copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)", "", "dst must be a var"),
+        ("keep(text)", "the same text in memory that outlives every arena block, so it may be stored in a list, map "
+         "or var from outside the block; each distinct text is kept once", 'keep("ada") == "ada"'),
     ]),
     ("Lists", "Methods, called on a list value: xs.push(3). The list must be a var to change it.", [
         B("list(T) -> List[T]", "Alloc", "empty growable list"),
@@ -139,7 +141,41 @@ GROUPS = [
         ("sock_write(sock, data)", "", ""),
         ("sock_close(sock)", "", ""),
     ]),
-    ("HTTP server", "http_read takes a socket and returns one complete request, headers and body.", [
+    ("HTTP server", "One loop answers everything. http_next waits for the next HttpEvent while the runtime handles every "
+     "connection side by side: keep-alive, pipelining, chunked bodies, 100-continue, timeouts for slow clients and size "
+     "limits (VOW_HTTP_MAX_BODY, default 10 MiB; VOW_HTTP_MAX_CONNS, default 4096). Any method token works, QUERY "
+     "included. Smuggling tricks (Content-Length with Transfer-Encoding, folded headers, a missing Host) get 400. "
+     "SIGTERM or Ctrl-C finishes what is in flight, then http_next returns kind \"shutdown\". Put TLS in front "
+     "(a load balancer or reverse proxy).", [
+        ("http_listen(port)", "the server, or -1 if the port is taken; one per program. Net(\"127.0.0.1\") listens on "
+         "that address only", ""),
+        B("struct HttpEvent { kind: str, id: i64, method: str, path: str, query: str, headers: str, body: str, remote: str, }", "",
+          "kind is \"request\", \"ws_message\", \"ws_close\", \"shutdown\" or, from ws_next, \"timeout\". "
+          "path has no query; query is the text after ?; read a header with http_header(ev.headers, name); "
+          "remote is the client's IP address. For WebSocket events path is the path it connected to"),
+        ("http_next(server)", "the next event; call it inside arena { } in the loop", ""),
+        ("http_respond(id, status, headers, body)", "answers a request: headers are \"Name: value\" texts "
+         "(Content-Length and Connection are set for you; a header with a line break is dropped). "
+         "false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([\"Location: /new\"]), \"\")", ""),
+        ("http_stream_start(id, status, headers)", "starts a response sent in pieces (chunked)", ""),
+        ("http_stream_send(id, text)", "sends one piece now; false if the client has gone", ""),
+        ("http_stream_end(id)", "finishes the response", ""),
+        ("sse_event(data)", "one server-sent event; send it with http_stream_send under Content-Type: text/event-stream",
+         'sse_event("a\nb") == "data: a\ndata: b\n\n"'),
+        ("path_match(pattern, path)", "whether a path fits a route like /bookmarks/:id; a trailing slash does "
+         "not matter; /static/* matches the rest", 'path_match("/bookmarks/:id", "/bookmarks/7")'),
+        ("path_param(pattern, path, name)", "one :part of a matching path, \"\" if it does not match",
+         'path_param("/users/:id/posts", "/users/42/posts", "id") == "42"'),
+        ("query_value(query, name, default)", "one value from a query string or form body, decoded",
+         'query_value("q=red+shoes&page=2", "q", "") == "red shoes"'),
+        ("ws_accept(id)", "turns a request into a WebSocket; its messages then arrive from http_next as kind "
+         "\"ws_message\" with the same id. false (and a 400 sent) if it was not a WebSocket request", ""),
+        ("ws_send(id, text)", "sends a text message on a WebSocket, accepted or connected; false if it has gone", ""),
+        ("ws_close(id)", "closes a WebSocket", ""),
+        ("ws_connect(url)", "a WebSocket to ws:// or wss:// (checked against Net(...)), or -1", ""),
+        ("ws_next(ws, ms)", "the next event on a WebSocket you connected to: kind \"ws_message\", \"ws_close\", or "
+         "\"timeout\" after ms", ""),
+
         ("http_read(sock)", "", ""),
         ("http_method(request)", "", 'http_method("GET / HTTP/1.1\\r\\n\\r\\n") == "GET"'),
         ("http_path(request)", "", 'http_path("GET /a?b=1 HTTP/1.1\\r\\n\\r\\n") == "/a?b=1"'),

@@ -41,17 +41,22 @@ Never guess a library function: run `vowc doc word` first.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
-3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
+3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only):
+   `fn add(mut xs: List[i64], x: i64) { xs.push(x); }`, called as `add(xs, 3)` with `xs` a `var`.
    A `mut` argument may not share memory with another argument in the same call.
 4. **No null, no exceptions.** Missing values use unions, `has`/`get_or`, or `try_` functions with defaults.
    Fatal errors use `panic("message")` (exit code 101).
 5. **One way to write things.** Statements end in `;`. Blocks always use `{ }`. `if` has no parentheses.
    No `++`; use `i += 1`. No `?:`; `if` gives a value: `let x = if c { a } else { b };` (one expression per
-   branch, `else` required). `match` is a statement only.
+   branch, `else` required). `match` is a statement only, and `==` does not compare unions outside `example`
+   clauses: use `match`. Loops have `break` and `continue`.
 6. **Integers don't silently overflow** (debug builds stop). Use `wrap_add/wrap_sub/wrap_mul` for hashes.
 7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
-8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate,
-   wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape.
+8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate (servers!),
+   wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape, except through
+   `keep(text)`, which copies text to memory that lasts (each distinct text once):
+   `best.set(keep(item), Bid { bidder: keep(who), pence: p, });` inside the arena is fine. `vowc fix` adds it.
+   For state that changes a lot, a database (`db_open(":memory:")`) is the other good home.
 
 ## Common mistakes the compiler will catch (and the fix)
 
@@ -267,20 +272,54 @@ fields or lines. Secrets show as their stand-in. `VOW_LOG_LEVEL=debug` shows `lo
 or `text` picks the format. Keep `println` for a program's real output and `log_*` for what it is doing.
 See `examples/status_check`.
 
-HTTP server (the fiddly parts are done for you):
+HTTP server: one loop, one event at a time. The runtime handles every connection side by side (keep-alive,
+slow clients, size limits, timeouts), so the program never touches sockets:
 
 ```
-let sock = tcp_listen(8080);                       // Net; with uses Net("127.0.0.1") it binds to that address only
-let fd = tcp_accept(sock);                         // Net
-let req = http_read(fd);                           // full request: headers + body
-if http_method(req) == "GET" { println(http_path(req)); }
-let agent = http_header(req, "User-Agent");        // "" if absent
-let data = http_body(req);                          // POST body
-http_reply(fd, 200, "hello");                      // text/plain
-http_reply_json(fd, 200, "{\"ok\":true}");        // application/json
-http_reply_html(fd, 200, page);                    // text/html
-sock_close(fd); sock_close(sock);
+let srv = http_listen(8080);                         // Net; -1 if the port is taken
+while true {
+    arena {                                          // free each request's memory
+        let ev = http_next(srv);                     // HttpEvent: kind, id, method, path, query, headers, body, remote
+        if ev.kind == "shutdown" { exit(0); }        // SIGTERM/Ctrl-C, after in-flight requests finish
+        if ev.kind == "request" {
+            if ev.method == "GET" and ev.path == "/hello" {
+                let who = query_value(ev.query, "name", "world");          // ?name=Ada, decoded
+                http_respond(ev.id, 200, list_of(["Content-Type: application/json"]), f"{{\"hi\": {json_quote(who)}}}");
+            } else if ev.path == "/old" {
+                http_respond(ev.id, 301, list_of(["Location: /hello"]), "");
+            } else {
+                http_respond(ev.id, 404, list(str), "not found");           // any status, any headers
+            }
+        }
+    }
+}
 ```
+
+Any method works (GET, POST, PUT, PATCH, DELETE, QUERY...): compare `ev.method`. Routes with parts:
+`if path_match("/bookmarks/:id", ev.path) { let id = path_param("/bookmarks/:id", ev.path, "id"); ... }`
+(`"/static/*"` matches the rest). Send `405` with an `Allow: GET, POST` header for a wrong method, `401` with
+`WWW-Authenticate: Bearer`. Set `VOW_HTTP_MAX_BODY` to your largest real body so bigger ones are refused (413)
+before your code sees them. `http_header(ev.headers, "Authorization")`
+reads a request header. Never call http_respond twice for one id. Server-sent events and other streamed answers:
+
+```
+http_stream_start(ev.id, 200, list_of(["Content-Type: text/event-stream"]));
+http_stream_send(ev.id, sse_event("first token"));   // sent now; false if the client left
+http_stream_end(ev.id);
+```
+
+WebSockets, on the same loop (`ws_accept` the request; its messages come back from `http_next` with the same id):
+
+```
+if ev.kind == "request" and ev.path == "/chat" { ws_accept(ev.id); }
+if ev.kind == "ws_message" { ws_send(ev.id, f"you said {ev.body}"); }
+if ev.kind == "ws_close" { log_info(f"left id={ev.id}"); }
+```
+
+As a client: `let ws = ws_connect("wss://stream.example.com/feed");` (checked against `Net(...)`; -1 on failure),
+`ws_send(ws, text)`, `let ev = ws_next(ws, 5000);` gives kind `ws_message`, `ws_close` or `timeout`, `ws_close(ws)`.
+Limits: `VOW_HTTP_MAX_BODY` (default 10 MiB), `VOW_HTTP_MAX_CONNS` (4096), `VOW_WS_MAX_MESSAGE` (1 MiB).
+Run TLS in front (load balancer, Caddy, nginx). See `examples/chat`.
 
 Hashing, signing, encoding (pure) and secure randomness (`Rand`):
 
@@ -327,9 +366,9 @@ let w = date_weekday(t);                 // 0=Sunday..6=Saturday
 pow_f64(2.0, 10.0);                     // 1024.0
 stdin_line();                           // one line of input, "" at end of input (then stdin_eof() is true)
 ```
-let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id", json_i64, json_len, json_keys
+let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"; also json_i64, json_f64, json_bool,
+// json_has, json_len (-1 if missing or not JSON), json_keys, json_raw (the value as JSON), json_valid (check first!)
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
-let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); sock_write(c, resp);
 ```
 
 Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")` (`uses Env`), `exit(code)`.
@@ -559,12 +598,13 @@ Needs `wasm-ld` once (Mac: `brew install lld`).
 
 ## Making a Mac app
 
-For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`tcp_listen`)
+For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`http_listen`)
 serving HTML, opened with `run("open http://127.0.0.1:PORT")`. See `examples/todo_web`.
 The same program runs unchanged as a server on Linux.
 
 ## Examples to copy
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
-receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker and a Lambda function.
+receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
+room and a Lambda function.
 `tests/ok/*.vow` show every feature with expected output.

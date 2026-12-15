@@ -678,10 +678,35 @@ class Checker(ExprMixin):
                                f"or through a row view 'let row = {root.name}[{loop.name} * K .. {loop.name} * K + K];'")
                 else:
                     self.d.err("E0521", t, f"'{root.name}' is declared outside the 'par for' and is read-only inside it")
-        if self.arena_depth and self.carries_slice(vt) and root.arena_depth < self.arena_depth:
-            self.d.err("E0420", s, f"a slice made inside this arena block would escape into '{root.name}'")
+        if self.arena_depth and self.carries_slice(vt) and root.arena_depth < self.arena_depth \
+                and not (s.op == "=" and self.durable(s.value)):
+            self.d.err("E0420", s, f"a slice made inside this arena block would escape into '{root.name}'"
+                       + self.keep_hint(vt), self.keep_fix(s.value, vt))
 
-    def mut_handle(self, a, callee, value_t=None):
+    def durable(self, e):
+        """a value that outlives the current arena block: kept, a literal, or read from outside the block."""
+        if isinstance(e, A.Str) or not self.carries_slice(getattr(e, "ty", None) or ERR):
+            return True
+        if isinstance(e, A.Call) and isinstance(e.fn, A.Name) and e.fn.id == "keep":
+            return True
+        if isinstance(e, A.StructLit):
+            return all(self.durable(x) for _, x in e.fields)
+        root = self.root_info(e) if isinstance(e, (A.Name, A.Field, A.Index)) else None
+        return root is not None and root.arena_depth < self.arena_depth
+
+    def keep_hint(self, t):
+        if plain(t) == STR:
+            return "; to hold on to text across iterations, store keep(text)"
+        return ("; keep(text) for the text fields, or hold the state in a database (db_open(\":memory:\"))"
+                if isinstance(t, (StructT, ListT, MapT)) else "")
+
+    def keep_fix(self, e, t):
+        src = getattr(e, "src", None)
+        if plain(t) != STR or not src:
+            return None
+        return {"kind": "change_binding", "line": src[0], "col": src[1], "old": src[2], "new": f"keep({src[2]})"}
+
+    def mut_handle(self, a, callee, value_t=None, values=()):
         """a list/map argument that callee changes: it must be reachable through a var or mut param."""
         root = self.root_info(a)
         if root is None:
@@ -694,8 +719,11 @@ class Checker(ExprMixin):
             self.d.err("E0301", a, f"{callee} changes '{root.name}', which is not mutable here; {how}", fix)
         if self.par_stack and root.par_level < len(self.par_stack):
             self.d.err("E0522", a, f"inside 'par for', '{root.name}' is shared between threads and cannot be changed")
-        if value_t is not None and self.arena_depth and self.carries_slice(value_t) and root.arena_depth < self.arena_depth:
-            self.d.err("E0420", a, f"a value made inside this arena block would escape into '{root.name}'")
+        if value_t is not None and self.arena_depth and self.carries_slice(value_t) and root.arena_depth < self.arena_depth \
+                and not all(self.durable(v) for v in values):
+            bad = next((v for v in values if not self.durable(v)), None)
+            self.d.err("E0420", bad or a, f"a value made inside this arena block would escape into '{root.name}'"
+                       + self.keep_hint(value_t), self.keep_fix(bad, bad.ty) if bad is not None and getattr(bad, "ty", None) else None)
 
     def slice_index_in(self, e):
         while isinstance(e, (A.Field, A.Index, A.SliceE)):
