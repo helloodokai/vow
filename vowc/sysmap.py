@@ -122,7 +122,7 @@ def load_services(dirs):
             peer_dir = str(by_name[c.peer].folder) + os.sep
             shared = [f for f in s.ck.files if f.startswith(peer_dir)]
             if shared:
-                c.types = sorted({m for f in shared for m in re.findall(r"^pub struct (\w+)", Path(f).read_text(), re.M)})
+                c.types = sorted({m for f in shared for m in re.findall(r"^pub struct (\w+)", Path(f).read_text(encoding="utf-8"), re.M)})
             for f in s.ck.fn_decls:
                 hosts = [h for e, _ in getattr(f, "uses", []) if eff_base(e) == "Net" for h in (eff_args(e) or ["*"])]
                 if any(h == "*" or h.split("/")[0] == c.peer or h.split("/")[0].startswith(c.peer + ".") for h in hosts):
@@ -145,7 +145,7 @@ def load_rules(services):
     nevers, assumes, problems = [], [], []
     if not path.exists():
         return nevers, assumes, problems, None
-    for n, raw in enumerate(path.read_text().splitlines(), 1):
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.split("//", 1)[0].strip()
         if not line:
             continue
@@ -410,7 +410,7 @@ def run(dirs, out=None):
     rules = flow_lines(flows, assumes, problems)
     print("\n".join(text_map(services) + rules))
     if out:
-        Path(out).write_text(html_map(services, rules))
+        Path(out).write_text(html_map(services, rules), encoding="utf-8")
         print(f"\nwrote {out}")
     broken = problems or any(path for _, path in flows)
     return 1 if broken or any(s.problem for s in services) else 0
