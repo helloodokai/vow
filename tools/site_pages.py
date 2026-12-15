@@ -125,7 +125,7 @@ def pager(file):
 def footer():
     cols = "".join(f'<div><h5>{t}</h5>' + "".join(link(f, n, None) for f, n, _, _ in ps) + "</div>" for t, ps in SECTIONS)
     return f'''<footer class="site"><div class="foot-in">
-  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="{GH}">GitHub</a>.</p></div>
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="{GH}">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
   {cols}
 </div></footer>
 <script src="site.js"></script>
