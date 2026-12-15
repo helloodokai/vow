@@ -89,7 +89,9 @@ static int vow_http_once(const char *method, const char *url, const char *const 
     if (!req) { vow_winhttp_err(r, "open request"); goto done; }
     { DWORD v = WINHTTP_DISABLE_REDIRECTS; WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &v, sizeof v); }
     { DWORD v = WINHTTP_DECOMPRESSION_FLAG_ALL; WinHttpSetOption(req, WINHTTP_OPTION_DECOMPRESSION, &v, sizeof v); }
-    { int ms = (int)(timeout * 1000); WinHttpSetTimeouts(req, ms, ms, ms, ms); }
+    { int ms = (int)(timeout * 1000); WinHttpSetTimeouts(req, ms, ms, ms, ms);
+      DWORD wait = (DWORD)ms;          /* waiting for the response headers has its own limit (default 90 s) */
+      WinHttpSetOption(req, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &wait, sizeof wait); }
     { VowMB h = {0};
       for (int i = 0; i < nh; i++) { vmb_str(&h, hdrs[i]); vmb_put(&h, "\r\n", 2); }
       if (h.n) wh = vow_wide(h.p, (int)h.n + 1);
