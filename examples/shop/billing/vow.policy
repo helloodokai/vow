@@ -1,4 +1,5 @@
-// billing may read orders, charge cards, and keep its own payments table
+// billing may read orders, use saved cards, charge them, and keep its payments
 allow Net("orders.internal/v1/orders");
 allow Net("api.stripe.com/v1/charges") in "main.vow";
 allow Db("payments");
+allow Db("cards");

@@ -1,0 +1,3 @@
+// expect E0505
+fn get() -> str uses Net("a.com") timeout 0 { return http_get("https://a.com"); }
+fn main() { println(get()); }

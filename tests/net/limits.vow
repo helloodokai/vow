@@ -1,0 +1,15 @@
+// timeout and retries in a header: a slow read gives up, a flaky read is repeated
+fn slow() -> str uses Net("127.0.0.1") timeout 1 {
+    return http_get("http://127.0.0.1:8799/slow");
+}
+fn flaky() -> str uses Net("127.0.0.1") timeout 5 retries 3 {
+    return http_get("http://127.0.0.1:8799/flaky");
+}
+fn pure_one() -> i64 timeout 3 { return 1; }
+fn main() {
+    let t = now_ns();
+    let a = slow();
+    println(f"slow gave up: {a.len == 0} in {(now_ns() - t) / 1000000000}s");
+    println(f"flaky: {flaky()}");
+    println(f"{pure_one()}");
+}

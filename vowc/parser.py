@@ -242,9 +242,13 @@ class Parser:
         self.expect(")")
         ret = self.type_() if self.accept("->") else None
         uses, req, ens, exs = [], [], [], []
+        limits = {}
         while True:
             ct = self.peek()
-            if self.accept("uses"):
+            if ct.kind == "id" and ct.text in ("timeout", "retries") and self.peek(1).kind == "int":
+                self.next()
+                limits[ct.text] = (int(self.next().text), ct)
+            elif self.accept("uses"):
                 uses.append(self.effect(ct))
                 while self.accept(","):
                     uses.append(self.effect(self.peek(-1)))
@@ -264,6 +268,7 @@ class Parser:
         body = self.block()
         n = A.Fn(name, params, ret, uses, req, ens, exs, body, None, at=t, brace=brace)
         n.tparams = tps
+        n.limits = limits         # timeout N (seconds for each network or model call), retries N (reads only)
         return n
 
     def type_(self):

@@ -79,6 +79,7 @@ def front_end(paths, d, web=False):
     ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
     ck.run()
     ck.links = links
+    ck.files = sorted(done)
     if d.has_errors:
         return None
     analyse(ck, d)
@@ -150,6 +151,7 @@ def manifest(ck):
             "requires": [c.text for c in f.requires],
             "ensures": [c.text for c in f.ensures],
             "examples": [c.text for c in f.examples],
+            "limits": {k: n for k, (n, _) in getattr(f, "limits", {}).items()},
         })
     return out
 

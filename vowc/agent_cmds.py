@@ -281,6 +281,7 @@ def effects_in_english(effs):
         elif e.startswith("Net("): parts.append("network only to " + e[4:-1])
         elif e == "Io": parts.append("terminal input and output")
         elif e == "Proc": parts.append("runs other programs")
+        elif e == "Env": parts.append("reads environment variables")
         elif e == "Clock": parts.append("reads the clock")
         elif e == "Rand": parts.append("randomness")
         elif e == "Par": parts.append("parallel execution")
@@ -414,6 +415,11 @@ def review_cards(ck, caught=None):
             cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
         parts = fn_effects(r)
+        lim = (r.get("limits") or {}) if any(u.split("(")[0].rstrip("*") in ("Net", "Model") for u in r["uses"]) else {}
+        if lim.get("timeout"):
+            parts.append(f"gives up after {lim['timeout']}s")
+        if lim.get("retries"):
+            parts.append(f"retries reads {lim['retries']} times")
         card = f"{head} | {'; '.join(parts)}"
         counts = []
         if r["requires"]: counts.append(f"{len(r['requires'])} requires")

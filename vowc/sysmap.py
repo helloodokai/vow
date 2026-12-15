@@ -4,9 +4,22 @@ vow.policy files. Each folder is a service named after the folder, with main.vow
 The map only states what the policies allow, and each service is compiled against its policy, so
 what the map says is what the compiler and the OS sandbox enforce. A service is called by name: a
 policy entry Net("orders.internal/v1") in billing is a call to the service in the folder `orders`.
+
+A call is typed when the caller imports a file from the callee's folder (its api.vow: the structs both
+ends send with to_json/from_json), so both sides compile against one definition of the message.
+
+system.policy, next to the service folders, holds rules about where data may go:
+
+    never table "cards" -> Model;           // card data may never reach a model
+    never table "cards" -> host "*";        // nor any outside host
+    assume "orders" stops table "cards";    // a person vouches that orders passes no card data on
+
+Data is followed conservatively: whatever a service can read may travel to every service it calls or
+that calls it, unless an assume line stops it there. Assumptions are shown on the map, unchecked.
 """
 import html
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,8 +36,17 @@ class Service:
     folder: Path
     policy: object = None
     problem: str = ""                                   # why the map can't vouch for this service
-    calls: list = field(default_factory=list)           # (service name, path)
+    calls: list = field(default_factory=list)           # Call
     uses: list = field(default_factory=list)            # (resource, how)
+    ck: object = None
+
+
+@dataclass
+class Call:
+    peer: str
+    path: str
+    types: list = None              # struct names from the callee's files the caller imports; None if untyped
+    timeouts: list = field(default_factory=list)       # (fn, seconds or None) for each function that may make it
 
 
 def resource_uses(svc, names):
@@ -41,7 +63,7 @@ def resource_uses(svc, names):
                 host, _, path = h.partition("/")
                 peer = next((n for n in names if host == n or host.startswith(n + ".")), None)
                 if peer and peer != svc.name:
-                    svc.calls.append((peer, "/" + path if path else ""))
+                    svc.calls.append(Call(peer, "/" + path if path else ""))
                 elif host in LOCAL:
                     out.append(("serves on this machine", ""))
                 else:
@@ -85,14 +107,140 @@ def load_services(dirs):
         cwd = os.getcwd()
         try:
             os.chdir(s.folder)
-            ok = front_end([str(main)], diags) is not None
+            s.ck = front_end([str(main)], diags)
         finally:
             os.chdir(cwd)
-        if not ok:
+        if s.ck is None:
             first = next(x for x in diags.items if x.severity == "error")
             s.problem = f"does not compile against its policy: {first.msg}"
         s.uses = resource_uses(s, names)
+    by_name = {s.name: s for s in services}
+    for s in services:
+        if s.ck is None:
+            continue
+        for c in s.calls:
+            peer_dir = str(by_name[c.peer].folder) + os.sep
+            shared = [f for f in s.ck.files if f.startswith(peer_dir)]
+            if shared:
+                c.types = sorted({m for f in shared for m in re.findall(r"^pub struct (\w+)", Path(f).read_text(), re.M)})
+            for f in s.ck.fn_decls:
+                hosts = [h for e, _ in getattr(f, "uses", []) if eff_base(e) == "Net" for h in (eff_args(e) or ["*"])]
+                if any(h == "*" or h.split("/")[0] == c.peer or h.split("/")[0].startswith(c.peer + ".") for h in hosts):
+                    c.timeouts.append((f.name, getattr(f, "limits", {}).get("timeout", (None,))[0]))
     return services
+
+
+# ---------- data rules (system.policy)
+
+RULE = re.compile(r'^(?:never\s+(table|files)\s+"([^"]+)"\s*->\s*(Model|host\s+"[^"]+"|table\s+"[^"]+"|files\s+"[^"]+")'
+                  r'|assume\s+"([^"]+)"\s+stops\s+(table|files)\s+"([^"]+)")\s*;$')
+
+
+def load_rules(services):
+    """(never rules, assumptions, problems) from system.policy in the folder holding the services."""
+    root = Path(os.path.commonpath([str(s.folder) for s in services])) if services else Path(".")
+    if len(services) == 1:
+        root = root.parent
+    path = root / "system.policy"
+    nevers, assumes, problems = [], [], []
+    if not path.exists():
+        return nevers, assumes, problems, None
+    for n, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        m = RULE.match(line)
+        if not m:
+            problems.append(f'system.policy:{n}: rules look like: never table "cards" -> Model; '
+                            f'or never files "secrets" -> host "*"; or assume "orders" stops table "cards";')
+            continue
+        kind, name, sink, svc, akind, aname = m.groups()
+        if kind:
+            sink = re.sub(r'\s+"', " ", sink).replace('"', "")
+            nevers.append((f"{kind} {name}", sink))
+        else:
+            assumes.append((svc, f"{akind} {aname}"))
+    return nevers, assumes, problems, path
+
+
+def holds(s, source):
+    """Can service s read this source ('table cards' or 'files secrets')?"""
+    kind, _, name = source.partition(" ")
+    for res, how in s.uses:
+        if "read" not in how and kind == "table":
+            continue
+        if kind == "table" and res in (f"table {name}", "any table"):
+            return True
+        if kind == "files" and "read" in how and (res == "files any file" or res == f"files {s.name}/{name}"
+                                                  or res.startswith(f"files {s.name}/{name}/")):
+            return True
+    return False
+
+
+def reaches(s, sink):
+    """Can service s put data into this sink ('Model', 'host api.x.com', 'host *', 'table t', 'files f')?"""
+    for res, how in s.uses:
+        if sink == "Model" and res == "AI model":
+            return True
+        if sink.startswith("host "):
+            h = sink[5:]
+            if res == "any host" or (res.startswith("host ") and (h == "*" or res[5:] == h)):
+                return True
+        if sink.startswith("table ") and "write" in how and res in (sink, "any table"):
+            return True
+        if sink.startswith("files ") and "write" in how and res in (f"files {s.name}/{sink[6:]}", "files any file"):
+            return True
+    return False
+
+
+def check_flows(services, nevers, assumes):
+    """For each never rule: (rule, path of service names by which the data could reach the sink, or None)."""
+    by = {s.name: s for s in services}
+    nbr = {s.name: set() for s in services}
+    for s in services:
+        for c in s.calls:
+            if c.peer in nbr:
+                nbr[s.name].add(c.peer)
+                nbr[c.peer].add(s.name)
+    out = []
+    for source, sink in nevers:
+        stops = {svc for svc, src in assumes if src == source}
+        prev = {s.name: None for s in services if holds(s, source)}
+        queue = list(prev)
+        while queue:
+            n = queue.pop(0)
+            if n in stops:
+                continue
+            for m in sorted(nbr[n]):
+                if m not in prev:
+                    prev[m] = n
+                    queue.append(m)
+        hit = next((n for n in prev if reaches(by[n], sink)), None)
+        path = None
+        if hit:
+            path, n = [], hit
+            while n is not None:
+                path.append(n)
+                n = prev[n]
+            path.reverse()
+        out.append(((source, sink), path))
+    return out
+
+
+def flow_lines(flows, assumes, problems):
+    lines = []
+    if flows or problems:
+        lines.append("")
+        lines.append("data rules (system.policy)")
+        lines += [f"  {p}" for p in problems]
+        for (source, sink), path in flows:
+            if path:
+                lines.append(f"  BROKEN  never {source} -> {sink}: {path[0]} reads it"
+                             + "".join(f", passes it to {n}" for n in path[1:]) + f", and {path[-1]} can reach {sink}")
+            else:
+                lines.append(f"  holds   never {source} -> {sink}")
+        lines += [f"  assumed (not checked): {svc} passes no {src} on" for svc, src in assumes]
+    return lines
 
 
 def text_map(services):
@@ -102,11 +250,16 @@ def text_map(services):
         lines.append("")
         lines.append("not vouched for (the rest of the map can't speak for these)")
         lines += [f"  {s.name}: {s.problem}" for s in bad]
-    calls = [(s.name, p, path) for s in services for p, path in s.calls]
+    calls = [(s.name, c) for s in services for c in s.calls]
     if calls:
         lines.append("")
         lines.append("who calls whom")
-        lines += [f"  {a} -> {b}{path}" for a, b, path in calls]
+        for a, c in calls:
+            sends = f"typed: {', '.join(c.types)}" if c.types else "untyped: imports nothing from " + c.peer
+            open_ = [f for f, t in c.timeouts if t is None]
+            waits = (f"no timeout in {', '.join(open_)} (30s default)" if open_
+                     else "gives up after " + "/".join(sorted({f"{t}s" for _, t in c.timeouts})) if c.timeouts else "")
+            lines.append(f"  {a} -> {c.peer}{c.path}  [{sends}{'; ' + waits if waits else ''}]")
     by_res = {}
     for s in services:
         for res, how in s.uses:
@@ -117,7 +270,7 @@ def text_map(services):
         width = max(len(r) for r in by_res)
         for res in sorted(by_res, key=order):
             lines.append(f"  {res.ljust(width)}  {', '.join(by_res[res])}")
-    return "\n".join(lines)
+    return lines
 
 
 GROUPS = [("table", "data"), ("any table", "data"), ("files", "files"), ("command-line", "files"),
@@ -159,6 +312,9 @@ svg.focus .on { opacity: 1 !important; }
 .legend { display: flex; gap: 20px; flex-wrap: wrap; color: var(--soft); font-size: 13px; margin-top: 24px; }
 .legend span::before { content: ""; display: inline-block; width: 18px; height: 0; border-top: 2px solid currentColor; margin-right: 6px; vertical-align: middle; }
 .legend .dash::before { border-top-style: dashed; }
+h2 { font-size: 17px; font-weight: 650; margin: 32px 0 8px; }
+ul.rules { list-style: none; padding: 0; margin: 0; font: 13px/1.6 ui-monospace, Menlo, monospace; }
+ul.rules li.bad { color: var(--unchecked); font-weight: 600; }
 p.foot { color: var(--soft); font-size: 13px; margin-top: 28px; max-width: 70ch; }
 """
 
@@ -182,7 +338,7 @@ svg.querySelectorAll('.node').forEach(n => {
 """
 
 
-def html_map(services, title="System map"):
+def html_map(services, rules=(), title="System map"):
     esc = html.escape
     resources = sorted({r for s in services for r, _ in s.uses}, key=order)
     W, BOX_H, GAP = 1040, 52, 16
@@ -205,12 +361,14 @@ def html_map(services, title="System map"):
             out.append(f'<path class="{cls}" data-a="s:{esc(s.name)}" data-b="r:{esc(r)}" stroke="var(--{group(r)})" '
                        f'd="M{x1},{y1} C{x1 + 160},{y1} {x2 - 160},{y2} {x2},{y2}"><title>{esc(s.name)} {esc(how)} {esc(r)}</title></path>')
     for s in services:                                      # service-to-service calls, as arcs on the left
-        for peer, path in s.calls:
+        for c in s.calls:
+            peer, path = c.peer, c.path + (f" ({', '.join(c.types)})" if c.types else " (untyped)")
             if peer not in sy:
                 continue
             y1, y2 = sy[s.name] + BOX_H / 2, sy[peer] + BOX_H / 2
             bend = 60 + abs(y2 - y1) * 0.25
-            out.append(f'<path class="call" data-a="s:{esc(s.name)}" data-b="s:{esc(peer)}" '
+            dash = "" if c.types else ' stroke-dasharray="3 3"'
+            out.append(f'<path class="call"{dash} data-a="s:{esc(s.name)}" data-b="s:{esc(peer)}" '
                        f'd="M{sx},{y1} C{sx - bend},{y1} {sx - bend},{y2} {sx},{y2}"><title>{esc(s.name)} calls {esc(peer)}{esc(path)}</title></path>')
     for s in services:
         bad = " bad" if s.problem else ""
@@ -234,16 +392,25 @@ def html_map(services, title="System map"):
     foot = ("Built from each service's vow.policy. Every service shown without a warning compiles against its "
             "policy, and on macOS runs inside a sandbox made from it, so this is what the services can do, "
             "not a drawing of what someone believes they do. Hover a box to see its connections.")
+    rule_html = ""
+    if rules:
+        items = "".join(f'<li class="{"bad" if "BROKEN" in r or "system.policy:" in r else ""}">{esc(r.strip())}</li>'
+                        for r in rules[2:])
+        rule_html = f'<h2>Data rules</h2><ul class="rules">{items}</ul>'
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(title)}</title>'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><style>{CSS}</style></head><body><main>'
             f'<h1>{esc(title)}</h1><p class="sub">{len(services)} services, {len(resources)} things they can reach</p>'
-            f'{warn}{"".join(out)}{legend}<p class="foot">{foot}</p></main><script>{JS}</script></body></html>')
+            f'{warn}{"".join(out)}{legend}{rule_html}<p class="foot">{foot}</p></main><script>{JS}</script></body></html>')
 
 
 def run(dirs, out=None):
     services = load_services(dirs)
-    print(text_map(services))
+    nevers, assumes, problems, _ = load_rules(services)
+    flows = check_flows(services, nevers, assumes)
+    rules = flow_lines(flows, assumes, problems)
+    print("\n".join(text_map(services) + rules))
     if out:
-        Path(out).write_text(html_map(services))
+        Path(out).write_text(html_map(services, rules))
         print(f"\nwrote {out}")
-    return 1 if any(s.problem for s in services) else 0
+    broken = problems or any(path for _, path in flows)
+    return 1 if broken or any(s.problem for s in services) else 0

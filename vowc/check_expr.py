@@ -6,8 +6,8 @@ from .types import *
 MATH1 = ("sqrt", "sin", "cos", "exp", "log", "floor", "ceil", "fabs")
 BUILTINS = set(MATH1) | {"make", "copy", "fill", "print", "println", "print_f64", "eprintln", "write_bytes",
                          "arg_count", "arg_i64", "now_ns", "rand_u64", "rand_seed", "fma", "min", "max",
-                         "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul"}
-BUILTIN_EFFECTS = {"make": {"Alloc"}, "print": {"Io"}, "println": {"Io"}, "print_f64": {"Io"},
+                         "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul", "to_json", "from_json"}
+BUILTIN_EFFECTS = {"to_json": {"Alloc"}, "from_json": {"Alloc"}, "make": {"Alloc"}, "print": {"Io"}, "println": {"Io"}, "print_f64": {"Io"},
                    "eprintln": {"Io"}, "write_bytes": {"Io"}, "arg_count": {"Io"}, "arg_i64": {"Io"},
                    "now_ns": {"Clock"}, "rand_u64": {"Rand"}, "rand_seed": {"Rand"}}
 from .stdlib import STD
@@ -522,6 +522,45 @@ class ExprMixin:
         self.use_effects(sig2.uses, e, sig.name, sig2)
         return sig2.ret or VOID
 
+    def json_builtin(self, e, name, args):
+        """to_json(v) -> str and from_json(text, default) -> the default's type: typed messages, so two
+        services that import the same struct definitions agree on what they send."""
+        n = 1 if name == "to_json" else 2
+        if len(args) != n:
+            self.d.err("E0203", e, "to_json takes one value: to_json(order)" if n == 1 else
+                       "from_json takes the text and a default of the type to read: from_json(body, Order { id: 0, item: \"\", })")
+            for a in args:
+                self.check(a)
+            return ERR
+        if name == "from_json":
+            tt = self.check(args[0], STR)
+            if tt not in (STR, ERR) and plain(tt) != STR:
+                self.d.err("E0202", args[0], f"from_json reads JSON text, not {tt}")
+        t = self.check(args[-1])
+        bad = self.not_jsonable(t)
+        if bad:
+            self.d.err("E0202", args[-1], f"{name} works on numbers, bool, str, structs, lists and slices of those, "
+                                         f"not {bad}")
+            return ERR
+        return STR if name == "to_json" else t
+
+    def not_jsonable(self, t, seen=()):
+        """The first part of t that has no JSON form, or None."""
+        p = plain(t)
+        if t == ERR or is_num(p) or p in (BOOL, STR):
+            return None
+        if isinstance(t, (ListT, SliceT)):
+            return self.not_jsonable(t.elem, seen)
+        if isinstance(t, StructT):
+            if t in seen:
+                return None
+            for _, ft in self.inst_fields(t):
+                bad = self.not_jsonable(ft, seen + (t,))
+                if bad:
+                    return bad
+            return None
+        return t
+
     def list_builtin(self, e, name, args, want):
         if name == "list":
             if e.type_arg is None or len(e.type_arg) != 1:
@@ -622,6 +661,8 @@ class ExprMixin:
             return ret
 
         self.use_effects(BUILTIN_EFFECTS.get(name, set()), e, name)
+        if name in ("to_json", "from_json"):
+            return self.json_builtin(e, name, args)
         if name in LIST_FNS:
             return self.list_builtin(e, name, args, want)
         if name == "make":

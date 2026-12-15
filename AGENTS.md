@@ -232,7 +232,7 @@ let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; 
 let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); sock_write(c, resp);
 ```
 
-Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")`, `exit(code)`.
+Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")` (`uses Env`), `exit(code)`.
 
 ## Database (SQLite, built in, Mac and Linux)
 
@@ -351,6 +351,31 @@ whom and who can touch what (tables, hosts, files, the model, unchecked C or pro
 a page. A service is called by its folder name: `Net("orders.internal/v1")` in billing is a call to
 `orders`. Each service is compiled against its policy first; one without a policy, or that doesn't fit
 its policy, is flagged and the command exits 1. See examples/shop.
+
+Typed messages: put the structs a service sends and accepts in its `api.vow`, and have callers import it
+(`import "../orders/api";`). Send with `to_json(order)` and read with `from_json(body, default)`, which
+returns the default's type and keeps the default's value for anything missing. The map marks each call
+typed (with its structs) or untyped.
+
+Failure behaviour goes in the header, after `uses`: `timeout 5` gives up on each network or model call
+after 5 seconds (default 30, models 120), `retries 2` repeats a read (http_get) after a timeout, a refused
+connection or a 408/429/5xx. Posts are never repeated. Review cards and the map show both; the map lists
+calls with no timeout.
+
+```
+fn new_orders() -> List[Order] uses Net("orders.internal/v1/orders") timeout 5 retries 2 {
+    return from_json(http_get("http://orders.internal/v1/orders"), no_orders());
+}
+```
+
+Data rules: `system.policy` beside the service folders says where data may never go, and `vowc map`
+checks it, following data along every call in both directions:
+
+```
+never table "cards" -> Model;
+never files "secrets" -> host "*";
+assume "orders" stops table "cards";    // a person vouches for this; shown on the map as unchecked
+```
 
 ## Speed
 

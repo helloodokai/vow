@@ -486,8 +486,86 @@ class ExprGen:
             return f"({{ {h} " + self.with_slice(a[1], lambda p, l: f"vow_list_append({L}, {p}, {l}, sizeof({et}))") + "; })"
         raise NotImplementedError(n)
 
+    # ----- to_json / from_json: one C helper per type, made on first use
+    def json_enc(self, t):
+        name = "vow_enc_" + self.mangle(t)
+        if name in self.json_protos:
+            return name
+        ct = self.cty(t)
+        self.json_protos[name] = f"static void {name}(VowSB *sb, VowArena *arena, {ct} v);"
+        p = plain(t)
+        lit = lambda s: f'vow_sb_add(sb, (const uint8_t *)"{s}", {len(s.encode()) - s.count(chr(92))});'
+        if p == STR:
+            body = 'vow_sb_str(sb, vow_json_quote(arena, v, "json", 0));'
+        elif isinstance(t, StructT):
+            parts = []
+            for i, (fn, ft) in enumerate(self.ck.inst_fields(t)):
+                parts.append(lit(("," if i else "") + '\\"' + fn + '\\":').replace("\\\\", "\\"))
+                parts.append(f"{self.json_enc(ft)}(sb, arena, v.{fn});")
+            body = lit("{") + " " + " ".join(parts) + " " + lit("}")
+        elif isinstance(t, (ListT, SliceT)):
+            ec = self.cty(t.elem)
+            ptr, n = ("v->ptr", "v->len") if isinstance(t, ListT) else ("v.ptr", "v.len")
+            body = (lit("[") + f" for (int64_t i = 0; i < {n}; i++) {{ if (i) " + lit(",") +
+                    f" {self.json_enc(t.elem)}(sb, arena, (({ec} *){ptr})[i]); }} " + lit("]"))
+        else:
+            body = self.sb_add("(*sb)", t, "v")
+        self.json_defs[name] = f"static void {name}(VowSB *sb, VowArena *arena, {ct} v) {{ (void)arena; {body} }}"
+        return name
+
+    def json_zero(self, t):
+        """C expression for an empty value of t: what a missing list element decodes into."""
+        if isinstance(t, StructT):
+            return f"(({self.cty(t)}){{0}})" if not any(isinstance(ft, ListT) for _, ft in self.ck.inst_fields(t)) else \
+                f"(({self.cty(t)}){{" + ", ".join(f".{fn} = {self.json_zero(ft)}" for fn, ft in self.ck.inst_fields(t)) + "})"
+        if isinstance(t, ListT):
+            return 'vow_list_new(arena, "json", 0)'
+        return f"(({self.cty(t)}){{0}})" if isinstance(t, SliceT) or plain(t) == STR else f"(({self.cty(t)})0)"
+
+    def json_dec(self, t):
+        name = "vow_dec_" + self.mangle(t)
+        if name in self.json_protos:
+            return name
+        ct = self.cty(t)
+        self.json_protos[name] = f"static {ct} {name}(VowArena *arena, VS_u8 j, {ct} d);"
+        p = plain(t)
+        path = lambda s: f'((VS_u8){{(uint8_t *)"{s}", {len(s)}}})'
+        if p == STR:
+            body = f'return vow_json_str(arena, j, {path("")}, d, "json", 0);'
+        elif p == BOOL:
+            body = f'return vow_json_bool(j, {path("")}, d, "json", 0);'
+        elif is_float(p):
+            body = f'return ({ct})vow_json_f64(j, {path("")}, (double)d, "json", 0);'
+        elif is_num(p):
+            body = f'return ({ct})vow_json_i64(j, {path("")}, (int64_t)d, "json", 0);'
+        elif isinstance(t, StructT):
+            fs = " ".join(f'r.{fn} = {self.json_dec(ft)}(arena, vow_json_raw(j, {path(fn)}, "json", 0), d.{fn});'
+                          for fn, ft in self.ck.inst_fields(t))
+            body = f"if (j.len == 0) return d; {ct} r = d; {fs} return r;"
+        else:
+            ec = self.cty(t.elem)
+            fill = (f"int64_t n = vow_json_len(j, {path('')}, \"json\", 0); "
+                    f"{ec} *e = ({ec} *)vow_arena_alloc(arena, n, sizeof({ec}), \"json\", 0); "
+                    f"for (int64_t i = 0; i < n; i++) {{ char k[24]; int kl = snprintf(k, sizeof k, \"%lld\", (long long)i); "
+                    f"e[i] = {self.json_dec(t.elem)}(arena, vow_json_raw(j, (VS_u8){{(uint8_t *)k, kl}}, \"json\", 0), {self.json_zero(t.elem)}); }}")
+            done = (f'return vow_list_from(arena, e, n, sizeof({ec}), "json", 0);' if isinstance(t, ListT)
+                    else f"return ({ct}){{e, n}};")
+            body = f"if (j.len == 0 || j.ptr[0] != '[') return d; {fill} {done}"
+        self.json_defs[name] = f"static {ct} {name}(VowArena *arena, VS_u8 j, {ct} d) {{ (void)arena; {body} }}"
+        return name
+
     def builtin(self, e):
         n, a, loc = e.bname, e.args, self.loc(e)
+        if n == "to_json":
+            sb, v = self.tmp(), self.tmp()
+            return (f"({{ {self.cty(a[0].ty)} {v} = {self.g(a[0])}; VowSB {sb} = vow_sb_new(); "
+                    f"{self.json_enc(a[0].ty)}(&{sb}, arena, {v}); vow_sb_finish(&{sb}, arena, {loc}); }})")
+        if n == "from_json":
+            r = self.tmp()
+            dec = f"{self.json_dec(a[1].ty)}(arena, {self.g(a[0])}, {self.g(a[1])})"
+            if self.has_inv(a[1].ty):
+                return f"({{ {self.cty(a[1].ty)} {r} = {dec}; {self.inv_check(a[1].ty, r, e.file, e.line)} {r}; }})"
+            return dec
         if n in LIST_FNS:
             return self.list_builtin(e, n, a, loc)
         if n == "make":
@@ -561,6 +639,12 @@ class ExprGen:
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
             if n in ("http_get", "http_post", "tcp_listen", "tcp_connect"):
                 args.append(f'"{self.net_hosts()}"')
+            lim = getattr(self.fn, "limits", None) if self.fn is not None else None
+            if lim and n in ("http_get", "http_post", "ask", "ask_system", "try_ask_system"):
+                t, r = lim.get("timeout", (0, None))[0], lim.get("retries", (0, None))[0]
+                v, ot, orr = self.tmp(), self.tmp(), self.tmp()
+                return (f"({{ long {ot} = vow_net_timeout, {orr} = vow_net_retries; vow_net_timeout = {t}; vow_net_retries = {r}; "
+                        f"VS_u8 {v} = {cfn}({', '.join(args + [loc])}); vow_net_timeout = {ot}; vow_net_retries = {orr}; {v}; }})")
             if n in ("db_exec", "db_query"):
                 args.append(f'"{self.db_scope()}"')
             args.append(loc)

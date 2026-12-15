@@ -1,0 +1,7 @@
+// what orders sends and accepts: billing and reports import this file, so both ends agree
+pub struct Order { id: i64, item: str, pence: i64, }
+pub struct NewOrder { item: str, pence: i64, }
+
+pub fn no_orders() -> List[Order] {
+    return list(Order);
+}

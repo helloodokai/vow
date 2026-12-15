@@ -1,4 +1,6 @@
-// billing: charges each new order through the card provider and records the payment
+// billing: charges each new order with the customer's saved card and records the payment
+import "../orders/api";
+
 fn amount_ok(pence: i64) -> bool
   example amount_ok(250) == true
   example amount_ok(0) == false
@@ -7,22 +9,30 @@ fn amount_ok(pence: i64) -> bool
     return pence > 0 and pence <= 1000000;
 }
 
-fn charge(order_id: i64, pence: i64) -> str uses Net("api.stripe.com/v1/charges") {
-    return http_post("https://api.stripe.com/v1/charges", f"amount={pence}&currency=gbp&metadata[order]={order_id}",
+fn new_orders() -> List[Order] uses Net("orders.internal/v1/orders") timeout 5 retries 2 {
+    return from_json(http_get("http://orders.internal/v1/orders"), no_orders());
+}
+
+fn card_token(db: i64) -> str uses Db(read, "cards") {
+    return json_str(db_query(db, "SELECT token FROM cards LIMIT 1", list(str)), "0.token", "");
+}
+
+fn charge(o: Order, token: str) -> str uses Net("api.stripe.com/v1/charges") timeout 20 {
+    return http_post("https://api.stripe.com/v1/charges",
+                     f"amount={o.pence}&currency=gbp&source={token}&metadata[order]={o.id}",
                      "application/x-www-form-urlencoded");
 }
 
-fn record(db: i64, order_id: i64, result: str) uses Db("payments") {
+fn record(db: i64, order_id: i64, result: str) uses Db(write, "payments") {
     db_exec(db, "INSERT INTO payments(order_id, result) VALUES (?, ?)", list_of([f"{order_id}", result]));
 }
 
 fn main() {
     let db = db_open("billing.db");
     db_exec(db, "CREATE TABLE IF NOT EXISTS payments(order_id INTEGER, result TEXT)", list(str));
-    let orders = http_get("http://orders.internal/v1/orders");
-    for i in 0..json_len(orders, "") {
-        let id = json_i64(orders, f"{i}.id", 0);
-        let pence = json_i64(orders, f"{i}.pence", 0);
-        if amount_ok(pence) { record(db, id, charge(id, pence)); }
+    db_exec(db, "CREATE TABLE IF NOT EXISTS cards(token TEXT)", list(str));
+    let token = card_token(db);
+    for o in new_orders() {
+        if amount_ok(o.pence) { record(db, o.id, charge(o, token)); }
     }
 }

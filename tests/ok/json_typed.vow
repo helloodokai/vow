@@ -1,0 +1,22 @@
+// to_json / from_json: typed messages, nested lists, escapes, missing fields fall back to the default
+struct Line { item: str, pence: i64, }
+struct Order { id: i64, paid: bool, rate: f64, lines: List[Line], tags: List[str], note: str, }
+
+fn empty_order() -> Order {
+    return Order { id: 0, paid: false, rate: 0.0, lines: list(Line), tags: list(str), note: "none", };
+}
+
+fn main() {
+    var o = empty_order();
+    o.id = 7; o.paid = true; o.rate = 1.5; o.note = "say \"hi\"\n";
+    o.lines.push(Line { item: "tea", pence: 250, });
+    o.lines.push(Line { item: "cake", pence: 300, });
+    o.tags.push("a");
+    let text = to_json(o);
+    println(text);
+    let back = from_json(text, empty_order());
+    println(f"{back.id} {back.paid} {back.rate} {back.lines.len} {back.lines[1].item} {back.lines[1].pence} {back.tags[0]} {back.note == o.note}");
+    let partial = from_json("{\"id\": 3}", empty_order());
+    println(f"{partial.id} {partial.note} {partial.lines.len}");
+    println(to_json(list_of([1, 2, 3])));
+}
