@@ -294,3 +294,8 @@ footer.site { border-top: 1px solid var(--line); background: var(--bg2); }
   .home main > section { padding: 44px 0; }
   .home h2 { font-size: 27px; }
 }
+
+/* sponsor links */
+.support .cta-row { margin-top: 18px; }
+.heart::before { content: "\2665"; color: #e5426d; }
+.heart.cup::before { content: "\2615"; color: #e8913a; }

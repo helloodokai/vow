@@ -90,3 +90,7 @@ library function. `vowc review main.vow` gives one plain-English line per functi
 - [bench/](bench): speed against Rust (faster on four of six programs)
 
 Run the tests with `python3 tests/run.py`.
+
+## Support Vow
+
+Vow is free and open source. If it's useful to you, you can [sponsor it on GitHub](https://github.com/sponsors/helloodokai) or [tip on Ko-fi](https://ko-fi.com/helloodokai).
