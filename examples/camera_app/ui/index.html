@@ -3,23 +3,45 @@
 <head>
 <meta charset="utf-8">
 <title>Camera App</title>
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main>
-  <div class="stage">
-    <canvas id="view" aria-label="Camera preview"></canvas>
-    <div class="empty" id="empty">
-      <div class="glyph" aria-hidden="true"></div>
-      <p id="message">The camera is off.</p>
-    </div>
-  </div>
-  <div class="bar" role="toolbar" aria-label="Camera">
-    <button id="toggle" class="primary">Start camera</button>
-    <label class="switch"><input type="checkbox" id="mirror" checked><span>Mirror</span></label>
-    <span class="status" id="status" aria-live="polite">Off</span>
-  </div>
+<main id="app" class="idle">
+  <!-- the viewfinder -->
+  <canvas id="view" aria-label="Camera"></canvas>
+  <div class="shade" aria-hidden="true"></div>
+  <div class="flash" id="flash" aria-hidden="true"></div>
+
+  <!-- before the camera is on -->
+  <section class="hero" id="hero">
+    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+    <img class="lens" src="lens.png" alt="" draggable="false">
+    <h1>Camera</h1>
+    <p id="message">Your camera, in a window that reaches nothing else.</p>
+    <button class="start" id="start"><span>Turn on camera</span><kbd>↩</kbd></button>
+  </section>
+
+  <!-- while it is on -->
+  <header class="status" aria-live="polite">
+    <span class="live"><b></b>LIVE</span>
+    <span class="chip" id="chip">Starting…</span>
+  </header>
+
+  <nav class="dock" role="toolbar" aria-label="Camera controls">
+    <button class="round" id="mirror" aria-pressed="true" title="Mirror (M)">
+      <svg viewBox="0 0 24 24"><path d="M12 3v18M9 6 3 18h6V6Zm6 0 6 12h-6V6Z"/></svg>
+    </button>
+    <button class="shutter" id="shutter" title="Take photo (Space)" aria-label="Take photo"><i></i></button>
+    <button class="round" id="stop" title="Turn off camera" aria-label="Turn off camera">
+      <svg viewBox="0 0 24 24"><path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>
+    </button>
+  </nav>
+
+  <div class="strip" id="strip" aria-label="Photos"></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true"><img id="big" alt="Photo"></div>
 </main>
 <script src="app.js"></script>
 </body>

@@ -101,7 +101,7 @@ a sandboxed helper process and the UI process gets no permissions of its own.
 
 1. macOS shell and bridge, camera preview. Done (v0.24).
 2. Windows (WebView2) and Linux (WebKitGTK) shells; the same `vow.js` and CSP. Done (v0.25). Windows serves the
-   page from `https://app.vow.invalid/`, answering every request in-process, since WebView2's custom schemes need
+   page from `https://app.vow.localhost/`, answering every request in-process, since WebView2's custom schemes need
    an options object; Linux uses `vow://` like the Mac.
 3. Native menus, dialogs, notifications and the style kit as library functions.
 4. `Mic` and `Screen`; video in and out; shared-memory frames.

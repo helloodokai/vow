@@ -783,6 +783,8 @@ An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To 
 copy it to /Applications (or ~/Applications); it is signed for this Mac only. The camera works on all three
 (AVFoundation, Media Foundation, Video4Linux); on Linux the person needs to be in the `video` group.
 Page URLs: use relative paths (`fetch("data.json")`), since the page's origin differs by system.
+On macOS the page runs under the title bar; keep content clear of the window buttons with
+`padding-top: var(--vow-titlebar, 0px)` (it is 0 on Windows, Linux and in full screen).
 
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,

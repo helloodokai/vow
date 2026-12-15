@@ -3,7 +3,7 @@
  * A Win32 window around WebView2, the Edge engine built into Windows 10 and 11. It is found the way Microsoft's
  * own loader finds it (the registry, then its folder), so an app is one .exe with nothing beside it.
  *
- * The page lives at https://app.vow.invalid/, a name that can never resolve. Every request the page makes,
+ * The page lives at https://app.vow.localhost/, a name that never leaves the machine. Every request the page makes,
  * to any address, is answered in this process: its own files from ui/, camera frames, and 403 for anything
  * else, so nothing reaches the network. On top of that a Content Security Policy allows only that origin.
  * vow.NAME(...) in the page posts a message; it runs on the Vow thread (vow_app_common.h) and the answer comes
@@ -24,7 +24,8 @@
 #include "WebView2.h"
 #include "vow_app_common.h"
 
-#define ORIGIN L"https://app.vow.invalid"
+#define ORIGIN L"https://app.vow.localhost"
+static char stage[160] = "starting WebView2";      /* how far loading got, for the probe's timeout message */
 #define WM_VOW_UI (WM_APP + 1)
 
 static HWND hwnd;
@@ -210,7 +211,7 @@ HANDLER(ICoreWebView2WebResourceRequestedEventHandler,
     ICoreWebView2WebResourceRequest_Release(req);
     char *uri = wuri ? narrow(wuri) : NULL;
     CoTaskMemFree(wuri);
-    const char *path = uri && !strncmp(uri, "https://app.vow.invalid/", 24) ? uri + 23 : NULL;
+    const char *path = uri && !strncmp(uri, "https://app.vow.localhost/", 26) ? uri + 25 : NULL;
     uint64_t after;
     char rel[1024];
     if (!path) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);          /* the network: never */
@@ -328,7 +329,12 @@ HANDLER(ICoreWebView2ExecuteScriptCompletedHandler, (ICoreWebView2ExecuteScriptC
 })
 HANDLER(ICoreWebView2NavigationCompletedEventHandler,
         (ICoreWebView2NavigationCompletedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2NavigationCompletedEventArgs *args), {
-    (void)This; (void)args;
+    (void)This;
+    BOOL ok = FALSE;
+    COREWEBVIEW2_WEB_ERROR_STATUS why = 0;
+    ICoreWebView2NavigationCompletedEventArgs_get_IsSuccess(args, &ok);
+    ICoreWebView2NavigationCompletedEventArgs_get_WebErrorStatus(args, &why);
+    snprintf(stage, sizeof stage, ok ? "the page loaded; the probe did not answer" : "the page failed to load (web error %d)", (int)why);
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (!probe || !*probe) return S_OK;
     size_t n = strlen(probe) + 512;
@@ -360,6 +366,7 @@ HANDLER(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
     (void)This;
     if (FAILED(err) || !c) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)err); PostQuitMessage(1); return S_OK; }
     controller = c;
+    snprintf(stage, sizeof stage, "navigating; no navigation finished");
     ICoreWebView2Controller_AddRef(c);
     ICoreWebView2Controller_get_CoreWebView2(c, &webview);
     ICoreWebView2Controller2 *c2 = NULL;
@@ -403,6 +410,7 @@ HANDLER(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
     (void)This;
     if (FAILED(err) || !e) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)err); PostQuitMessage(1); return S_OK; }
     env = e;
+    snprintf(stage, sizeof stage, "creating the web view");
     ICoreWebView2Environment_AddRef(e);
     ICoreWebView2Environment_CreateCoreWebView2Controller(e, hwnd, &ICoreWebView2CreateCoreWebView2ControllerCompletedHandler_obj);
     return S_OK;
@@ -494,7 +502,7 @@ static void remove_tree(const wchar_t *dir) {
 int vow_app_run(const char *name) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return 1;
-    csp = vow_app_csp("https://app.vow.invalid");
+    csp = vow_app_csp("https://app.vow.localhost");
     wchar_t *title = wide(name, strlen(name));
     HINSTANCE inst = GetModuleHandleW(NULL);
     WNDCLASSEXW wc = { sizeof wc };
@@ -544,7 +552,11 @@ int vow_app_run(const char *name) {
     MSG m;
     int code = 0;
     while (GetMessageW(&m, NULL, 0, 0) > 0) {
-        if (probe_timer && m.message == WM_TIMER && !m.hwnd && m.wParam == probe_timer) probe_print("probe_error", "the page did not load within 60 seconds");
+        if (probe_timer && m.message == WM_TIMER && !m.hwnd && m.wParam == probe_timer) {
+            char msg[256];
+            snprintf(msg, sizeof msg, "the page did not load within 60 seconds: %s", stage);
+            probe_print("probe_error", msg);
+        }
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

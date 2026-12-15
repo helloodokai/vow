@@ -505,7 +505,7 @@ pub fn describe(height: i64, fps: i64) -&gt; Feed
 }</pre>
 <pre class="sh"><span class="codelabel">Terminal</span>$ vowc run main.vow --app          # opens the window; Cmd-R reloads the page
 $ vowc build main.vow --app         # Camera App.app on a Mac, Camera App.exe on Windows, camera-app on Linux</pre>
-<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. An <code>icon.png</code> beside the program becomes the app's icon. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
+<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. An <code>icon.png</code> beside the program becomes the app's icon. On macOS the page runs under the title bar as one surface; <code>var(--vow-titlebar)</code> is its height (0 elsewhere), for keeping content clear of the window buttons. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
 </section>
 <section>
 <h2 id="dates">Dates</h2>
