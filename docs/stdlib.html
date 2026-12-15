@@ -116,6 +116,7 @@
       <tr><td class="code">is_dir(str) -&gt; bool</td><td>Fs(read)</td><td></td></tr>
       <tr><td class="code">file_size(str) -&gt; i64</td><td>Fs(read)</td><td></td></tr>
       <tr><td class="code">remove_file(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
+      <tr><td class="code">remove_dir(str) -&gt; bool</td><td>Fs(write)</td><td>empty folders only</td></tr>
       <tr><td class="code">make_dir(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
       <tr><td class="code">list_dir(str) -&gt; List[str]</td><td>Alloc, Fs(read)</td><td></td></tr>
       <tr><td class="code">real_path(str) -&gt; str</td><td>Alloc, Fs(read)</td><td>absolute, symlinks followed; "" if missing</td></tr>

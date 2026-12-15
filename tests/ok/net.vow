@@ -1,4 +1,4 @@
-// a tiny HTTP server answering one request from curl, then a client connection
+// a tiny HTTP server answering one request from curl, then a client connection (POSIX shell: not run on Windows)
 fn main() uses Io, Net, Proc, Fs, Alloc {
     let port = 18734;
     let srv = tcp_listen(port);

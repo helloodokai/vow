@@ -717,6 +717,8 @@ static inline bool vow_file_exists(VS_u8 p, VOW_LOCP) { char b[1024]; struct sta
 static inline bool vow_is_dir(VS_u8 p, VOW_LOCP) { char b[1024]; struct stat st; return stat(vow_cpath(p, b, sizeof b, vf_, vl_), &st) == 0 && S_ISDIR(st.st_mode); }
 static inline int64_t vow_file_size(VS_u8 p, VOW_LOCP) { char b[1024]; struct stat st; return stat(vow_cpath(p, b, sizeof b, vf_, vl_), &st) == 0 ? (int64_t)st.st_size : -1; }
 static inline bool vow_remove_file(VS_u8 p, VOW_LOCP) { char b[1024]; return remove(vow_cpath(p, b, sizeof b, vf_, vl_)) == 0; }
+/* an empty folder only, like rmdir: nothing is deleted that the program did not empty itself */
+static inline bool vow_remove_dir(VS_u8 p, VOW_LOCP) { char b[1024]; return rmdir(vow_cpath(p, b, sizeof b, vf_, vl_)) == 0; }
 static inline bool vow_make_dir(VS_u8 p, VOW_LOCP) {
     char b[1024]; vow_cpath(p, b, sizeof b, vf_, vl_);
     for (char *q = b + 1; *q; q++) if (*q == '/') { *q = 0; mkdir(b, 0755); *q = '/'; }

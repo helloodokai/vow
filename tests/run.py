@@ -26,6 +26,9 @@ def result(ok, name, detail=""):
 
 for mode in ([], ["--release"]):
     for f in sorted((ROOT / "tests/ok").glob("*.vow")):
+        if WINDOWS and "not run on Windows" in f.read_text().splitlines()[0]:
+            print(f"SKIP  ok/{f.name} (POSIX shell)")
+            continue
         want = f.with_suffix(".out").read_text()
         r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True)
         result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
