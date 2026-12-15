@@ -798,6 +798,6 @@ that JavaScript once the page loads, prints the result as JSON and quits. See `e
 receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
-(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and a desktop app with a live
-camera preview (`camera_app`).
+(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
+camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`).
 `tests/ok/*.vow` show every feature with expected output.

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prism</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-fit" viewBox="0 0 20 20"><path d="M3 7V4.5A1.5 1.5 0 0 1 4.5 3H7M13 3h2.5A1.5 1.5 0 0 1 17 4.5V7M17 13v2.5a1.5 1.5 0 0 1-1.5 1.5H13M7 17H4.5A1.5 1.5 0 0 1 3 15.5V13"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m6.5 8.5 3.5 3.5 3.5-3.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 20 20"><path d="M6 2.75h5.5L15.25 6.5v9.25A1.5 1.5 0 0 1 13.75 17.25h-7.5a1.5 1.5 0 0 1-1.5-1.5V4.25A1.5 1.5 0 0 1 6 2.75ZM11.25 3v3.5h3.75M7.5 10h5M7.5 13h3.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 20 20"><path d="M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M8.6 2.75h2.8l.45 2.05 1.5.87 2-.65 1.4 2.42-1.55 1.4v1.72l1.55 1.4-1.4 2.42-2-.65-1.5.87-.45 2.05H8.6l-.45-2.05-1.5-.87-2 .65-1.4-2.42 1.55-1.4V9.14l-1.55-1.4 1.4-2.42 2 .65 1.5-.87.45-2.05Z"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></symbol>
+  <symbol id="i-share" viewBox="0 0 20 20"><path d="M10 12.5V3M6.5 6.5 10 3l3.5 3.5M6 9H5a1.5 1.5 0 0 0-1.5 1.5v5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 15 9h-1"/></symbol>
+</svg>
+
+<canvas id="sky"></canvas>
+<div id="layer"></div>
+
+<!-- before the first thought -->
+<section id="hero">
+  <h1>What’s on your mind?</h1>
+  <form id="hero-form" autocomplete="off">
+    <input id="hero-input" placeholder="A thought, a word, a question" spellcheck="false" autofocus>
+    <kbd>↩</kbd>
+  </form>
+  <p id="starters">or try <button>Tides</button><button>Trust</button><button>Cities at night</button><button>Memory</button><button>Slowness</button></p>
+</section>
+
+<!-- the lens: drag it over an idea -->
+<div id="lens" aria-label="Lens">
+  <div class="glass">
+    <div class="seen"><b id="lens-name"></b><span id="lens-note"></span></div>
+    <div class="hint">Drag over an idea</div>
+  </div>
+  <div class="caption" id="lens-words"></div>
+</div>
+
+<!-- what a selected idea is -->
+<aside id="card">
+  <div class="kicker" id="c-kind"></div>
+  <h2 id="c-name"></h2>
+  <p id="c-note"></p>
+  <p class="from" id="c-from-wrap"><span id="c-from-label"></span> <span id="c-from"></span></p>
+  <div class="actions">
+    <button id="c-grow">Grow <kbd>↩</kbd></button>
+    <button id="c-look">Look <kbd>L</kbd></button>
+    <button id="c-remove">Remove <kbd>⌫</kbd></button>
+  </div>
+</aside>
+
+<header id="status"><b></b><span id="status-text"></span></header>
+
+<nav id="dock">
+  <form id="dock-form" autocomplete="off"><input id="dock-input" placeholder="New thought" spellcheck="false"></form>
+  <i class="sep"></i>
+  <button id="lens-pick"><span class="muted">Lens</span><span id="lens-label"></span><svg><use href="#i-down"/></svg></button>
+  <button id="report-btn" title="Research report (R)"><svg><use href="#i-doc"/></svg>Report</button>
+  <i class="sep"></i>
+  <button class="icon" id="fit" title="Fit (⌘1)"><svg><use href="#i-fit"/></svg></button>
+  <button class="icon" id="export" title="Export (⌘E)" aria-expanded="false"><svg><use href="#i-share"/></svg></button>
+  <button class="icon" id="gear" title="Research settings" aria-expanded="false"><svg><use href="#i-gear"/></svg></button>
+  <div id="lenses" role="menu"></div>
+  <div id="settings" class="menu">
+    <p class="label">Research with</p>
+    <button data-way="local">This Mac<span>Ollama</span></button>
+    <button data-way="anthropic">Anthropic<span>Claude</span></button>
+    <button data-way="openai">OpenAI<span>GPT</span></button>
+    <label class="model">Model<input id="model-input" spellcheck="false" autocomplete="off"></label>
+    <label class="model" id="endpoint-row">Endpoint<input id="endpoint-input" spellcheck="false" autocomplete="off"></label>
+    <label class="model">Key<input id="key-input" type="password" spellcheck="false" autocomplete="off"><button id="key-forget" type="button">Remove</button></label>
+    <p id="where"></p>
+  </div>
+  <div id="exports" class="menu" role="menu">
+    <button data-kind="png">Image<span>PNG</span></button>
+    <button data-kind="svg">Vector<span>SVG</span></button>
+    <button data-kind="mp4">Animation<span>MP4</span></button>
+    <button data-kind="md">Outline<span>Markdown</span></button>
+  </div>
+</nav>
+
+<aside id="report" aria-hidden="true">
+  <header><span class="kicker">Research report</span><button class="icon" id="r-close" title="Close (Esc)"><svg><use href="#i-close"/></svg></button></header>
+  <div id="r-body"></div>
+  <footer><span id="r-how"></span><button id="r-again">Research again</button><button id="r-save">Save as Markdown</button></footer>
+</aside>
+
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
