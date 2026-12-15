@@ -1,4 +1,4 @@
-// Draws the app icon and the marble on the first screen: swift icon.swift icon.png ui/orb.png
+// Draws the app icon: swift icon.swift icon.png
 import AppKit
 
 let cs = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -105,10 +105,3 @@ let icon = image(1024) { ctx in
     ctx.restoreGState()
 }
 save(icon, CommandLine.arguments[1])
-
-// The marble alone, for the first screen, on a disc of the icon's colours.
-save(image(512) { ctx in
-    let c = CGPoint(x: 256, y: 256)
-    ctx.saveGState(); ctx.addPath(circle(c, 200)); ctx.clip(); backdrop(ctx, CGRect(x: 56, y: 56, width: 400, height: 400)); ctx.restoreGState()
-    marble(ctx, c, 200)
-}, CommandLine.arguments[2])

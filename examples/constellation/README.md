@@ -1,9 +1,8 @@
 # constellation
 
-A night sky of ideas that a local model grows as you touch it. Type one thought and it
-ignites as a star, with a constellation of related concepts around it. Drag one star onto
-another and the model fuses them into a new star. Drag the lens over any star and the model
-sees it through other eyes (a child, the year 2100, its opposite, a poet, a skeptic, deep
+A quiet page of ideas that a local model grows as you touch it. Type one thought and related
+ideas settle around it. Drag one idea onto another and the model combines them into a new one.
+Drag the lens over any idea and the model sees it through other eyes (a child, the year 2100, its opposite, a poet, a skeptic, deep
 time, or your own); click the lens to keep what it saw. Nothing to chat with: you move
 things and the model answers in place.
 
@@ -34,11 +33,11 @@ If the model isn't running the app keeps going and says so in a toast; every cal
 
 ## Using it
 
-- Type a thought, or pick a starter. N types another one beside the sky.
-- Click a star to see why it's there. Return grows it, Backspace removes it, L puts the lens on it.
-- Drag a star onto another to fuse them.
-- Drag the lens over a star. 1 to 6 (or the menu in the dock) change what it sees through; click it or press Space to keep the result.
-- Drag the sky to pan, pinch or ⌘-scroll to zoom. ⌘1 fits the sky, ⌘0 is 100%, ⌘K starts again.
+- Type a thought, or pick a starter. N types another one beside the rest.
+- Click an idea to see why it's there. Return grows it, Backspace removes it, L puts the lens on it.
+- Drag an idea onto another to combine them.
+- Drag the lens over an idea. 1 to 6 (or the menu in the dock) change what it sees through; click it or press Space to keep the result.
+- Drag the background to pan, pinch or ⌘-scroll to zoom. ⌘1 fits everything, ⌘0 is 100%, ⌘K starts again.
 
 ## What it may do
 
@@ -67,5 +66,6 @@ VOW_APP_PROBE='const s = await vow.seed("tides"); const f = await vow.fuse(s[0].
 ## Files
 
 - `main.vow`: the prompts, the shapes the model must answer in, and the clean-up of its replies.
-- `ui/index.html`, `ui/style.css`, `ui/app.js`: the sky, its physics, the lens and the card.
-- `icon.png` and `ui/orb.png`: drawn by `swift icon.swift icon.png ui/orb.png`.
+- `ui/index.html`, `ui/style.css`, `ui/app.js`: the page, its physics, the lens and the card. Words, hairlines
+  and space; the only colour is a moving gradient on whatever the model is working on.
+- `icon.png`: drawn by `swift icon.swift icon.png`.

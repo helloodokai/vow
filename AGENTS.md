@@ -790,5 +790,5 @@ receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site statu
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
-camera preview (`camera_app`) and a sky of ideas a local model grows, fuses and rereads through a lens (`constellation`).
+camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`constellation`).
 `tests/ok/*.vow` show every feature with expected output.
