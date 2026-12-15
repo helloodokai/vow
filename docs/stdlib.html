@@ -41,6 +41,7 @@
       <tr><td class="code">make(T, n: i64) -&gt; []T</td><td>pure</td><td>zeroed slice in the arena<br><span class="ex">make(i64, 3).len == 3</span></td></tr>
       <tr><td class="code">x.len</td><td>pure</td><td>length of a slice, str, list or map</td></tr>
       <tr><td class="code">copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)</td><td>pure</td><td>dst must be a var</td></tr>
+      <tr><td class="code">keep(text: str) -&gt; str</td><td>pure</td><td>the same text in memory that outlives every arena block, so it may be stored in a list, map or var from outside the block; each distinct text is kept once<br><span class="ex">keep(&quot;ada&quot;) == &quot;ada&quot;</span></td></tr>
   </table>
   <h3 class="sub">Lists</h3>
   <p>Methods, called on a list value: xs.push(3). The list must be a var to change it.</p>
@@ -99,6 +100,10 @@
       <tr><td class="code">print_f64(x: f64, digits: i64)</td><td>Io</td><td></td></tr>
       <tr><td class="code">write_bytes(s: []u8)</td><td>Io</td><td>raw bytes to stdout</td></tr>
       <tr><td class="code">eprintln(s: str)</td><td>Io</td><td>to stderr</td></tr>
+      <tr><td class="code">log_info(text: str)</td><td>Io</td><td>one structured line on stderr. Words like key=value become fields, the rest is the message: log_info(f&quot;order placed id={id} total={t}&quot;). Piped, each line is JSON ({&quot;time&quot;, &quot;level&quot;, &quot;msg&quot;, fields}, numbers and true/false typed); on a terminal it is readable text. In an f-string each text value stays one field value, whatever it holds, so outside text cannot add fields or lines</td></tr>
+      <tr><td class="code">log_debug(text: str)</td><td>Io</td><td>written only when VOW_LOG_LEVEL=debug</td></tr>
+      <tr><td class="code">log_warn(text: str)</td><td>Io</td><td></td></tr>
+      <tr><td class="code">log_error(text: str)</td><td>Io</td><td>VOW_LOG_LEVEL=warn or error hides the levels below; VOW_LOG_FORMAT=json or text picks the format</td></tr>
       <tr><td class="code">arg_count() -&gt; i64</td><td>Io</td><td>counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() &gt; 1</td></tr>
       <tr><td class="code">arg_i64(k) -&gt; i64</td><td>Io</td><td>argument k read as a number</td></tr>
       <tr><td class="code">arg(i: i64) -&gt; str</td><td>pure</td><td>argument i as text; arg(0) is the program</td></tr>
@@ -136,12 +141,15 @@
   <h3 class="sub">HTTP client</h3>
   <p>Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. Net(&quot;host&quot;) limits a function to named hosts: the runtime refuses any other, on every redirect too, and a redirect to another host never carries your headers. A failure is a value, not a crash: check r.ok, or r.error for why there was no response.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr><td class="code">struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }</td><td>pure</td><td>status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)</td></tr>
+      <tr><td class="code">struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }</td><td>pure</td><td>status is 0 and error says why when no response came; ok means a 2xx status; ms is how long the request took, redirects and retries included; read a header with http_header(r.headers, name)</td></tr>
       <tr><td class="code">http_request(method: str, url: str, headers: List[str], body: str) -&gt; HttpResponse</td><td>Net</td><td>any method; headers are &quot;Name: value&quot; texts; body &quot;&quot; for none. GET and HEAD are retried when the function says retries N</td></tr>
       <tr><td class="code">fn f() -&gt; T uses Net(&quot;host&quot;) timeout N retries N { ... }</td><td>pure</td><td>header clauses: every request in the function gives up after N seconds (default 30) and GET/HEAD are retried N times after a timeout, refused connection, 408, 429 or 5xx</td></tr>
       <tr><td class="code">http_get(url: str) -&gt; str</td><td>Net</td><td>just the body, whatever the status; a failure is reported on stderr</td></tr>
       <tr><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Net</td><td>just the body; never retried</td></tr>
       <tr><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Net</td><td>just the body; http_request also gives the status</td></tr>
+      <tr><td class="code">http_get_all(urls: List[str]) -&gt; List[HttpResponse]</td><td>Net</td><td>fetches every URL at once (up to 16 side by side) and returns the responses in the same order. Every URL is checked against Net(...) before any is sent, so one refused host stops the program with nothing sent. The function&#x27;s timeout and retries apply to each request</td></tr>
+      <tr><td class="code">struct HttpRequest { method: str, url: str, headers: List[str], body: str, }</td><td>pure</td><td>one request for http_all: HttpRequest { method: &quot;GET&quot;, url: u, headers: list(str), body: &quot;&quot;, }</td></tr>
+      <tr><td class="code">http_all(requests: List[HttpRequest]) -&gt; List[HttpResponse]</td><td>Net</td><td>like http_get_all for any method, headers and body; secrets in each go only to their own host</td></tr>
   </table>
   <h3 class="sub">Sockets</h3>
   <p>Raw TCP. Sockets are i64 handles; -1 means failure.</p>
@@ -154,8 +162,28 @@
       <tr><td class="code">sock_close(sock: i64)</td><td>Net</td><td></td></tr>
   </table>
   <h3 class="sub">HTTP server</h3>
-  <p>http_read takes a socket and returns one complete request, headers and body.</p>
+  <p>One loop answers everything. http_next waits for the next HttpEvent while the runtime handles every connection side by side: keep-alive, pipelining, chunked bodies, 100-continue, timeouts for slow clients and size limits (VOW_HTTP_MAX_BODY, default 10 MiB; VOW_HTTP_MAX_CONNS, default 4096). Any method token works, QUERY included. Smuggling tricks (Content-Length with Transfer-Encoding, folded headers, a missing Host) get 400. SIGTERM or Ctrl-C finishes what is in flight, then http_next returns kind &quot;shutdown&quot;. Put TLS in front (a load balancer or reverse proxy).</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">http_listen(port: i64) -&gt; i64</td><td>Net</td><td>the server, or -1 if the port is taken; one per program. Net(&quot;127.0.0.1&quot;) listens on that address only</td></tr>
+      <tr><td class="code">struct HttpEvent { kind: str, id: i64, method: str, path: str, query: str, headers: str, body: str, remote: str, }</td><td>pure</td><td>kind is &quot;request&quot;, &quot;ws_message&quot;, &quot;ws_close&quot;, &quot;shutdown&quot; or, from ws_next, &quot;timeout&quot;. path has no query; query is the text after ?; read a header with http_header(ev.headers, name); remote is the client&#x27;s IP address. For WebSocket events path is the path it connected to</td></tr>
+      <tr><td class="code">http_next(server: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event; call it inside arena { } in the loop</td></tr>
+      <tr><td class="code">http_respond(id: i64, status: i64, headers: List[str], body: str) -&gt; bool</td><td>Net</td><td>answers a request: headers are &quot;Name: value&quot; texts (Content-Length and Connection are set for you; a header with a line break is dropped). false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([&quot;Location: /new&quot;]), &quot;&quot;)</td></tr>
+      <tr><td class="code">http_stream_start(id: i64, status: i64, headers: List[str]) -&gt; bool</td><td>Net</td><td>starts a response sent in pieces (chunked)</td></tr>
+      <tr><td class="code">http_stream_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends one piece now; false if the client has gone</td></tr>
+      <tr><td class="code">http_stream_end(id: i64) -&gt; bool</td><td>Net</td><td>finishes the response</td></tr>
+      <tr><td class="code">sse_event(data: str) -&gt; str</td><td>pure</td><td>one server-sent event; send it with http_stream_send under Content-Type: text/event-stream<br><span class="ex">sse_event(&quot;a
+b&quot;) == &quot;data: a
+data: b
+
+&quot;</span></td></tr>
+      <tr><td class="code">path_match(pattern: str, path: str) -&gt; bool</td><td>pure</td><td>whether a path fits a route like /bookmarks/:id; a trailing slash does not matter; /static/* matches the rest<br><span class="ex">path_match(&quot;/bookmarks/:id&quot;, &quot;/bookmarks/7&quot;)</span></td></tr>
+      <tr><td class="code">path_param(pattern: str, path: str, name: str) -&gt; str</td><td>pure</td><td>one :part of a matching path, &quot;&quot; if it does not match<br><span class="ex">path_param(&quot;/users/:id/posts&quot;, &quot;/users/42/posts&quot;, &quot;id&quot;) == &quot;42&quot;</span></td></tr>
+      <tr><td class="code">query_value(query: str, name: str, default: str) -&gt; str</td><td>pure</td><td>one value from a query string or form body, decoded<br><span class="ex">query_value(&quot;q=red+shoes&amp;page=2&quot;, &quot;q&quot;, &quot;&quot;) == &quot;red shoes&quot;</span></td></tr>
+      <tr><td class="code">ws_accept(id: i64) -&gt; bool</td><td>Net</td><td>turns a request into a WebSocket; its messages then arrive from http_next as kind &quot;ws_message&quot; with the same id. false (and a 400 sent) if it was not a WebSocket request</td></tr>
+      <tr><td class="code">ws_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends a text message on a WebSocket, accepted or connected; false if it has gone</td></tr>
+      <tr><td class="code">ws_close(id: i64)</td><td>Net</td><td>closes a WebSocket</td></tr>
+      <tr><td class="code">ws_connect(url: str) -&gt; i64</td><td>Net</td><td>a WebSocket to ws:// or wss:// (checked against Net(...)), or -1</td></tr>
+      <tr><td class="code">ws_next(ws: i64, ms: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event on a WebSocket you connected to: kind &quot;ws_message&quot;, &quot;ws_close&quot;, or &quot;timeout&quot; after ms</td></tr>
       <tr><td class="code">http_read(sock: i64) -&gt; str</td><td>Net</td><td></td></tr>
       <tr><td class="code">http_method(request: str) -&gt; str</td><td>pure</td><td><br><span class="ex">http_method(&quot;GET / HTTP/1.1\r\n\r\n&quot;) == &quot;GET&quot;</span></td></tr>
       <tr><td class="code">http_path(request: str) -&gt; str</td><td>pure</td><td><br><span class="ex">http_path(&quot;GET /a?b=1 HTTP/1.1\r\n\r\n&quot;) == &quot;/a?b=1&quot;</span></td></tr>
@@ -225,6 +253,7 @@
       <tr><td class="code">now_ns() -&gt; i64</td><td>Clock</td><td>monotonic nanoseconds, for timing</td></tr>
       <tr><td class="code">today_utc() -&gt; str</td><td>Clock</td><td>2026-12-14</td></tr>
       <tr><td class="code">now_utc() -&gt; str</td><td>Clock</td><td>2026-12-14 09:05:31</td></tr>
+      <tr><td class="code">sleep_ms(ms: i64)</td><td>Clock</td><td>pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause</td></tr>
       <tr><td class="code">date_days(date: str) -&gt; i64</td><td>pure</td><td>days since 1970-01-01<br><span class="ex">date_days(&quot;1970-01-02&quot;) == 1</span></td></tr>
       <tr><td class="code">date_from_days(days: i64) -&gt; str</td><td>pure</td><td><br><span class="ex">date_from_days(0) == &quot;1970-01-01&quot;</span></td></tr>
       <tr><td class="code">date_add_days(date: str, days: i64) -&gt; str</td><td>pure</td><td><br><span class="ex">date_add_days(&quot;2026-12-31&quot;, 1) == &quot;2027-01-01&quot;</span></td></tr>

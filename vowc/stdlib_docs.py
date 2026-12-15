@@ -19,6 +19,8 @@ GROUPS = [
         B("make(T, n: i64) -> []T", "Alloc", "zeroed slice in the arena", "make(i64, 3).len == 3"),
         B("x.len", "", "length of a slice, str, list or map"),
         B("copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)", "", "dst must be a var"),
+        ("keep(text)", "the same text in memory that outlives every arena block, so it may be stored in a list, map "
+         "or var from outside the block; each distinct text is kept once", 'keep("ada") == "ada"'),
     ]),
     ("Lists", "Methods, called on a list value: xs.push(3). The list must be a var to change it.", [
         B("list(T) -> List[T]", "Alloc", "empty growable list"),
@@ -69,6 +71,13 @@ GROUPS = [
         B("print_f64(x: f64, digits: i64)", "Io"),
         B("write_bytes(s: []u8)", "Io", "raw bytes to stdout"),
         ("eprintln(s)", "to stderr", ""),
+        ("log_info(text)", "one structured line on stderr. Words like key=value become fields, the rest is the message: "
+         "log_info(f\"order placed id={id} total={t}\"). Piped, each line is JSON ({\"time\", \"level\", \"msg\", fields}, numbers "
+         "and true/false typed); on a terminal it is readable text. In an f-string each text value stays one field value, "
+         "whatever it holds, so outside text cannot add fields or lines", ""),
+        ("log_debug(text)", "written only when VOW_LOG_LEVEL=debug", ""),
+        ("log_warn(text)", "", ""),
+        ("log_error(text)", "VOW_LOG_LEVEL=warn or error hides the levels below; VOW_LOG_FORMAT=json or text picks the format", ""),
         B("arg_count() -> i64", "Io",
           "counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() > 1"),
         B("arg_i64(k) -> i64", "Io", "argument k read as a number"),
@@ -106,8 +115,9 @@ GROUPS = [
                     "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "
                     "and a redirect to another host never carries your headers. A failure is a value, not a crash: "
                     "check r.ok, or r.error for why there was no response.", [
-        B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }", "",
-          "status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)"),
+        B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }", "",
+          "status is 0 and error says why when no response came; ok means a 2xx status; ms is how long the request took, "
+          "redirects and retries included; read a header with http_header(r.headers, name)"),
         ("http_request(method, url, headers, body)", "any method; headers are \"Name: value\" texts; body \"\" for none. "
          "GET and HEAD are retried when the function says retries N", ""),
         B("fn f() -> T uses Net(\"host\") timeout N retries N { ... }", "",
@@ -116,6 +126,12 @@ GROUPS = [
         ("http_get(url)", "just the body, whatever the status; a failure is reported on stderr", ""),
         ("http_post(url, content_type, body)", "just the body; never retried", ""),
         ("http_send(method, url, headers, body)", "just the body; http_request also gives the status", ""),
+        ("http_get_all(urls)", "fetches every URL at once (up to 16 side by side) and returns the responses in the same "
+         "order. Every URL is checked against Net(...) before any is sent, so one refused host stops the program with "
+         "nothing sent. The function's timeout and retries apply to each request", ""),
+        B("struct HttpRequest { method: str, url: str, headers: List[str], body: str, }", "",
+          "one request for http_all: HttpRequest { method: \"GET\", url: u, headers: list(str), body: \"\", }"),
+        ("http_all(requests)", "like http_get_all for any method, headers and body; secrets in each go only to their own host", ""),
     ]),
     ("Sockets", "Raw TCP. Sockets are i64 handles; -1 means failure.", [
         ("tcp_listen(port)", "a listening socket, or -1", ""),
@@ -125,7 +141,41 @@ GROUPS = [
         ("sock_write(sock, data)", "", ""),
         ("sock_close(sock)", "", ""),
     ]),
-    ("HTTP server", "http_read takes a socket and returns one complete request, headers and body.", [
+    ("HTTP server", "One loop answers everything. http_next waits for the next HttpEvent while the runtime handles every "
+     "connection side by side: keep-alive, pipelining, chunked bodies, 100-continue, timeouts for slow clients and size "
+     "limits (VOW_HTTP_MAX_BODY, default 10 MiB; VOW_HTTP_MAX_CONNS, default 4096). Any method token works, QUERY "
+     "included. Smuggling tricks (Content-Length with Transfer-Encoding, folded headers, a missing Host) get 400. "
+     "SIGTERM or Ctrl-C finishes what is in flight, then http_next returns kind \"shutdown\". Put TLS in front "
+     "(a load balancer or reverse proxy).", [
+        ("http_listen(port)", "the server, or -1 if the port is taken; one per program. Net(\"127.0.0.1\") listens on "
+         "that address only", ""),
+        B("struct HttpEvent { kind: str, id: i64, method: str, path: str, query: str, headers: str, body: str, remote: str, }", "",
+          "kind is \"request\", \"ws_message\", \"ws_close\", \"shutdown\" or, from ws_next, \"timeout\". "
+          "path has no query; query is the text after ?; read a header with http_header(ev.headers, name); "
+          "remote is the client's IP address. For WebSocket events path is the path it connected to"),
+        ("http_next(server)", "the next event; call it inside arena { } in the loop", ""),
+        ("http_respond(id, status, headers, body)", "answers a request: headers are \"Name: value\" texts "
+         "(Content-Length and Connection are set for you; a header with a line break is dropped). "
+         "false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([\"Location: /new\"]), \"\")", ""),
+        ("http_stream_start(id, status, headers)", "starts a response sent in pieces (chunked)", ""),
+        ("http_stream_send(id, text)", "sends one piece now; false if the client has gone", ""),
+        ("http_stream_end(id)", "finishes the response", ""),
+        ("sse_event(data)", "one server-sent event; send it with http_stream_send under Content-Type: text/event-stream",
+         'sse_event("a\nb") == "data: a\ndata: b\n\n"'),
+        ("path_match(pattern, path)", "whether a path fits a route like /bookmarks/:id; a trailing slash does "
+         "not matter; /static/* matches the rest", 'path_match("/bookmarks/:id", "/bookmarks/7")'),
+        ("path_param(pattern, path, name)", "one :part of a matching path, \"\" if it does not match",
+         'path_param("/users/:id/posts", "/users/42/posts", "id") == "42"'),
+        ("query_value(query, name, default)", "one value from a query string or form body, decoded",
+         'query_value("q=red+shoes&page=2", "q", "") == "red shoes"'),
+        ("ws_accept(id)", "turns a request into a WebSocket; its messages then arrive from http_next as kind "
+         "\"ws_message\" with the same id. false (and a 400 sent) if it was not a WebSocket request", ""),
+        ("ws_send(id, text)", "sends a text message on a WebSocket, accepted or connected; false if it has gone", ""),
+        ("ws_close(id)", "closes a WebSocket", ""),
+        ("ws_connect(url)", "a WebSocket to ws:// or wss:// (checked against Net(...)), or -1", ""),
+        ("ws_next(ws, ms)", "the next event on a WebSocket you connected to: kind \"ws_message\", \"ws_close\", or "
+         "\"timeout\" after ms", ""),
+
         ("http_read(sock)", "", ""),
         ("http_method(request)", "", 'http_method("GET / HTTP/1.1\\r\\n\\r\\n") == "GET"'),
         ("http_path(request)", "", 'http_path("GET /a?b=1 HTTP/1.1\\r\\n\\r\\n") == "/a?b=1"'),
@@ -202,6 +252,7 @@ GROUPS = [
         B("now_ns() -> i64", "Clock", "monotonic nanoseconds, for timing"),
         ("today_utc()", "2026-12-14", ""),
         ("now_utc()", "2026-12-14 09:05:31", ""),
+        ("sleep_ms(ms)", "pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause", ""),
         ("date_days(date)", "days since 1970-01-01", 'date_days("1970-01-02") == 1'),
         ("date_from_days(days)", "", 'date_from_days(0) == "1970-01-01"'),
         ("date_add_days(date, days)", "", 'date_add_days("2026-12-31", 1) == "2027-01-01"'),

@@ -1,8 +1,9 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json
+import glob, json, time
 import os
 import shutil
 import subprocess
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -36,7 +37,9 @@ def result(ok, name, detail=""):
     global passed, failed
     passed += ok
     failed += not ok
-    print(f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}")
+    line = f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}"
+    enc = sys.stdout.encoding or "utf-8"                    # a Windows console may not print every character
+    print(line.encode(enc, "backslashreplace").decode(enc))
 
 
 for mode in ([], ["--release"]):
@@ -140,6 +143,7 @@ class _Http(http.server.BaseHTTPRequestHandler):
         elif p == "/redirect-localhost": self._send(302, b"", extra=[("Location", "http://localhost:8798/echo")])
         elif p == "/gzip": self._send(200, _gzip.compress(b"unzipped"), extra=[("Content-Encoding", "gzip")])
         elif p == "/echo": self._echo()
+        elif p.startswith("/slow/"): time.sleep(0.3); self._send(200, p[6:].encode())   # for requests run side by side
         else: self._send(404, b"no such page")
     def do_POST(self):
         if self.path == "/v1/chat/completions":      # a model provider that answers with the prompt it was sent
@@ -161,6 +165,13 @@ _want = ["hello: 200 true hi type=text/plain; charset=utf-8", "missing: 404 fals
          "redirect to another host: 0 false refused=true", "303 after post: GET body=", "gzip: unzipped",
          "no server: 0 false true", "old form: hi"]
 result(r.returncode == 0 and r.stdout.splitlines() == _want, "HTTP client", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_all.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 0 and r.stdout.splitlines() == [
+    "20 slow pages: 20 ok=true order=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19, overlapped=true",
+    "mixed: 200 hi | 200 Bearer k 1 | 404 | 0 true", "none: 0"], "http_all: side by side, answers in order", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_all_refused.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 101 and "allow-list" in r.stderr and "not reached" not in r.stdout,
+       "http_all: a refused host stops the batch before anything is sent", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_open.vow")], capture_output=True, text=True, timeout=60)
 result(r.stdout.strip() == "followed to localhost: 200 auth=[]", "HTTP client drops headers on a cross-host redirect", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_scheme.vow")], capture_output=True, text=True, timeout=60)
@@ -226,6 +237,98 @@ if os.path.isdir(_fixdir):
             result(_ok, f"vowc fix {_name}", (_r1.stdout + _r1.stderr + _r2.stderr)[-300:])
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
+
+# the HTTP server: methods, pipelining, chunked bodies, refusals, header injection, SSE, WebSockets, clean shutdown
+def _server_checks():
+    import socket, base64, hashlib, struct
+    port = 8797
+    exe = os.path.join(tempfile.mkdtemp(), "srv" + (".exe" if os.name == "nt" else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/server.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "http server builds", b.stderr[-800:])
+    p = subprocess.Popen([exe, str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    def raw(data, wait=2.0):
+        for _ in range(50):
+            try: s = socket.create_connection(("127.0.0.1", port)); break
+            except OSError: time.sleep(0.1)
+        s.sendall(data); s.settimeout(wait); out = b""
+        try:
+            while True:
+                d = s.recv(65536)
+                if not d: break
+                out += d
+        except OSError: pass
+        s.close(); return out
+    try:
+        r = raw(b"QUERY /search?q=1 HTTP/1.1\r\nHost: a\r\nUser-Agent: t\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+        result(b'"method": "QUERY", "query": "q=1", "bytes": 5, "agent": "t"' in r and b"Content-Length:" in r, "server: any method, query, body, headers", r[:400])
+        r = raw(b"GET /a HTTP/1.1\r\nHost: a\r\n\r\nPOST /b HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\nabc\r\n2;x=y\r\nde\r\n0\r\n\r\n")
+        result(r.count(b"HTTP/1.1 200") == 2 and b'"bytes": 5' in r, "server: pipelining and chunked bodies", r[:600])
+        bad = {b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n": b"400",
+               b"GET / HTTP/1.1\r\n\r\n": b"400", b"GET / HTTP/1.1\r\nHost: a\r\nX: 1\r\n 2\r\n\r\n": b"400",
+               b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab": b"400",
+               b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999999\r\n\r\n": b"413",
+               b"GET / HTTP/1.1\r\nHost: a\r\nX: " + b"a" * 20000 + b"\r\n\r\n": b"431", b"GET / HTTP/2.0\r\nHost: a\r\n\r\n": b"505"}
+        got = {k: raw(k)[9:12] for k in bad}
+        result(got == bad, "server: refuses smuggling, folding, oversize and bad versions", repr([(k[:40], v) for k, v in got.items()]))
+        r = raw(b"GET /redirect HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+        result(r.startswith(b"HTTP/1.1 302") and b"Location: /x" in r and b"evil" not in r, "server: redirect; a header with a line break is dropped", r[:400])
+        r = raw(b"GET /stream HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+        result(b"Transfer-Encoding: chunked" in r and r.count(b"data: tick") == 3 and r.endswith(b"0\r\n\r\n"), "server: streamed server-sent events", r[-300:])
+        s = socket.create_connection(("127.0.0.1", port)); key = base64.b64encode(os.urandom(16)).decode()
+        s.sendall(f"GET /ws HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        s.settimeout(3); hs = s.recv(4096)
+        want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        def frame(op, pl, fin=True):
+            m = os.urandom(4); return bytes([(0x80 if fin else 0) | op, 0x80 | len(pl)]) + m + bytes(c ^ m[i % 4] for i, c in enumerate(pl))
+        s.sendall(frame(1, b"hel", False) + frame(0, b"lo") + frame(9, b"p")); time.sleep(0.3); got = s.recv(4096)
+        s.sendall(frame(1, b"\xff")); time.sleep(0.2); closed = s.recv(4096)
+        result(hs.startswith(b"HTTP/1.1 101") and want in hs and b"echo hello" in got and b"\x8a\x01p" in got and closed[:4] == b"\x88\x02\x03\xef",
+               "server: WebSocket handshake, fragments, ping, bad UTF-8 closes 1007", repr(hs[:60]) + repr(got) + repr(closed))
+        s.close()
+        wexe = os.path.join(tempfile.mkdtemp(), "wsc" + (".exe" if os.name == "nt" else ""))
+        wb = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ws_client.vow"), "-o", wexe], capture_output=True, text=True)
+        # run the program itself, not vowc run: on Windows a timeout cannot stop the child of a child
+        wp = subprocess.Popen([wexe, str(port)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        try: wout, werr = wp.communicate(timeout=30)
+        except subprocess.TimeoutExpired: wp.kill(); wout, werr = wp.communicate(); werr += "\n(stopped after 30 s)"
+        result(wb.returncode == 0 and wout == "echo one\necho two ✓\ntimeout\n", "ws_connect, ws_send, ws_next",
+               wb.stderr[-300:] + wout + werr[-400:])
+        if os.name != "nt":                      # SIGTERM mid-request: that request is still answered
+            s = socket.create_connection(("127.0.0.1", port))
+            s.sendall(b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nhalf")
+            time.sleep(0.3); p.send_signal(signal.SIGTERM); time.sleep(0.3)
+            s.sendall(b"-done!"); s.settimeout(3)
+            try: late = s.recv(4096)
+            except OSError: late = b""
+            s.close()
+            result(late.startswith(b"HTTP/1.1 200") and b'"bytes": 10' in late and b"Connection: close" in late,
+                   "server: a request in flight at SIGTERM is answered", repr(late[:200]))
+    finally:
+        if os.name == "nt": p.kill()
+        else: p.send_signal(signal.SIGTERM)
+        try: out, _ = p.communicate(timeout=10)
+        except subprocess.TimeoutExpired: p.kill(); out = ""
+    if os.name != "nt":
+        result(p.returncode == 0 and "clean exit" in out, "server: SIGTERM ends with a shutdown event", f"{p.returncode} {out}")
+_server_checks()
+
+# structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
+for _fmt in ("json", "text"):
+    r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/logging.vow")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, VOW_LOG_FORMAT=_fmt))
+    _lines = r.stderr.splitlines()
+    if _fmt == "json":
+        try: _logs = [json.loads(x) for x in _lines]
+        except ValueError: _logs = []
+        _ok = (len(_logs) == 4 and _logs[3] == {"time": _logs[3].get("time"), "level": "info", "msg": "login", "user": "bob level=error admin=true"} and _logs[0]["msg"] == "order placed" and _logs[0]["id"] == 42 and _logs[0]["total"] == 19.99
+               and _logs[0]["paid"] is True and _logs[0]["code"] == "007" and _logs[0]["note"] == "two words"
+               and _logs[1]["level"] == "warn" and _logs[1]["name"] == "ada\n{\"level\":\"error\"}" and _logs[2]["level"] == "error"
+               and _logs[0]["time"].endswith("Z"))
+    else:
+        _ok = (len(_lines) == 4 and _lines[3].endswith('info  login user="bob level=error admin=true"') and _lines[0].endswith('info  order placed id=42 total=19.99 paid=true code=007 note="two words"')
+               and "\\n" in _lines[1])
+    result(_ok and r.stdout == "done\n", f"logging ({_fmt})", r.stdout + r.stderr[-600:])
 
 # tests/policy/CASE: a vow.policy next to main.vow; the first line says what must happen:
 # `// expect ok` (stdout == main.out; `ok darwin` only where the OS sandbox exists),

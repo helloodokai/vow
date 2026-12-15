@@ -73,6 +73,10 @@ static VOID CALLBACK vow_win_deadline(PVOID p, BOOLEAN t) {
     HINTERNET h = (HINTERNET)InterlockedExchangePointer(&d->req, NULL);
     if (h) { InterlockedExchange(&d->fired, 1); WinHttpCloseHandle(h); }
 }
+static void vow_http_warm(void) {
+    if (!vow_winhttp) vow_winhttp = WinHttpOpen(L"vow", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+}
+static void vow_http_thread_done(void) {}
 static int vow_http_once(const char *method, const char *url, const char *const *hdrs, int nh,
                          const uint8_t *body, size_t bl, long timeout, VowHttpRaw *r) {
     if (!vow_winhttp) {
@@ -157,6 +161,7 @@ static struct {
     int (*perform)(VowCurl *);
     int (*getinfo)(VowCurl *, int, ...);
     void (*reset)(VowCurl *);
+    void (*cleanup)(VowCurl *);
     const char *(*strerror)(int);
     struct curl_slist *(*append)(struct curl_slist *, const char *);
     void (*free_all)(struct curl_slist *);
@@ -174,10 +179,10 @@ static const char *vow_curl_load(void) {
         if (vow_cu.h) {
 #define VOW_CURL_SYM(f, s) *(void **)(&vow_cu.f) = dlsym(vow_cu.h, s)
             VOW_CURL_SYM(global_init, "curl_global_init"); VOW_CURL_SYM(init, "curl_easy_init"); VOW_CURL_SYM(setopt, "curl_easy_setopt");
-            VOW_CURL_SYM(perform, "curl_easy_perform"); VOW_CURL_SYM(getinfo, "curl_easy_getinfo"); VOW_CURL_SYM(reset, "curl_easy_reset");
+            VOW_CURL_SYM(perform, "curl_easy_perform"); VOW_CURL_SYM(getinfo, "curl_easy_getinfo"); VOW_CURL_SYM(reset, "curl_easy_reset"); VOW_CURL_SYM(cleanup, "curl_easy_cleanup");
             VOW_CURL_SYM(strerror, "curl_easy_strerror"); VOW_CURL_SYM(append, "curl_slist_append"); VOW_CURL_SYM(free_all, "curl_slist_free_all");
 #undef VOW_CURL_SYM
-            if (!vow_cu.global_init || !vow_cu.init || !vow_cu.setopt || !vow_cu.perform || !vow_cu.getinfo || !vow_cu.reset ||
+            if (!vow_cu.global_init || !vow_cu.init || !vow_cu.setopt || !vow_cu.perform || !vow_cu.getinfo || !vow_cu.reset || !vow_cu.cleanup ||
                 !vow_cu.strerror || !vow_cu.append || !vow_cu.free_all) vow_cu.h = NULL;
             else vow_cu.global_init(3);
         }
@@ -196,6 +201,8 @@ static size_t vow_curl_header(char *p, size_t sz, size_t n, void *ud) {
     vmb_put(b, p, sz * n); return sz * n;
 }
 static _Thread_local VowCurl *vow_curl_easy;   /* one per thread, so connections are reused */
+static void vow_http_warm(void) { vow_curl_load(); }   /* load libcurl before threads start */
+static void vow_http_thread_done(void) { if (vow_curl_easy) { vow_cu.cleanup(vow_curl_easy); vow_curl_easy = NULL; } }
 static int vow_http_once(const char *method, const char *url, const char *const *hdrs, int nh,
                          const uint8_t *body, size_t bl, long timeout, VowHttpRaw *r) {
     const char *why = vow_curl_load();
@@ -279,86 +286,162 @@ static char *vow_http_secret_header(const char *h, const char *host, size_t *out
     *outn = en;
     return e;
 }
-static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
-    char m[16];
-    if (method.len < 1 || method.len >= (int64_t)sizeof m) vow_panic("http: method must be GET, POST, PUT, PATCH, DELETE or HEAD", vf_, vl_);
+/* one request in three steps: prepare on the calling thread (it may stop the program, and fills in secrets),
+ * run anywhere (no arena, no globals written, so requests can run side by side), finish on the calling thread */
+typedef struct {
+    char m[16], shost[512]; char *cur, **hv, *sb; size_t *hvn, sbn; int nh; const uint8_t *bp; size_t bl;
+    bool carries; long timeout, retries; const char *hosts; VowHttpRaw r; int64_t ms;
+} VowHttpJob;
+static void vow_http_prep(VowHttpJob *J, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
+    memset(J, 0, sizeof *J);
+    if (method.len < 1 || method.len >= (int64_t)sizeof J->m) vow_panic("http: method must be GET, POST, PUT, PATCH, DELETE or HEAD", vf_, vl_);
     for (int64_t i = 0; i < method.len; i++) {
         if (method.ptr[i] < 'A' || method.ptr[i] > 'Z') vow_panic("http: method must be GET, POST, PUT, PATCH, DELETE or HEAD", vf_, vl_);
-        m[i] = (char)method.ptr[i];
+        J->m[i] = (char)method.ptr[i];
     }
-    m[method.len] = 0;
     vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
     if (memchr(url.ptr, 0, (size_t)url.len) || memchr(url.ptr, '\n', (size_t)url.len) || memchr(url.ptr, '\r', (size_t)url.len))
         vow_panic("http: a URL may not contain line breaks", vf_, vl_);
     int nh = headers ? (int)headers->len : 0;
-    char **hv = (char **)calloc((size_t)nh + 1, sizeof(char *));
+    J->nh = nh; J->hosts = hosts;
+    J->hv = (char **)calloc((size_t)nh + 1, sizeof(char *));
+    J->hvn = (size_t *)calloc((size_t)nh + 1, sizeof(size_t));
     for (int i = 0; i < nh; i++) {
         VS_u8 h = ((VS_u8 *)headers->ptr)[i];
         if (memchr(h.ptr, '\n', (size_t)h.len) || memchr(h.ptr, '\r', (size_t)h.len) || memchr(h.ptr, 0, (size_t)h.len))
             vow_panic("http: a header may not contain a line break", vf_, vl_);
         if (!memchr(h.ptr, ':', (size_t)h.len)) vow_panic("http: a header looks like \"Name: value\"", vf_, vl_);
-        hv[i] = (char *)malloc((size_t)h.len + 1); memcpy(hv[i], h.ptr, (size_t)h.len); hv[i][h.len] = 0;
+        J->hv[i] = (char *)malloc((size_t)h.len + 1); memcpy(J->hv[i], h.ptr, (size_t)h.len); J->hv[i][h.len] = 0;
     }
-    char *cur = (char *)malloc((size_t)url.len + 1); memcpy(cur, url.ptr, (size_t)url.len); cur[url.len] = 0;
-    { const char *s = cur; while (*s == ' ') s++; memmove(cur, s, strlen(s) + 1); }
-    const uint8_t *bp = body.ptr; size_t bl = (size_t)body.len;
+    J->cur = (char *)malloc((size_t)url.len + 1); memcpy(J->cur, url.ptr, (size_t)url.len); J->cur[url.len] = 0;
+    { const char *p = J->cur; while (*p == ' ') p++; memmove(J->cur, p, strlen(p) + 1); }
+    J->bp = body.ptr; J->bl = (size_t)body.len;
     /* secrets: filled in here, for this host only, and wiped when the request is done */
-    char shost[512]; vow_secret_url_host(cur, shost, sizeof shost);
-    size_t *hvn = (size_t *)calloc((size_t)nh + 1, sizeof(size_t)), sun = 0, sbn = 0;
-    bool carries = false;
+    vow_secret_url_host(J->cur, J->shost, sizeof J->shost);
     for (int i = 0; i < nh && !vow_http_model; i++) {
-        size_t en; char *e = vow_http_secret_header(hv[i], shost, &en, vf_, vl_);
-        if (e) { vow_secret_free(hv[i], strlen(hv[i])); hv[i] = e; hvn[i] = en; carries = true; }
+        size_t en; char *e = vow_http_secret_header(J->hv[i], J->shost, &en, vf_, vl_);
+        if (e) { vow_secret_free(J->hv[i], strlen(J->hv[i])); J->hv[i] = e; J->hvn[i] = en; J->carries = true; }
     }
-    char *su = vow_http_model ? NULL : vow_secret_expand((const uint8_t *)cur, strlen(cur), shost, VOW_SECRET_URL, &sun, vf_, vl_);
-    if (su) { free(cur); cur = su; carries = true; }
-    char *sb = vow_http_model ? NULL : vow_secret_expand(bp, bl, shost, VOW_SECRET_RAW, &sbn, vf_, vl_);
-    if (sb) { bp = (const uint8_t *)sb; bl = sbn; carries = true; }
-    bool send_headers = true;
-    long timeout = vow_net_timeout > 0 ? vow_net_timeout : 30L;
-    bool idempotent = !strcmp(m, "GET") || !strcmp(m, "HEAD");
-    VowHttpRaw r; memset(&r, 0, sizeof r);
+    size_t sun = 0;
+    char *su = vow_http_model ? NULL : vow_secret_expand((const uint8_t *)J->cur, strlen(J->cur), J->shost, VOW_SECRET_URL, &sun, vf_, vl_);
+    if (su) { free(J->cur); J->cur = su; J->carries = true; }
+    J->sb = vow_http_model ? NULL : vow_secret_expand(J->bp, J->bl, J->shost, VOW_SECRET_RAW, &J->sbn, vf_, vl_);
+    if (J->sb) { J->bp = (const uint8_t *)J->sb; J->bl = J->sbn; J->carries = true; }
+    J->timeout = vow_net_timeout > 0 ? vow_net_timeout : 30L;
+    J->retries = vow_net_retries;
+}
+static int64_t vow_http_now_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+#endif
+}
+static void vow_http_run_(VowHttpJob *J);
+static void vow_http_run(VowHttpJob *J) {   /* the whole request, redirects and retries included, is timed */
+    int64_t t0 = vow_http_now_ms();
+    vow_http_run_(J);
+    J->ms = vow_http_now_ms() - t0;
+}
+static void vow_http_run_(VowHttpJob *J) {
+    VowHttpRaw *r = &J->r;
+    bool send_headers = true, idempotent = !strcmp(J->m, "GET") || !strcmp(J->m, "HEAD");
     for (int hop = 0;; hop++) {
-        int tries = idempotent && vow_net_retries > 0 ? (int)vow_net_retries + 1 : 1, rc = 0;
+        int tries = idempotent && J->retries > 0 ? (int)J->retries + 1 : 1, rc = 0;
         for (int t = 0; t < tries; t++) {
-            vow_http_raw_free(&r);
-            rc = vow_http_once(m, cur, (const char *const *)hv, send_headers ? nh : 0, bp, bl, timeout, &r);
-            bool again = rc != 0 || r.status == 408 || r.status == 429 || r.status >= 500;
+            vow_http_raw_free(r);
+            rc = vow_http_once(J->m, J->cur, (const char *const *)J->hv, send_headers ? J->nh : 0, J->bp, J->bl, J->timeout, r);
+            bool again = rc != 0 || r->status == 408 || r->status == 429 || r->status >= 500;
             if (!again || t + 1 == tries) break;
             vow_http_sleep_ms(200L << (t < 5 ? t : 5));
         }
         if (rc != 0) break;
-        bool redirect = (r.status == 301 || r.status == 302 || r.status == 303 || r.status == 307 || r.status == 308) && r.loc[0];
+        bool redirect = (r->status == 301 || r->status == 302 || r->status == 303 || r->status == 307 || r->status == 308) && r->loc[0];
         if (!redirect) break;
-        if (hop == 10) { snprintf(r.err, sizeof r.err, "more than 10 redirects"); break; }
-        char next[4096]; vow_url_resolve(cur, r.loc, next, sizeof next);
+        if (hop == 10) { snprintf(r->err, sizeof r->err, "more than 10 redirects"); break; }
+        char next[4096]; vow_url_resolve(J->cur, r->loc, next, sizeof next);
         char s1[8], h1[512], s2[8], h2[512];
-        if (!vow_url_split(next, s2, sizeof s2, h2, sizeof h2, NULL)) { snprintf(r.err, sizeof r.err, "redirect to a URL that is not http or https"); break; }
-        const char *why = vow_host_problem(next, strlen(next), hosts);
-        if (why) { snprintf(r.err, sizeof r.err, "redirect to %.200s refused: %s", next, why); break; }
-        vow_url_split(cur, s1, sizeof s1, h1, sizeof h1, NULL);
+        if (!vow_url_split(next, s2, sizeof s2, h2, sizeof h2, NULL)) { snprintf(r->err, sizeof r->err, "redirect to a URL that is not http or https"); break; }
+        const char *why = vow_host_problem(next, strlen(next), J->hosts);
+        if (why) { snprintf(r->err, sizeof r->err, "redirect to %.200s refused: %s", next, why); break; }
+        vow_url_split(J->cur, s1, sizeof s1, h1, sizeof h1, NULL);
         if (strcasecmp(h1, h2) || (!strcmp(s1, "https") && !strcmp(s2, "http"))) {
-            if (carries) { snprintf(r.err, sizeof r.err, "redirect to %.200s refused: the request carries a secret bound to %s", next, shost); break; }
+            if (J->carries) { snprintf(r->err, sizeof r->err, "redirect to %.200s refused: the request carries a secret bound to %s", next, J->shost); break; }
             send_headers = false;
         }
-        if (r.status == 303 || ((r.status == 301 || r.status == 302) && strcmp(m, "GET") && strcmp(m, "HEAD"))) {
-            if (strcmp(m, "HEAD")) strcpy(m, "GET");
-            bp = NULL; bl = 0; idempotent = true;
+        if (r->status == 303 || ((r->status == 301 || r->status == 302) && strcmp(J->m, "GET") && strcmp(J->m, "HEAD"))) {
+            if (strcmp(J->m, "HEAD")) strcpy(J->m, "GET");
+            J->bp = NULL; J->bl = 0; idempotent = true;
         }
-        vow_secret_free(cur, strlen(cur)); cur = (char *)malloc(strlen(next) + 1); strcpy(cur, next);
+        vow_secret_free(J->cur, strlen(J->cur)); J->cur = (char *)malloc(strlen(next) + 1); strcpy(J->cur, next);
     }
+}
+static S_HttpResponse vow_http_finish(VowArena *a, VowHttpJob *J, VOW_LOCP) {
+    VowHttpRaw *r = &J->r;
     S_HttpResponse out; memset(&out, 0, sizeof out);
-    out.status = r.err[0] ? 0 : r.status;
-    out.ok = !r.err[0] && r.status >= 200 && r.status < 300;
-    out.body = vow_str_new(a, r.err[0] ? 0 : (int64_t)r.body.n, vf_, vl_);
-    if (!r.err[0] && r.body.n) memcpy(out.body.ptr, r.body.p, r.body.n);
-    out.headers = vow_str_new(a, r.err[0] ? 0 : (int64_t)r.hdr.n, vf_, vl_);
-    if (!r.err[0] && r.hdr.n) memcpy(out.headers.ptr, r.hdr.p, r.hdr.n);
-    size_t en = strlen(r.err); out.error = vow_str_new(a, (int64_t)en, vf_, vl_); memcpy(out.error.ptr, r.err, en);
-    vow_http_raw_free(&r);
-    for (int i = 0; i < nh; i++) vow_secret_free(hv[i], hvn[i] ? hvn[i] : strlen(hv[i]));
-    free(hv); free(hvn); vow_secret_free(cur, strlen(cur)); vow_secret_free(sb, sbn);
+    out.status = r->err[0] ? 0 : r->status;
+    out.ok = !r->err[0] && r->status >= 200 && r->status < 300;
+    out.ms = J->ms;
+    out.body = vow_str_new(a, r->err[0] ? 0 : (int64_t)r->body.n, vf_, vl_);
+    if (!r->err[0] && r->body.n) memcpy(out.body.ptr, r->body.p, r->body.n);
+    out.headers = vow_str_new(a, r->err[0] ? 0 : (int64_t)r->hdr.n, vf_, vl_);
+    if (!r->err[0] && r->hdr.n) memcpy(out.headers.ptr, r->hdr.p, r->hdr.n);
+    size_t en = strlen(r->err); out.error = vow_str_new(a, (int64_t)en, vf_, vl_); memcpy(out.error.ptr, r->err, en);
+    vow_http_raw_free(r);
+    for (int i = 0; i < J->nh; i++) vow_secret_free(J->hv[i], J->hvn[i] ? J->hvn[i] : strlen(J->hv[i]));
+    free(J->hv); free(J->hvn); vow_secret_free(J->cur, strlen(J->cur)); vow_secret_free(J->sb, J->sbn);
     return out;
+}
+static S_HttpResponse vow_http_do(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
+    VowHttpJob J; vow_http_prep(&J, method, url, headers, body, hosts, vf_, vl_);
+    vow_http_run(&J);
+    return vow_http_finish(a, &J, vf_, vl_);
+}
+
+/* many requests at once: every request is checked (hosts, secrets, headers) on the calling thread before any
+ * is sent, so a bad one stops the program with nothing sent; then up to VOW_HTTP_AT_ONCE run side by side.
+ * Responses come back in the order of the requests. */
+#include <pthread.h>
+#define VOW_HTTP_AT_ONCE 16
+typedef struct { VowHttpJob *jobs; size_t n, next; } VowHttpPool;
+static void *vow_http_worker(void *p) {
+    VowHttpPool *pool = (VowHttpPool *)p;
+    for (;;) {
+        size_t k = __atomic_fetch_add(&pool->next, 1, __ATOMIC_RELAXED);
+        if (k >= pool->n) break;
+        vow_http_run(&pool->jobs[k]);
+    }
+    vow_http_thread_done();
+    return NULL;
+}
+static VowList *vow_http_run_all(VowArena *a, VowHttpJob *jobs, size_t n, VOW_LOCP) {
+    vow_http_warm();
+    VowHttpPool pool = { jobs, n, 0 };
+    size_t nt = n < VOW_HTTP_AT_ONCE ? n : VOW_HTTP_AT_ONCE;
+    pthread_t th[VOW_HTTP_AT_ONCE];
+    size_t started = 0;
+    for (size_t i = 0; i < nt; i++) if (pthread_create(&th[i], NULL, vow_http_worker, &pool) == 0) started++; else break;
+    if (!started) vow_http_worker(&pool);   /* no threads to be had: one at a time */
+    for (size_t i = 0; i < started; i++) pthread_join(th[i], NULL);
+    VowList *L = vow_list_new(a, vf_, vl_);
+    for (size_t i = 0; i < n; i++) { S_HttpResponse r = vow_http_finish(a, &jobs[i], vf_, vl_); vow_list_append(L, &r, 1, sizeof r); }
+    free(jobs);
+    return L;
+}
+static VowList *vow_http_all(VowArena *a, VowList *reqs, const char *hosts, VOW_LOCP) {
+    size_t n = (size_t)reqs->len;
+    VowHttpJob *jobs = (VowHttpJob *)calloc(n ? n : 1, sizeof(VowHttpJob));
+    for (size_t i = 0; i < n; i++) {
+        S_HttpRequest q = ((S_HttpRequest *)reqs->ptr)[i];
+        vow_http_prep(&jobs[i], q.method, q.url, q.headers, q.body, hosts, vf_, vl_);
+    }
+    return vow_http_run_all(a, jobs, n, vf_, vl_);
+}
+static VowList *vow_http_get_all(VowArena *a, VowList *urls, const char *hosts, VOW_LOCP) {
+    size_t n = (size_t)urls->len;
+    VowHttpJob *jobs = (VowHttpJob *)calloc(n ? n : 1, sizeof(VowHttpJob));
+    for (size_t i = 0; i < n; i++) vow_http_prep(&jobs[i], vow_lit("GET"), ((VS_u8 *)urls->ptr)[i], NULL, vow_lit(""), hosts, vf_, vl_);
+    return vow_http_run_all(a, jobs, n, vf_, vl_);
 }
 
 static S_HttpResponse vow_http_request(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {

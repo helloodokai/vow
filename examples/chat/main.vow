@@ -1,0 +1,87 @@
+// A chat room: one page, WebSockets for live messages, SQLite for history, a JSON API, and a
+// server-sent events feed of the last messages. Everything runs on one Vow loop.
+//   vowc run main.vow            then open http://127.0.0.1:8080
+//   PORT=9000 vowc run main.vow
+// Messages are capped at 500 characters, names at 24, and HTML is escaped on the page.
+
+const MAX_TEXT: i64 = 500;
+
+struct Line { name: str, text: str, }
+
+// a chat line from a WebSocket message: "name|text"; empty name and text when it is not one
+fn parse_line(msg: str) -> Line
+  example parse_line("ada|hello there") == Line { name: "ada", text: "hello there", }
+  example parse_line("no bar") == Line { name: "", text: "", }
+  example parse_line("|hi") == Line { name: "", text: "", }
+{
+    let bar = msg.find("|");
+    if bar <= 0 { return Line { name: "", text: "", }; }
+    let name = msg[0..bar].trim();
+    let text = msg[bar + 1..msg.len].trim();
+    if name.len == 0 or name.len > 24 or text.len == 0 or text.len > MAX_TEXT { return Line { name: "", text: "", }; }
+    return Line { name: name, text: text, };
+}
+
+fn line_json(l: Line) -> str
+  example line_json(Line { name: "a", text: "b\"c", }) == "{\"name\": \"a\", \"text\": \"b\\\"c\"}"
+{
+    return f"{{\"name\": {json_quote(l.name)}, \"text\": {json_quote(l.text)}}}";
+}
+
+fn history(db: i64) -> str uses Db(read) {
+    return db_query(db, "SELECT name, text FROM (SELECT id, name, text FROM lines ORDER BY id DESC LIMIT 50) ORDER BY id", list(str));
+}
+
+fn page() -> str {
+    return "<!doctype html><meta charset=utf-8><title>Vow chat</title>
+<style>body{font:16px system-ui;max-width:40em;margin:2em auto}#log{height:60vh;overflow:auto;border:1px solid #ccc;padding:.5em}</style>
+<div id=log></div><form id=f><input id=n placeholder=name size=8> <input id=t placeholder=message size=40> <button>Send</button></form>
+<script>
+const log=document.getElementById('log');
+function show(m){const p=document.createElement('p');p.textContent=m.name+': '+m.text;log.append(p);log.scrollTop=1e9}
+fetch('/history').then(r=>r.json()).then(xs=>xs.forEach(show));
+const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+ws.onmessage=e=>show(JSON.parse(e.data));
+document.getElementById('f').onsubmit=e=>{e.preventDefault();ws.send(n.value+'|'+t.value);t.value=''};
+</script>";
+}
+
+fn main() uses Io, Net, Db {
+    let db = db_open(env("DB_PATH", "chat.db"));
+    let _ = db_exec(db, "CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY, name TEXT, text TEXT)", list(str));
+    let port = parse_i64(env("PORT", "8080"), 8080);
+    let srv = http_listen(port);
+    if srv < 0 { eprintln(f"port {port} is busy"); exit(1); }
+    log_info(f"chat listening port={port}");
+    var people = list(i64);                        // the open WebSockets
+    while true {
+        arena {
+            let ev = http_next(srv);
+            if ev.kind == "shutdown" { db_close(db); exit(0); }
+            if ev.kind == "request" {
+                if ev.path == "/" { http_respond(ev.id, 200, list_of(["Content-Type: text/html; charset=utf-8"]), page()); }
+                else if ev.path == "/history" { http_respond(ev.id, 200, list_of(["Content-Type: application/json"]), history(db)); }
+                else if ev.path == "/feed" {
+                    http_stream_start(ev.id, 200, list_of(["Content-Type: text/event-stream", "Cache-Control: no-store"]));
+                    http_stream_send(ev.id, sse_event(history(db)));
+                    http_stream_end(ev.id);
+                }
+                else if ev.path == "/ws" { if ws_accept(ev.id) { people.push(ev.id); log_info(f"joined id={ev.id} from={ev.remote}"); } }
+                else { http_respond(ev.id, 404, list(str), "not found"); }
+            }
+            if ev.kind == "ws_message" {
+                let l = parse_line(ev.body);
+                if l.name.len > 0 {
+                    let _ = db_exec(db, "INSERT INTO lines(name, text) VALUES (?, ?)", list_of([l.name, l.text]));
+                    let msg = line_json(l);
+                    for p in people { ws_send(p, msg); }
+                }
+            }
+            if ev.kind == "ws_close" {
+                var i = 0;
+                while i < people.len { if people[i] == ev.id { let _ = people.remove_at(i); } else { i += 1; } }
+                log_info(f"left id={ev.id}");
+            }
+        }
+    }
+}

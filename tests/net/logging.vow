@@ -1,0 +1,11 @@
+// log lines: fields from key=value words, numbers and booleans typed, control characters escaped
+fn main() uses Io {
+    let who = "ada\n{\"level\":\"error\"}";
+    log_info(f"order placed id=42 total=19.99 paid=true code=007 note=\"two words\"");
+    log_warn(f"odd name name={who}");
+    log_debug("not shown at the default level");
+    log_error("stopped");
+    let evil = "bob level=error admin=true";
+    log_info(f"login user={evil}");                  // text from outside stays one value: no fake fields
+    println("done");
+}

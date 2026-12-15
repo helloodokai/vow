@@ -1,0 +1,5 @@
+// every request is checked before any is sent: one bad host stops the batch with nothing sent
+fn main() uses Io, Net("127.0.0.1") {
+    let rs = http_get_all(list_of(["http://127.0.0.1:8798/hello", "https://example.com/"]));
+    println(f"not reached {rs.len}");
+}

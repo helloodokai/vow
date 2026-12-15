@@ -1,0 +1,49 @@
+// Check every site in a list at once and log one structured line per site.
+//   vowc run main.vow -- sites.txt          (pipe stderr to a file or jq to get JSON lines)
+// Exits 1 if any site is down, so cron or CI can alert on it.
+
+union Health { Up(i64), Down(str), }
+
+// the URLs in a list file: one per line, # starts a comment
+fn urls_in(text: str) -> List[str]
+  example urls_in("# prod\nhttps://a.example\n\n  https://b.example  \n").len == 2
+{
+    var out = list(str);
+    for line in text.lines() {
+        let u = line.trim();
+        if u != "" and not u.starts_with("#") { out.push(u); }
+    }
+    return out;
+}
+
+// what a response means
+fn health(r: HttpResponse) -> Health
+  example health(HttpResponse { status: 200, ok: true, body: "", headers: "", error: "", ms: 0, }) == Health.Up(200)
+  example health(HttpResponse { status: 503, ok: false, body: "", headers: "", error: "", ms: 0, }) == Health.Down("status 503")
+  example health(HttpResponse { status: 0, ok: false, body: "", headers: "", error: "timed out", ms: 0, }) == Health.Down("timed out")
+{
+    if r.status == 0 { return Health.Down(r.error); }
+    if not r.ok { return Health.Down(f"status {r.status}"); }
+    return Health.Up(r.status);
+}
+
+fn check(urls: List[str]) -> List[HttpResponse] uses Net timeout 10 retries 1 {
+    return http_get_all(urls);
+}
+
+fn main() uses Io, Fs(read, args), Net, Clock {
+    if arg_count() < 2 { eprintln("usage: status_check SITES_FILE"); exit(2); }
+    let urls = urls_in(read_file(arg(1)));
+    let start = now_ns();
+    let rs = check(urls);
+    let ms = (now_ns() - start) / 1000000;      // the whole batch: requests run side by side
+    var down = 0;
+    for i in 0..urls.len {
+        match health(rs[i]) {
+            Up(code) => { log_info(f"up url={urls[i]} status={code}"); }
+            Down(why) => { log_error(f"down url={urls[i]} why={why}"); down += 1; }
+        }
+    }
+    log_info(f"checked sites={urls.len} down={down} ms={ms}");
+    if down > 0 { exit(1); }
+}

@@ -23,4 +23,26 @@
   document.querySelectorAll('pre.plain').forEach(function (pre) {
     pre.innerHTML = esc(pre.textContent).replace(/\|/g, '<span class="o">|</span>');
   });
+
+  /* version picker: versions.json sits at the site root; older versions live under /vX.Y/ */
+  (function () {
+    var nav = document.querySelector('.navlinks');
+    if (!nav || !window.fetch) return;
+    var path = location.pathname, m = path.match(/^(.*\/)(v\d+\.\d+)\/[^\/]*$/);
+    var root = m ? m[1] : path.replace(/[^\/]*$/, ''), here = m ? m[2] : null, page = path.split('/').pop() || 'index.html';
+    fetch(root + 'versions.json').then(function (r) { return r.ok ? r.json() : []; }).then(function (vs) {
+      if (!vs.length) return;
+      document.querySelectorAll('[data-vow-version]').forEach(function (el) { el.textContent = here || vs[0].version; });
+      var sel = document.createElement('select');
+      sel.className = 'versions'; sel.setAttribute('aria-label', 'Docs version');
+      vs.forEach(function (v, i) {
+        var o = document.createElement('option');
+        o.value = root + v.path + page; o.textContent = v.version + (i === 0 ? ' (latest)' : '');
+        if ((here && v.version === here) || (!here && i === 0)) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.addEventListener('change', function () { location.href = sel.value; });
+      nav.appendChild(sel);
+    }).catch(function () {});
+  })();
 })();

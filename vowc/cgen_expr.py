@@ -206,6 +206,7 @@ class ExprGen:
         return f"(({self.cty(e.ty)})({e.op}{a}))"
 
     def g_FString(self, e):
+        quote, self.log_quote = getattr(self, "log_quote", False), False   # only this f-string, not ones inside it
         b = self.tmp()
         out = [f"VowSB {b} = vow_sb_new();"]
         for p in e.parts:
@@ -214,23 +215,23 @@ class ExprGen:
                 continue
             x, digits, pad = p
             if pad is None:
-                out.append(self.sb_add(b, x.ty, self.g(x), digits))
+                out.append(self.sb_add(b, x.ty, self.g(x), digits, quote))
                 continue
             width, fill, align = pad
             if not align:
                 align = ">" if is_num(plain(x.ty)) else "<"
             start = self.tmp()
             out.append(f"int64_t {start} = {b}.len;")
-            out.append(self.sb_add(b, x.ty, self.g(x), digits))
+            out.append(self.sb_add(b, x.ty, self.g(x), digits, quote))
             out.append(f"vow_sb_pad(&{b}, {start}, {width}, {ord(fill.encode()[:1] or b' ')}, '{align}');")
         out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
         return "({ " + " ".join(out) + " })"
 
-    def sb_add(self, b, t, v, digits=None):
+    def sb_add(self, b, t, v, digits=None, quote=False):
         """C statement appending value v of type t to string builder b, as an f-string shows it."""
         t = plain(t)
         if t == STR:
-            return f"vow_sb_str(&{b}, {v});"
+            return f"vow_sb_logq(&{b}, {v});" if quote else f"vow_sb_str(&{b}, {v});"
         if t == BOOL:
             return f"vow_sb_bool(&{b}, {v});"
         if is_float(t):
@@ -645,13 +646,19 @@ class ExprGen:
                 return f"{'fabsf' if e.ty == F32 else 'fabs'}({self.g(a[0])})"
             ct, x = self.cty(e.ty), self.tmp()
             return f"({{ {ct} {x} = {self.g(a[0])}; {x} < 0 ? ({ct})(-{x}) : {x}; }})"
+        if n in ("log_debug", "log_info", "log_warn", "log_error") and type(a[0]).__name__ == "FString":
+            self.log_quote = True      # text values stay one field value each: a value cannot add fields
+            try:
+                return f"{STD[n][3]}({self.g(a[0])}, {loc})"
+            finally:
+                self.log_quote = False
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_request", "http_get", "http_post", "http_send", "tcp_listen", "tcp_connect"):
+            if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "tcp_listen", "tcp_connect", "http_listen", "ws_connect"):
                 args.append(f'"{self.net_hosts()}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None
-            if lim and n in ("http_request", "http_get", "http_post", "http_send", "ask", "ask_system", "try_ask_system"):
+            if lim and n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "ask", "ask_system", "try_ask_system"):
                 t, r = lim.get("timeout", (0, None))[0], lim.get("retries", (0, None))[0]
                 v, ot, orr = self.tmp(), self.tmp(), self.tmp()
                 return (f"({{ long {ot} = vow_net_timeout, {orr} = vow_net_retries; vow_net_timeout = {t}; vow_net_retries = {r}; "

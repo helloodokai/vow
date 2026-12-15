@@ -172,3 +172,7 @@ footer a:hover { color:#fff; }
   section { padding:38px 0; }
 }
 .dtable .ex { font-family: "JetBrains Mono", monospace; font-size: .82em; opacity: .75; }
+
+select.versions { margin-left: 14px; background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.45);
+  border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 13px; }
+select.versions option { color: #000; }

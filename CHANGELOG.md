@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.17
+
+A production HTTP server with WebSockets, structured logging, and many HTTP requests at once.
+
+- `http_listen` and `http_next`: one loop, one event at a time, while the runtime handles every connection side
+  by side: keep-alive, pipelining, chunked bodies, Expect: 100-continue, any method (QUERY too), 408 for slow
+  senders, size limits (`VOW_HTTP_MAX_BODY`, `VOW_HTTP_MAX_CONNS`), and SIGTERM finishing in-flight requests
+  before `http_next` says "shutdown". `http_respond` takes any status and headers. Request smuggling tricks
+  (Content-Length with Transfer-Encoding, repeated lengths, folded headers, no Host) get 400; a response header
+  with a line break is dropped. 2000 requests took 0.31 s with 300 stalled clients connected; clean under
+  AddressSanitizer with fuzzed input.
+- Streaming answers: `http_stream_start/send/end` and `sse_event` for server-sent events.
+- WebSockets: `ws_accept` on the server (messages arrive from `http_next`), `ws_connect` to ws:// and wss://
+  as a client (checked against `Net(...)`), `ws_send`, `ws_next`, `ws_close`. Fragments, ping/pong, UTF-8
+  checks and close codes are handled. `query_value` reads a query string or form body; `path_match` and
+  `path_param` handle routes like `/bookmarks/:id`.
+- `keep(text)`: text that outlives an `arena { }` block, so a server can keep state across requests and still
+  free each request's memory. The escape error (E0420) now suggests it and `vowc fix` adds it.
+- `vowc new --server` uses the new loop. `examples/chat`.
+- Docs on GitHub Pages are versioned: each release under /vX.Y/ with a version picker.
+- The WebSocket client on Windows receives on its own thread, so `ws_next` timeouts hold there too.
+
+- `log_info`, `log_warn`, `log_error`, `log_debug` take one f-string: `log_info(f"order placed id={id} total={t}")`.
+  `key=value` words become fields. Piped or in a container each line is JSON with numbers and true/false
+  typed; on a terminal it is readable text. `VOW_LOG_LEVEL` and `VOW_LOG_FORMAT` pick the level and format.
+- Text values inside a log f-string are quoted by the compiler, so a user's input cannot add fields or forge
+  lines; control characters are escaped in both formats.
+- `http_get_all(urls)` and `http_all(requests)` run up to 16 requests side by side and return the responses in
+  request order. Every request is checked against `Net(...)`, and its secrets filled in, before any is sent.
+  Checked under ThreadSanitizer. New `HttpRequest` struct.
+- `HttpResponse.ms`: how long a request took, redirects and retries included. `sleep_ms(ms)`.
+- `vowc fix` now adds the `as` for a named type in `let x: T = ...`, struct fields and `return`.
+- `examples/status_check`.
+
 ## v0.16
 
 Secrets that cannot leak: a new `Secret` effect.

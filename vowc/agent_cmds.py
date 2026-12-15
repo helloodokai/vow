@@ -117,73 +117,66 @@ fn main() uses Io, Alloc, Fs(read) {
     println(f"{total} lines in {files.len} files");
 }
 '''
-SERVER = r'''// __NAME__: a JSON web service with a SQLite store. Runs the same on Linux servers and Macs.
+SERVER = r'''// __NAME__: a JSON web service with a SQLite store. Runs the same on Linux servers, Macs and Windows.
 //   vowc run main.vow                 serve on $PORT (default 8080), data in $DB_PATH
-//   vowc run main.vow -- 3            serve 3 requests then stop (used by tests)
+//   vowc run main.vow -- 3            answer 3 requests then stop (used by tests)
 // Endpoints: GET /health   GET /items   POST /items  {"title": "..."}
+// The runtime handles every connection side by side; SIGTERM finishes in-flight requests, then stops.
 
-fn status_line(code: i64) -> str
-  uses Alloc
-  example status_line(200) == "200 OK"
-  example status_line(404) == "404 Not Found"
+union Route { Health, ListItems, AddItem, NotFound, }
+
+fn route(method: str, path: str) -> Route
+  example route("GET", "/health") == Route.Health
+  example route("POST", "/items") == Route.AddItem
+  example route("DELETE", "/items") == Route.NotFound
 {
-    if code == 200 { return "200 OK"; }
-    if code == 201 { return "201 Created"; }
-    if code == 400 { return "400 Bad Request"; }
-    return "404 Not Found";
+    if method == "GET" and path == "/health" { return Route.Health; }
+    if method == "GET" and path == "/items" { return Route.ListItems; }
+    if method == "POST" and path == "/items" { return Route.AddItem; }
+    return Route.NotFound;
 }
 
-fn respond(c: i64, code: i64, body: str) uses Net, Alloc {
-    sock_write(c, f"HTTP/1.1 {status_line(code)}\r\nContent-Type: application/json\r\nContent-Length: {body.len}\r\nConnection: close\r\n\r\n{body}");
-    sock_close(c);
+fn reply(id: i64, status: i64, json: str) uses Net {
+    http_respond(id, status, list_of(["Content-Type: application/json"]), json);
 }
 
-fn handle(db: i64, c: i64, req: str) uses Db, Net, Alloc {
-    if req.len == 0 { sock_close(c); return; }
-    let first = lines(req)[0];
-    let at = find(req, "\r\n\r\n");
-    var body = "";
-    if at >= 0 { body = req[at + 4..req.len]; }
-    if starts_with(first, "GET /health ") {
-        respond(c, 200, "{\"ok\": true}");
-        return;
-    }
-    if starts_with(first, "GET /items ") {
-        respond(c, 200, db_query(db, "SELECT id, title FROM items ORDER BY id", list(str)));
-        return;
-    }
-    if starts_with(first, "POST /items ") {
-        let title = trim(json_str(body, "title", ""));
-        if title.len == 0 {
-            respond(c, 400, "{\"error\": \"title is required\"}");
-            return;
+fn handle(db: i64, ev: HttpEvent) uses Db, Net {
+    match route(ev.method, ev.path) {
+        Health => { reply(ev.id, 200, "{\"ok\": true}"); }
+        ListItems => { reply(ev.id, 200, db_query(db, "SELECT id, title FROM items ORDER BY id", list(str))); }
+        AddItem => {
+            let title = trim(json_str(ev.body, "title", ""));
+            if title.len == 0 { reply(ev.id, 400, "{\"error\": \"title is required\"}"); return; }
+            let _ = db_exec(db, "INSERT INTO items(title) VALUES (?)", list_of([title]));
+            reply(ev.id, 201, f"{{\"id\": {db_last_id(db)}, \"title\": {json_quote(title)}}}");
         }
-        let _ = db_exec(db, "INSERT INTO items(title) VALUES (?)", list_of([title]));
-        respond(c, 201, f"{{\"id\": {db_last_id(db)}, \"title\": {json_quote(title)}}}");
-        return;
+        NotFound => { reply(ev.id, 404, "{\"error\": \"not found\"}"); }
     }
-    respond(c, 404, "{\"error\": \"not found\"}");
 }
 
-fn main() uses Io, Net, Db, Proc, Alloc {
+fn main() uses Io, Net, Db {
     let port = parse_i64(env("PORT", "8080"), 8080);
     let db = db_open(env("DB_PATH", "__NAME__.db"));
     if db < 0 { panic("could not open the database"); }
     let _ = db_exec(db, "CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, title TEXT NOT NULL)", list(str));
     var limit = -1;
     if arg_count() > 1 { limit = parse_i64(arg(1), -1); }
-    let srv = tcp_listen(port);
+    let srv = http_listen(port);
     if srv < 0 { panic("could not listen; is the port in use?"); }
-    eprintln(f"__NAME__ listening on port {port}");
+    log_info(f"listening port={port}");
     var served = 0;
-    while limit < 0 or served < limit {
+    var running = true;
+    while running and (limit < 0 or served < limit) {
         arena {
-            let c = tcp_accept(srv);
-            handle(db, c, sock_read(c));
+            let ev = http_next(srv);
+            if ev.kind == "shutdown" { running = false; }
+            if ev.kind == "request" {
+                handle(db, ev);
+                log_info(f"request method={ev.method} path={ev.path}");
+                served += 1;
+            }
         }
-        served += 1;
     }
-    sock_close(srv);
     db_close(db);
 }
 '''
