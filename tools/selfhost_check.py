@@ -81,7 +81,7 @@ def main():
         result(not bad, f"emitted C ({label}): identical for {len(progs)} programs", " ".join(bad[:10]))
 
     if "--quick" not in sys.argv:
-        bad = []
+        bad, why = [], ""
         oks = sorted(ROOT.glob("tests/ok/*.vow"))
         for f in oks:
             if WINDOWS and "not run on Windows" in f.read_text().splitlines()[0]:
@@ -89,7 +89,8 @@ def main():
             r = vow_run("run", rel(f))
             if r.returncode != 0 or r.stdout != f.with_suffix(".out").read_text():
                 bad.append(f.name)
-        result(not bad, f"run: {len(oks)} tests/ok programs give the expected output", " ".join(bad[:10]))
+                why = why if bad[1:] else (r.stderr or r.stdout)[-400:]
+        result(not bad, f"run: {len(oks)} tests/ok programs give the expected output", " ".join(bad[:10]) + "  " + why)
 
     seed = str(tmp / "s0.c")
     r = vow_run("build", "selfhost/main.vow", "--emit-c", seed)

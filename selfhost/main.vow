@@ -99,7 +99,7 @@ fn cmd_main(cmd: str) uses Io, Env, Fs, Proc, Clock {
     var parts = list(str);
     parts.push(shell_quote(exe));
     for x in a.run_args { parts.push(shell_quote(x)); }
-    let code = run_status(join(parts, " "));
+    let code = run_status(shell_line(join(parts, " ")));
     remove_file(exe);
     exit(code);
 }

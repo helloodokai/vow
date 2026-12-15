@@ -7,7 +7,8 @@ import "check";
 import "analysis";
 
 // pathlib's light clean-up: no empty or "." parts, no trailing slash ("..": kept)
-pub fn path_clean(p: str) -> str {
+pub fn path_clean(p0: str) -> str {
+    let p = p0.replace("\\", "/");
     let absolute = starts_with(p, "/");
     var out = list(str);
     for part in p.split("/") {
@@ -19,10 +20,12 @@ pub fn path_clean(p: str) -> str {
     return body;
 }
 
-pub fn dir_of(p: str) -> str {
+pub fn dir_of(p0: str) -> str {
+    let p = p0.replace("\\", "/");
     var i = p.len - 1;
     while i > 0 and p[i] != '/' { i -= 1; }
     if i <= 0 { if starts_with(p, "/") { return "/"; } return "."; }
+    if i == 2 and p[1] == ':' { return p[0..3]; }
     return p[0..i];
 }
 
@@ -182,9 +185,12 @@ pub fn front_end(files: List[str], root: str, web: bool, mut ds: List[Diag]) -> 
     var queue = list(str);
     var qat = list(i64);
     for p in files { queue.push(path_clean(p)); qat.push(-1); }
+    let here = real_path(".");
+    let win = here.len > 1 and here[1] == ':';
     var qi = 0;
     while qi < queue.len {
         let p = queue[qi];
+        let name = if win { p.replace("/", "\\") } else { p };
         let at = qat[qi];
         qi += 1;
         let rp = real_path(p);
@@ -195,15 +201,15 @@ pub fn front_end(files: List[str], root: str, web: bool, mut ds: List[Diag]) -> 
             let why = if is_dir(p) { "Is a directory" } else { "No such file or directory" };
             if at >= 0 {
                 let x = ast.nodes[at];
-                diag_err(ds, "E0000", file_of(ast, x.file), x.line, x.col, f"cannot read file {p}: {why}", "");
+                diag_err(ds, "E0000", file_of(ast, x.file), x.line, x.col, f"cannot read file {name}: {why}", "");
             } else {
-                diag_err(ds, "E0000", p, 0, 0, f"cannot read file {p}: {why}", "");
+                diag_err(ds, "E0000", name, 0, 0, f"cannot read file {name}: {why}", "");
             }
             continue;
         }
         let src = read_file(p);
-        let toks = lex(src, p, ds);
-        for it in parse_tokens(toks, src, p, ast, ds) {
+        let toks = lex(src, name, ds);
+        for it in parse_tokens(toks, src, name, ast, ds) {
             let x = ast.nodes[it];
             if x.k == N_IMPORT {
                 let ip = import_path(x.s, p, root);
@@ -222,7 +228,6 @@ pub fn front_end(files: List[str], root: str, web: bool, mut ds: List[Diag]) -> 
             }
         }
     }
-    let here = real_path(".");
     var c = new_c(ast, ds, web, here);
     if has_errors(ds) { return Front { ok: false, c: c, links: links, files: done, }; }
     c.policy = pol;
@@ -244,7 +249,7 @@ pub fn report(ds: List[Diag], pretty: bool) uses Io {
 pub struct Tool { root: str, release: bool, unchecked: bool, fast: bool, emit_c: str, links: List[Link], }
 
 pub fn temp_path(stem: str) -> str uses Env, Clock {
-    let dir = env("TMPDIR", "/tmp");
+    let dir = env("TMPDIR", env("TEMP", "/tmp"));
     return path_clean(f"{dir}/{stem}_{now_ns()}");
 }
 
@@ -319,7 +324,7 @@ pub fn compile_c(t: Tool, csrc: str, out: str) -> bool uses Io, Env, Fs, Proc, C
         cmd.push("-ldl");
     }
     let errp = cpath + ".err";
-    let code = run_status(join(cmd, " ") + " 2>" + shell_quote(errp));
+    let code = run_status(shell_line(join(cmd, " ") + " 2>" + shell_quote(errp)));
     let err = try_read_file(errp, "");
     remove_file(cpath);
     remove_file(errp);
@@ -329,4 +334,10 @@ pub fn compile_c(t: Tool, csrc: str, out: str) -> bool uses Io, Env, Fs, Proc, C
         return false;
     }
     return true;
+}
+
+// cmd.exe drops the outer quotes of a line that starts with one, so a Windows line gets a pair to spare
+pub fn shell_line(s: str) -> str uses Env {
+    if is_windows() { return "\"" + s + "\""; }
+    return s;
 }

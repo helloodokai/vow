@@ -130,27 +130,39 @@ pub fn module_ok(mut c: C, alias: str, name: str, n: i64) -> bool {
     return true;
 }
 
-// ---------- paths (os.path.abspath and normpath)
-pub fn norm_path(p: str) -> str {
-    let absolute = starts_with(p, "/");
+// ---------- paths (os.path.abspath and normpath); Windows paths ("C:\\a\\b") are read with / too
+pub fn is_abs(p: str) -> bool {
+    return starts_with(p, "/") or (p.len > 1 and p[1] == ':');
+}
+
+pub fn norm_path(p0: str) -> str {
+    let p = p0.replace("\\", "/");
+    let absolute = is_abs(p);
     var out = list(str);
+    var first = true;
     for part in p.split("/") {
+        if first and p.len > 1 and p[1] == ':' {
+            out.push(part);
+            first = false;
+            continue;
+        }
+        first = false;
         if part == "" or part == "." { continue; }
         if part == ".." {
-            if out.len > 0 and out[out.len - 1] != ".." { out.pop(); }
+            if out.len > 0 and out[out.len - 1] != ".." and not (out.len == 1 and p[1] == ':') { out.pop(); }
             else if not absolute { out.push(".."); }
             continue;
         }
         out.push(part);
     }
     let body = join(out, "/");
-    if absolute { return "/" + body; }
+    if starts_with(p, "/") { return "/" + body; }
     if body == "" { return "."; }
     return body;
 }
 
 pub fn abs_path(c: C, p: str) -> str {
-    if starts_with(p, "/") { return norm_path(p); }
+    if is_abs(p.replace("\\", "/")) { return norm_path(p); }
     return norm_path(c.cwd + "/" + p);
 }
 
