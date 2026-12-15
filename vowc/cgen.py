@@ -349,14 +349,14 @@ class CGen(ExprGen):
         out = [self.inv_signature(s) + " {", "    static bool busy;", "    if (busy) return;", "    busy = true;"]
         out += [f"    {self.cty(info.ty)} {info.cname} = s.{fname}; (void){info.cname};" for fname, info in s.inv_fields]
         for k, c in enumerate(s.invariants, 1):
-            out.append(f'    if (!{self.g(c.e)}) vow_invariant_fail({k}, "{s.name}", "{c.file}", {c.line}, vf_, vl_);')
+            out.append(f'    if (!{self.g(c.e)}) vow_invariant_fail({k}, "{s.name}", "{c_str(c.file.encode())}", {c.line}, vf_, vl_);')
         return "\n".join(out + ["    busy = false;", "}", ""])
 
     def has_inv(self, t):
         return self.debug and isinstance(t, StructT) and not t.args and t.name in self.ck.invariants
 
     def inv_check(self, t, value, file, line):
-        return f'vow_inv_{t.name}({value}, "{file}", {line});'
+        return f'vow_inv_{t.name}({value}, "{c_str(str(file).encode())}", {line});'
 
     def mut_inv_params(self):
         """(C value, type) of each mut struct parameter whose invariants must hold when the function ends."""
@@ -379,7 +379,7 @@ class CGen(ExprGen):
                 self.emit(self.inv_check(t, f"(*{info.cname})" if mut else info.cname, f.file, f.line))
         for k, c in enumerate(f.requires, 1):
             if self.debug:
-                self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c.file}", {c.line});')
+                self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c_str(c.file.encode())}", {c.line});')
             else:
                 self.emit(f"VOW_ASSUME({self.g(c.e)});")
         if self.debug:
@@ -412,7 +412,7 @@ class CGen(ExprGen):
         saved = self.result_name
         self.result_name = result
         for k, c in enumerate(self.fn.ensures, 1):
-            self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("ensures", {k}, "{self.fn.name}", "{c.file}", {c.line});')
+            self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("ensures", {k}, "{self.fn.name}", "{c_str(c.file.encode())}", {c.line});')
         self.result_name = saved
 
     def block(self, b):

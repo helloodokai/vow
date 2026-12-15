@@ -30,7 +30,7 @@ class ExprGen:
         return getattr(self, "g_" + type(e).__name__)(e)
 
     def loc(self, e):
-        return f'"{getattr(e, "file", "?")}", {getattr(e, "line", 0)}'
+        return f'"{c_str(str(getattr(e, "file", "?")).encode())}", {getattr(e, "line", 0)}'
 
     def fn_uses(self):
         """Effects the function being generated may use: its uses clause, or for main the policy."""
