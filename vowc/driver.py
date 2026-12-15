@@ -126,8 +126,9 @@ def mcp_front_end(ck, files, d, web, app=False):
         name = entry.parent.name if entry.stem == "main" else entry.stem     # examples/mcp_notes/main.vow is "mcp_notes"
         full.mcp = {"tools": M.tools_json(full, tools), "name": name, "fns": {f.name for f in tools}}
         if app:
-            from .app import page_js, title
-            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name)}
+            from .app import page_js, title, chrome
+            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name),
+                               "chrome": json.dumps(chrome(entry.parent / "ui")[0])}
     return full
 
 

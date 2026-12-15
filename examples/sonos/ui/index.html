@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sonos</title>
+<meta name="color-scheme" content="dark">
+<meta name="vow-window" content="titlebar=hidden">
+<meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6c0 .85.93 1.37 1.65.92l10.6-6.8a1.08 1.08 0 0 0 0-1.84L9.65 4.28C8.93 3.83 8 4.35 8 5.2z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.4"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M4.5 6.1v11.8c0 .8.88 1.29 1.56.86l9.1-5.9a1.02 1.02 0 0 0 0-1.72L6.06 5.24C5.38 4.8 4.5 5.3 4.5 6.1z"/><rect x="17" y="5" width="2.6" height="14" rx="1.3"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><g transform="matrix(-1 0 0 1 24 0)"><path d="M4.5 6.1v11.8c0 .8.88 1.29 1.56.86l9.1-5.9a1.02 1.02 0 0 0 0-1.72L6.06 5.24C5.38 4.8 4.5 5.3 4.5 6.1z"/><rect x="17" y="5" width="2.6" height="14" rx="1.3"/></g></symbol>
+</svg>
+
+<div class="stage" id="stage" data-vow-drag hidden>
+  <nav class="top">
+    <button id="saved-open">Saved songs</button>
+    <button id="library-open">Favourites</button>
+  </nav>
+
+  <section class="now">
+    <figure class="cover-stack">
+      <div class="art" id="art"></div>
+      <div class="reflection" id="reflection" aria-hidden="true"></div>
+    </figure>
+    <div class="info">
+      <div class="where" id="where"></div>
+      <h1 id="title"></h1>
+      <p class="artist" id="artist"></p>
+      <p class="album" id="album"></p>
+      <button class="keep" id="keep">Save song</button>
+
+      <div class="time" id="time" data-vow-nodrag>
+        <div class="line" id="line"><i id="done"></i></div>
+        <span id="pos"></span><span id="left"></span>
+      </div>
+
+      <div class="controls">
+        <button class="skip" id="prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+        <button class="play" id="toggle" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+        <button class="skip" id="next" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+        <span class="modes">
+          <button class="mode" id="shuffle" aria-pressed="false">Shuffle</button>
+          <button class="mode" id="repeat" aria-pressed="false">Repeat</button>
+        </span>
+      </div>
+
+      <label class="level">
+        <span>Volume</span>
+        <input type="range" id="gvol" min="0" max="100" aria-label="Group volume">
+        <b id="gvoln"></b>
+      </label>
+    </div>
+  </section>
+
+  <section class="house" aria-label="Rooms" data-vow-nodrag>
+    <div class="groups" id="groups"></div>
+    <div class="alone" id="alone">Drop here to play on its own</div>
+  </section>
+  <p class="hint">Drag a room up or down to set its volume, or onto another room to play together.</p>
+</div>
+
+<div class="library" id="library" data-vow-drag hidden>
+  <div class="library-head">
+    <h2>Favourites</h2>
+    <span id="library-target"></span>
+    <button id="library-close">Done</button>
+  </div>
+  <div class="tiles" id="tiles"></div>
+</div>
+
+<div class="library saved" id="saved" data-vow-drag hidden>
+  <div class="library-head">
+    <h2>Saved songs</h2>
+    <span id="saved-count"></span>
+    <button id="export-csv">Export CSV</button>
+    <button id="export-txt">Export text</button>
+    <button id="saved-close">Done</button>
+  </div>
+  <p class="exported" id="exported" hidden></p>
+  <div class="days" id="days"></div>
+</div>
+
+<div class="splash" id="splash" data-vow-drag>
+  <i class="pulse"></i>
+  <p id="splash-text">Finding speakers</p>
+  <button id="retry" hidden>Search again</button>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

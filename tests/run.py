@@ -566,6 +566,23 @@ def _app_checks():
     result(r.returncode != 0 and "E0590" in r.stderr, "app: an app needs pub functions for its page (E0590)", r.stderr[-300:])
     r = check("pub fn f(mut xs: List[i64]) uses Alloc { xs.push(1); }\n", "--app")
     result(r.returncode != 0 and "E0590" in r.stderr and "mut" in r.stderr, "app: a page cannot pass mut parameters (E0590)", r.stderr[-300:])
+    def chrome(meta, files=()):
+        d = tempfile.mkdtemp(dir=tmp)
+        Path(d, "main.vow").write_text("pub fn f() -> i64 { return 1; }\n")
+        Path(d, "ui").mkdir()
+        Path(d, "ui", "index.html").write_text(f"<head>{meta}</head><p>hi</p>")
+        for f in files:
+            Path(d, "ui", f).write_text("x")
+        return subprocess.run(VOWC + ["check", str(Path(d, "main.vow")), "--app"], capture_output=True, text=True)
+    r = chrome('<meta name="vow-window" content="titlebar=hidden"><meta name="vow-menubar" content="icon=i.png; page=m.html; size=300x200">', ["i.png", "m.html"])
+    result(r.returncode == 0 and r.stderr.strip() == "", "app: a hidden title bar and a menu bar item check", r.stderr[-300:])
+    r = chrome('<meta name="vow-window" content="titlebar=none">')
+    result(r.returncode != 0 and "E0591" in r.stderr and "hidden" in r.stderr, "app: a wrong window setting is E0591 and names the right one", r.stderr[-300:])
+    r = chrome('<meta name="vow-menubar" content="page=m.html">', ["m.html"])
+    result(r.returncode != 0 and "needs an icon" in r.stderr, "app: a menu bar item needs an icon", r.stderr[-300:])
+    r = chrome('<meta name="vow-menubar" content="icon=../main.vow; size=10x10">')
+    result(r.returncode != 0 and "not a file in ui/" in r.stderr and "160 to 900" in r.stderr,
+           "app: the menu bar icon must be in ui/ and the popover a sensible size", r.stderr[-400:])
     r = check("pub fn go() -> bool uses Camera { return camera_start(640, 480); }\nfn main() uses Camera { go(); }\n", "--web")
     result(r.returncode != 0 and "--app" in r.stderr, "app: a web page cannot use the camera, and is told to build an app", r.stderr[-300:])
 
@@ -613,6 +630,23 @@ def _app_checks():
            "app: a broken contract, a wrong type and an unknown function reject the promise; the app goes on", p.stdout[-500:])
     result(got.get("net") == "blocked" and got.get("up") in (403, 404) and got.get("css") == "text/css",
            "app: the page reaches only its own files: no network, nothing outside ui/", p.stdout[-500:])
+
+    # window chrome: a hidden title bar and a menu bar item with its own page still load the page and its helpers
+    d = Path(tempfile.mkdtemp(dir=tmp), "chrome")
+    (d / "ui").mkdir(parents=True)
+    (d / "main.vow").write_text("pub fn f() -> i64 { return 7; }\n")
+    (d / "ui" / "index.html").write_text('<head><meta name="vow-window" content="titlebar=hidden">'
+                                         '<meta name="vow-menubar" content="icon=icon.png; page=bar.html"></head>'
+                                         '<div data-vow-drag>top</div>')
+    (d / "ui" / "bar.html").write_text("<p>bar</p>")
+    shutil.copy(ROOT / "examples/sonos/ui/menubar.png", d / "ui" / "icon.png")
+    app = Path(tmp, "Chrome.app")
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(app)], capture_output=True, text=True)
+    exe = app / "Contents/MacOS/Chrome"
+    p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE="return [await vow.f(), typeof vowWindow.show]"),
+                       capture_output=True, text=True, timeout=60) if b.returncode == 0 else b
+    result(b.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function"]'],
+           "app: with a hidden title bar and a menu bar item the page loads and calls Vow", p.stdout[-300:] + p.stderr[-500:])
 
 
 _app_checks()

@@ -777,6 +777,21 @@ The page reaches only its own files: no network, no disk, no devices. Put that w
 An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To install a built app,
 copy it to /Applications (or ~/Applications); it is signed for this Mac only.
 
+Window chrome is set in the page, so it reads the same on every platform the shell comes to:
+
+```
+<meta name="vow-window" content="titlebar=hidden">     <!-- the page fills the window; the buttons stay -->
+<meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
+```
+
+With `titlebar=hidden` the page draws the top of the window: leave about 80 by 28 pixels at the top left
+for the window buttons, and mark the parts that move the window with `data-vow-drag` (a double click
+zooms). Buttons, links and fields inside still get their clicks, and so does anything marked
+`data-vow-nodrag`. `vow-menubar` puts an item in the menu bar: `icon` is a picture in `ui/` (black on
+clear, about 36 pixels high; macOS tints it), `page` (optional) opens in a popover of `size`, with the
+same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar
+item the app keeps running when its window closes. A wrong setting is E0591.
+
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,
 which returns a stop function. Test the Vow side with `example` clauses; check the page with no one
@@ -789,6 +804,7 @@ that JavaScript once the page loads, prints the result as JSON and quits. See `e
 receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
-(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and a desktop app with a live
-camera preview (`camera_app`).
+(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
+camera preview (`camera_app`) and a Sonos controller with grouping, volume, album art and a menu bar
+player (`sonos`).
 `tests/ok/*.vow` show every feature with expected output.

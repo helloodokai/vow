@@ -1,0 +1,292 @@
+// A Sonos controller: a native window that finds the speakers on this network and plays, groups and turns them up.
+//   vowc run main.vow --app        (or: vowc build main.vow --app, then open "Sonos.app")
+// The page in ui/ can call these pub functions and nothing else. Every speaker call is checked to stay on
+// a private address, so the page can never point the app at the internet; only album art comes from outside.
+// No accounts or keys: Sonos speakers answer anyone on the local network. Set SONOS_HOST to skip the search.
+
+import "upnp";
+import "songs";
+
+pub struct RoomView { id: str, name: str, host: str, volume: i64, muted: bool, }
+pub struct GroupView {
+    id: str, host: str, state: str, track: Track, volume: i64, shuffle: bool, repeat: str, rooms: List[RoomView],
+}
+pub struct Home { speaker: str, groups: List[GroupView], error: str, }
+pub struct FavoriteCard { index: i64, title: str, art: str, }
+
+// Every Sonos action here works on instance 0.
+fn zero() -> str { return "<InstanceID>0</InstanceID>"; }
+
+// --- finding a speaker ---
+
+// The speaker named by SONOS_HOST, else one this computer has talked to lately, else one found by asking every
+// address on the local /24. Gives the address of any one speaker ("" if none); it knows about all the others.
+// Plain commands and Vow's own HTTP, so it finds them the same way on macOS, Linux and Windows.
+pub fn discover() -> str uses Env, Proc, Net timeout 1 {
+    let given = trim(env("SONOS_HOST", ""));
+    if private_ip(given) { return given; }
+    let near = addresses(run("arp -an || ip neigh || arp -a"));
+    let speaker = first_speaker(near);
+    if speaker.len > 0 { return speaker; }
+    let own = addresses(run("ipconfig getifaddr en0 || ipconfig getifaddr en1 || hostname -I || ipconfig"));
+    var prefix = "";
+    if own.len > 0 { prefix = subnet_prefix(own[0]); } else if near.len > 0 { prefix = subnet_prefix(near[0]); }
+    if prefix.len == 0 { return ""; }
+    // macOS and Linux: curl asks 64 addresses at a time, a few seconds in all. Where that pipeline does not
+    // exist (Windows) Vow asks them itself, 16 at a time: slower, the same answer.
+    let fast = trim(run(f"seq 1 254 | xargs -P 64 -I@ curl -s -m 1 -o /dev/null -w '%{{http_code}} {prefix}@\\n' http://{prefix}@:1400/xml/device_description.xml | grep '^200 ' | head -1")).replace("200 ", "");
+    if private_ip(fast) { return fast; }
+    return first_speaker(sweep(prefix));
+}
+
+fn first_speaker(hosts: List[str]) -> str uses Net timeout 1 {
+    var urls = list(str);
+    for h in hosts { urls.push(f"http://{h}:1400/xml/device_description.xml"); }
+    let rs = http_get_all(urls);
+    for i in 0..rs.len {
+        if rs[i].ok and rs[i].body.contains("ZonePlayer") { return hosts[i]; }
+    }
+    return "";
+}
+
+// --- the whole house in one go ---
+
+fn send(host: str, s: Service, action: str, args: str) -> bool uses Net timeout 3 {
+    let q = soap_request(host, s, action, args);
+    return http_request(q.method, q.url, q.headers, q.body).ok;
+}
+
+fn int_tag(xml: str, tag: str) -> i64
+  example int_tag("<CurrentVolume>22</CurrentVolume>", "CurrentVolume") == 22
+{
+    return parse_i64(tag_text(xml, tag), 0);
+}
+
+// Every group with what it is playing, and every room's volume. One topology call, then all the rest side by side.
+pub fn state(speaker: str) -> Home
+  requires private_ip(speaker)
+  uses Net timeout 3
+{
+    let q = soap_request(speaker, Service.Topology, "GetZoneGroupState", "");
+    let topo = http_request(q.method, q.url, q.headers, q.body);
+    if not topo.ok { return Home { speaker: speaker, groups: list(GroupView), error: f"No answer from {speaker}", }; }
+    let groups = parse_topology(topo.body);
+    let channel = f"{zero()}<Channel>Master</Channel>";
+    var reqs = list(HttpRequest);
+    for g in groups {
+        let h = g.rooms[0].host;
+        reqs.push(soap_request(h, Service.Transport, "GetPositionInfo", zero()));
+        reqs.push(soap_request(h, Service.Transport, "GetMediaInfo", zero()));
+        reqs.push(soap_request(h, Service.Transport, "GetTransportInfo", zero()));
+        reqs.push(soap_request(h, Service.Transport, "GetTransportSettings", zero()));
+        reqs.push(soap_request(h, Service.GroupRendering, "GetGroupVolume", zero()));
+        for r in g.rooms {
+            reqs.push(soap_request(r.host, Service.Rendering, "GetVolume", channel));
+            reqs.push(soap_request(r.host, Service.Rendering, "GetMute", channel));
+        }
+    }
+    let rs = http_all(reqs);
+    var views = list(GroupView);
+    var i = 0;
+    for g in groups {
+        let h = g.rooms[0].host;
+        let mode = tag_text(rs[i + 3].body, "PlayMode");
+        var rooms = list(RoomView);
+        var j = i + 5;
+        for r in g.rooms {
+            rooms.push(RoomView {
+                id: r.id, name: r.name, host: r.host,
+                volume: int_tag(rs[j].body, "CurrentVolume"), muted: tag_text(rs[j + 1].body, "CurrentMute") == "1",
+            });
+            j += 2;
+        }
+        views.push(GroupView {
+            id: g.coordinator, host: h, state: tag_text(rs[i + 2].body, "CurrentTransportState"),
+            track: parse_track(rs[i].body, rs[i + 1].body, h), volume: int_tag(rs[i + 4].body, "CurrentVolume"),
+            shuffle: mode_shuffle(mode), repeat: mode_repeat(mode), rooms: rooms,
+        });
+        i = j;
+    }
+    return Home { speaker: speaker, groups: views, error: "", };
+}
+
+// --- playing (host is the group's coordinator) ---
+
+pub fn play(host: str) -> bool requires private_ip(host) uses Net {
+    return send(host, Service.Transport, "Play", f"{zero()}<Speed>1</Speed>");
+}
+
+pub fn pause(host: str) -> bool requires private_ip(host) uses Net {
+    return send(host, Service.Transport, "Pause", zero());
+}
+
+pub fn next(host: str) -> bool requires private_ip(host) uses Net {
+    return send(host, Service.Transport, "Next", zero());
+}
+
+pub fn previous(host: str) -> bool requires private_ip(host) uses Net {
+    return send(host, Service.Transport, "Previous", zero());
+}
+
+pub fn seek(host: str, seconds: i64) -> bool
+  requires private_ip(host) and seconds >= 0
+  uses Net
+{
+    return send(host, Service.Transport, "Seek", f"{zero()}<Unit>REL_TIME</Unit>{arg("Target", seconds_hms(seconds))}");
+}
+
+pub fn set_play_mode(host: str, shuffle: bool, repeat: str) -> bool
+  requires private_ip(host) and (repeat == "none" or repeat == "all" or repeat == "one")
+  uses Net
+{
+    return send(host, Service.Transport, "SetPlayMode", f"{zero()}{arg("NewPlayMode", play_mode(shuffle, repeat))}");
+}
+
+// --- volume ---
+
+// The whole group, keeping each room's level relative to the others.
+pub fn set_group_volume(host: str, volume: i64) -> bool
+  requires private_ip(host) and volume >= 0 and volume <= 100
+  uses Net
+{
+    send(host, Service.GroupRendering, "SnapshotGroupVolume", zero());
+    return send(host, Service.GroupRendering, "SetGroupVolume", f"{zero()}<DesiredVolume>{volume}</DesiredVolume>");
+}
+
+pub fn set_volume(host: str, volume: i64) -> bool
+  requires private_ip(host) and volume >= 0 and volume <= 100
+  uses Net
+{
+    return send(host, Service.Rendering, "SetVolume", f"{zero()}<Channel>Master</Channel><DesiredVolume>{volume}</DesiredVolume>");
+}
+
+pub fn set_mute(host: str, muted: bool) -> bool requires private_ip(host) uses Net {
+    let m = if muted { "1" } else { "0" };
+    return send(host, Service.Rendering, "SetMute", f"{zero()}<Channel>Master</Channel><DesiredMute>{m}</DesiredMute>");
+}
+
+// --- grouping (host is the room that moves) ---
+
+// The room joins the group led by coordinator and plays what it plays.
+pub fn join(host: str, coordinator: str) -> bool
+  requires private_ip(host) and starts_with(coordinator, "RINCON_")
+  uses Net
+{
+    return send(host, Service.Transport, "SetAVTransportURI", f"{zero()}{arg("CurrentURI", f"x-rincon:{coordinator}")}<CurrentURIMetaData></CurrentURIMetaData>");
+}
+
+// The room leaves its group and stands alone.
+pub fn leave(host: str) -> bool requires private_ip(host) uses Net {
+    return send(host, Service.Transport, "BecomeCoordinatorOfStandaloneGroup", zero());
+}
+
+// --- favourites ---
+
+fn browse_favorites(host: str) -> List[Favorite] uses Net timeout 3 {
+    let args = "<ObjectID>FV:2</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>200</RequestedCount><SortCriteria></SortCriteria>";
+    let q = soap_request(host, Service.Content, "Browse", args);
+    let r = http_request(q.method, q.url, q.headers, q.body);
+    if not r.ok { return list(Favorite); }
+    return parse_favorites(r.body, host);
+}
+
+// The household's Sonos favourites, in the order the Sonos app shows them.
+pub fn favorites(host: str) -> List[FavoriteCard] requires private_ip(host) uses Net {
+    var out = list(FavoriteCard);
+    var i = 0;
+    for f in browse_favorites(host) {
+        out.push(FavoriteCard { index: i, title: f.title, art: f.art, });
+        i += 1;
+    }
+    return out;
+}
+
+// Plays favourite number index on the group led by coordinator (whose address is host).
+pub fn play_favorite(host: str, coordinator: str, index: i64) -> bool
+  requires private_ip(host) and starts_with(coordinator, "RINCON_") and index >= 0
+  uses Net
+{
+    let all = browse_favorites(host);
+    if index >= all.len { return false; }
+    let f = all[index];
+    if needs_queue(f.uri) {
+        send(host, Service.Transport, "RemoveAllTracksFromQueue", zero());
+        let add = f"{zero()}{arg("EnqueuedURI", f.uri)}{arg("EnqueuedURIMetaData", f.meta)}<DesiredFirstTrackNumberEnqueued>0</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>";
+        if not send(host, Service.Transport, "AddURIToQueue", add) { return false; }
+        send(host, Service.Transport, "SetAVTransportURI", f"{zero()}{arg("CurrentURI", f"x-rincon-queue:{coordinator}#0")}<CurrentURIMetaData></CurrentURIMetaData>");
+    } else {
+        if not send(host, Service.Transport, "SetAVTransportURI", f"{zero()}{arg("CurrentURI", f.uri)}{arg("CurrentURIMetaData", f.meta)}") { return false; }
+    }
+    return send(host, Service.Transport, "Play", f"{zero()}<Speed>1</Speed>");
+}
+
+// --- album art ---
+
+// The picture at url as a data: URL the page can show ("" if it would not load). The page has no network of its own.
+pub fn art(url: str) -> str
+  requires starts_with(url, "http://") or starts_with(url, "https://")
+  uses Net timeout 5
+{
+    let r = http_request("GET", url, list(str), "");
+    if not r.ok or r.body.len == 0 { return ""; }
+    var kind = http_header(r.headers, "content-type");
+    if not starts_with(kind, "image/") { kind = "image/jpeg"; }
+    return f"data:{kind};base64,{base64_encode(r.body)}";
+}
+
+// --- saved songs: a dated list on this computer, kept as CSV ---
+
+// ~/.config/vow-sonos/songs.csv (on Windows under %USERPROFILE%).
+fn home() -> str uses Env, Alloc {
+    return env("HOME", env("USERPROFILE", "."));
+}
+
+fn songs_file() -> str uses Env, Alloc {
+    return f"{home()}/.config/vow-sonos/songs.csv";
+}
+
+// Every saved song, oldest first.
+pub fn songs() -> List[Song] uses Env, Fs(read) {
+    return songs_from_csv(try_read_file(songs_file(), ""));
+}
+
+fn keep(all: List[Song]) -> List[Song] uses Env, Fs(write) {
+    make_dir(f"{home()}/.config/vow-sonos");
+    write_file(songs_file(), songs_csv(all));
+    return all;
+}
+
+// Adds what is playing, stamped with the page's local time ("2026-12-15 16:07"). The same song twice in a
+// row is kept once.
+pub fn save_song(saved: str, title: str, artist: str, album: str, source: str) -> List[Song] uses Env, Fs
+  requires title.len > 0
+{
+    var all = songs();
+    let s = Song { saved: saved, title: title, artist: artist, album: album, source: source, };
+    if all.len > 0 and same_song(all[all.len - 1], s) { return all; }
+    all.push(s);
+    return keep(all);
+}
+
+pub fn remove_song(index: i64) -> List[Song] uses Env, Fs
+  requires index >= 0
+{
+    let all = songs();
+    var rest = list(Song);
+    for i in 0..all.len {
+        if i != index { rest.push(all[i]); }
+    }
+    return keep(rest);
+}
+
+// Writes the list to Downloads as "Saved songs 2026-12-15.csv" (or .txt) and gives its path.
+pub fn export_songs(format: str) -> str uses Env, Fs, Clock
+  requires format == "csv" or format == "txt"
+{
+    let all = songs();
+    let dir = f"{home()}/Downloads";
+    make_dir(dir);
+    let path = f"{dir}/Saved songs {today_utc()}.{format}";
+    if format == "csv" { write_file(path, songs_csv(all)); } else { write_file(path, songs_text(all)); }
+    return path;
+}

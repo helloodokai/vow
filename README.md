@@ -61,7 +61,7 @@ vowc run main.vow --app
 ```
 
 A native window opens around the page in `ui/`, which calls the program's `pub` functions directly.
-`examples/camera_app` shows a live camera preview.
+`examples/camera_app` shows a live camera preview; `examples/sonos` is a Sonos controller with a menu bar player.
 
 ## Use it with an agent
 

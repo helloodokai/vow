@@ -1,0 +1,59 @@
+// Saved songs: a dated list kept as CSV, newest last, and the two ways it leaves the app. Pure: main.vow
+// reads and writes the file.
+
+pub struct Song { saved: str, title: str, artist: str, album: str, source: str, }
+
+pub fn song_line(s: Song) -> str uses Alloc
+  example song_line(Song { saved: "2026-12-15 16:07", title: "Go!", artist: "A, B", album: "", source: "", }) == "2026-12-15 16:07,Go!,\"A, B\",,"
+{
+    return csv_line(list_of([s.saved, s.title, s.artist, s.album, s.source]));
+}
+
+pub fn songs_csv(songs: List[Song]) -> str uses Alloc
+  example songs_csv(list(Song)) == "saved,title,artist,album,source\n"
+{
+    var out = "saved,title,artist,album,source\n";
+    for s in songs { out = f"{out}{song_line(s)}\n"; }
+    return out;
+}
+
+// The list back from its CSV; rows that are not five fields are skipped.
+pub fn songs_from_csv(text: str) -> List[Song] uses Alloc
+  example songs_from_csv("saved,title,artist,album,source\n2026-12-15 16:07,Go!,\"A, B\",,\n").len == 1
+  example songs_from_csv("saved,title,artist,album,source\n2026-12-15 16:07,Go!,\"A, B\",,\n")[0].artist == "A, B"
+  example songs_from_csv("").len == 0
+{
+    var out = list(Song);
+    let rows = csv_rows(text);
+    for i in 1..json_len(rows, "") {
+        if json_len(rows, f"{i}") == 5 {
+            out.push(Song { saved: json_str(rows, f"{i}.0", ""), title: json_str(rows, f"{i}.1", ""),
+                            artist: json_str(rows, f"{i}.2", ""), album: json_str(rows, f"{i}.3", ""),
+                            source: json_str(rows, f"{i}.4", ""), });
+        }
+    }
+    return out;
+}
+
+// One song a line, for reading or pasting anywhere.
+pub fn songs_text(songs: List[Song]) -> str uses Alloc
+  example songs_text(list_of([Song { saved: "2026-12-15 16:07", title: "Go!", artist: "PSB", album: "Go!", source: "6 Music", }])) == "2026-12-15 16:07  Go! - PSB (Go!) on 6 Music\n"
+  example songs_text(list_of([Song { saved: "2026-12-15", title: "Go!", artist: "", album: "", source: "", }])) == "2026-12-15  Go!\n"
+{
+    var out = "";
+    for s in songs {
+        var line = f"{s.saved}  {s.title}";
+        if s.artist.len > 0 { line = f"{line} - {s.artist}"; }
+        if s.album.len > 0 { line = f"{line} ({s.album})"; }
+        if s.source.len > 0 { line = f"{line} on {s.source}"; }
+        out = f"{out}{line}\n";
+    }
+    return out;
+}
+
+// Pressing save twice on the same song keeps one.
+pub fn same_song(a: Song, b: Song) -> bool
+  example same_song(Song { saved: "1", title: "Go!", artist: "PSB", album: "", source: "", }, Song { saved: "2", title: "Go!", artist: "PSB", album: "x", source: "", })
+{
+    return a.title == b.title and a.artist == b.artist;
+}

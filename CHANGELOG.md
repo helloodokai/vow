@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- App window chrome, set in the page with `<meta>` tags: `vow-window` `titlebar=hidden` lets the page fill
+  the window, with `data-vow-drag` marking what moves it; `vow-menubar` adds a menu bar item whose `page`
+  opens in a popover with the same `vow` functions (`vowWindow.show()` brings the window back). vowc checks
+  the settings everywhere (E0591) and hands them to the shell as `vow_app_chrome`, so the Windows and Linux
+  shells read the same tags.
+- `examples/sonos`: a Sonos controller for the local network. Finds speakers with no account or keys, shows
+  what each group plays with its album art, regroups rooms by dragging, sets room and group volume, plays
+  favourites, and has a menu bar player.
+
 ## v0.24
 
 Desktop apps. `vowc build main.vow --app` makes a native macOS app: a real window, menus and full screen

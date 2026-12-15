@@ -6,6 +6,9 @@
  * functions: vow.js turns vow.NAME(...) into a message, this file runs it on the Vow thread (one call at a time,
  * so the window never waits) and answers the page's promise.
  *
+ * The page sets the window's chrome in its own <meta> tags (vowc reads them into vow_app_chrome): a hidden title
+ * bar, and a menu bar item that opens a second page in a popover. Elements marked data-vow-drag move the window.
+ *
  * Camera frames skip JSON: vow://app/_vow/camera/frame?after=N waits for a frame newer than N and answers with a
  * JPEG made on the GPU by Core Image, so the page draws each frame once, as soon as it exists.
  * Compiled with the program's C by vowc (clang -fobjc-arc), never on its own.
@@ -19,9 +22,12 @@ bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t al
 extern const char vow_app_js[];          /* generated: window.vow with one function per pub fn */
 extern const char vow_app_ui[];          /* the ui/ folder, absolute, when it is not inside the bundle (vowc run) */
 extern const bool vow_app_debug;         /* debug build: the Web Inspector is on */
+extern const char vow_app_chrome[];      /* generated: {"window": {"titlebar"}, "menubar": {"icon", "page", "width", "height"}} */
 
 static dispatch_queue_t vowq;            /* the Vow thread: Vow code only ever runs here */
 static NSString *uiRoot;
+static WKWebView *mainWeb;               /* the main window's page: the one VOW_APP_PROBE runs in */
+static void showMain(void);              /* brings the main window forward (the app delegate, below) */
 
 /* ---------- camera ---------- */
 @interface VowCamera : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
@@ -178,6 +184,16 @@ static NSString *mimeFor(NSString *ext) {
 }
 @end
 
+/* ---------- the web view ---------- */
+/* Remembers the last mouse down, so a page that asks to move the window (data-vow-drag) a moment later can
+   start the drag from it, while the button is still held. */
+static NSEvent *lastDown;
+@interface VowWebView : WKWebView
+@end
+@implementation VowWebView
+- (void)mouseDown:(NSEvent *)e { lastDown = e; [super mouseDown:e]; }
+@end
+
 /* ---------- the bridge ---------- */
 @interface VowBridge : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
 @end
@@ -188,6 +204,7 @@ static NSString *mimeFor(NSString *ext) {
     if (![msg.body isKindOfClass:[NSDictionary class]]) { reply(nil, @"vow: bad message"); return; }
     NSString *name = msg.body[@"name"], *args = msg.body[@"args"];
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
+    if ([name hasPrefix:@"_vow/"]) { [self shell:name from:msg.webView]; reply(@"", nil); return; }
     NSData *n = [name dataUsingEncoding:NSUTF8StringEncoding], *a = [args dataUsingEncoding:NSUTF8StringEncoding];
     dispatch_async(vowq, ^{
         char *out = NULL; size_t len = 0;
@@ -196,6 +213,17 @@ static NSString *mimeFor(NSString *ext) {
         free(out);
         dispatch_async(dispatch_get_main_queue(), ^{ if (ok) reply(text ?: @"", nil); else reply(nil, text ?: @"failed"); });
     });
+}
+
+/* the shell's own messages (no Vow function name has a /): moving the window, and showing it from the menu bar */
+- (void)shell:(NSString *)name from:(WKWebView *)wv {
+    if ([name isEqualToString:@"_vow/drag"]) {
+        if (lastDown && lastDown.window == wv.window && (NSEvent.pressedMouseButtons & 1)) [wv.window performWindowDragWithEvent:lastDown];
+    } else if ([name isEqualToString:@"_vow/zoom"]) {
+        [wv.window performZoom:nil];
+    } else if ([name isEqualToString:@"_vow/show"]) {
+        showMain();
+    }
 }
 
 /* the page stays on vow://app; anything else opens in the default browser */
@@ -213,7 +241,7 @@ static NSString *mimeFor(NSString *ext) {
    one JSON line, and quit. How the tests and agents check an app without anyone clicking. */
 - (void)webView:(WKWebView *)wv didFinishNavigation:(WKNavigation *)nav {
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
-    if (!probe || !*probe) return;
+    if (!probe || !*probe || wv != mainWeb) return;
     NSString *body = [NSString stringWithFormat:@"return JSON.stringify(await (async () => { %s })());", probe];
     [wv callAsyncJavaScript:body arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
           completionHandler:^(id result, NSError *err) {
@@ -246,6 +274,9 @@ static NSString *mimeFor(NSString *ext) {
 @interface VowAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property (strong) NSWindow *window;
 @property (strong) WKWebView *web;
+@property (strong) NSStatusItem *status;
+@property (strong) NSPopover *popover;
+@property (strong) WKWebView *popWeb;
 @property (strong) VowBridge *bridge;
 @property (strong) VowScheme *scheme;
 @property (copy) NSString *name;
@@ -290,40 +321,96 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     NSApp.windowsMenu = win;
 }
 
-- (void)reload:(id)sender { [self.web reload]; }
+- (void)reload:(id)sender { [self.web reload]; [self.popWeb reload]; }
 
-- (void)applicationDidFinishLaunching:(NSNotification *)n {
-    [self buildMenus];
+/* a web view on the app's vow:// pages, with window.vow; the main window and the menu bar popover each have one */
+- (WKWebView *)webView:(NSRect)frame store:(WKWebsiteDataStore *)store {
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
-    self.scheme = [[VowScheme alloc] init];
     [cfg setURLSchemeHandler:self.scheme forURLScheme:@"vow"];
-    self.bridge = [[VowBridge alloc] init];
     [cfg.userContentController addScriptMessageHandlerWithReply:self.bridge contentWorld:WKContentWorld.pageWorld name:@"vow"];
     WKUserScript *js = [[WKUserScript alloc] initWithSource:[NSString stringWithUTF8String:vow_app_js]
                                               injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [cfg.userContentController addUserScript:js];
-    cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];   /* no cookies or storage outlive the run */
+    cfg.websiteDataStore = store;                                /* no cookies or storage outlive the run */
     cfg.preferences.elementFullscreenEnabled = YES;
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    WKWebView *web = [[VowWebView alloc] initWithFrame:frame configuration:cfg];
+    web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    web.navigationDelegate = self.bridge;
+    web.UIDelegate = self.bridge;
+    web.allowsMagnification = NO;
+    [web setValue:@NO forKey:@"drawsBackground"];                /* no white flash before the page paints */
+    if (@available(macOS 13.3, *)) web.inspectable = vow_app_debug;
+    return web;
+}
+
+- (void)showMain:(id)sender {
+    [self.popover performClose:nil];
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+/* the menu bar item: its icon is a picture in ui/, drawn as a template so it follows the menu bar's colour.
+   With a page, a click opens that page in a popover; without one, a click brings the window forward. */
+- (void)menuBar:(NSDictionary *)mb store:(WKWebsiteDataStore *)store {
+    NSImage *img = [[NSImage alloc] initWithContentsOfFile:[uiRoot stringByAppendingPathComponent:mb[@"icon"]]];
+    if (!img) { fprintf(stderr, "menu bar: could not read ui/%s as a picture\n", [mb[@"icon"] UTF8String]); return; }
+    CGFloat h = 18;
+    img.size = NSMakeSize(img.size.height > 0 ? img.size.width * h / img.size.height : h, h);
+    img.template = YES;
+    self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    self.status.button.image = img;
+    self.status.button.toolTip = self.name;
+    self.status.button.target = self;
+    self.status.button.action = @selector(menuBarClicked:);
+    NSString *page = mb[@"page"];
+    if (![page isKindOfClass:[NSString class]]) return;
+    NSSize size = NSMakeSize([mb[@"width"] doubleValue], [mb[@"height"] doubleValue]);
+    WKWebView *web = [self webView:NSMakeRect(0, 0, size.width, size.height) store:store];
+    NSURL *url = [NSURL URLWithString:[@"vow://app/" stringByAppendingString:[page stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]]];
+    [web loadRequest:[NSURLRequest requestWithURL:url]];
+    NSViewController *vc = [[NSViewController alloc] init];
+    vc.view = web;
+    self.popWeb = web;
+    self.popover = [[NSPopover alloc] init];
+    self.popover.contentViewController = vc;
+    self.popover.contentSize = size;
+    self.popover.behavior = NSPopoverBehaviorTransient;       /* a click anywhere else closes it */
+}
+
+- (void)menuBarClicked:(id)sender {
+    if (!self.popover) { [self showMain:nil]; return; }
+    if (self.popover.shown) { [self.popover performClose:nil]; return; }
+    [NSApp activateIgnoringOtherApps:YES];
+    [self.popover showRelativeToRect:self.status.button.bounds ofView:self.status.button preferredEdge:NSRectEdgeMinY];
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+    [self buildMenus];
+    self.scheme = [[VowScheme alloc] init];
+    self.bridge = [[VowBridge alloc] init];
+    WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore];   /* shared by both pages, for this run */
+    NSData *cj = [NSData dataWithBytes:vow_app_chrome length:strlen(vow_app_chrome)];
+    NSDictionary *chrome = [NSJSONSerialization JSONObjectWithData:cj options:0 error:nil];
+    if (![chrome isKindOfClass:[NSDictionary class]]) chrome = @{};
+    BOOL bare = [chrome[@"window"][@"titlebar"] isEqual:@"hidden"];
 
     NSRect frame = NSMakeRect(0, 0, 1100, 720);
-    self.window = [[NSWindow alloc] initWithContentRect:frame
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
-        backing:NSBackingStoreBuffered defer:NO];
+    NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+    if (bare) style |= NSWindowStyleMaskFullSizeContentView;    /* the page runs under the title bar; the buttons stay */
+    self.window = [[NSWindow alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     self.window.title = self.name;
+    if (bare) {
+        self.window.titlebarAppearsTransparent = YES;
+        self.window.titleVisibility = NSWindowTitleHidden;
+    }
     self.window.minSize = NSMakeSize(420, 300);
     self.window.delegate = self;
     self.window.tabbingMode = NSWindowTabbingModeDisallowed;
     if (![self.window setFrameUsingName:@"main"]) [self.window center];   /* reopens where the person left it */
     self.window.frameAutosaveName = @"main";
 
-    self.web = [[WKWebView alloc] initWithFrame:self.window.contentView.bounds configuration:cfg];
-    self.web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    self.web.navigationDelegate = self.bridge;
-    self.web.UIDelegate = self.bridge;
-    self.web.allowsMagnification = NO;
-    [self.web setValue:@NO forKey:@"drawsBackground"];           /* no white flash before the page paints */
-    if (@available(macOS 13.3, *)) self.web.inspectable = vow_app_debug;
+    self.web = mainWeb = [self webView:self.window.contentView.bounds store:store];
     self.window.backgroundColor = NSColor.windowBackgroundColor;
     [self.window.contentView addSubview:self.web];
 
@@ -335,13 +422,21 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
         });
         return;
     }
+    if ([chrome[@"menubar"] isKindOfClass:[NSDictionary class]]) [self menuBar:chrome[@"menubar"] store:store];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
 
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
+/* with a menu bar item the app keeps running when its window closes; the item or the Dock icon brings it back */
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return self.status == nil; }
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    if (!visible) [self showMain:nil];
+    return YES;
+}
 - (void)applicationWillTerminate:(NSNotification *)n { dispatch_sync(vowq, ^{ vow_app_camera_stop(); }); fflush(stdout); }
 @end
+
+static void showMain(void) { [(VowAppDelegate *)NSApp.delegate showMain:nil]; }
 
 int vow_app_run(const char *name) {
     @autoreleasepool {

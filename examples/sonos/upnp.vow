@@ -1,0 +1,423 @@
+// Sonos speaks UPnP: SOAP requests in, XML out. Everything here is pure, so the examples test it all.
+
+pub struct Room { id: str, name: str, host: str, }
+pub struct Group { coordinator: str, rooms: List[Room], }
+pub struct Track { title: str, artist: str, album: str, art: str, source: str, position: i64, duration: i64, }
+pub struct Favorite { title: str, art: str, uri: str, meta: str, }
+
+// The speaker services this app talks to.
+pub union Service { Transport, Rendering, GroupRendering, Topology, Content, }
+
+// --- XML text ---
+
+pub fn xml_escape(s: str) -> str
+  example xml_escape("a<b & \"c\"") == "a&lt;b &amp; &quot;c&quot;"
+{
+    return replace(replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;");
+}
+
+pub fn xml_unescape(s: str) -> str
+  example xml_unescape("&lt;a b=&quot;1&quot;&gt;&amp;amp;") == "<a b=\"1\">&amp;"
+{
+    let t = replace(replace(replace(replace(s, "&lt;", "<"), "&gt;", ">"), "&quot;", "\""), "&apos;", "'");
+    return replace(t, "&amp;", "&");
+}
+
+fn find_from(s: str, part: str, from: i64) -> i64
+  example find_from("abcabc", "b", 2) == 4
+  example find_from("abc", "z", 0) == -1
+{
+    if from >= s.len { return -1; }
+    let i = find(s[from..s.len], part);
+    if i < 0 { return -1; }
+    return from + i;
+}
+
+// The text inside the first <tag>...</tag>; "" when it is missing or empty.
+pub fn tag_text(xml: str, tag: str) -> str
+  example tag_text("<a><dc:title>Hi</dc:title></a>", "dc:title") == "Hi"
+  example tag_text("<res protocolInfo=\"x\">u</res>", "res") == "u"
+  example tag_text("<a/>", "b") == ""
+{
+    var start = -1;
+    let plain = find(xml, f"<{tag}>");
+    if plain >= 0 {
+        start = plain + tag.len + 2;
+    } else {
+        let open = find(xml, f"<{tag} ");
+        if open < 0 { return ""; }
+        let gt = find_from(xml, ">", open);
+        if gt < 0 or xml[gt - 1] == 47u8 { return ""; }
+        start = gt + 1;
+    }
+    let end = find_from(xml, f"</{tag}>", start);
+    if end < 0 { return ""; }
+    return xml[start..end];
+}
+
+// The value of name="..." in an opening tag, unescaped.
+pub fn attr(element: str, name: str) -> str
+  example attr("<m UUID=\"R1\" ZoneName=\"Den &amp; Hall\"/>", "ZoneName") == "Den & Hall"
+  example attr("<m XName=\"no\"/>", "Name") == ""
+{
+    let key = f" {name}=\"";
+    let i = find(element, key);
+    if i < 0 { return ""; }
+    let s = i + key.len;
+    let e = find_from(element, "\"", s);
+    if e < 0 { return ""; }
+    return xml_unescape(element[s..e]);
+}
+
+// Every opening tag <tag ...> in order (just the tag, not what it holds).
+fn openings(xml: str, tag: str) -> List[str]
+  example openings("<a><m x=\"1\"/><m x=\"2\">t</m></a>", "m").len == 2
+{
+    var out = list(str);
+    var at = find(xml, f"<{tag} ");
+    while at >= 0 {
+        let gt = find_from(xml, ">", at);
+        if gt < 0 { break; }
+        out.push(xml[at..gt + 1]);
+        at = find_from(xml, f"<{tag} ", gt);
+    }
+    return out;
+}
+
+// Every whole <tag ...>...</tag> element in order.
+fn elements(xml: str, tag: str) -> List[str]
+  example elements("<g a=\"1\"><m/></g><g a=\"2\"></g>", "g").len == 2
+{
+    var out = list(str);
+    let close = f"</{tag}>";
+    var at = find(xml, f"<{tag} ");
+    while at >= 0 {
+        let end = find_from(xml, close, at);
+        if end < 0 { break; }
+        out.push(xml[at..end + close.len]);
+        at = find_from(xml, f"<{tag} ", end);
+    }
+    return out;
+}
+
+// --- time ---
+
+// "0:03:21" -> 201; anything else ("NOT_IMPLEMENTED", "") -> 0.
+pub fn hms_seconds(t: str) -> i64
+  example hms_seconds("0:03:21") == 201
+  example hms_seconds("1:00:00") == 3600
+  example hms_seconds("NOT_IMPLEMENTED") == 0
+{
+    let parts = split(t, ":");
+    if parts.len != 3 { return 0; }
+    return parse_i64(parts[0], 0) * 3600 + parse_i64(parts[1], 0) * 60 + parse_i64(parts[2], 0);
+}
+
+pub fn seconds_hms(s: i64) -> str
+  requires s >= 0
+  example seconds_hms(201) == "0:03:21"
+  example seconds_hms(3725) == "1:02:05"
+{
+    let m = (s / 60) % 60;
+    let sec = s % 60;
+    let mm = if m < 10 { f"0{m}" } else { f"{m}" };
+    let ss = if sec < 10 { f"0{sec}" } else { f"{sec}" };
+    return f"{s / 3600}:{mm}:{ss}";
+}
+
+// --- SOAP ---
+
+pub fn service_path(s: Service) -> str
+  example service_path(Service.Transport) == "/MediaRenderer/AVTransport/Control"
+{
+    match s {
+        Transport => { return "/MediaRenderer/AVTransport/Control"; }
+        Rendering => { return "/MediaRenderer/RenderingControl/Control"; }
+        GroupRendering => { return "/MediaRenderer/GroupRenderingControl/Control"; }
+        Topology => { return "/ZoneGroupTopology/Control"; }
+        Content => { return "/MediaServer/ContentDirectory/Control"; }
+    }
+}
+
+pub fn service_urn(s: Service) -> str
+  example service_urn(Service.Rendering) == "urn:schemas-upnp-org:service:RenderingControl:1"
+{
+    var name = "";
+    match s {
+        Transport => { name = "AVTransport"; }
+        Rendering => { name = "RenderingControl"; }
+        GroupRendering => { name = "GroupRenderingControl"; }
+        Topology => { name = "ZoneGroupTopology"; }
+        Content => { name = "ContentDirectory"; }
+    }
+    return f"urn:schemas-upnp-org:service:{name}:1";
+}
+
+// One argument of a SOAP action, its value escaped.
+pub fn arg(name: str, value: str) -> str
+  example arg("Uri", "a&b") == "<Uri>a&amp;b</Uri>"
+{
+    return f"<{name}>{xml_escape(value)}</{name}>";
+}
+
+pub fn envelope(s: Service, action: str, args: str) -> str
+  example find(envelope(Service.Transport, "Play", "<Speed>1</Speed>"), "<u:Play xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><Speed>1</Speed></u:Play>") > 0
+{
+    return f"<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:{action} xmlns:u=\"{service_urn(s)}\">{args}</u:{action}></s:Body></s:Envelope>";
+}
+
+pub fn soap_request(host: str, s: Service, action: str, args: str) -> HttpRequest
+  example soap_request("10.0.0.2", Service.Topology, "GetZoneGroupState", "").url == "http://10.0.0.2:1400/ZoneGroupTopology/Control"
+{
+    let headers = list_of(["Content-Type: text/xml; charset=\"utf-8\"", f"SOAPACTION: \"{service_urn(s)}#{action}\""]);
+    return HttpRequest { method: "POST", url: f"http://{host}:1400{service_path(s)}", headers: headers, body: envelope(s, action, args), };
+}
+
+// --- addresses ---
+
+// Only private IPv4 addresses: the page may never point the app at the internet.
+pub fn private_ip(h: str) -> bool
+  example private_ip("192.168.1.20")
+  example private_ip("10.0.0.7")
+  example private_ip("172.20.1.1")
+  example private_ip("8.8.8.8") == false
+  example private_ip("192.168.1.20/x") == false
+  example private_ip("192.168.1.") == false
+{
+    var part = 0;
+    var digits = 0;
+    var value = 0;
+    var a = 0;
+    var b = 0;
+    for i in 0..h.len {
+        let c = h[i];
+        if c == 46u8 {
+            if digits == 0 or part == 3 { return false; }
+            if part == 0 { a = value; }
+            if part == 1 { b = value; }
+            part += 1;
+            digits = 0;
+            value = 0;
+        } else {
+            if not is_digit(c) or digits == 3 { return false; }
+            value = value * 10 + ((c - 48u8) as i64);
+            digits += 1;
+            if value > 255 { return false; }
+        }
+    }
+    if part != 3 or digits == 0 { return false; }
+    return a == 10 or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31);
+}
+
+// "http://192.168.1.20:1400/xml/device_description.xml" -> "192.168.1.20"
+pub fn location_host(loc: str) -> str
+  example location_host("http://192.168.1.20:1400/xml/x.xml") == "192.168.1.20"
+  example location_host("nope") == ""
+{
+    if not starts_with(loc, "http://") { return ""; }
+    let rest = loc[7..loc.len];
+    let colon = find(rest, ":");
+    if colon < 0 { return ""; }
+    return rest[0..colon];
+}
+
+// The /24 around an address: "192.168.1.21" -> "192.168.1."
+pub fn subnet_prefix(ip: str) -> str
+  example subnet_prefix("192.168.1.21") == "192.168.1."
+  example subnet_prefix("") == ""
+{
+    if not private_ip(ip) { return ""; }
+    let p = split(ip, ".");
+    return f"{p[0]}.{p[1]}.{p[2]}.";
+}
+
+// Every address on a /24: "10.0.0." -> 10.0.0.1 .. 10.0.0.254
+pub fn sweep(prefix: str) -> List[str]
+  example sweep("10.0.0.").len == 254
+  example sweep("10.0.0.")[253] == "10.0.0.254"
+{
+    var out = list(str);
+    for i in 1..255 { out.push(f"{prefix}{i}"); }
+    return out;
+}
+
+// The private addresses in a command's output, the first on each line. Reads the neighbour tables of
+// `arp -an` (macOS), `ip neigh` (Linux) and `arp -a` (Windows), and this machine's own address from
+// `ipconfig getifaddr` (macOS), `hostname -I` (Linux) and `ipconfig` (Windows).
+pub fn addresses(text: str) -> List[str]
+  example addresses("? (192.168.1.20) at 54:2a on en0\n? (8.8.8.8) at x\n").len == 1
+  example addresses("192.168.1.20 dev wlan0 lladdr 54:2a REACHABLE\n")[0] == "192.168.1.20"
+  example addresses("Interface: 10.0.0.5 --- 0x5\n  10.0.0.1     aa-bb-cc   dynamic\n")[1] == "10.0.0.1"
+  example addresses("   IPv4 Address. . . . . . . . . . . : 10.0.0.5\n")[0] == "10.0.0.5"
+{
+    var out = list(str);
+    for l in lines(text) {
+        var found = false;
+        for w in words(l) {
+            let ip = w.replace("(", "").replace(")", "");
+            if not found and private_ip(ip) { out.push(ip); found = true; }
+        }
+    }
+    return out;
+}
+
+// --- zone groups ---
+
+fn by_name(a: Room, b: Room) -> bool { return a.name < b.name; }
+fn group_first_name(a: Group, b: Group) -> bool { return a.rooms[0].name < b.rooms[0].name; }
+
+// Rooms grouped as Sonos has them, coordinator first. Hidden parts of a room (subs, surrounds) are left out.
+pub fn parse_topology(response: str) -> List[Group]
+  example parse_topology("<ZoneGroupState>&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator=&quot;R2&quot; ID=&quot;g&quot;&gt;&lt;ZoneGroupMember UUID=&quot;R1&quot; Location=&quot;http://10.0.0.1:1400/x&quot; ZoneName=&quot;Office&quot;/&gt;&lt;ZoneGroupMember UUID=&quot;R2&quot; Location=&quot;http://10.0.0.2:1400/x&quot; ZoneName=&quot;Roam&quot;/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;</ZoneGroupState>")[0].rooms[0].name == "Roam"
+  example parse_topology("<x/>").len == 0
+{
+    let state = xml_unescape(tag_text(response, "ZoneGroupState"));
+    var groups = list(Group);
+    for g in elements(state, "ZoneGroup") {
+        let coordinator = attr(g, "Coordinator");
+        var lead = list(Room);
+        var rest = list(Room);
+        for m in openings(g, "ZoneGroupMember") {
+            if attr(m, "Invisible") == "1" { continue; }
+            let room = Room { id: attr(m, "UUID"), name: attr(m, "ZoneName"), host: location_host(attr(m, "Location")), };
+            if room.id == coordinator { lead.push(room); } else { rest.push(room); }
+        }
+        if lead.len == 0 { continue; }
+        rest.sort_by(by_name);
+        for r in rest { lead.push(r); }
+        groups.push(Group { coordinator: coordinator, rooms: lead, });
+    }
+    groups.sort_by(group_first_name);
+    return groups;
+}
+
+// --- what is playing ---
+
+// Radio sends "TYPE=SNG|TITLE Song|ARTIST Who|ALBUM x"; pick one field from it.
+pub fn stream_field(content: str, key: str) -> str
+  example stream_field("BR P|TYPE=SNG|TITLE Hey Jude|ARTIST The Beatles|ALBUM ", "ARTIST") == "The Beatles"
+  example stream_field("Just text", "TITLE") == ""
+{
+    for part in split(content, "|") {
+        if starts_with(part, f"{key} ") { return trim(part[key.len + 1..part.len]); }
+    }
+    return "";
+}
+
+// A relative art path is served by the speaker itself.
+pub fn absolute_art(art: str, host: str) -> str
+  example absolute_art("/getaa?s=1&u=x", "10.0.0.2") == "http://10.0.0.2:1400/getaa?s=1&u=x"
+  example absolute_art("https://i.scdn.co/a.jpg", "10.0.0.2") == "https://i.scdn.co/a.jpg"
+  example absolute_art("", "10.0.0.2") == ""
+{
+    if art.len > 0 and art[0] == 47u8 { return f"http://{host}:1400{art}"; }
+    return art;
+}
+
+// Names the source when there is no track: TV, line-in, a station or nothing.
+fn source_of(uri: str, station: str) -> str
+  example source_of("x-sonos-htastream:RINCON_1:spdif", "") == "TV"
+  example source_of("x-rincon-stream:RINCON_1", "") == "Line-In"
+  example source_of("x-sonosapi-hls:abc", "Radio 6 Music") == "Radio 6 Music"
+{
+    if starts_with(uri, "x-sonos-htastream:") { return "TV"; }
+    if starts_with(uri, "x-rincon-stream:") { return "Line-In"; }
+    return station;
+}
+
+// Joins GetPositionInfo and GetMediaInfo answers into the track shown on screen.
+pub fn parse_track(position: str, media: str, host: str) -> Track
+  example parse_track("<TrackDuration>0:03:21</TrackDuration><TrackMetaData>&lt;dc:title&gt;Song&lt;/dc:title&gt;&lt;dc:creator&gt;Band&lt;/dc:creator&gt;&lt;upnp:albumArtURI&gt;/getaa?a=1&amp;amp;b=2&lt;/upnp:albumArtURI&gt;</TrackMetaData><RelTime>0:01:00</RelTime>", "", "10.0.0.2").art == "http://10.0.0.2:1400/getaa?a=1&b=2"
+  example parse_track("<TrackMetaData>&lt;r:streamContent&gt;TYPE=SNG|TITLE Hey|ARTIST Who|ALBUM &lt;/r:streamContent&gt;</TrackMetaData>", "<CurrentURI>x-sonosapi-hls:x</CurrentURI><CurrentURIMetaData>&lt;dc:title&gt;6 Music&lt;/dc:title&gt;</CurrentURIMetaData>", "h").album == "6 Music"
+  example parse_track("", "<CurrentURI>x-sonos-htastream:R:spdif</CurrentURI>", "h").title == "TV"
+{
+    let meta = xml_unescape(tag_text(position, "TrackMetaData"));
+    let media_meta = xml_unescape(tag_text(media, "CurrentURIMetaData"));
+    let station = xml_unescape(tag_text(media_meta, "dc:title"));
+    let stream = xml_unescape(tag_text(meta, "r:streamContent"));
+    var title = xml_unescape(tag_text(meta, "dc:title"));
+    var artist = xml_unescape(tag_text(meta, "dc:creator"));
+    var album = xml_unescape(tag_text(meta, "upnp:album"));
+    if stream.len > 0 {
+        let t = stream_field(stream, "TITLE");
+        if t.len > 0 {
+            title = t;
+            artist = stream_field(stream, "ARTIST");
+        } else {
+            if find(stream, "|") < 0 { title = stream; }
+        }
+    }
+    let source = source_of(xml_unescape(tag_text(media, "CurrentURI")), station);
+    if title.len == 0 { title = source; }
+    if album.len == 0 and source != title { album = source; }
+    var art = xml_unescape(tag_text(meta, "upnp:albumArtURI"));
+    if art.len == 0 { art = xml_unescape(tag_text(media_meta, "upnp:albumArtURI")); }
+    return Track {
+        title: title, artist: artist, album: album, art: absolute_art(art, host), source: source,
+        position: hms_seconds(tag_text(position, "RelTime")), duration: hms_seconds(tag_text(position, "TrackDuration")),
+    };
+}
+
+// --- favourites ---
+
+// Sonos favourites that can be played straight away; shortcuts with no address are skipped.
+pub fn parse_favorites(response: str, host: str) -> List[Favorite]
+  example parse_favorites("<Result>&lt;item id=&quot;FV:2/2&quot;&gt;&lt;dc:title&gt;6 Music&lt;/dc:title&gt;&lt;res protocolInfo=&quot;x&quot;&gt;x-sonosapi-stream:s1?sid=3&amp;amp;f=1&lt;/res&gt;&lt;r:resMD&gt;&amp;lt;DIDL-Lite/&amp;gt;&lt;/r:resMD&gt;&lt;/item&gt;&lt;item id=&quot;FV:2/6&quot;&gt;&lt;res&gt;&lt;/res&gt;&lt;/item&gt;</Result>", "h")[0].uri == "x-sonosapi-stream:s1?sid=3&f=1"
+{
+    let didl = xml_unescape(tag_text(response, "Result"));
+    var out = list(Favorite);
+    for item in elements(didl, "item") {
+        let uri = xml_unescape(tag_text(item, "res"));
+        if uri.len == 0 { continue; }
+        out.push(Favorite {
+            title: xml_unescape(tag_text(item, "dc:title")),
+            art: absolute_art(xml_unescape(tag_text(item, "upnp:albumArtURI")), host),
+            uri: uri,
+            meta: xml_unescape(tag_text(item, "r:resMD")),
+        });
+    }
+    return out;
+}
+
+// Playlists and albums go through the queue; stations and single tracks play directly.
+pub fn needs_queue(uri: str) -> bool
+  example needs_queue("x-rincon-cpcontainer:1006206cspotify%3aplaylist")
+  example needs_queue("x-sonosapi-stream:s44491?sid=333") == false
+{
+    return starts_with(uri, "x-rincon-cpcontainer:") or starts_with(uri, "x-rincon-playlist:") or starts_with(uri, "file:///jffs/settings/savedqueues");
+}
+
+// GetTransportSettings' PlayMode as two switches, and back.
+pub fn mode_shuffle(mode: str) -> bool
+  example mode_shuffle("SHUFFLE_NOREPEAT")
+  example mode_shuffle("REPEAT_ALL") == false
+{
+    return starts_with(mode, "SHUFFLE");
+}
+
+// "none", "all" or "one"
+pub fn mode_repeat(mode: str) -> str
+  example mode_repeat("SHUFFLE") == "all"
+  example mode_repeat("REPEAT_ONE") == "one"
+  example mode_repeat("SHUFFLE_NOREPEAT") == "none"
+{
+    if mode == "SHUFFLE" or mode == "REPEAT_ALL" { return "all"; }
+    if mode == "REPEAT_ONE" or mode == "SHUFFLE_REPEAT_ONE" { return "one"; }
+    return "none";
+}
+
+pub fn play_mode(shuffle: bool, repeat: str) -> str
+  requires repeat == "none" or repeat == "all" or repeat == "one"
+  example play_mode(true, "all") == "SHUFFLE"
+  example play_mode(false, "none") == "NORMAL"
+  example play_mode(true, "one") == "SHUFFLE_REPEAT_ONE"
+{
+    if shuffle {
+        if repeat == "all" { return "SHUFFLE"; }
+        if repeat == "one" { return "SHUFFLE_REPEAT_ONE"; }
+        return "SHUFFLE_NOREPEAT";
+    }
+    if repeat == "all" { return "REPEAT_ALL"; }
+    if repeat == "one" { return "REPEAT_ONE"; }
+    return "NORMAL";
+}
