@@ -34,10 +34,11 @@ def profile(ck, files):
     secrets = secrets_reached(ck.fns.get("main"))
     calls_out = any(f + "(" in src for f in ("http_get", "http_post", "http_request", "http_all", "http_get_all",
                                               "tcp_connect", "ws_connect", "ask", "ask_system", "try_ask_system"))
+    listens = "tcp_listen(" in src or "http_listen(" in src
     calls_out = calls_out or "Model" in bases or "postgres://" in src or "DATABASE_URL" in src
     return {
-        "net": ("Net" in bases or "Model" in bases) and (calls_out or "tcp_listen(" not in src), "hosts": [] if any_host else sorted(set(hosts)),
-        "listens": "tcp_listen(" in src, "db": "Db" in bases, "proc": "Proc" in bases,
+        "net": ("Net" in bases or "Model" in bases) and (calls_out or not listens), "hosts": [] if any_host else sorted(set(hosts)),
+        "listens": listens, "db": "Db" in bases, "proc": "Proc" in bases,
         "writes": any(u == "Fs" or u.startswith("Fs(write") or (u.startswith("Fs(") and "write" in u) for u in used)
                   or "Db" in bases,
         "write_dirs": write_dirs(used),
