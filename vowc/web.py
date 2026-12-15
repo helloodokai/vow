@@ -46,7 +46,8 @@ def compile_wasm(csrc, out, release, emit_c=None):
     with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as fh:
         fh.write(csrc)
         cpath = fh.name
-    cmd = [c_compiler(), "--target=wasm32", "-nostdlib", "-DVOW_WASM", f"-I{RUNTIME}", cpath, "-o", out,
+    cc = shutil.which("clang", path=ld + os.pathsep + os.environ.get("PATH", "")) or c_compiler()   # gcc has no wasm32
+    cmd = [cc, "--target=wasm32", "-nostdlib", "-DVOW_WASM", f"-I{RUNTIME}", cpath, "-o", out,
            "-std=gnu11", "-fwrapv", "-fno-math-errno", "-ffp-contract=off",
            "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable",
            "-Wl,--no-entry", "-Wl,--export=vow_start", "-Wl,--stack-first", "-Wl,-z,stack-size=8388608"]
