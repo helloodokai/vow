@@ -85,6 +85,12 @@ static void vow_sb_mkdirs(const char *path) {
     for (char *q = t + 1; *q; q++) if (*q == '/' || *q == '\\') { char c = *q; *q = 0; mkdir(t, 0777); *q = c; }
     mkdir(t, 0777);
 }
+/* all of them first, so a read rule for the same folder finds it */
+static void vow_sb_make_write_dirs(const char *spec, const char *cwd) {
+    char kind, path[PATH_MAX];
+    for (const char *p = spec; (p = vow_spec_next(p, &kind, path, sizeof path, cwd)); )
+        if (kind == 'w' && strcmp(path, "@ARGS@") != 0) vow_sb_mkdirs(path);
+}
 #endif
 #if defined(__APPLE__) && !defined(__wasm__)
 int sandbox_init(const char *profile, uint64_t flags, char **errorbuf);
@@ -183,6 +189,7 @@ static void vow_sandbox(const char *tmpl, const char *spec) {
         }
         if (vow_spec_has(spec, 'd')) { vow_ll_allow(vow_cwd, VOW_LL_READ | VOW_LL_WRITE); vow_ll_allow("/var/tmp", VOW_LL_READ | VOW_LL_WRITE); }
         char kind, path[PATH_MAX];
+        vow_sb_make_write_dirs(spec, vow_cwd);
         for (const char *p = spec; (p = vow_spec_next(p, &kind, path, sizeof path, vow_cwd)); ) {
             uint64_t acc = kind == 'r' || kind == 'R' ? VOW_LL_READ : kind == 'w' || kind == 'W' ? VOW_LL_WRITE : 0;
             if (!acc) continue;
@@ -191,7 +198,6 @@ static void vow_sandbox(const char *tmpl, const char *spec) {
                 for (int i = 1; i < vow_argc; i++) { char r[PATH_MAX]; if (realpath(vow_argv[i], r)) vow_ll_allow(r, acc); }
                 continue;
             }
-            if (kind == 'w') vow_sb_mkdirs(path);
             vow_ll_allow(path, acc);
         }
         if (syscall(__NR_landlock_restrict_self, vow_ll_fd, 0) != 0) { fprintf(stderr, "vow: cannot start the sandbox: %s\n", strerror(errno)); exit(101); }
@@ -303,6 +309,7 @@ static void vow_sandbox(const char *tmpl, const char *spec) {
     vow_sb_acl(wcwd, FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE, true, false);
     if (vow_spec_has(spec, 'd')) vow_sb_grant(cwd, R | W);
     char kind, path[PATH_MAX];
+    vow_sb_make_write_dirs(spec, cwd);
     for (const char *p = spec; (p = vow_spec_next(p, &kind, path, sizeof path, cwd)); ) {
         DWORD acc = kind == 'r' ? R : kind == 'w' ? W : 0;
         if (!acc) continue;
@@ -310,8 +317,18 @@ static void vow_sandbox(const char *tmpl, const char *spec) {
             for (int i = 1; i < vow_argc; i++) { char r[PATH_MAX]; if (realpath(vow_argv[i], r)) vow_sb_grant(r, acc); }
             continue;
         }
-        if (kind == 'w') vow_sb_mkdirs(path);
         vow_sb_grant(path, acc);
+    }
+    typedef BOOL (WINAPI *Profile)(HANDLE, LPWSTR, LPDWORD);              /* starting an AppContainer needs LOCALAPPDATA */
+    Profile profile = ue ? (Profile)(void *)GetProcAddress(ue, "GetUserProfileDirectoryW") : NULL;
+    wchar_t home[PATH_MAX]; DWORD homelen = PATH_MAX;
+    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", NULL, 0) && profile && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
+        if (profile(tok, home, &homelen)) {
+            if (!GetEnvironmentVariableW(L"USERPROFILE", NULL, 0)) SetEnvironmentVariableW(L"USERPROFILE", home);
+            wcsncat(home, L"\\AppData\\Local", PATH_MAX - wcslen(home) - 1);
+            SetEnvironmentVariableW(L"LOCALAPPDATA", home);
+        }
+        CloseHandle(tok);
     }
     if (folder) {                                                           /* scratch files go to the container's own folder */
         wchar_t *sidtext = NULL, *tmp = NULL;
