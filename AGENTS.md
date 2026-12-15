@@ -799,7 +799,8 @@ indicator with `var(--vow-titlebar, 0px)` and `var(--vow-bottom, 0px)`, and use 
 touch-only styles. iOS starts no other programs: `run()` gives "" and `last_status()` -1 (a W0592 warning),
 so find the network with `local_addresses()` and open links from the page (`window.open(url)` opens
 `https://` in Safari and `spotify:` in Spotify). HTTP goes through NSURLSession with Vow's rules unchanged;
-plain `http://` reaches only the local network. `ws_connect` gives -1 on iOS for now. `VOW_IOS_SIMULATOR`
+plain `http://` reaches only the local network. `ws_connect` gives -1 on iOS for now. `HOME` is the app's own
+Application Support folder, so files a program keeps under `HOME` stay with the app. `VOW_IOS_SIMULATOR`
 picks a Simulator by name or UDID; `VOW_*`, `ANTHROPIC_*` and `OPENAI_*` variables are passed to the app, and
 `VOW_APP_PROBE` works there too. Install a phone build with `xcrun devicectl device install app --device D App.app`.
 

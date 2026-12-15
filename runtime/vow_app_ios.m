@@ -86,19 +86,30 @@ int vow_ios_http(const char *method, const char *url, const char *const *hdrs, i
             if (k && v) [req setValue:v forHTTPHeaderField:k];
         }
         if (bl) req.HTTPBody = [NSData dataWithBytes:body length:bl];
-        NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        cfg.timeoutIntervalForRequest = timeout;
-        cfg.timeoutIntervalForResource = timeout;
-        cfg.HTTPCookieStorage = nil;
-        cfg.URLCache = nil;
+        /* one session for the whole run, so a speaker or API is reached over a connection already open; each
+           request has its own delegate (iOS 15+) and its own deadline */
+        static NSURLSession *shared;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+            cfg.HTTPCookieStorage = nil;
+            cfg.URLCache = nil;
+            cfg.HTTPMaximumConnectionsPerHost = 16;
+            shared = [NSURLSession sessionWithConfiguration:cfg];
+        });
         VowFetch *f = [[VowFetch alloc] init];
         f.body = [NSMutableData data];
         f.done = dispatch_semaphore_create(0);
-        f.sink = sink; f.sinkCtx = sink_ctx;      /* the caller waits below, so its sink may run on this queue */
-        NSURLSession *s = [NSURLSession sessionWithConfiguration:cfg delegate:f delegateQueue:nil];
-        [[s dataTaskWithRequest:req] resume];
-        dispatch_semaphore_wait(f.done, DISPATCH_TIME_FOREVER);
-        [s finishTasksAndInvalidate];
+        f.sink = sink; f.sinkCtx = sink_ctx;      /* the caller waits below, so its sink may run on the session's queue */
+        NSURLSessionDataTask *task = [shared dataTaskWithRequest:req];
+        task.delegate = f;
+        [task resume];
+        if (dispatch_semaphore_wait(f.done, dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout * NSEC_PER_SEC))) {
+            [task cancel];                        /* the whole request took too long, not just one quiet moment */
+            dispatch_semaphore_wait(f.done, DISPATCH_TIME_FOREVER);
+            snprintf(err, errn, "timed out after %ld s", timeout);
+            return -1;
+        }
         if (f.tooBig) { snprintf(err, errn, "the response is larger than %lu bytes", (unsigned long)VOW_IOS_HTTP_MAX); return -1; }
         if (f.error && !f.response) {
             snprintf(err, errn, "%s", f.error.code == NSURLErrorTimedOut ? [NSString stringWithFormat:@"timed out after %ld s", timeout].UTF8String
@@ -446,6 +457,11 @@ int vow_app_run(const char *name) {
         camCI = [CIContext contextWithOptions:@{kCIContextUseSoftwareRenderer: @NO}];
         uiRoot = [[[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"ui"] stringByStandardizingPath];
         setvbuf(stdout, NULL, _IOLBF, 0);
+        /* HOME is the app's own Application Support folder: the top of an app's container cannot be written on an
+           iPhone, so a program that keeps files under HOME (as on a computer) keeps them here, with the app */
+        NSString *home = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+        if (home && [NSFileManager.defaultManager createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:nil])
+            setenv("HOME", home.fileSystemRepresentation, 1);
         char *argv[] = { (char *)name, NULL };
         return UIApplicationMain(1, argv, nil, NSStringFromClass([VowAppDelegate class]));
     }

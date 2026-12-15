@@ -11,7 +11,9 @@ iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app 
   `var(--vow-bottom)`; a page without a viewport gets a phone-width one.
 - HTTP (and so every model call) goes through NSURLSession on iOS, with Vow's own rules unchanged: allowed
   hosts, redirects checked hop by hop, secrets bound to their host, the size limit. Plain `http://` is allowed
-  to devices on the local network only.
+  to devices on the local network only. One session serves the whole run, so connections are reused.
+- `HOME` is the app's Application Support folder (the top of an iPhone app's container cannot be written), so a
+  program that keeps files under `HOME` works unchanged.
 - iOS starts no other programs: `run()` gives "" and `last_status()` -1 there, and the build warns (W0592).
   `local_addresses()`, new everywhere, gives this machine's IPv4 addresses without a command.
 - Building for a phone signs with the Apple Development identity and provisioning profile Xcode has made;
