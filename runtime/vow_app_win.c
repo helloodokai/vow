@@ -172,13 +172,14 @@ void vow_app_camera_stop(void) {
 
 static HRESULT respond(ICoreWebView2WebResourceRequestedEventArgs *args, int status, const char *type,
                        unsigned char *body, size_t len, const char *xk, const char *xv) {
-    IStream *st = SHCreateMemStream(body, (UINT)len);
+    IStream *st = len ? SHCreateMemStream(body, (UINT)len) : NULL;     /* an empty stream never finishes; none does */
     char head[2048];
     snprintf(head, sizeof head, "Content-Type: %s\r\nContent-Security-Policy: %s\r\nCache-Control: no-store\r\n"
              "X-Content-Type-Options: nosniff%s%s%s%s", type, csp, xk ? "\r\n" : "", xk ? xk : "", xk ? ": " : "", xk ? xv : "");
     wchar_t *wh = wide(head, strlen(head));
     ICoreWebView2WebResourceResponse *r = NULL;
-    HRESULT hr = ICoreWebView2Environment_CreateWebResourceResponse(env, st, status, status == 200 ? L"OK" : L"", wh, &r);
+    HRESULT hr = ICoreWebView2Environment_CreateWebResourceResponse(env, st, status,
+        status == 200 ? L"OK" : status == 204 ? L"No Content" : status == 403 ? L"Forbidden" : status == 404 ? L"Not Found" : L"Error", wh, &r);
     if (SUCCEEDED(hr)) hr = ICoreWebView2WebResourceRequestedEventArgs_put_Response(args, r);
     if (r) ICoreWebView2WebResourceResponse_Release(r);
     if (FAILED(hr)) { char was[160]; memcpy(was, stage, sizeof was); snprintf(stage, sizeof stage, "%.110s, but the response failed (0x%08lx)", was, (unsigned long)hr); }
