@@ -172,7 +172,8 @@ GROUPS = [
     ("Hashing, signing and encoding", "Text in, text out: hashes and signatures come back as lower-case hex, the way "
                                       "webhooks print them. Compare a signature you were sent with secure_equal, never ==.", [
         ("sha256(text)", "hex digest", 'sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'),
-        ("hmac_sha256(key, message)", "hex HMAC; checks webhook signatures (Stripe, GitHub, Slack)",
+        ("hmac_sha256(key, message)", "hex HMAC; checks webhook signatures (Stripe, GitHub, Slack). "
+         "For a JWT signature: base64url_encode(hex_decode(hmac_sha256(key, msg)))",
          'hmac_sha256("key", "hi") == "1c9dc82e5f8e5ed5a0180aad33b8204dea12fde2fb62ffb5e963035bf324a7a4"'),
         ("secure_equal(a, b)", "same text, in time that does not depend on where they differ; for secrets and signatures",
          'secure_equal("abc", "abc")'),
@@ -208,6 +209,11 @@ GROUPS = [
 ]
 
 
+def _shown(effs):
+    """Effects as a reader writes them: Alloc is left out, because the compiler works it out."""
+    return ", ".join(sorted(e.rstrip("*") for e in effs if e.rstrip("*") != "Alloc"))
+
+
 def entries():
     """Every documented entry as (group, signature, effects, note, example, is_std_name_or_None)."""
     out = []
@@ -215,7 +221,7 @@ def entries():
         for it in items:
             if it[0] == "builtin":
                 _, sig, eff, note, ex = it
-                out.append((title, sig, eff, note, ex, None))
+                out.append((title, sig, _shown(eff.split(", ") if eff else []), note, ex, None))
                 continue
             head, note, ex = it
             name, args = head.split("(", 1)
@@ -223,7 +229,7 @@ def entries():
             params, ret, effs, _c = STD[name]
             assert len(names) == len(params), f"{name}: {len(names)} names for {len(params)} parameters"
             sig = f"{name}({', '.join(f'{n}: {t}' for n, t in zip(names, params))})" + (f" -> {ret}" if ret is not None else "")
-            out.append((title, sig, ", ".join(sorted(e.rstrip("*") for e in effs)), note, ex, name))
+            out.append((title, sig, _shown(effs), note, ex, name))
     return out
 
 
