@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.15
+
+Regular expressions, CSV, gzip and ZIP, with no library and in a page too.
+
+- `re_test`, `re_find`, `re_find_all`, `re_groups`, `re_split`, `re_replace` and `re_valid`. Matching never
+  backtracks (a Pike VM), so it takes time linear in the text for every pattern: user text or patterns cannot
+  hang a server. A bad pattern stops with what is wrong; `re_valid` checks one that comes from a user.
+- `csv_parse` returns the same JSON shape as `db_query`, so the same `json_*` code reads a spreadsheet export
+  and a table. `csv_rows` and `csv_line` (RFC 4180 quoting). `json_str` reads numbers as text and `json_i64`/
+  `json_f64` read numbers written as text.
+- `gzip`/`gunzip` and `zip_write`/`zip_names`/`zip_read`. Unpacking stops at 512 MB, every CRC is checked, and
+  `zip_names` leaves out entries whose names could escape a folder.
+- `E0501` no longer offers an automatic fix that would widen a deliberately scoped effect such as
+  `Fs(read, "data")`; it says what to narrow instead.
+- `examples/sales_report`.
+
 ## v0.14
 
 Postgres, through the same database functions as SQLite.
