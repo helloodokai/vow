@@ -342,11 +342,13 @@ class Checker(ExprMixin):
             if pol is not None:
                 f.policy_uses = sorted(pol.allowed(f.file) | {"Alloc"})
         elif pol is not None and not getattr(f, "scenario", None):
-            allowed = pol.allowed(f.file)
+            # a header may name anything the policy allows somewhere: passing an effect through to a function in
+            # the file that may use it is fine. What a body does itself is checked against its own file later.
+            anywhere = pol.sandbox_effects()
             for eff in sorted(uses):
-                if eff != "Alloc" and not satisfies(eff, allowed):
+                if eff != "Alloc" and not satisfies(eff, anywhere):
                     tok = next((t for u, t in f.uses if u == eff), f)
-                    self.d.err("E0560", tok, f"fn {f.name} uses {eff}, which vow.policy does not allow in this file")
+                    self.d.err("E0560", tok, f"fn {f.name} uses {eff}, which vow.policy does not allow")
         for name, t, mut in params:
             if mut and not (is_aggregate(t) or isinstance(t, (ListT, MapT))):
                 self.d.err("E0202", f, f"only slices, arrays, lists, maps, structs and unions can be 'mut' parameters ('{name}' is {t})")
@@ -489,6 +491,14 @@ class Checker(ExprMixin):
                     shown = eff.replace("*", "")
                     self.d.err("E0560", where, f"main calls {callee}, which uses {shown}, but vow.policy does not allow {shown}")
         elif f.name != "main":
+            pol = getattr(self, "policy", None)
+            if pol is not None and not getattr(f, "scenario", None):
+                here = pol.allowed(f.file)
+                for eff, (where, callee) in sorted(self.used_direct.items()):
+                    if eff != "Alloc" and satisfies(eff, sig.uses) and not satisfies(eff, here):
+                        shown = eff.replace("*", "")
+                        self.d.err("E0560", where, f"{callee} uses {shown}, which vow.policy allows only in "
+                                   + ", ".join(sorted({x for e, x in pol.entries if x and satisfies(eff, {e})})))
             for eff, (where, callee) in sorted(self.used.items()):
                 if eff == "Alloc":
                     continue

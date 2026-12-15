@@ -44,7 +44,7 @@ for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glo
         result(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])
 
 # examples/: every example must type-check and pass its worked examples
-for f in sorted((ROOT / "examples").glob("*/main.vow")):
+for f in sorted([*(ROOT / "examples").glob("*/main.vow"), *(ROOT / "apps").glob("*/main.vow")]):
     r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
     result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
 
@@ -159,6 +159,30 @@ for case in sorted(p for p in (ROOT / "tests/policy").iterdir() if p.is_dir()):
         diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
         result(any(d["code"] == kind and words in d["msg"] for d in diags), f"policy/{case.name} -> {kind}",
                f"got {[(d['code'], d['msg']) for d in diags]}")
+
+shutil.rmtree(ROOT / "tests/policy/new_folder/out", ignore_errors=True)
+
+# apps/airlock: an MCP session over stdin, with no network and no token, in a scratch copy
+_tmp = Path(tempfile.mkdtemp())
+shutil.copytree(ROOT / "apps/airlock", _tmp / "airlock", ignore=shutil.ignore_patterns("airlock", "notes", "log"))
+r = subprocess.run(VOWC + ["build", "main.vow", "-o", "airlock"], cwd=_tmp / "airlock", capture_output=True, text=True)
+_session = "\n".join([
+    '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}',
+    '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"note_write","arguments":{"name":"a.md","text":"hi"}}}',
+    '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"note_read","arguments":{"name":"../vow.policy"}}}',
+    '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"github_issues","arguments":{"repo":"a/b"}}}',
+    '{"jsonrpc":"2.0","id":6,"method":"nope"}']) + "\n"
+r = subprocess.run(["./airlock"], cwd=_tmp / "airlock", input=_session, capture_output=True, text=True,
+                   env={"PATH": "/usr/bin:/bin"}, timeout=60) if r.returncode == 0 else r
+_out = r.stdout.splitlines()
+_log = (_tmp / "airlock/log/calls.jsonl").read_text() if (_tmp / "airlock/log/calls.jsonl").exists() else ""
+result(len(_out) == 6 and '"protocolVersion":"2025-06-18"' in _out[0] and '"name":"github_issues"' in _out[1]
+       and "saved notes/a.md" in _out[2] and '"isError":true' in _out[3] and "GITHUB_TOKEN is not set" in _out[4]
+       and '"code":-32601' in _out[5] and _log.count("\n") == 3 and (_tmp / "airlock/notes/a.md").read_text() == "hi",
+       "apps/airlock MCP session", r.stdout[-600:] + r.stderr[-400:])
+shutil.rmtree(_tmp, ignore_errors=True)
 
 # vowc review --base REF: only what changed in what the program may do
 _tmp = tempfile.mkdtemp()

@@ -1,0 +1,108 @@
+// Airlock's tools. Each one is a function, and its header is the whole truth about what it may touch:
+// vowc review prints these headers as cards, and vow.policy plus the OS sandbox hold the program to them.
+import "mcp";
+
+pub struct Answer { text: str, failed: bool, }
+
+fn ok(text: str) -> Answer { return Answer { text: text, failed: false, }; }
+fn no(text: str) -> Answer { return Answer { text: text, failed: true, }; }
+
+// a note name is one plain file name inside notes/: no folders, no hidden files, no way out
+pub fn safe_name(name: str) -> bool
+  example safe_name("todo.md") == true
+  example safe_name("../secrets") == false
+  example safe_name("a/b") == false
+  example safe_name(".env") == false
+  example safe_name("") == false
+{
+    if name.len == 0 or name.len > 80 or name.starts_with(".") { return false; }
+    for i in 0..name.len {
+        let c = name[i];
+        let fine = (c >= 97u8 and c <= 122u8) or (c >= 65u8 and c <= 90u8) or (c >= 48u8 and c <= 57u8)
+                   or c == 45u8 or c == 95u8 or c == 46u8 or c == 32u8;
+        if not fine { return false; }
+    }
+    return true;
+}
+
+// owner/name, the way GitHub writes it
+pub fn repo_ok(repo: str) -> bool
+  example repo_ok("helloodokai/vow") == true
+  example repo_ok("vow") == false
+  example repo_ok("a/b/c") == false
+  example repo_ok("a/../b") == false
+{
+    let parts = repo.split("/");
+    if parts.len != 2 { return false; }
+    return safe_name(parts[0]) and safe_name(parts[1]) and not repo.contains("..") and not repo.contains(" ");
+}
+
+fn notes_list() -> Answer uses Fs(read, "notes") {
+    if not file_exists("notes") { return ok("(no notes yet)"); }
+    let names = list_dir("notes");
+    if names.len == 0 { return ok("(no notes yet)"); }
+    return ok(join(names, "\n"));
+}
+
+fn note_read(name: str) -> Answer uses Fs(read, "notes") {
+    if not safe_name(name) { return no(f"'{name}' is not a note name: one plain file name, like todo.md"); }
+    let path = f"notes/{name}";
+    if not file_exists(path) { return no(f"there is no note called {name}"); }
+    return ok(read_file(path));
+}
+
+fn note_write(name: str, text: str) -> Answer uses Fs("notes") {
+    if not safe_name(name) { return no(f"'{name}' is not a note name: one plain file name, like todo.md"); }
+    make_dir("notes");
+    write_file(f"notes/{name}", text);
+    return ok(f"saved notes/{name} ({text.len} bytes)");
+}
+
+// the issue list, short: number, title and who opened it (GitHub lists pull requests here too; they're left out)
+pub fn issue_lines(body: str) -> str
+  example issue_lines("[{\"number\":4,\"title\":\"Crash\",\"user\":{\"login\":\"amy\"}}]") == "#4 Crash (amy)"
+  example issue_lines("[{\"number\":5,\"title\":\"PR\",\"pull_request\":{}}]") == "no open issues"
+  example issue_lines("[]") == "no open issues"
+{
+    var out = list(str);
+    for i in 0..json_len(body, "") {
+        if json_raw(body, f"{i}.pull_request").len == 0 {
+            out.push(f"#{json_i64(body, f"{i}.number", 0)} {json_str(body, f"{i}.title", "")} ({json_str(body, f"{i}.user.login", "")})");
+        }
+    }
+    if out.len == 0 { return "no open issues"; }
+    return join(out, "\n");
+}
+
+// the agent gets the issues; the token goes from Airlock's environment into one header and nowhere else
+fn github_issues(repo: str) -> Answer uses Env, Net("api.github.com/repos") timeout 15 retries 2 {
+    if not repo_ok(repo) { return no(f"'{repo}' is not owner/name"); }
+    let token = env("GITHUB_TOKEN", "");
+    if token.len == 0 { return no("GITHUB_TOKEN is not set where Airlock runs, so GitHub tools are off"); }
+    let body = http_send("GET", f"https://api.github.com/repos/{repo}/issues?state=open&per_page=50",
+                         list_of([f"Authorization: Bearer {token}", "Accept: application/vnd.github+json",
+                                  "User-Agent: airlock"]), "");
+    if body.len == 0 { return no("could not reach GitHub"); }
+    if not body.starts_with("[") { return no(f"GitHub said: {json_str(body, "message", "something unexpected")}"); }
+    return ok(issue_lines(body));
+}
+
+pub fn catalogue() -> str
+  example catalogue().contains("\"name\":\"note_write\"")
+{
+    let name_arg = "\"name\":{\"type\":\"string\",\"description\":\"a plain file name, like todo.md\"}";
+    return "{\"tools\":["
+      + "{\"name\":\"notes_list\",\"description\":\"List the notes in Airlock's notes folder.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      + f"{{\"name\":\"note_read\",\"description\":\"Read one note.\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{{name_arg}}},\"required\":[\"name\"]}}}},"
+      + f"{{\"name\":\"note_write\",\"description\":\"Create or replace one note.\",\"inputSchema\":{{\"type\":\"object\",\"properties\":{{{name_arg},\"text\":{{\"type\":\"string\"}}}},\"required\":[\"name\",\"text\"]}}}},"
+      + "{\"name\":\"github_issues\",\"description\":\"Open issues of a GitHub repository, using the owner's token without showing it.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"repo\":{\"type\":\"string\",\"description\":\"owner/name\"}},\"required\":[\"repo\"]}}"
+      + "]}";
+}
+
+pub fn run_tool(tool: str, args: str) -> Answer uses Fs("notes"), Env, Net("api.github.com/repos") {
+    if tool == "notes_list" { return notes_list(); }
+    if tool == "note_read" { return note_read(json_str(args, "name", "")); }
+    if tool == "note_write" { return note_write(json_str(args, "name", ""), json_str(args, "text", "")); }
+    if tool == "github_issues" { return github_issues(json_str(args, "repo", "")); }
+    return no(f"Airlock has no tool called {tool}");
+}

@@ -1,0 +1,49 @@
+// The Model Context Protocol, the parts Airlock needs: JSON-RPC 2.0, one message per line.
+// Everything here is pure, so every reply Airlock can send is pinned down by examples.
+
+pub struct Request { id: str, method: str, tool: str, args: str, }
+
+// one line from the client; id is kept as raw JSON (a number or a string) to echo back; "" means a notification
+pub fn parse(line: str) -> Request
+  example parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}").id == "7"
+  example parse("{\"id\":\"a\",\"method\":\"tools/call\",\"params\":{\"name\":\"note_read\",\"arguments\":{\"name\":\"x\"}}}").tool == "note_read"
+  example parse("{\"method\":\"notifications/initialized\"}").id == ""
+  example parse("{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"t\"}}").args == "{}"
+{
+    let args = json_raw(line, "params.arguments");
+    var a = "{}";
+    if args.len > 0 { a = args; }
+    return Request { id: json_raw(line, "id"), method: json_str(line, "method", ""),
+                     tool: json_str(line, "params.name", ""), args: a, };
+}
+
+pub fn reply(id: str, result: str) -> str
+  example reply("7", "{}") == "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}"
+{
+    return f"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{result}}}";
+}
+
+pub fn fail(id: str, code: i64, message: str) -> str
+  example fail("1", -32601, "no such method") == "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"no such method\"}}"
+{
+    return f"{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":{code},\"message\":{json_quote(message)}}}}}";
+}
+
+// a tool's answer; failed answers are shown to the agent as errors it can read and act on
+pub fn text_result(text: str, failed: bool) -> str
+  example text_result("hi", false) == "{\"content\":[{\"type\":\"text\",\"text\":\"hi\"}],\"isError\":false}"
+  example text_result("no", true) == "{\"content\":[{\"type\":\"text\",\"text\":\"no\"}],\"isError\":true}"
+{
+    return f"{{\"content\":[{{\"type\":\"text\",\"text\":{json_quote(text)}}}],\"isError\":{failed}}}";
+}
+
+// answer the client's protocol version if it sent one, as the spec asks
+pub fn initialize_result(line: str, about: str) -> str
+  example initialize_result("{\"params\":{\"protocolVersion\":\"2025-06-18\"}}", "x").contains("\"protocolVersion\":\"2025-06-18\"")
+  example initialize_result("{}", "x").contains("\"protocolVersion\":\"2025-06-18\"")
+  example initialize_result("{}", "x").contains("\"instructions\":\"x\"")
+{
+    let v = json_str(line, "params.protocolVersion", "2025-06-18");
+    return f"{{\"protocolVersion\":{json_quote(v)},\"capabilities\":{{\"tools\":{{}}}},"
+         + f"\"serverInfo\":{{\"name\":\"airlock\",\"version\":\"0.1.0\"}},\"instructions\":{json_quote(about)}}}";
+}

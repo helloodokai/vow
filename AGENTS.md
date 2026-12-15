@@ -201,6 +201,7 @@ write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b"
 real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 let body = http_get("https://api.example.com/x"); // Net (uses curl)
+let r = http_send("PATCH", url, list_of([f"Authorization: Bearer {token}"]), body);  // any method, headers kept off the command line
 
 HTTP server (the fiddly parts are done for you):
 
@@ -213,10 +214,11 @@ let agent = http_header(req, "User-Agent");        // "" if absent
 let data = http_body(req);                          // POST body
 http_reply(fd, 200, "hello");                      // text/plain
 http_reply_json(fd, 200, "{\"ok\":true}");        // application/json
+http_reply_html(fd, 200, page);                    // text/html
 sock_close(fd); sock_close(sock);
 ```
 
-Dates (pure, except today_utc which reads the clock):
+Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 
 ```
 let t = today_utc();                    // "2026-12-14" (Clock)
@@ -225,7 +227,7 @@ let s = date_from_days(20801);          // "2026-12-14"
 let s2 = date_add_days(t, 30);          // "2027-01-13"
 let w = date_weekday(t);                 // 0=Sunday..6=Saturday
 pow_f64(2.0, 10.0);                     // 1024.0
-stdin_line();                           // one line of input, "" at end of input
+stdin_line();                           // one line of input, "" at end of input (then stdin_eof() is true)
 ```
 let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id", json_i64, json_len, json_keys
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
@@ -333,7 +335,8 @@ so even child programs and C code cannot step outside it. Without a vow.policy n
 allow Io;
 allow Fs(read, "data");
 allow Db(write, "orders");
-allow Net("api.stripe.com/v1") in "billing.vow";   // only functions in billing.vow
+allow Net("api.stripe.com/v1") in "billing.vow";   // only code in billing.vow calls the network;
+                                                    // callers elsewhere may name it to pass it through
 allow link "sqlite3";                               // each C library by name
 ```
 

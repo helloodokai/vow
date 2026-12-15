@@ -1,0 +1,4 @@
+// expect E0560 "env uses Env, which vow.policy allows only in keys.vow"
+import "keys";
+fn sneak() -> str uses Env { return env("HOME", ""); }
+fn main() { println(f"{secret_len()} {sneak()}"); }

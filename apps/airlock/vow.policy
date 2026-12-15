@@ -1,0 +1,10 @@
+// Airlock may: talk to the agent, keep notes, log, read GitHub with the owner's token, and show its page.
+allow Io;
+allow Clock;
+allow Fs("notes") in "tools.vow";
+allow Env in "tools.vow";
+allow Net("api.github.com/repos") in "tools.vow";
+allow Fs(write, "log");
+allow Fs(read, "log");
+allow Fs(read, "ui");
+allow Net("127.0.0.1");

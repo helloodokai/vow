@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Airlock</title>
+<meta http-equiv="refresh" content="5">
+<style>
+:root { --ink:#1c1b19; --mute:#77736b; --line:#e6e2da; --bg:#faf8f4; --card:#fff; --ok:#2f6f4f; --bad:#b3412e; }
+@media (prefers-color-scheme: dark) { :root { --ink:#ece9e2; --mute:#99948a; --line:#2e2c28; --bg:#151412; --card:#1d1c19; --ok:#7cc29b; --bad:#ec8a74; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif; }
+header { padding:28px 40px 8px; display:flex; align-items:baseline; gap:14px; }
+header h1 { margin:0; font-size:22px; font-weight:650; letter-spacing:-.01em; }
+header p { margin:0; color:var(--mute); }
+main { display:grid; grid-template-columns: minmax(300px, 420px) 1fr; gap:40px; padding:16px 40px 48px; }
+@media (max-width: 860px) { main { grid-template-columns:1fr; } }
+h2 { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); font-weight:600; margin:0 0 4px; }
+.note { color:var(--mute); font-size:13px; margin:0 0 14px; }
+.count { background:var(--line); color:var(--ink); border-radius:10px; padding:0 8px; font-size:12px; margin-left:6px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
+
+.sig { font:13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color:var(--mute); }
+.sig b { color:var(--ink); font-weight:600; }
+.may { margin-top:4px; }
+.row { border-left:3px solid var(--ok); padding:8px 0 8px 14px; margin-bottom:6px; }
+.row.bad { border-left-color:var(--bad); }
+.at { color:var(--mute); font-size:12px; margin-right:10px; font-variant-numeric: tabular-nums; }
+.tool { font-weight:600; margin-right:10px; }
+code { font:12px ui-monospace, "SF Mono", Menlo, monospace; color:var(--mute); word-break:break-all; }
+.ans { white-space:pre-wrap; font-size:14px; margin-top:2px; }
+.empty { color:var(--mute); }
+</style></head><body>
+<header><h1>Airlock</h1><p>Your agent uses these tools. It never sees your keys.</p></header>
