@@ -240,7 +240,7 @@ def _site_checks():
     result(not bad, "docs links and anchors resolve", ", ".join(bad[:10]))
     tmp = Path(tempfile.mkdtemp())
     failed = []
-    for n in ("tutorial.html", "cookbook.html"):
+    for n in ("tutorial.html", "cookbook.html", "language.html"):
         for attrs, body in re.findall(r'<pre class="vow" (data-file="[^"]+"[^>]*)>(.*?)</pre>', pages[n], re.S):
             name = re.search(r'data-file="([^"]+)"', attrs).group(1)
             code = _H.unescape(re.sub(r'<span class="codelabel">.*?</span>', "", body))
@@ -249,7 +249,7 @@ def _site_checks():
             t = subprocess.run(VOWC + ["test", str(tmp / name)], capture_output=True, text=True)
             if r.returncode or r.stderr.strip() or t.returncode:
                 failed.append(f"{n} {name}: {r.stderr[:200]}{t.stdout[-200:]}")
-    result(not failed, "every program in the tutorial and cookbook checks and passes its examples", "; ".join(failed))
+    result(not failed, "every program in the tutorial, cookbook and language tour checks and passes its examples", "; ".join(failed))
 
 
 _site_checks()
@@ -631,15 +631,13 @@ if os.name != "nt":
            "deploy lambda: the bootstrap answers events", r.stdout + r.stderr[-300:] + _b2.stderr[-300:] + json.dumps(_got))
 
 # tests/policy/CASE: a vow.policy next to main.vow; the first line says what must happen:
-# `// expect ok` (stdout == main.out; `ok darwin` only where the OS sandbox exists),
+# `// expect ok` (stdout == main.out),
 # `// expect CODE "words"` or `// expect trap "words"`. Each runs in its own folder.
 for case in sorted(p for p in (ROOT / "tests/policy").iterdir() if p.is_dir()):
     want = (case / "main.vow").read_text().splitlines()[0].split("expect", 1)[1].strip()
     kind, _, words = want.partition(" ")
     words = words.strip().strip('"')
     if kind == "ok":
-        if words == "darwin" and sys.platform != "darwin":
-            continue
         r = subprocess.run(VOWC + ["run", "main.vow"], cwd=case, capture_output=True, text=True)
         result(r.returncode == 0 and r.stdout == (case / "main.out").read_text(), f"policy/{case.name}",
                r.stderr[-400:] or repr(r.stdout[:200]))
@@ -653,6 +651,30 @@ for case in sorted(p for p in (ROOT / "tests/policy").iterdir() if p.is_dir()):
                f"got {[(d['code'], d['msg']) for d in diags]}")
 
 shutil.rmtree(ROOT / "tests/policy/new_folder/out", ignore_errors=True)
+
+# the OS sandbox passes to programs it runs: with Proc but no Net in vow.policy, curl cannot reach a local server
+if shutil.which("curl"):
+    import http.server, threading
+    class _Quiet(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a):
+            pass
+    _srv = http.server.HTTPServer(("127.0.0.1", 0), _Quiet)
+    threading.Thread(target=_srv.serve_forever, daemon=True).start()
+    _tmp = Path(tempfile.mkdtemp())
+    (_tmp / "main.vow").write_text('fn main() uses Io, Proc, Alloc {\n'
+        '    let out = run(f"curl -s --max-time 5 http://127.0.0.1:{arg(1)}/");\n'
+        '    if last_status() == 0 { println("reached"); } else { println("blocked"); }\n}\n')
+    for _allow, _want in (("allow Io;\nallow Proc;\n", "blocked"), ("allow Io;\nallow Proc;\nallow Net;\n", "reached")):
+        if _want == "reached" and sys.platform == "win32":
+            continue        # Windows keeps sandboxed programs off this machine's own addresses, Net or not
+        (_tmp / "vow.policy").write_text(_allow)
+        r = subprocess.run(VOWC + ["run", "main.vow", "--", str(_srv.server_port)], cwd=_tmp, capture_output=True, text=True)
+        result(r.stdout.strip() == _want, f"OS sandbox: a program it runs {'can' if _want == 'reached' else 'cannot'} use the network",
+               r.stdout + r.stderr[-300:])
+    _srv.shutdown()
+    shutil.rmtree(_tmp, ignore_errors=True)
 
 # apps/airlock: an MCP session over stdin, with no network and no token, in a scratch copy
 _tmp = Path(tempfile.mkdtemp())

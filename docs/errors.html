@@ -221,7 +221,7 @@ xs.sort_by(by_len);</pre>
 <p>--web needs wasm-ld to link the page&#x27;s program.</p><p><b>Fix.</b> brew install lld on a Mac, sudo apt install lld on Linux.</p>
 </div>
 <div class="err" id="W0502"><h3 id="w0502-effect-declared-but-not-used"><span class="code w">W0502</span> Effect declared but not used</h3>
-<p>A function lists an effect it never uses. Headers should say exactly what a function does.</p><p><b>Fix.</b> Remove it from uses. vowc fix does it.</p>
+<p>A function lists an effect it never uses. Headers should say exactly what a function does.</p><p><b>Fix.</b> Remove it from uses.</p>
 </div>
 <div class="err" id="W0505"><h3 id="w0505-limit-with-nothing-to-limit"><span class="code w">W0505</span> Limit with nothing to limit</h3>
 <p>A timeout or similar limit on a function that makes no network or model calls itself.</p><p><b>Fix.</b> Put the limit on the function that makes the call.</p>

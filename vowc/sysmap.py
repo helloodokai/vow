@@ -392,7 +392,7 @@ def html_map(services, rules=(), title="System map"):
               '<span style="color:var(--unchecked)">outside Vow\'s checks</span><span class="dash">read only</span>'
               '<span style="color:var(--ink)">calls another service</span></div>')
     foot = ("Built from each service's vow.policy. Every service shown without a warning compiles against its "
-            "policy, and on macOS runs inside a sandbox made from it, so this is what the services can do, "
+            "policy, and runs inside an OS sandbox made from it, so this is what the services can do, "
             "not a drawing of what someone believes they do. Hover a box to see its connections.")
     rule_html = ""
     if rules:
