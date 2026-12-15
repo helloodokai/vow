@@ -479,8 +479,8 @@ static VS_u8 vow_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW
 
 /* ---- embeddings and vectors ---- */
 static VS_f64 vow_embed(VowArena *a, VS_u8 text, VOW_LOCP) {
-    uint64_t h = 1469598103934665603ULL; const char *em = getenv("VOW_EMBED_MODEL");
-    h = vow_fnv((const uint8_t *)"e", 1, h); if (em) h = vow_fnv((const uint8_t *)em, (int64_t)strlen(em), h); h = vow_fnv(text.ptr, text.len, h);
+    uint64_t h = 1469598103934665603ULL;           /* like a conversation's key, the text alone: replay needs no settings */
+    h = vow_fnv((const uint8_t *)"e", 1, h); h = vow_fnv(text.ptr, text.len, h);
     char key[20]; snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
     int mode = vow_ai_mode();
     if (mode == 1) {
@@ -602,29 +602,48 @@ static int64_t vow_chat_stream(VowArena *a, VS_u8 chat, VOW_LOCP) {
     if (ce) { snprintf(s->err, sizeof s->err, "chat_stream: %s", ce); s->done = true; return slot + 1; }
     s->anth = s->cfg.anth;
     s->body = vow_ai_body(a, &s->cfg, chat, (VS_u8){ (uint8_t *)"", 0 }, (VS_u8){ (uint8_t *)"", 0 }, true, &s->bn, vf_, vl_);
+    vow_http_warm();                     /* load the HTTP library here, once, not on several stream threads at once */
     pthread_t th;
     if (pthread_create(&th, NULL, vow_ai_stream_main, s) != 0) { snprintf(s->err, sizeof s->err, "chat_stream: could not start a thread"); s->done = true; }
     else pthread_detach(th);
     return slot + 1;
 }
-static VS_u8 vow_chat_stream_next(VowArena *a, int64_t h, VOW_LOCP) {
-    if (h < 1 || h > VOW_AI_STREAMS || !vow_ai_streams[h - 1]) vow_panic("chat_stream_next: not an open stream from chat_stream (it may have finished already)", vf_, vl_);
+/* a finished stream: count it, record it, free it; the failure message, if any */
+static VS_u8 vow_ai_stream_finish(VowArena *a, int64_t h, VOW_LOCP) {
     VowAiStream *s = vow_ai_streams[h - 1];
-    pthread_mutex_lock(&s->mu);
-    while (!s->q.n && !s->done) pthread_cond_wait(&s->cv, &s->mu);
-    if (s->q.n) {
-        VS_u8 r = ai_copy(a, s->q.p, s->q.n, vf_, vl_); s->q.n = 0;
-        pthread_mutex_unlock(&s->mu); return r;
-    }
-    pthread_mutex_unlock(&s->mu);
-    /* finished: count it, record it, report any failure, and free the stream */
-    if (s->err[0]) fprintf(stderr, "%s\n", s->err);
-    else {
+    VS_u8 err = ai_copy(a, s->err, strlen(s->err), vf_, vl_);
+    if (!s->err[0]) {
         vow_ai_usage(s->in, s->out);
         if (s->record) vow_ai_cas_put(s->key, (const uint8_t *)s->full.p, (int64_t)s->full.n);
     }
     vow_ai_streams[h - 1] = NULL;
     pthread_mutex_destroy(&s->mu); pthread_cond_destroy(&s->cv);
     free(s->q.p); free(s->full.p); free(s->line.p); free(s->body); free(s);
+    return err;
+}
+static VS_u8 vow_ai_stream_drain(VowArena *a, VowAiStream *s, VOW_LOCP) {   /* the text waiting; call with s->mu held */
+    VS_u8 r = ai_copy(a, s->q.p, s->q.n, vf_, vl_); s->q.n = 0; return r;
+}
+static VS_u8 vow_chat_stream_next(VowArena *a, int64_t h, VOW_LOCP) {
+    if (h < 1 || h > VOW_AI_STREAMS || !vow_ai_streams[h - 1]) vow_panic("chat_stream_next: not an open stream from chat_stream (it may have finished already)", vf_, vl_);
+    VowAiStream *s = vow_ai_streams[h - 1];
+    pthread_mutex_lock(&s->mu);
+    while (!s->q.n && !s->done) pthread_cond_wait(&s->cv, &s->mu);
+    if (s->q.n) { VS_u8 r = vow_ai_stream_drain(a, s, vf_, vl_); pthread_mutex_unlock(&s->mu); return r; }
+    pthread_mutex_unlock(&s->mu);
+    VS_u8 err = vow_ai_stream_finish(a, h, vf_, vl_);
+    if (err.len) fprintf(stderr, "%.*s\n", (int)err.len, (const char *)err.ptr);
     return (VS_u8){ (uint8_t *)"", 0 };
+}
+/* for http_next: is any stream open, and the next piece or end from any of them (0 if none is ready) */
+static bool vow_ai_streams_open(void) { for (int i = 0; i < VOW_AI_STREAMS; i++) if (vow_ai_streams[i]) return true; return false; }
+static int vow_ai_stream_ready(VowArena *a, int64_t *id, VS_u8 *text, VOW_LOCP) {    /* 1 a piece, 2 the end (text: any error) */
+    for (int i = 0; i < VOW_AI_STREAMS; i++) {
+        VowAiStream *s = vow_ai_streams[i]; if (!s) continue;
+        pthread_mutex_lock(&s->mu);
+        if (s->q.n) { *id = i + 1; *text = vow_ai_stream_drain(a, s, vf_, vl_); pthread_mutex_unlock(&s->mu); return 1; }
+        bool done = s->done; pthread_mutex_unlock(&s->mu);
+        if (done) { *id = i + 1; *text = vow_ai_stream_finish(a, i + 1, vf_, vl_); return 2; }
+    }
+    return 0;
 }

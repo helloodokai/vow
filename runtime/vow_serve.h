@@ -96,6 +96,7 @@ static VS_u8 vow_query_value(VowArena *a, VS_u8 q, VS_u8 name, VS_u8 dflt, VOW_L
     return dflt;
 }
 #ifndef VOW_WASM
+static void vow_sleep_ms(int64_t ms, VOW_LOCP);
 #ifndef _WIN32
 #include <poll.h>
 #include <fcntl.h>
@@ -600,6 +601,7 @@ static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
                 else if (c->state == VC_WS) { vow_ws_close_with(&c->out, 1001, false); vow_srv_push(VE_WSCLOSE, c->id, NULL, 0); c->state = VC_CLOSING; vow_srv_flush(c); }
                 else if (c->id) busy = true;
             }
+            if (vow_ai_streams_open()) busy = true;                     /* a model is still answering someone */
             if (!busy && !vow_srv.qn) {
                 S_HttpEvent ev; memset(&ev, 0, sizeof ev);
                 VS_u8 e = vow_srv_copy(a, "", 0, vf_, vl_);
@@ -619,6 +621,16 @@ static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
             else if (c->state == VC_WS && now - c->seen > 75000) { vow_srv_drop(c); }
         }
         if (vow_srv.qn) continue;
+        {   /* model streams started with chat_stream arrive here too, so one loop serves people and models */
+            int64_t sid; VS_u8 txt; int k = vow_ai_stream_ready(a, &sid, &txt, vf_, vl_);
+            if (k) {
+                S_HttpEvent ev; memset(&ev, 0, sizeof ev);
+                VS_u8 e = vow_srv_copy(a, "", 0, vf_, vl_);
+                ev.method = ev.path = ev.query = ev.headers = ev.remote = e;
+                ev.kind = k == 1 ? vow_lit("model") : vow_lit("model_end"); ev.id = sid; ev.body = txt;
+                return ev;
+            }
+        }
         /* wait for something to happen */
         size_t live = 0;
         for (size_t i = 0; i < vow_srv.n; i++) if (vow_srv.c[i].id) live++;
@@ -635,7 +647,9 @@ static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
             if (!ev) continue;
             pf[np].fd = (int)c->fd; pf[np].events = ev; who[np] = c; np++;
         }
-        int r = VOW_POLL(pf, (unsigned long)np, 1000);
+        int wait_ms = vow_ai_streams_open() ? 15 : 1000, r = 0;
+        if (np) r = VOW_POLL(pf, (unsigned long)np, wait_ms);
+        else vow_sleep_ms(wait_ms, vf_, vl_);                         /* WSAPoll refuses an empty set */
         now = vow_http_now_ms();
         if (r > 0) {
             for (size_t k = 0; k < np; k++) {

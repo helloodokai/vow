@@ -25,10 +25,10 @@ fn main() uses Io, Model, Fs(read) {
     var got = "";
     var piece = chat_stream_next(s);
     while piece != "" {
-        got = f"{got}[{piece}]";
+        got = f"{got}{piece}";
         piece = chat_stream_next(s);
     }
-    println(got);
+    println(f"[{got}]");
     let u = model_usage();
     println(f"calls {u.calls}");
 }

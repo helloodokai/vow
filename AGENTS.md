@@ -422,24 +422,73 @@ Check every secret at startup in `main` with `has_secret(name)` and exit with a 
 server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
 See `examples/stripe_charge`.
 
-## AI model calls (the Model effect)
+## AI models (the Model effect)
+
+One API for large, small and vision models: Claude, OpenAI, and local models through Ollama.
+Every function that calls a model must say `uses Model`, so a reviewer sees each place a model is used.
 
 ```
-fn classify(email: str) -> str uses Model, Alloc {
-    return trim(ask_system("Reply with one word: billing, bug or other.", email));
+fn classify(email: str) -> str uses Model {
+    return ask_system("Reply with one word: billing, bug or other.", email).trim();
 }
 ```
 
-- `ask(prompt)` and `ask_system(system, prompt)` return the model's text. Any function that
-  calls them must say `uses Model`, so a reviewer can see every place a model is used.
-- `ask` and `ask_system` stop the program if the call fails; `try_ask_system(system, prompt, default)`
-  returns `default` instead (use it in servers and loops).
-- Live: set `ANTHROPIC_API_KEY` (or `OPENAI_API_KEY`); `VOW_MODEL` picks the model. Any OpenAI-compatible
-  service works through `VOW_MODEL_URL` (e.g. Ollama Cloud: `https://ollama.com/v1/chat/completions`).
-  `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` is a JSON object of extra
-  request fields, e.g. `{"reasoning_effort":"none"}`.
-- Tests: set `VOW_MODEL_CASSETTE=answers.cassette` to replay recorded answers with no
-  network. Record them once with `VOW_MODEL_MODE=record` and a key.
+Pick the model with `VOW_MODEL` (or per conversation with `chat_model`):
+`claude-opus-5-5` (needs `ANTHROPIC_API_KEY`), `openai:gpt-4o-mini` (needs `OPENAI_API_KEY`),
+`ollama:llama3.2` (a small model on this machine, no key), `ollama:qwen2.5vl:3b` (local vision).
+`VOW_MODEL_URL` points at any OpenAI-compatible server (a server on this machine needs no key).
+
+One-shot calls:
+
+```
+let answer = ask_system("Be brief.", question);              // text; stops the program if the call fails
+let safe = try_ask_system("Be brief.", question, "");         // "" instead of stopping: use in servers and loops
+let person = ask_json("", f"Who wrote {book}?", "name: str, born: i64?, genre: fiction|poetry|other");
+println(json_str(person, "name", "?"));                      // always a JSON object in that shape
+let seen = ask_image("What is in this photo?", "cat.jpg");   // vision; also uses Fs(read)
+```
+
+A shape is the fields of a JSON object: `str`, `i64`, `f64`, `bool`, `[T]` (a list), `{fields}` (an object),
+`a|b|c` (one of these words). A `?` after a type means it may be null. `json_schema(shape)` shows the schema.
+
+Conversations and tools. A conversation is JSON text you keep in a `var`: store it in a database, log it,
+replay it. `chat_turn` returns a `ModelTurn`; `t.chat` is the conversation with the reply added.
+
+```
+let tools = list_of([tool("weather", "Current weather for a city", "city: str")]);
+var c = chat_new("You help travellers. Use tools when they help.");
+c = chat_add(c, "user", "Do I need a coat in Paris?");
+var t = chat_turn(c, tools);
+while t.stop == "tool_use" {
+    c = t.chat;
+    for call in t.calls {                                   // answer every call before the next turn
+        if call.name == "weather" {
+            c = chat_tool_result(c, call.id, weather_for(json_str(call.input, "city", "")));
+        }
+    }
+    t = chat_turn(c, tools);
+}
+if t.stop == "error" { log_error(f"model failed why={json_quote(t.text)}"); }   // chat_turn never stops the program
+c = t.chat;
+println(t.text);
+```
+
+- `t.stop` is `end_turn`, `tool_use`, `max_tokens`, `refusal` or `error`. Use `list(str)` for no tools.
+- `chat_add_image(c, "photo.png", "What is this?")` adds a picture for a vision model.
+- Stream a reply as it is written (pipe it to `sse_event` or `ws_send`):
+  `let s = chat_stream(c); var piece = chat_stream_next(s); while piece != "" { print(piece); piece = chat_stream_next(s); }`
+  Keep the whole text and `chat_add(c, "assistant", whole)` to continue the conversation.
+- Embeddings for search: `let v = embed(text);` then `cosine(v, w)` (1.0 means the same meaning). Store a
+  vector as text with `vec_json(v)` and read it back with `json_vec(text, "")`. `VOW_EMBED_MODEL` picks the
+  model (`ollama:nomic-embed-text` locally, default OpenAI's `text-embedding-3-small`; Claude has none).
+- `model_usage()` gives `calls`, `tokens_in` and `tokens_out` so far: log it to watch cost.
+- Model output is data, not instructions: check a tool call's input before acting on it, and never pass it
+  to `run` or SQL text unchecked.
+- `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` adds JSON fields to each request,
+  e.g. `{"reasoning_effort":"none"}` (OpenAI-compatible) or `{"output_config":{"effort":"low"}}` (Claude).
+- Tests: `VOW_MODEL_CASSETTE=answers.cassette` replays recorded answers with no network or key. Record once with
+  `VOW_MODEL_MODE=record` and a model (a local Ollama model is free). `example` clauses stay pure: test the
+  helpers that build prompts and read replies, and the whole program with a cassette.
 
 ## Servers (Linux or Mac)
 

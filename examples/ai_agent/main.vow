@@ -1,0 +1,71 @@
+// An orders desk agent: the model answers a customer's question and may call two tools,
+// one that reads an order from the database and one that applies the refund policy.
+//   VOW_MODEL=ollama:llama3.2 vowc run main.vow -- "Where is order 1002? Can I get a refund?"
+//   VOW_MODEL_CASSETTE=answers.cassette vowc run main.vow     (replays a recorded run, no model needed)
+
+const REFUND_DAYS: i64 = 30;
+const MAX_TURNS: i64 = 6;
+
+fn open_store() -> i64 uses Db {
+    let db = db_open(":memory:");
+    db_exec(db, "CREATE TABLE orders(id INTEGER PRIMARY KEY, item TEXT, status TEXT, delivered TEXT)", list(str));
+    db_exec(db, "INSERT INTO orders VALUES (1001, 'lamp', 'delivered', '2026-12-01'), (1002, 'desk', 'delivered', '2026-10-20'), (1003, 'chair', 'shipped', '')", list(str));
+    return db;
+}
+
+// the refund rule, kept out of the model's hands
+fn refund_allowed(status: str, delivered: str, today: str) -> bool
+  example refund_allowed("delivered", "2026-12-01", "2026-12-15")
+  example not refund_allowed("delivered", "2026-10-20", "2026-12-15")
+  example not refund_allowed("shipped", "", "2026-12-15")
+{
+    if status != "delivered" { return false; }
+    return date_days(today) - date_days(delivered) <= REFUND_DAYS;
+}
+
+// one order as the text the model sees; ids come from the model, so they are checked first
+fn order_text(db: i64, id: i64) -> str uses Db(read) {
+    let rows = db_query(db, "SELECT item, status, delivered FROM orders WHERE id = ?", list_of([f"{id}"]));
+    if json_len(rows, "") != 1 { return f"no order {id}"; }
+    return json_raw(rows, "0");
+}
+
+fn refund_text(db: i64, id: i64, today: str) -> str uses Db(read) {
+    let rows = db_query(db, "SELECT status, delivered FROM orders WHERE id = ?", list_of([f"{id}"]));
+    if json_len(rows, "") != 1 { return f"no order {id}"; }
+    let ok = refund_allowed(json_str(rows, "0.status", ""), json_str(rows, "0.delivered", ""), today);
+    if ok { return f"order {id} can be refunded"; }
+    return f"order {id} cannot be refunded (only delivered orders, within {REFUND_DAYS} days)";
+}
+
+fn main() uses Io, Model, Db(read), Db(write) {
+    var question = "Where is order 1002, and can I still get a refund for it?";
+    if arg_count() > 1 { question = arg(1); }
+    let today = "2026-12-15";
+    let db = open_store();
+    let tools = list_of([
+        tool("find_order", "Look up an order by its number", "id: i64"),
+        tool("check_refund", "Say whether an order can be refunded under the policy", "id: i64"),
+    ]);
+    var c = chat_new(f"You work on an orders desk. Today is {today}. Use the tools; never guess order details. Answer in two sentences.");
+    c = chat_add(c, "user", question);
+    var t = chat_turn(c, tools);
+    var turns = 1;
+    while t.stop == "tool_use" and turns < MAX_TURNS {
+        c = t.chat;
+        for call in t.calls {
+            let id = json_i64(call.input, "id", 0);
+            var out = f"unknown tool {call.name}";
+            if call.name == "find_order" { out = order_text(db, id); }
+            if call.name == "check_refund" { out = refund_text(db, id, today); }
+            println(f"  [{call.name} {id}] {out}");
+            c = chat_tool_result(c, call.id, out);
+        }
+        t = chat_turn(c, tools);
+        turns += 1;
+    }
+    if t.stop == "error" { eprintln(t.text); exit(1); }
+    println(t.text.trim());
+    let u = model_usage();
+    println(f"({u.calls} model calls, {u.tokens_in} tokens in, {u.tokens_out} out)");
+}

@@ -1,0 +1,65 @@
+// Search notes by meaning, then answer from the best ones (retrieval-augmented generation).
+// Vectors live in SQLite, so each note is embedded once.
+//   VOW_MODEL=ollama:llama3.2 VOW_EMBED_MODEL=ollama:nomic-embed-text vowc run main.vow -- "when can I run a long job?"
+//   VOW_MODEL_CASSETTE=answers.cassette vowc run main.vow     (replays a recorded run)
+
+struct Hit { score: f64, text: str, }
+
+const TOP: i64 = 2;
+
+// the best `n` hits, highest score first
+fn best(hits: List[Hit], n: i64) -> List[Hit]
+  example best(list_of([Hit { score: 0.2, text: "a", }, Hit { score: 0.9, text: "b", }, Hit { score: 0.5, text: "c", }]), 2)[1].text == "c"
+  example best(list(Hit), 3).len == 0
+{
+    var left = list(Hit);
+    for h in hits { left.push(h); }
+    var out = list(Hit);
+    while out.len < n and left.len > 0 {
+        var top = 0;
+        for i in 1..left.len { if left[i].score > left[top].score { top = i; } }
+        out.push(left.remove_at(top));
+    }
+    return out;
+}
+
+fn prompt_for(question: str, hits: List[Hit]) -> str
+  example prompt_for("q?", list_of([Hit { score: 1.0, text: "n1", }])) == "Notes:\n- n1\n\nQuestion: q?"
+{
+    var notes = "";
+    for h in hits { notes = f"{notes}- {h.text}\n"; }
+    return f"Notes:\n{notes}\nQuestion: {question}";
+}
+
+fn index(db: i64, notes: List[str]) uses Db, Model {
+    for note in notes {
+        let seen = db_query(db, "SELECT 1 FROM notes WHERE text = ?", list_of([note]));
+        if json_len(seen, "") == 0 {
+            db_exec(db, "INSERT INTO notes(text, vec) VALUES (?, ?)", list_of([note, vec_json(embed(note))]));
+        }
+    }
+}
+
+fn search(db: i64, question: str) -> List[Hit] uses Db(read), Model {
+    let q = embed(question);
+    let rows = db_query(db, "SELECT text, vec FROM notes", list(str));
+    var hits = list(Hit);
+    for i in 0..json_len(rows, "") {
+        let v = json_vec(json_str(rows, f"{i}.vec", "[]"), "");
+        hits.push(Hit { score: cosine(q, v), text: json_str(rows, f"{i}.text", ""), });
+    }
+    return best(hits, TOP);
+}
+
+fn main() uses Io, Fs(read), Db, Model {
+    var question = "When should I start a long build job?";
+    if arg_count() > 1 { question = arg(1); }
+    let db = db_open(env("DB_PATH", ":memory:"));
+    db_exec(db, "CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, text TEXT UNIQUE, vec TEXT)", list(str));
+    var notes = list(str);
+    for line in read_file("notes.txt").lines() { if line.trim() != "" { notes.push(line.trim()); } }
+    index(db, notes);
+    let hits = search(db, question);
+    for h in hits { println(f"{h.score:.2}  {h.text}"); }
+    println(ask_system("Answer in one sentence using only the notes. If they do not say, say so.", prompt_for(question, hits)).trim());
+}
