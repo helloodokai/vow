@@ -133,17 +133,17 @@
   </div>
   <section class="group-set">
     <h3>Notes on what is playing</h3>
-    <p class="say">A model writes about each track as it plays. Use OpenAI or Anthropic with your own API key, kept in this computer's keychain, or a model server of your own such as Ollama.</p>
+    <p class="say">A model writes about each track as it plays. Use OpenAI or Anthropic with your own API key, or Ollama on this computer or another. Keys stay in this computer's keychain.</p>
     <div class="seg" id="ai-provider" role="radiogroup" data-vow-nodrag>
       <button data-provider="openai" role="radio">OpenAI</button>
       <button data-provider="anthropic" role="radio">Anthropic</button>
-      <button data-provider="local" role="radio">Your own server</button>
+      <button data-provider="ollama" role="radio">Ollama</button>
     </div>
     <div id="ai-key-row" class="row" data-vow-nodrag>
       <input type="password" id="ai-key" autocomplete="off" spellcheck="false">
       <button class="pill" id="ai-connect">Connect</button>
     </div>
-    <div id="ai-keyed" class="row" data-vow-nodrag hidden><span class="ok">Key saved in the keychain</span><button class="pill" id="ai-disconnect">Remove key</button></div>
+    <div id="ai-keyed" class="row" data-vow-nodrag hidden><span class="ok">Key ready</span><button class="pill" id="ai-disconnect">Remove key</button></div>
     <div id="ai-address-row" class="row" data-vow-nodrag hidden>
       <input type="text" id="ai-address" placeholder="http://127.0.0.1:11434" autocomplete="off" spellcheck="false">
       <button class="pill" id="ai-look">Connect</button>
@@ -151,7 +151,12 @@
     <div id="ai-models" data-vow-nodrag hidden>
       <label class="row"><span>Model</span><select id="ai-model"></select></label>
       <label class="row" id="ai-search-row"><span>Search the web while writing</span><input type="checkbox" id="ai-search"></label>
-      <p class="say small" id="ai-local-note" hidden>Your own server can't search the web, so the notes come from what the model already knows.</p>
+      <div id="ai-search-key" class="row" hidden>
+        <input type="password" id="ai-ollama-key" placeholder="Ollama API key, from ollama.com/settings/keys" autocomplete="off" spellcheck="false">
+        <button class="pill" id="ai-ollama-connect">Save</button>
+      </div>
+      <div id="ai-search-keyed" class="row" hidden><span class="ok">Ollama key ready for web search</span><button class="pill" id="ai-ollama-forget">Remove key</button></div>
+      <p class="say small" id="ai-ollama-note" hidden>With search on, the app looks the track up with Ollama's web search and gives the model what it finds to write from and link. That needs a free key from your ollama.com account; without one, the notes come from what the model already knows.</p>
     </div>
     <p class="say warn" id="ai-said" hidden></p>
   </section>

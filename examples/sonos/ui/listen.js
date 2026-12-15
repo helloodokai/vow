@@ -291,14 +291,12 @@ const KEY_HINT = { openai: "OpenAI API key (sk-...)", anthropic: "Anthropic API 
 async function showProvider(provider) {
   showing = provider;
   for (const b of document.querySelectorAll("#ai-provider button")) b.setAttribute("aria-checked", String(b.dataset.provider === provider));
-  const local = provider === "local";
+  const ollama = provider === "ollama";
   for (const id of ["ai-key-row", "ai-keyed", "ai-models"]) $(id).hidden = true;
-  $("ai-address-row").hidden = !local;
+  $("ai-address-row").hidden = !ollama;
   $("ai-key").placeholder = KEY_HINT[provider] || "";
-  $("ai-search-row").hidden = local;
-  $("ai-local-note").hidden = !local;
   say("");
-  if (local && !$("ai-address").value.trim()) $("ai-address").value = "http://127.0.0.1:11434";   /* Ollama's own */
+  if (ollama && !$("ai-address").value.trim()) $("ai-address").value = "http://127.0.0.1:11434";   /* Ollama's own */
   loadModels();
 }
 
@@ -306,7 +304,7 @@ function listModels(provider) {
   const none = e => ({ models: [], suggested: "", error: String(e.message || e) });
   if (provider === "openai") return vow.openai_models().catch(none);
   if (provider === "anthropic") return vow.anthropic_models().catch(none);
-  return vow.local_models($("ai-address").value.trim()).catch(none);
+  return vow.ollama_models($("ai-address").value.trim()).catch(none);
 }
 
 async function loadModels() {
@@ -314,10 +312,10 @@ async function loadModels() {
   say("");
   const c = await listModels(provider);
   if (provider !== showing) return;
-  if (provider !== "local") { $("ai-key-row").hidden = c.error !== "no key"; $("ai-keyed").hidden = c.error === "no key"; }
+  if (provider !== "ollama") { $("ai-key-row").hidden = c.error !== "no key"; $("ai-keyed").hidden = c.error === "no key"; }
   if (!c.models.length) {
-    say(provider === "local" ? `Nothing answered at that address${c.error ? ` (${c.error})` : ""}. Is the server running?`
-                             : c.error === "no key" ? "" : `${provider === "openai" ? "OpenAI" : "Anthropic"} did not list any models: ${c.error || "check the key"}.`);
+    say(provider === "ollama" ? `Ollama did not answer at that address${c.error ? ` (${c.error})` : ""}. Is it running?`
+                              : c.error === "no key" ? "" : `${provider === "openai" ? "OpenAI" : "Anthropic"} did not list any models: ${c.error || "check the key"}.`);
     return;
   }
   const same = ai && ai.provider === provider;
@@ -326,13 +324,25 @@ async function loadModels() {
   $("ai-model").value = chosen;
   $("ai-search").checked = same ? ai.search : true;
   $("ai-models").hidden = false;
+  showSearchKey();
   if (!same || chosen !== ai.model) await saveChoice();
 }
 
+// Ollama searches with its own key, asked for only while search is on
+async function showSearchKey() {
+  const want = showing === "ollama" && $("ai-search").checked;
+  const ready = want && await vow.ollama_search_ready().catch(() => false);
+  $("ai-ollama-note").hidden = !want || ready;
+  $("ai-search-key").hidden = !want || ready;
+  $("ai-search-keyed").hidden = !ready;
+}
+
 async function saveChoice() {
-  const address = showing === "local" ? $("ai-address").value.trim() : "";
+  const address = showing === "ollama" ? $("ai-address").value.trim() : "";
   ai = await vow.choose(showing, address, $("ai-model").value, $("ai-search").checked).catch(e => { say(String(e.message || e)); return ai; });
 }
+
+const NO_KEYCHAIN = "This computer's keychain would not keep the key. On Linux, install secret-tool (libsecret-tools), or set the key in the environment before starting the app.";
 
 for (const b of document.querySelectorAll("#ai-provider button")) b.onclick = () => showProvider(b.dataset.provider);
 $("ai-connect").onclick = async () => {
@@ -340,19 +350,28 @@ $("ai-connect").onclick = async () => {
   if (!key) return;
   $("ai-key").value = "";
   const ok = await vow.connect(showing, key).catch(() => false);
-  if (!ok) { say("This computer's keychain would not keep the key. On Linux, install secret-tool (libsecret-tools), or set the key in the environment before starting the app."); return; }
+  if (!ok) { say(NO_KEYCHAIN); return; }
   showProvider(showing);
 };
 $("ai-key").onkeydown = e => { if (e.key === "Enter") $("ai-connect").click(); };
 $("ai-disconnect").onclick = async () => { await vow.disconnect(showing).catch(() => {}); showProvider(showing); };
 $("ai-look").onclick = () => {
   const a = $("ai-address").value.trim();
-  if (!/^https?:\/\/[^\s"@\\]+$/.test(a)) { say("Give the server's address, such as http://127.0.0.1:11434"); return; }
+  if (!/^https?:\/\/[^\s"@\\]+$/.test(a)) { say("Give Ollama's address, such as http://127.0.0.1:11434"); return; }
   loadModels();
 };
 $("ai-address").onkeydown = e => { if (e.key === "Enter") $("ai-look").click(); };
 $("ai-model").onchange = saveChoice;
-$("ai-search").onchange = saveChoice;
+$("ai-search").onchange = () => { saveChoice(); showSearchKey(); };
+$("ai-ollama-connect").onclick = async () => {
+  const key = $("ai-ollama-key").value.trim();
+  if (!key) return;
+  $("ai-ollama-key").value = "";
+  if (!await vow.connect("ollama", key).catch(() => false)) { say(NO_KEYCHAIN); return; }
+  showSearchKey();
+};
+$("ai-ollama-key").onkeydown = e => { if (e.key === "Enter") $("ai-ollama-connect").click(); };
+$("ai-ollama-forget").onclick = async () => { await vow.disconnect("ollama").catch(() => {}); showSearchKey(); };
 
 // Clearing asks twice: the first press says what it will do, the second does it.
 for (const b of document.querySelectorAll("[data-clear]")) {

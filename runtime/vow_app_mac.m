@@ -27,6 +27,7 @@ extern const char vow_app_chrome[];      /* generated: {"window": {"titlebar"}, 
 static dispatch_queue_t vowq;            /* the Vow thread: Vow code only ever runs here */
 static NSString *uiRoot;
 static WKWebView *mainWeb;               /* the main window's page: the one VOW_APP_PROBE runs in */
+static BOOL probeLoaded;                 /* the page VOW_APP_PROBE waits for has loaded */
 static void showMain(void);              /* brings the main window forward (the app delegate, below) */
 
 /* ---------- camera ---------- */
@@ -242,6 +243,7 @@ static NSEvent *lastDown;
 - (void)webView:(WKWebView *)wv didFinishNavigation:(WKNavigation *)nav {
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (!probe || !*probe || wv != mainWeb) return;
+    probeLoaded = YES;
     NSString *body = [NSString stringWithFormat:@"return JSON.stringify(await (async () => { %s })());", probe];
     [wv callAsyncJavaScript:body arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
           completionHandler:^(id result, NSError *err) {
@@ -421,6 +423,7 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (probe && *probe) {                                       /* a probe runs without showing the window */
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (probeLoaded) return;                                 /* loaded: the probe runs as long as it needs */
             fprintf(stdout, "{\"probe_error\": \"the page did not load within 30 seconds\"}\n"); fflush(stdout); exit(1);
         });
         return;

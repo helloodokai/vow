@@ -4,8 +4,8 @@
 // The page in ui/ can call these pub functions and nothing else. Every speaker call is checked to stay on
 // a private address, so the page can never point the app at the internet. From outside come album art,
 // pictures of the artist (Wikipedia), and notes on what is playing from the model chosen in Settings: OpenAI
-// or Anthropic, with a key typed in once and kept in the system's keychain, or a model server of your own
-// such as Ollama. Everything else stays on this computer, and Settings can clear any of it.
+// or Anthropic, with a key typed in once and kept in the system's keychain, or Ollama (its web search needs an
+// ollama.com key). Everything else stays on this computer, and Settings can clear any of it.
 // No accounts or keys for the speakers: they answer anyone on the local network. Set SONOS_HOST to skip the search.
 
 import "upnp";
@@ -341,40 +341,40 @@ pub fn forget_play(at: str, title: str, rooms: str) -> bool uses Env, Fs {
     return true;
 }
 
-// --- notes on what is playing, from a model: OpenAI, Anthropic, or a server of your own ---
+// --- notes on what is playing, from a model: OpenAI, Anthropic or Ollama ---
 
 fn has_key(provider: str) -> bool uses Secret {
-    if provider == "local" { return true; }
+    if provider == "ollama" { return true; }                 // its key is only for web search
     return has_secret(key_name(provider));
 }
 
 // The provider, model and search chosen, and whether the provider can be used (its key is set, here or in the
-// environment; a server of your own needs none).
+// environment; Ollama needs only its address).
 pub fn ai_settings() -> AiSettings uses Env, Fs(read), Secret {
     var s = settings_from(try_read_file(settings_file(), ""));
-    s.connected = has_key(s.provider) and (s.provider != "local" or s.address.len > 0);
+    s.connected = has_key(s.provider) and (s.provider != "ollama" or s.address.len > 0);
     return s;
 }
 
 // Keeps a provider's key in the system's keychain (macOS Keychain, the Secret Service on Linux, Credential
 // Manager on Windows); false if it could not.
 pub fn connect(provider: str, key: str) -> bool uses Secret
-  requires provider == "openai" or provider == "anthropic"
+  requires is_provider(provider)
   requires key.trim().len > 0
 {
     return keychain_set(key_name(provider), key.trim());
 }
 
 pub fn disconnect(provider: str) -> bool uses Secret
-  requires provider == "openai" or provider == "anthropic"
+  requires is_provider(provider)
 {
     return keychain_delete(key_name(provider));
 }
 
-// Chooses who writes the notes. The address is for a server of your own.
+// Chooses who writes the notes. The address is Ollama's.
 pub fn choose(provider: str, address: str, model: str, search: bool) -> AiSettings uses Env, Fs, Secret
   requires is_provider(provider)
-  requires provider != "local" or address_ok(address)
+  requires provider != "ollama" or address_ok(address)
 {
     make_dir(config_dir());
     write_file(settings_file(), settings_text(AiSettings { provider: provider, address: address, model: model,
@@ -410,25 +410,49 @@ pub fn anthropic_models() -> ModelChoice uses Secret, Net("api.anthropic.com") t
                                                    list_of([f"x-api-key: {key}", "anthropic-version: 2023-06-01"]), ""));
 }
 
-// The models on a server of your own, asked at the address given: any host, so this one is not limited to a
-// list. It is sent no key.
-pub fn local_models(address: str) -> ModelChoice uses Net timeout 10
+// The models Ollama has, asked at the address given: any host, so this one is not limited to a list. It is
+// sent no key.
+pub fn ollama_models(address: str) -> ModelChoice uses Net timeout 10
   requires address_ok(address)
 {
-    return model_choice("local", http_request("GET", models_url(address), list(str), ""));
+    return model_choice("ollama", http_request("GET", models_url(address), list(str), ""));
+}
+
+// Whether Ollama's web search can be used (its key is set).
+pub fn ollama_search_ready() -> bool uses Secret {
+    return has_secret("OLLAMA_API_KEY");
+}
+
+// Ollama's web search for the track, as sources for the prompt; "" with no key or no answer (the notes are
+// then written from what the model knows).
+fn web_sources(title: str, artist: str, album: str) -> str uses Secret, Net("ollama.com") timeout 20
+  requires title.len > 0
+{
+    if not has_secret("OLLAMA_API_KEY") { return ""; }
+    let key = secret("OLLAMA_API_KEY", "ollama.com");
+    let r = http_request("POST", "https://ollama.com/api/web_search",
+                         list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]), search_body(title, artist, album));
+    if not r.ok { return ""; }
+    return sources_text(r.body);
 }
 
 // Notes already written for a track (cached), or a stream the model is writing them into (read it with
 // notes_poll), or why there are none.
 pub struct NotesStart { stream: i64, cached: str, error: str, }
 
-fn notes_chat(s: AiSettings) -> str uses Alloc
-  requires s.model.len > 0
+// The conversation's first ask: the track, and with Ollama searching, what the search found.
+fn notes_chat(s: AiSettings, title: str, artist: str, album: str, source: str) -> str
+  uses Secret, Net("ollama.com")
+  requires s.model.len > 0 and title.len > 0
 {
-    return chat_search(chat_model(chat_new(notes_system()), model_spec(s)), searches(s));
+    var ask = notes_prompt(title, artist, album, source);
+    if app_searches(s) { ask = f"{ask}{web_sources(title, artist, album)}"; }
+    let chat = chat_search(chat_model(chat_new(notes_system()), model_spec(s)), model_searches(s));
+    return chat_add(chat, "user", ask);
 }
 
-pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesStart uses Env, Fs(read), Secret, Model
+pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesStart
+  uses Env, Fs(read), Secret, Model, Net("ollama.com")
   requires title.len > 0
 {
     let cached = try_read_file(notes_file(track_key(title, artist)), "");
@@ -436,18 +460,17 @@ pub fn notes_start(title: str, artist: str, album: str, source: str) -> NotesSta
     let s = ai_settings();
     if not s.connected { return NotesStart { stream: 0, cached: "", error: "connect", }; }
     if s.model.len == 0 { return NotesStart { stream: 0, cached: "", error: "model", }; }
-    let chat = chat_add(notes_chat(s), "user", notes_prompt(title, artist, album, source));
-    return NotesStart { stream: chat_stream(chat), cached: "", error: "", };
+    return NotesStart { stream: chat_stream(notes_chat(s, title, artist, album, source)), cached: "", error: "", };
 }
 
 // More on the same track, after what has been written so far.
-pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str) -> i64 uses Env, Fs(read), Secret, Model
+pub fn notes_more(title: str, artist: str, album: str, source: str, so_far: str) -> i64
+  uses Env, Fs(read), Secret, Model, Net("ollama.com")
   requires title.len > 0
 {
     let s = ai_settings();
     if not s.connected or s.model.len == 0 { return 0; }
-    var chat = chat_add(notes_chat(s), "user", notes_prompt(title, artist, album, source));
-    chat = chat_add(chat, "assistant", so_far);
+    let chat = chat_add(notes_chat(s, title, artist, album, source), "assistant", so_far);
     return chat_stream(chat_add(chat, "user", more_prompt()));
 }
 
@@ -548,6 +571,7 @@ pub fn clear(what: str) -> Kept uses Env, Fs, Secret
     if what == "key" or what == "all" {
         keychain_delete("OPENAI_API_KEY");
         keychain_delete("ANTHROPIC_API_KEY");
+        keychain_delete("OLLAMA_API_KEY");
         remove_file(settings_file());
     }
     return kept();

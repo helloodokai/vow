@@ -16,8 +16,11 @@
 - Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_stream_poll`
   (never waits; `thinking` while a reasoning model thinks) and `chat_stream_stop`; a model written
   `NAME@http://HOST:PORT` uses any OpenAI-compatible server and is sent no key.
-- `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or your own
-  server (Ollama and the like), with credited Wikipedia photos of the artist; a log of everything heard
+- Fixes: a function's `timeout` no longer leaks into a model stream or other calls running on another
+  thread (it is per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off.
+- `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or Ollama
+  (with web search through each; for Ollama the app searches with Ollama's web search API and hands the
+  model what it found), with credited Wikipedia photos of the artist; a log of everything heard
   with search; settings to clear any of it; and a layout that works down to phone size.
 - `examples/sonos`: a Sonos controller for the local network. Finds speakers with no account or keys, shows
   what each group plays with its album art, regroups rooms by dragging, sets room and group volume, plays

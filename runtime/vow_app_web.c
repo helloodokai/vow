@@ -277,6 +277,19 @@ static void serve(VowSock s) {
 static void *connection(void *arg) {
     VowSock s = (VowSock)(intptr_t)arg;
     serve(s);
+    /* close gently: say we are done, then read what the browser still sends (an unread body would make the
+       close a reset, and the browser could lose the reply), for at most a second */
+#ifdef _WIN32
+    shutdown(s, SD_SEND);
+#else
+    shutdown(s, SHUT_WR);
+#endif
+    char drain[4096];
+    for (int i = 0; i < 20; i++) {
+        fd_set r; FD_ZERO(&r); FD_SET(s, &r);
+        struct timeval tv = { 0, 50000 };
+        if (select((int)s + 1, &r, NULL, NULL, &tv) <= 0 || recv(s, drain, sizeof drain, 0) <= 0) break;
+    }
     vow_sock_shut(s);
     return NULL;
 }
