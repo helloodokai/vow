@@ -18,6 +18,8 @@ _run = subprocess.run
 def _timed_run(*a, **k):
     """subprocess.run with a time limit: a hung test fails with TIMEOUT instead of stalling the suite."""
     k.setdefault("timeout", 180)
+    if "input" not in k:
+        k.setdefault("stdin", subprocess.DEVNULL)     # never wait on the terminal
     try:
         return _run(*a, **k)
     except subprocess.TimeoutExpired as e:
