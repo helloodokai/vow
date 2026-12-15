@@ -211,9 +211,41 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ```
 var xs = list(i64);   xs.push(3);  xs.sort();  for x in xs { ... }   xs[0] = 9;
+items.sort_by(cheaper);  items.filter(pricey);  items.map(name_of);   // see "Functions as values"
 var m = map(str, i64);  m.set("a", m.get_or("a", 0) + 1);  if m.has("a") { ... }
 for k in m { println(f"{k}={m.get(k)}"); }   // insertion order
 ```
+
+## Functions as values
+
+A named function can be passed, stored in a struct, list or map, and called later. No lambdas, no closures:
+every function value has a name, a header and a review card.
+
+```
+struct Item { name: str, pence: i64, }
+fn cheaper(a: Item, b: Item) -> bool { return a.pence < b.pence; }   // true when a comes first
+fn pricey(it: Item) -> bool { return it.pence > 100; }
+fn name_of(it: Item) -> str { return it.name; }
+
+items.sort_by(cheaper);                    // in place, stable
+let big = items.filter(pricey);            // List[Item]
+let names = items.map(name_of);            // List[str]
+if items.any(pricey) { ... }               // also items.all(pricey)
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x); }
+struct Route { path: str, handle: fn(str) -> str uses Db(read), }    // r.handle(q) calls it
+type Check = fn(str) -> bool;              // a short name for a function type
+```
+
+- Effects are part of the type: `fn(str) -> str uses Db(read)`. A function fits if it does no more than the type
+  allows (a pure one fits any). Calling `f(x)` needs the caller to declare the type's effects.
+- `Alloc` is never written in a function type: any function value may allocate. So contracts and `par for`
+  bodies cannot call function values; call the named function there.
+- Not values: `main`, generic, `extern` and library functions, and functions with `mut` parameters. Wrap them
+  in a plain `fn`.
+- A function returning a function type with effects must name it: `type Handler = fn(str) -> str uses Db;`.
+- No zero value: `make` cannot hold functions; build a `List` with `push`. Not comparable, no JSON.
+- There is no captured state: pass what a function needs as parameters (a `db` handle, today's date).
 
 ## Files, programs, network, JSON
 

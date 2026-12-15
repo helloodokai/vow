@@ -451,7 +451,7 @@ Expected shape of the C for `mul_av` in a release build:
 ## 19. Out of scope for v0.1
 
 These are left out of v0.1:
-- generics, closures, traits and interfaces
+- generics, closures, traits and interfaces (generics arrived later; function values in §21, closures stay out)
 - modules and imports (the files on the command line share one namespace)
 - Unicode-aware strings
 - pointers and a heap beyond the arena
@@ -515,3 +515,32 @@ Overflow on `+ - *` stops the program in debug builds. Use `wrap_add`, `wrap_sub
 ### 20.7 Version control
 
 The `vow/` folder is a git repository. Save work with `sh tools/checkpoint.sh "message"`. It runs every test and commits only if all of them pass.
+
+## 21. Function values (v0.21)
+
+A named function can be passed, stored and called later. There are no anonymous functions and no closures: every function value is a function with a name, a header and a review card.
+
+```
+type Check = fn(str) -> bool;                     // a function type, named
+struct Route { path: str, handle: fn(str) -> str uses Db(read), }
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x); }
+apply(double, 3);                                 // double is any fn(i64) -> i64 that does no more than the type allows
+items.sort_by(cheaper);                           // cheaper: fn(Item, Item) -> bool
+```
+
+**Type.** `fn(T1, T2) -> R uses E1, E2` lists parameter types (no names, no `mut`), the result (none for no result) and the effects. In a function's own result type, `uses` belongs to that function, so return a function type that has effects through a named type (`type Handler = fn(str) -> str uses Db;`). `type N = fn(...)` names a function type; unlike other named types it is not distinct, only a short name.
+
+**Values.** A function's name without `()` is a value of its type. `main`, generic functions, `extern` functions, functions with `mut` parameters and library functions cannot be values (E0204); write a plain `fn` that calls them.
+
+**Effects are part of the type.** A function fits a function type when its parameters and result are the same and every effect it declares is allowed by the type (`Fs(read)` fits a type that says `Fs`; a pure function fits any). A mismatch is E0202 and names the extra effect. Calling a value needs the caller to declare the type's effects (E0501), as a direct call would, so a header still says everything the body can do. There is no effect polymorphism: a function that takes `f: fn(...) uses Net` must itself declare `Net`.
+
+**Allocation.** `Alloc` is not part of function types: any function value may allocate, so calling one allocates. Contracts (E0530) and `par for` bodies (E0520) therefore cannot call function values; call the named function there.
+
+**No null.** Function values come only from functions, so one is never missing. They have no zero value, so `make` cannot create a slice of anything that holds one (E0202); build a list with `push`. They are not comparable with `==`, cannot be shown in f-strings, have no JSON form, and cannot be map keys or MCP tool parameters.
+
+**Memory.** A function value holds no data, so it may be stored anywhere, including in collections that outlive an `arena` block.
+
+**Library.** On a `List[T]`: `xs.sort_by(less)` sorts in place, stable, where `less: fn(T, T) -> bool` says whether the first comes first; `xs.filter(keep) -> List[T]`; `xs.map(f) -> List[R]` for `f: fn(T) -> R`; `xs.any(test) -> bool` and `xs.all(test) -> bool` (false and true on an empty list). Each call has the effects of the function passed in.
+
+**C.** Every function value has one calling shape: `R (*)(VowArena *, T1, T2)`, slices passed whole. Each function used as a value gets a small adapter `vt_NAME` that calls the real function, so direct calls stay as fast as before.

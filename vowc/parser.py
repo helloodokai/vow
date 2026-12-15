@@ -251,7 +251,7 @@ class Parser:
             if not self.accept(","):
                 break
         self.expect(")")
-        ret = self.type_() if self.accept("->") else None
+        ret = self.type_(fn_uses=False) if self.accept("->") else None
         uses, req, ens, exs = [], [], [], []
         limits = {}
         while True:
@@ -282,8 +282,10 @@ class Parser:
         n.limits = limits         # timeout N (seconds for each network or model call), retries N (reads only)
         return n
 
-    def type_(self):
+    def type_(self, fn_uses=True):
         t = self.peek()
+        if self.accept("fn"):
+            return self.fn_type(t, fn_uses)
         if self.accept("["):
             if self.accept("]"):
                 return A.TSlice(self.type_(), at=t)
@@ -313,6 +315,30 @@ class Parser:
                 self.d.err("E0203", t, f"{name} takes {GENERIC_TYPES[name]} type argument(s), not {len(args)}")
             return A.TGeneric(name, args, at=t)
         return A.TName(name, at=t)
+
+    def fn_type(self, t, with_uses):
+        """fn(i64, str) -> bool uses Db(read). In a function's own result type the uses clause is that
+        function's, so a function type returned with effects needs a name: type Handler = fn(str) -> str uses Db;"""
+        self.expect("(")
+        params = []
+        while not self.at(")"):
+            if self.at("mut"):
+                self.fail("a function type cannot take mut parameters; return the new value instead")
+            if self.peek().kind == "id" and self.at(":", 1):
+                self.fail("a function type lists parameter types only: fn(i64, str) -> bool")
+            params.append(self.type_())
+            if not self.accept(","):
+                break
+        self.expect(")")
+        ret = self.type_(with_uses) if self.accept("->") else None
+        uses = []
+        if with_uses and self.accept("uses"):
+            uses.append(self.effect(self.peek(-1)))
+            # more effects follow a comma, unless what follows is the next parameter or field (name: type)
+            while self.at(",") and self.peek(1).kind == "id" and not self.at(":", 2):
+                self.next()
+                uses.append(self.effect(self.peek()))
+        return A.TFn(params, ret, uses, at=t)
 
     # -- statements
     def block(self):

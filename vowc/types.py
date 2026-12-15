@@ -63,6 +63,17 @@ class MapT:
 
 
 @dataclass(frozen=True)
+class FnT:              # a function value's type: fn(Item, Item) -> bool uses Db(read)
+    params: tuple
+    ret: object         # None when it returns nothing
+    uses: frozenset     # its effects, Alloc aside: any function value may allocate
+
+    def __str__(self):
+        return (f"fn({', '.join(str(p) for p in self.params)})" + (f" -> {self.ret}" if self.ret else "")
+                + (f" uses {', '.join(sorted(self.uses))}" if self.uses else ""))
+
+
+@dataclass(frozen=True)
 class TypeRef:          # a union's name used as a prefix: Shape.Circle
     ty: object
 
@@ -94,6 +105,8 @@ def subst(t, env):
         return StructT(t.name, tuple(subst(a, env) for a in t.args))
     if isinstance(t, TypeRef):
         return TypeRef(subst(t.ty, env))
+    if isinstance(t, FnT):
+        return FnT(tuple(subst(p, env) for p in t.params), t.ret and subst(t.ret, env), t.uses)
     return t
 
 
@@ -108,6 +121,8 @@ def has_tvar(t):
         return any(has_tvar(a) for a in t.args)
     if isinstance(t, TypeRef):
         return has_tvar(t.ty)
+    if isinstance(t, FnT):
+        return any(has_tvar(p) for p in t.params) or (t.ret is not None and has_tvar(t.ret))
     return False
 
 
@@ -129,6 +144,8 @@ def mangle(t):
         return t.name
     if isinstance(t, TypeRef):
         return "r" + mangle(t.ty)
+    if isinstance(t, FnT):
+        return "f" + "".join(mangle(p) for p in t.params) + "_" + (mangle(t.ret) if t.ret else "v")
     return "x"
 
 
@@ -160,9 +177,25 @@ def unify(param, arg, env):
             if m:
                 return m
         return None
+    if isinstance(param, FnT) and isinstance(arg, FnT):
+        if len(param.params) != len(arg.params) or (param.ret is None) != (arg.ret is None):
+            return f"{arg} does not match {param}"
+        for p, a in zip(param.params + ((param.ret,) if param.ret else ()), arg.params + ((arg.ret,) if arg.ret else ())):
+            m = unify(p, a, env)
+            if m:
+                return m
+        extra = sorted(u for u in arg.uses if not satisfies(u, param.uses))
+        return f"{arg} uses {', '.join(extra)}, which {param} does not allow" if extra else None
     if param == ERR or arg == ERR:
         return None
     return None if param == arg else f"{param} does not match {arg}"
+
+
+def fits(got, want):
+    """May a function of type got be used where want is expected? Same parameters and result, and every
+    effect it has is one want allows (Fs(read) fits a type that says Fs)."""
+    return (isinstance(got, FnT) and isinstance(want, FnT) and got.params == want.params and got.ret == want.ret
+            and all(satisfies(u, want.uses) for u in got.uses))
 
 
 VOID, BOOL, ERR = Prim("void"), Prim("bool"), Prim("<error>")

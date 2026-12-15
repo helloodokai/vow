@@ -1,0 +1,2 @@
+// expect E0204
+fn main() uses Io { let p = println; }

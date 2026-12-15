@@ -28,6 +28,12 @@ GROUPS = [
         B("xs.push(v) / xs.pop() -> T / xs.last() -> T", "", "end operations"),
         B("xs.insert(i, v) / xs.remove_at(i) -> T / xs.clear()", "", "edits"),
         B("xs.extend(ys) / xs.sort() / xs.to_slice() -> []T", "", "sort works on numbers and str"),
+        B("xs.sort_by(less)", "", "stable sort in place (xs must be a var); less: fn(T, T) -> bool is true when "
+          "the first comes first; the call has the effects of less"),
+        B("xs.filter(keep) -> List[T] / xs.map(f) -> List[R]", "Alloc", "keep: fn(T) -> bool; f: fn(T) -> R; "
+          "the call has the effects of the function passed in"),
+        B("xs.any(test) -> bool / xs.all(test) -> bool", "", "test: fn(T) -> bool; false and true on an empty list; "
+          "the call has the effects of test"),
     ]),
     ("Maps", "Methods, called on a map value: m.set(k, v). Keys are integers or str; iteration keeps insertion order.", [
         B("map(K, V) -> Map[K, V]", "Alloc", "empty map"),

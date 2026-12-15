@@ -1,0 +1,6 @@
+// expect E0520
+fn run(f: fn(i64) -> i64) uses Par, Alloc {
+    var out = make(i64, 4);
+    par for i in 0..4 { out[i] = f(i); }
+}
+fn main() uses Io { }

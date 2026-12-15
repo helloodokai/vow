@@ -1,0 +1,4 @@
+// expect E0202
+fn loud(x: i64) -> i64 uses Io { println("x"); return x; }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 { return f(x); }
+fn main() uses Io { println(f"{apply(loud, 1)}"); }

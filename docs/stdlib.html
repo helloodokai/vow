@@ -51,6 +51,9 @@
       <tr><td class="code">xs.push(v) / xs.pop() -&gt; T / xs.last() -&gt; T</td><td>pure</td><td>end operations</td></tr>
       <tr><td class="code">xs.insert(i, v) / xs.remove_at(i) -&gt; T / xs.clear()</td><td>pure</td><td>edits</td></tr>
       <tr><td class="code">xs.extend(ys) / xs.sort() / xs.to_slice() -&gt; []T</td><td>pure</td><td>sort works on numbers and str</td></tr>
+      <tr><td class="code">xs.sort_by(less)</td><td>pure</td><td>stable sort in place (xs must be a var); less: fn(T, T) -&gt; bool is true when the first comes first; the call has the effects of less</td></tr>
+      <tr><td class="code">xs.filter(keep) -&gt; List[T] / xs.map(f) -&gt; List[R]</td><td>pure</td><td>keep: fn(T) -&gt; bool; f: fn(T) -&gt; R; the call has the effects of the function passed in</td></tr>
+      <tr><td class="code">xs.any(test) -&gt; bool / xs.all(test) -&gt; bool</td><td>pure</td><td>test: fn(T) -&gt; bool; false and true on an empty list; the call has the effects of test</td></tr>
   </table>
   <h3 class="sub">Maps</h3>
   <p>Methods, called on a map value: m.set(k, v). Keys are integers or str; iteration keeps insertion order.</p>

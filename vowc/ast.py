@@ -28,6 +28,7 @@ TName = node("TName", "name")
 TSlice = node("TSlice", "elem")
 TArray = node("TArray", "n elem")
 TGeneric = node("TGeneric", "name args")
+TFn = node("TFn", "params ret uses")            # fn(i64) -> str uses Db
 
 # expressions
 Int = node("Int", "val suffix")

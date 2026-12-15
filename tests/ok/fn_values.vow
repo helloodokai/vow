@@ -1,0 +1,59 @@
+// Functions as values: named functions only (no closures), with their effects in their type.
+struct Item { name: str, pence: i64, }
+struct Route { path: str, handle: fn(str) -> str, }
+type Check = fn(str) -> bool;
+
+fn double(x: i64) -> i64 example double(2) == 4 { return x * 2; }
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 example apply(double, 3) == 6 { return f(x); }
+fn each<T>(xs: List[T], f: fn(T) -> T) -> List[T] {
+    var out = list(T);
+    for x in xs { out.push(f(x)); }
+    return out;
+}
+fn cheaper(a: Item, b: Item) -> bool { return a.pence < b.pence; }
+fn same_price(a: Item, b: Item) -> bool { return false; }
+fn pricey(it: Item) -> bool { return it.pence > 100; }
+fn name_of(it: Item) -> str { return it.name; }
+fn hello(p: str) -> str { return f"hello {p}"; }
+fn about(p: str) -> str { return "about"; }
+fn shout(x: i64) -> i64 uses Io { println(f"shout {x}"); return x; }
+fn not_empty(s: str) -> bool { return s.len > 0; }
+fn short(s: str) -> bool { return s.len < 4; }
+fn passes(checks: List[Check], s: str) -> bool {
+    for c in checks { if not c(s) { return false; } }
+    return true;
+}
+fn dispatch(routes: List[Route], path: str, q: str) -> str {
+    for r in routes { if r.path == path { return r.handle(q); } }
+    return "404";
+}
+
+fn main() uses Io {
+    var items = list_of([Item { name: "b", pence: 300, }, Item { name: "a", pence: 50, }, Item { name: "c", pence: 120, },
+                         Item { name: "d", pence: 50, }]);
+    items.sort_by(cheaper);
+    println(join(items.map(name_of), ","));
+    items.sort_by(same_price);
+    println(join(items.map(name_of), ","));
+    println(f"{items.filter(pricey).len} {items.any(pricey)} {items.all(pricey)}");
+    var none = list(Item);
+    println(f"{none.any(pricey)} {none.all(pricey)} {none.filter(pricey).len}");
+    let f: fn(i64) -> i64 uses Io = double;      // a pure function fits a type that allows more
+    println(f"{apply(double, 21)} {f(5)}");
+    let g = shout;
+    g(7);
+    let routes = list_of([Route { path: "/", handle: hello, }, Route { path: "/about", handle: about, }]);
+    println(f"{dispatch(routes, "/", "there")} {dispatch(routes, "/about", "")} {dispatch(routes, "/x", "")}");
+    var table = map(str, fn(i64) -> i64);
+    table.set("double", double);
+    println(f"{table.get("double")(4)}");
+    println(f"{passes(list_of([not_empty, short]), "")} {passes(list_of([not_empty, short]), "abc")} {passes(list_of([not_empty, short]), "abcdef")}");
+    println(join(each(list_of(["x", "y"]), hello), "; "));
+    var big = list(i64);
+    for i in 0..1000 { big.push((i * 7919) % 1000); }
+    big.sort_by(less);
+    var ok = true;
+    for i in 1..big.len { if big[i - 1] > big[i] { ok = false; } }
+    println(f"sorted 1000: {ok}");
+}
+fn less(a: i64, b: i64) -> bool { return a < b; }
