@@ -24,6 +24,7 @@ jobs:
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u tests/run.py   # a display for the app tests
         env:
           VOW_CC: ${{ runner.os == 'Linux' && 'gcc' || '' }}   # gcc on Linux, clang on the Mac: two compilers catch more
+          VOW_TEST_IOS: ${{ runner.os == 'macOS' && '1' || '' }}   # the Mac also runs an app in the iOS Simulator
 
   windows:
     runs-on: windows-latest

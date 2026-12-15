@@ -166,6 +166,7 @@
       <tr id="fn-last_status"><td class="code">last_status() -&gt; i64</td><td>Proc</td><td>exit code of the last run</td></tr>
       <tr id="fn-shell_quote"><td class="code">shell_quote(s: str) -&gt; str</td><td>pure</td><td>quotes text for one shell argument; always use it for values in run()</td></tr>
       <tr id="fn-env"><td class="code">env(name: str, default: str) -&gt; str</td><td>Env</td><td>an environment variable</td></tr>
+      <tr id="fn-local_addresses"><td class="code">local_addresses() -&gt; List[str]</td><td>Env</td><td>this machine&#x27;s IPv4 addresses on its networks, like [&quot;192.168.1.20&quot;]; no loopback, no commands, so it works on iOS too</td></tr>
   </table>
   <h3 class="sub" id="http-client">HTTP client</h3>
   <p>Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. Net(&quot;host&quot;) limits a function to named hosts: the runtime refuses any other, on every redirect too, and a redirect to another host never carries your headers. A failure is a value, not a crash: check r.ok, or r.error for why there was no response.</p>

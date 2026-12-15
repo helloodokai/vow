@@ -879,6 +879,9 @@ static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
     char hu[4096];
     if (!vow_ws_as_http(url, hu, sizeof hu)) vow_panic("ws_connect: the URL must start with ws:// or wss://", vf_, vl_);
     vow_check_host(hu, strlen(hu), hosts, vf_, vl_);
+#ifdef VOW_IOS
+    return -1;                                   /* not on iOS yet: ws_connect says it could not connect */
+#endif
     VowWsc w; memset(&w, 0, sizeof w);
     const char *p = strstr(hu, "://") + 3;
     const char *slash = strchr(p, '/');

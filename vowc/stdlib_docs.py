@@ -116,6 +116,8 @@ GROUPS = [
         ("last_status()", "exit code of the last run", ""),
         ("shell_quote(s)", "quotes text for one shell argument; always use it for values in run()", ""),
         ("env(name, default)", "an environment variable", ""),
+        ("local_addresses()", "this machine's IPv4 addresses on its networks, like [\"192.168.1.20\"]; no loopback, "
+         "no commands, so it works on iOS too", ""),
     ]),
     ("HTTP client", "Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. "
                     "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "

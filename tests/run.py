@@ -636,6 +636,74 @@ def _app_checks():
 
 _app_checks()
 
+
+def _ios_checks():
+    """vowc --app --target ios: the same app as an iPhone app; it runs in the Simulator when VOW_TEST_IOS=1."""
+    cam = ROOT / "examples/camera_app/main.vow"
+    r = subprocess.run(VOWC + ["build", str(cam), "--target", "ios"], capture_output=True, text=True)
+    result(r.returncode == 2 and "--target goes with --app" in r.stderr, "ios: --target needs --app", r.stderr[-300:])
+    sdk = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], capture_output=True, text=True) if sys.platform == "darwin" else None
+    if not sdk or sdk.returncode:
+        print("SKIP  ios: building for iOS needs a Mac with Xcode")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        app = Path(tmp, "Cam.app")
+        b = subprocess.run(VOWC + ["build", str(cam), "--app", "--target", "ios-simulator", "-o", str(app)], capture_output=True, text=True)
+        if b.returncode:
+            return result(False, "ios: the camera example builds for the Simulator", b.stderr[-1500:])
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        exe = app / info.get("CFBundleExecutable", "?")
+        plat = subprocess.run(["xcrun", "vtool", "-show-build", str(exe)], capture_output=True, text=True).stdout
+        sign = subprocess.run(["codesign", "--verify", str(app)], capture_output=True, text=True)
+        result(exe.is_file() and "IOSSIMULATOR" in plat and (app / "ui/index.html").is_file() and (app / "Assets.car").is_file()
+               and info.get("MinimumOSVersion") == "16.0" and "NSCameraUsageDescription" in info and info.get("UILaunchScreen") == {}
+               and info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon" and sign.returncode == 0
+               and not (app / f"{info['CFBundleExecutable']}.dSYM").exists(),
+               "ios: the Simulator app has the program, the page, its icon, a camera prompt text and a signature",
+               json.dumps(info)[:600] + plat[-300:] + sign.stderr)
+    d = Path(tempfile.mkdtemp())
+    (d / "ui").mkdir()
+    (d / "ui" / "index.html").write_text("<p>net</p>")
+    (d / "main.vow").write_text(
+        "pub struct Got { status: i64, ok: bool, error: str, }\n"
+        "pub fn fetch(url: str) -> Got uses Net, Alloc {\n"
+        "    let r = http_request(\"GET\", url, list(str), \"\");\n"
+        "    return Got { status: r.status, ok: r.ok, error: r.error, };\n}\n"
+        "pub fn addrs() -> List[str] uses Env, Alloc { return local_addresses(); }\n"
+        "pub fn shell() -> i64 uses Proc, Alloc { let out = run(\"echo hi\"); return last_status(); }\n")
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app", "--target", "ios"], capture_output=True, text=True)
+    result(c.returncode == 0, "ios: an app that runs commands still checks for iOS", c.stderr[-300:])
+    if os.environ.get("VOW_TEST_IOS") != "1":
+        print("SKIP  ios: running in the Simulator (set VOW_TEST_IOS=1)")
+        return
+    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(),
+                       w: innerWidth, top: getComputedStyle(document.documentElement).getPropertyValue("--vow-titlebar") };"""
+    try:
+        p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(os.environ, VOW_APP_PROBE=probe),
+                           capture_output=True, text=True, timeout=600)
+        out = p.stdout + p.stderr[-800:]
+    except subprocess.TimeoutExpired as e:
+        p, out = None, f"timed out: {e.stdout!r} {e.stderr!r}"[-800:]
+    got = {}
+    for line in (p.stdout if p else "").splitlines():
+        if line.startswith("{"):
+            try: got = json.loads(line)
+            except ValueError: pass
+    result("W0592" in (p.stderr if p else ""), "ios: running commands is a warning on iOS, not an error", out)
+    result(got.get("https", {}).get("ok") is True and got.get("proc") == -1 and isinstance(got.get("addrs"), list)
+           and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
+           "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1 and the page fits the phone", out)
+
+
+_ios_checks()
+
+# local_addresses: this machine's own addresses, never loopback
+_la = Path(tempfile.mkdtemp(), "la.vow")
+_la.write_text("fn main() uses Io, Env, Alloc { for a in local_addresses() { println(a); } }\n")
+r = subprocess.run(VOWC + ["run", str(_la)], capture_output=True, text=True, timeout=120)
+result(r.returncode == 0 and all(x.count(".") == 3 and not x.startswith("127.") for x in r.stdout.split()),
+       "local_addresses: IPv4 addresses, loopback left out", r.stdout + r.stderr[-400:])
+
 # structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
 for _fmt in ("json", "text"):
     r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/logging.vow")], capture_output=True, text=True, timeout=60,

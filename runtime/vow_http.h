@@ -1,6 +1,6 @@
 /* HTTP client, in-process. Included by vow_std.h inside its Net section (never in a page).
  *
- * Mac and Linux: libcurl, loaded at run time (every Mac and nearly every Linux has libcurl.so.4), so
+ * iOS: NSURLSession (vow_app_ios.m). Mac and Linux: libcurl, loaded at run time (every Mac and nearly every Linux has libcurl.so.4), so
  * building a Vow program needs no curl headers. Windows: WinHTTP, part of the OS.
  *
  * Security rules, the same on every platform:
@@ -177,6 +177,25 @@ enum { VC_WRITEDATA = 10001, VC_URL = 10002, VC_ERRORBUFFER = 10010, VC_WRITEFUN
        VC_NOBODY = 44, VC_FOLLOWLOCATION = 52, VC_CONNECTTIMEOUT = 78, VC_HTTPGET = 80, VC_NOSIGNAL = 99,
        VC_ACCEPT_ENCODING = 10102, VC_HEADERFUNCTION = 20079, VC_POSTFIELDSIZE_LARGE = 30120, VC_PROTOCOLS = 181,
        VC_REDIR_PROTOCOLS = 182, VC_INFO_RESPONSE_CODE = 0x200002, VC_INFO_REDIRECT_URL = 0x100000 + 31 };
+#ifdef VOW_IOS
+/* iOS has no libcurl: one request goes through NSURLSession, in vow_app_ios.m */
+int vow_ios_http(const char *method, const char *url, const char *const *hdrs, int nh, const uint8_t *body, size_t bl,
+                 long timeout, void (*sink)(void *, const char *, size_t), void *sink_ctx,
+                 long *status, char **hdr, size_t *hdr_n, char **out, size_t *out_n,
+                 char *err, size_t errn, char *loc, size_t locn);
+static void vow_http_warm(void) {}
+static void vow_http_thread_done(void) {}
+static const char *vow_curl_load(void) { return "iOS has no libcurl"; }   /* only ws_connect asks, and it stops first */
+static int vow_http_once(const char *method, const char *url, const char *const *hdrs, int nh,
+                         const uint8_t *body, size_t bl, long timeout, VowHttpRaw *r) {
+    char *h, *b; size_t hn, bn;
+    int rc = vow_ios_http(method, url, hdrs, nh, body, bl, timeout, vow_http_sink, vow_http_sink_ctx, &r->status,
+                          &h, &hn, &b, &bn, r->err, sizeof r->err, r->loc, sizeof r->loc);
+    if (rc == 0) { vmb_put(&r->hdr, h, hn); vmb_put(&r->body, b, bn); }
+    free(h); free(b);
+    return rc;
+}
+#else
 static const char *vow_curl_load(void) {
     if (!vow_cu.tried) {
         vow_cu.tried = 1;
@@ -258,6 +277,7 @@ static int vow_http_once(const char *method, const char *url, const char *const 
     if (loc) snprintf(r->loc, sizeof r->loc, "%s", loc);
     return 0;
 }
+#endif   /* VOW_IOS */
 #endif
 
 /* ---- the request a Vow program makes: checks, redirects, retries ---- */

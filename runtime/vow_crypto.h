@@ -188,6 +188,8 @@ static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_
 static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) {
     if (BCryptGenRandom(NULL, p, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) vow_panic("the system random source failed", vf_, vl_);
 }
+#elif defined(VOW_IOS)
+static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_; arc4random_buf(p, n); }   /* the kernel's CSPRNG */
 #else
 #include <sys/random.h>
 static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) {

@@ -75,6 +75,7 @@ STD = {
     "run_status":   ([STR], I64, {"Proc"}, "vow_run_status"),
     "last_status":  ([], I64, {"Proc"}, "vow_last_status"),
     "env":          ([STR, STR], STR, A | {"Env"}, "vow_env"),
+    "local_addresses": ([], ListT(STR), A | {"Env"}, "vow_local_addresses"),
     "secret":       ([STR, STR], STR, A | {"Secret"}, "vow_secret"),
     "has_secret":   ([STR], BOOL, {"Secret"}, "vow_has_secret"),
     "arg":          ([I64], STR, A, "vow_arg_str"),

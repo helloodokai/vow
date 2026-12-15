@@ -1,6 +1,6 @@
 # Vow apps: native windows with a web UI, and the machine's devices
 
-Status: shipped on macOS (v0.24), Windows and Linux (v0.25): `vowc build --app`, `examples/camera_app`.
+Status: shipped on macOS (v0.24), Windows and Linux (v0.25), iOS (v0.26, `--target ios`): `vowc build --app`, `examples/camera_app`.
 
 ## The problem
 

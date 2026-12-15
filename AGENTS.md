@@ -760,7 +760,7 @@ Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
 
-## Desktop apps (vowc --app: macOS, Windows, Linux)
+## Apps (vowc --app: macOS, Windows, Linux, iOS)
 
 ```
 vowc new NAME --app              # main.vow and its page in ui/index.html
@@ -785,6 +785,23 @@ copy it to /Applications (or ~/Applications); it is signed for this Mac only. Th
 Page URLs: use relative paths (`fetch("data.json")`), since the page's origin differs by system.
 On macOS the page runs under the title bar; keep content clear of the window buttons with
 `padding-top: var(--vow-titlebar, 0px)` (it is 0 on Windows, Linux and in full screen).
+
+iPhone and iPad (a Mac with Xcode):
+
+```
+vowc run main.vow --app --target ios              # builds for the iOS Simulator, installs it and starts it
+vowc build main.vow --app --target ios            # ios/Name.app for a phone, signed with your Xcode profile
+vowc build main.vow --app --target ios-simulator  # for the Simulator only, needs no Apple account
+```
+
+The same page and Vow code. The page runs edge to edge: keep content clear of the status bar and home
+indicator with `var(--vow-titlebar, 0px)` and `var(--vow-bottom, 0px)`, and use `@media (hover: none)` for
+touch-only styles. iOS starts no other programs: `run()` gives "" and `last_status()` -1 (a W0592 warning),
+so find the network with `local_addresses()` and open links from the page (`window.open(url)` opens
+`https://` in Safari and `spotify:` in Spotify). HTTP goes through NSURLSession with Vow's rules unchanged;
+plain `http://` reaches only the local network. `ws_connect` gives -1 on iOS for now. `VOW_IOS_SIMULATOR`
+picks a Simulator by name or UDID; `VOW_*`, `ANTHROPIC_*` and `OPENAI_*` variables are passed to the app, and
+`VOW_APP_PROBE` works there too. Install a phone build with `xcrun devicectl device install app --device D App.app`.
 
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,

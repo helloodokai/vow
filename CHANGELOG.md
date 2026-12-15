@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.26
+
+iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app in the iOS Simulator, and
+`vowc build main.vow --app --target ios` makes a signed `.app` for a phone, from the same page and Vow code.
+
+- The shell is UIKit around WKWebView, the Mac one's sibling: the page on `vow://`, the same Content Security
+  Policy, page calls on one Vow thread, the camera through AVFoundation, alerts as the system's own.
+- The page runs edge to edge and learns the status bar and home indicator heights as `var(--vow-titlebar)` and
+  `var(--vow-bottom)`; a page without a viewport gets a phone-width one.
+- HTTP (and so every model call) goes through NSURLSession on iOS, with Vow's own rules unchanged: allowed
+  hosts, redirects checked hop by hop, secrets bound to their host, the size limit. Plain `http://` is allowed
+  to devices on the local network only.
+- iOS starts no other programs: `run()` gives "" and `last_status()` -1 there, and the build warns (W0592).
+  `local_addresses()`, new everywhere, gives this machine's IPv4 addresses without a command.
+- Building for a phone signs with the Apple Development identity and provisioning profile Xcode has made;
+  the Simulator needs neither. `icon.png` becomes the Home Screen icon. The Info.plist asks for the camera
+  and the local network only when the program's effects say it uses them.
+- WebSocket clients (`ws_connect`) are not on iOS yet: it gives -1.
+- The camera example fits a phone: no keyboard hints on touch screens, controls above the home indicator.
+- CI builds for iOS and runs an app in the Simulator on the Mac.
+
 ## v0.25
 
 Desktop apps on Windows and Linux. `vowc build main.vow --app` now makes the same app on all three systems,

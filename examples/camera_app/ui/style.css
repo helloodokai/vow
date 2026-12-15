@@ -149,4 +149,12 @@ kbd { font: 600 12px/1 inherit; padding: 5px 7px; border-radius: 7px; background
 }
 .lightbox.open img { transform: none; }
 
+/* a phone: no keyboard hints; the status sits under the status bar, the controls above the home indicator */
+@media (hover: none) {
+  kbd { display: none; }
+  .status { top: calc(var(--top) + 8px); left: 16px; }
+  .dock { bottom: calc(var(--vow-bottom, 0px) + 18px); }
+  .strip { bottom: calc(var(--vow-bottom, 0px) + 22px); left: 16px; }
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition-duration: .01s !important; } }

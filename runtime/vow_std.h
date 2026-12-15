@@ -1117,7 +1117,10 @@ static inline VS_u8 vow_read_line(VowArena *a, VOW_LOCP) {
     VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_); if (len) memcpy(r.ptr, t, len); free(t); return r;
 }
 static inline void vow_eprintln(VS_u8 s, VOW_LOCP) { vow_flush(); fwrite(s.ptr, 1, (size_t)s.len, stderr); fputc('\n', stderr); }
-#ifndef VOW_WASM   /* Proc: no processes in a page */
+#if defined(VOW_IOS)   /* Proc: iOS starts no other programs; a command gives "" and status -1 */
+static inline VS_u8 vow_run(VowArena *a, VS_u8 cmd, VOW_LOCP) { (void)a; (void)cmd; vow_last_status_v = -1; VS_u8 e = { (uint8_t *)"", 0 }; return e; }
+static inline int64_t vow_run_status(VS_u8 cmd, VOW_LOCP) { (void)cmd; return vow_last_status_v = -1; }
+#elif !defined(VOW_WASM)   /* Proc: no processes in a page */
 static int vow_decode_status(int st) {
     if (st == -1) return -1;
     if (WIFEXITED(st)) return WEXITSTATUS(st);
@@ -1203,6 +1206,42 @@ static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) 
     int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
     if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { VOW_CLOSESOCK(fd); return -1; }
     return fd;
+}
+/* this machine's IPv4 addresses on its networks, loopback left out: how a program finds its own subnet */
+#ifndef _WIN32
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <arpa/inet.h>
+#endif
+static inline VowList *vow_local_addresses(VowArena *a, VOW_LOCP) {
+    VowList *L = vow_list_new(a, vf_, vl_);
+    char ip[INET_ADDRSTRLEN];
+#ifdef _WIN32
+    char host[256]; struct addrinfo hints, *res, *r;
+    memset(&hints, 0, sizeof hints); hints.ai_family = AF_INET;
+    if (gethostname(host, sizeof host) != 0 || getaddrinfo(host, NULL, &hints, &res) != 0) return L;
+    for (r = res; r; r = r->ai_next) {
+        struct in_addr in = ((struct sockaddr_in *)r->ai_addr)->sin_addr;
+        if ((ntohl(in.s_addr) >> 24) == 127 || !inet_ntop(AF_INET, &in, ip, sizeof ip)) continue;
+#else
+    struct ifaddrs *all, *r;
+    if (getifaddrs(&all) != 0) return L;
+    for (r = all; r; r = r->ifa_next) {
+        if (!r->ifa_addr || r->ifa_addr->sa_family != AF_INET || !(r->ifa_flags & IFF_UP) || (r->ifa_flags & IFF_LOOPBACK)) continue;
+        if (!inet_ntop(AF_INET, &((struct sockaddr_in *)r->ifa_addr)->sin_addr, ip, sizeof ip)) continue;
+#endif
+        bool seen = false;
+        for (int64_t i = 0; i < L->len && !seen; i++) { VS_u8 x = ((VS_u8 *)L->ptr)[i]; seen = x.len == (int64_t)strlen(ip) && !memcmp(x.ptr, ip, (size_t)x.len); }
+        if (seen) continue;
+        int64_t n = (int64_t)strlen(ip); VS_u8 v = vow_str_new(a, n, vf_, vl_);
+        memcpy(v.ptr, ip, (size_t)n); vow_list_append(L, &v, 1, sizeof v);
+    }
+#ifdef _WIN32
+    freeaddrinfo(res);
+#else
+    freeifaddrs(all);
+#endif
+    return L;
 }
 static inline int64_t vow_tcp_accept(int64_t fd, VOW_LOCP) { vow_flush(); return accept((int)fd, NULL, NULL); }
 static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts);

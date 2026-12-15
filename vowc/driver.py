@@ -34,6 +34,8 @@ USAGE = """usage:
   vowc build    FILE --app [-o OUT] [--release]        a desktop app: a native window around FILE's ui/ folder
                                                        (macOS .app, Windows .exe, Linux executable)
   vowc run      FILE --app                             build it and open the window; Ctrl/Cmd-R reloads the page
+  vowc build    FILE --app --target ios [-o OUT]       an iPhone and iPad app (.app; --target ios-simulator for the Simulator)
+  vowc run      FILE --app --target ios                build it and open it in the iOS Simulator
   vowc new NAME [--server | --web | --app]   start a project folder with main.vow and AGENTS.md
   vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
                            files to run it as a service, a scheduled job, a container or a Lambda function,
@@ -143,12 +145,12 @@ def c_compiler():
     return os.environ.get("VOW_CC") or shutil.which("clang") or shutil.which("cc") or "gcc"
 
 
-def cc_flags(release, unchecked, fast_math):
+def cc_flags(release, unchecked, fast_math, cross=False):
     f = ["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{RUNTIME}",
          "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]
     if release:
-        if os.environ.get("VOW_PORTABLE"):
-            cpu = ""                    # binary for any CPU of this architecture (servers, Docker)
+        if cross or os.environ.get("VOW_PORTABLE"):
+            cpu = ""                    # binary for any CPU of this architecture (servers, Docker, phones)
         elif platform.machine() in ("x86_64", "AMD64"):
             cpu = "-march=native"
         elif sys.platform == "darwin":
@@ -164,19 +166,22 @@ def cc_flags(release, unchecked, fast_math):
     return f
 
 
-def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=()):
+def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=(), cross=False):
+    """cross: built for another system (a phone), so no flags for this machine's CPU or its libraries."""
     if emit_c:
         Path(emit_c).write_text(csrc, encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False, encoding="utf-8") as fh:
         fh.write(csrc)
         cpath = fh.name
-    cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math) + ["-lm"]
+    cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross) + ["-lm"]
     if "vow_db_" in csrc:
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)
-    if platform.system() == "Windows":
+    if cross:
+        pass
+    elif platform.system() == "Windows":
         cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-lpthread", "-static"]   # sockets, HTTP, randomness, threads; one .exe that needs no compiler DLLs
     elif platform.system() != "Darwin":
         cmd += ["-lpthread", "-ldl"]   # libcurl is loaded at run time, so building needs no curl headers
@@ -282,8 +287,8 @@ def main(argv=None):
     if "--" in rest:
         k = rest.index("--")
         rest, run_args = rest[:k], rest[k + 1:]
-    flags = {a for a in rest if a.startswith("--") and a not in ("--emit-c", "--base")}
-    out, emit_c, base, files, i = None, None, None, [], 0
+    flags = {a for a in rest if a.startswith("--") and a not in ("--emit-c", "--base", "--target")}
+    out, emit_c, base, target, files, i = None, None, None, None, [], 0
     while i < len(rest):
         a = rest[i]
         if a == "-o":
@@ -295,6 +300,9 @@ def main(argv=None):
         if a == "--base":
             base, i = rest[i + 1], i + 2
             continue
+        if a == "--target":
+            target, i = (rest[i + 1] if i + 1 < len(rest) else ""), i + 2
+            continue
         if not a.startswith("-"):
             if cmd == "run" and files and not a.endswith(".vow"):
                 run_args.append(a)
@@ -304,6 +312,9 @@ def main(argv=None):
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
     web = "--web" in flags
+    if target is not None and (target not in ("ios", "ios-simulator") or "--app" not in flags or cmd not in ("build", "run", "check")):
+        print("--target goes with --app: --target ios (an iPhone or iPad) or --target ios-simulator", file=sys.stderr)
+        return 2
     if cmd == "map" and files:
         from .sysmap import run as system_map
         return system_map(files, out)
@@ -324,7 +335,7 @@ def main(argv=None):
         d = Diags()           # the second pass reports everything again, with the wrappers checked too
         ck = mcp_front_end(ck, files, d, web, app)
     if ck and app:
-        ck.mcp["app"]["embed"] = cmd == "build" and platform.system() != "Darwin"   # one file; a Mac bundle keeps ui/ in Resources
+        ck.mcp["app"]["embed"] = cmd == "build" and platform.system() != "Darwin" and not target   # one file; a bundle keeps ui/ inside
         from .app import problems as app_problems
         for msg, hint in app_problems(files[0]):
             d.err("E0591", (files[0], 1, 1), msg, hint)
@@ -353,6 +364,11 @@ def main(argv=None):
     csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None)).program()
     if app:
         from . import app as P
+        if target:
+            from . import ios
+            if cmd == "build":
+                return ios.build(ck, csrc, files[0], out, release, emit_c, simulator=target == "ios-simulator")
+            return ios.run(ck, csrc, files[0], release, emit_c)
         if cmd == "build":
             return P.build(ck, csrc, files[0], out, release, emit_c)
         return P.run(ck, csrc, files[0], release, run_args, emit_c)
