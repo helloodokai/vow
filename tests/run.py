@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
 os.environ.pop("VOW_MODEL_MODE", None)
-VOWC = ["sh", str(ROOT / "vowc.sh")]
+os.environ["PYTHONPATH"] = str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")
+VOWC = [sys.executable, "-m", "vowc"]
+WINDOWS = os.name == "nt"
 passed = failed = 0
 
 
@@ -174,8 +176,10 @@ _session = "\n".join([
     '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"note_read","arguments":{"name":"../vow.policy"}}}',
     '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"github_issues","arguments":{"repo":"a/b"}}}',
     '{"jsonrpc":"2.0","id":6,"method":"nope"}']) + "\n"
-r = subprocess.run(["./airlock"], cwd=_tmp / "airlock", input=_session, capture_output=True, text=True,
-                   env={"PATH": "/usr/bin:/bin"}, timeout=60) if r.returncode == 0 else r
+_bare = ({k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMROOT")} if WINDOWS
+         else {"PATH": "/usr/bin:/bin"})     # a clean environment: no token, as an MCP client starts it
+r = subprocess.run([str(_tmp / "airlock/airlock")], cwd=_tmp / "airlock", input=_session, capture_output=True, text=True,
+                   env=_bare, timeout=60) if r.returncode == 0 else r
 _out = r.stdout.splitlines()
 _log = (_tmp / "airlock/log/calls.jsonl").read_text() if (_tmp / "airlock/log/calls.jsonl").exists() else ""
 result(len(_out) == 6 and '"protocolVersion":"2025-06-18"' in _out[0] and '"name":"github_issues"' in _out[1]

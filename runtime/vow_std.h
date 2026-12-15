@@ -542,6 +542,31 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
 #include <dirent.h>
 #include <unistd.h>
 #include <limits.h>
+#include <signal.h>
+#endif
+#ifndef VOW_DEVNULL
+#define VOW_DEVNULL "/dev/null"
+#endif
+#ifdef _WIN32
+#define VOW_CLOSESOCK(fd) closesocket((SOCKET)(fd))
+#else
+#define VOW_CLOSESOCK(fd) close((int)(fd))
+#endif
+#ifdef _WIN32
+/* getline, where the C library has none: one line with its newline, -1 at the end */
+static ssize_t vow_getline(char **ln, size_t *cap, FILE *f) {
+    size_t n = 0; int c;
+    if (!*ln || *cap < 64) { *cap = 128; *ln = (char *)realloc(*ln, *cap); }
+    while ((c = fgetc(f)) != EOF) {
+        if (n + 2 > *cap) { *cap *= 2; *ln = (char *)realloc(*ln, *cap); }
+        (*ln)[n++] = (char)c;
+        if (c == '\n') break;
+    }
+    if (n == 0 && c == EOF) return -1;
+    (*ln)[n] = 0; return (ssize_t)n;
+}
+#else
+#define vow_getline getline
 #endif
 static long vow_net_timeout = 0, vow_net_retries = 0;   /* set around calls by a function's timeout/retries */
 static int vow_last_status_v = 0;
@@ -554,11 +579,11 @@ static char *vow_cpath(VS_u8 s, char *buf, size_t n, VOW_LOCP) {
     if (vow_sandboxed) {
         bool up = false;
         for (const char *q = buf; *q; ) {
-            const char *e = strchr(q, '/'); size_t k = e ? (size_t)(e - q) : strlen(q);
+            const char *e = strpbrk(q, "/\\"); size_t k = e ? (size_t)(e - q) : strlen(q);
             if (k == 2 && q[0] == '.' && q[1] == '.') up = true;
             q += k + (e != NULL);
         }
-        if (buf[0] == '/' || buf[0] == '~' || up) {
+        if (buf[0] == '/' || buf[0] == '\\' || buf[0] == '~' || (buf[0] && buf[1] == ':') || up) {
             char m[1200]; snprintf(m, sizeof m, "scenarios may use only paths inside their own folder, not '%s'", buf);
             vow_panic(m, vf_, vl_);
         }
@@ -573,14 +598,73 @@ static VS_u8 vow_printed(VowArena *a, VOW_LOCP) {
     return (VS_u8){p, (int64_t)vow_cap_len};
 }
 #ifndef VOW_WASM   /* scenarios run under vowc test, never in a page */
+/* vow_alarm(secs, fn): after secs, call fn (or stop with the code a SIGALRM gives) */
+#ifdef _WIN32
+static void (*vow_alarm_fn)(int);
+static VOID CALLBACK vow_alarm_fire(PVOID p, BOOLEAN t) { (void)p; (void)t; if (vow_alarm_fn) vow_alarm_fn(14); _exit(128 + 14); }
+static void vow_alarm(int secs, void (*fn)(int)) {
+    HANDLE h; vow_alarm_fn = fn;
+    CreateTimerQueueTimer(&h, NULL, vow_alarm_fire, NULL, (DWORD)secs * 1000, 0, WT_EXECUTEONLYONCE);
+}
+#else
+static void vow_alarm(int secs, void (*fn)(int)) { signal(SIGALRM, fn ? fn : SIG_DFL); alarm((unsigned)secs); }
+#endif
+
+/* one example, run in a child process so a crash or a hang is one failure: the exit code comes back
+   (0 pass, 2 fail, 3 too slow, 101 trapped, 128+ crashed) */
+typedef void (*VowOne)(int k, VowArena *arena, const char *dir);
+#ifdef _WIN32
+static int vow_child(VowOne one, int k, VowArena *arena, const char *dir) {
+    (void)one; (void)arena;
+    char kb[16]; snprintf(kb, sizeof kb, "%d", k);
+    SetEnvironmentVariableA("VOW_ONE", kb);
+    SetEnvironmentVariableA("VOW_ONE_DIR", dir ? dir : "");
+    STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    char *cmd = _strdup(GetCommandLineA());
+    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
+    free(cmd);
+    SetEnvironmentVariableA("VOW_ONE", NULL); SetEnvironmentVariableA("VOW_ONE_DIR", NULL);
+    if (!ok) return 128;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 128; GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return code > 255 ? 128 : (int)code;        /* 0xC0000005 and friends: a crash */
+}
+static void vow_child_entry(VowOne one, VowArena *arena) {
+    const char *k = getenv("VOW_ONE");
+    if (!k) return;
+    const char *dir = getenv("VOW_ONE_DIR");
+    if (vow_mut) vow_alarm(5, NULL);
+    one(atoi(k), arena, dir && *dir ? dir : NULL);
+    vow_flush(); fflush(stdout); _exit(0);
+}
+#else
+static int vow_child(VowOne one, int k, VowArena *arena, const char *dir) {
+    pid_t p = fork();
+    if (p == 0) { if (vow_mut) vow_alarm(5, NULL); one(k, arena, dir); _exit(0); }
+    int st = 0; waitpid(p, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+}
+static inline void vow_child_entry(VowOne one, VowArena *arena) { (void)one; (void)arena; }
+#endif
+
 static void vow_sandbox_dir(char *dir, size_t n) {
+#ifdef _WIN32
+    char t[MAX_PATH]; GetTempPathA(sizeof t, t);
+    for (int i = 0; i < 100; i++) {
+        snprintf(dir, n, "%svow-scenario-%lu-%d", t, (unsigned long)GetCurrentProcessId(), rand());
+        if (_mkdir(dir) == 0) return;
+    }
+    perror("vow: cannot make a scenario folder"); exit(1);
+#else
     const char *t = getenv("TMPDIR");
     snprintf(dir, n, "%s/vow-scenario-XXXXXX", t && *t ? t : "/tmp");
     if (!mkdtemp(dir)) { perror("vow: cannot make a scenario folder"); exit(1); }
+#endif
 }
 static void vow_sandbox_enter(const char *dir) {
     if (chdir(dir) != 0) { perror("vow: cannot enter the scenario folder"); _exit(1); }
-    if (!freopen("/dev/null", "r", stdin)) { perror("vow: /dev/null"); _exit(1); }
+    if (!freopen(VOW_DEVNULL, "r", stdin)) { perror("vow: cannot close stdin"); _exit(1); }
     vow_sandboxed = vow_capturing = true;
 }
 static void vow_sandbox_remove(const char *dir) {
@@ -661,23 +745,39 @@ static inline VS_u8 vow_real_path(VowArena *a, VS_u8 p, VOW_LOCP) {
    \n-separated list; "*args" means any path given on the command line. A path that does not exist
    yet is resolved through its nearest existing parent. */
 static size_t vow_span(const char *s, char c) { size_t n = 0; while (s[n] && s[n] != c) n++; return n; }
+/* length of the root a path starts with: "/" is 1, "C:/" is 3 (Windows), a relative path 0 */
+static size_t vow_root_len(const char *p) {
+    if (p[0] == '/') return 1;
+#ifdef _WIN32
+    if (isalpha((unsigned char)p[0]) && p[1] == ':' && p[2] == '/') return 3;
+#endif
+    return 0;
+}
 static const char *vow_fs_abs(const char *p, char *out, size_t cap) {
-    if (p[0] == '/' || !vow_cwd[0]) return p;
+    if (vow_root_len(p) || !vow_cwd[0]) return p;
     snprintf(out, cap, "%s/%s", vow_cwd, p);
     return out;
 }
 /* the real path of p, which may not exist yet: its deepest existing folder, resolved, then the rest as written.
    Returns 0 if the part that does not exist yet climbs with "..". */
 static int vow_fs_resolve(const char *p, char *real, VOW_LOCP) {
-    char head[PATH_MAX], j[PATH_MAX];
+    char head[PATH_MAX], j[PATH_MAX], fwd[PATH_MAX];
+#ifdef _WIN32   /* one separator: C:\a\b is C:/a/b */
+    snprintf(fwd, sizeof fwd, "%s", p);
+    for (char *q = fwd; *q; q++) if (*q == '\\') *q = '/';
+    p = fwd;
+#else
+    (void)fwd;
+#endif
     const char *path = vow_fs_abs(p, j, sizeof j);
+    size_t root = vow_root_len(path);
     snprintf(head, sizeof head, "%s", path);
     const char *rest = "";
     while (!realpath(head[0] ? head : ".", real)) {
         char *slash = 0; for (char *q = head; *q; q++) if (*q == '/') slash = q;
         if (!head[0]) vow_panic("cannot resolve the working folder", vf_, vl_);
         if (!slash) { head[0] = 0; rest = path; continue; }
-        if (slash == head) { snprintf(real, PATH_MAX, "/"); rest = path + 1; break; }
+        if ((size_t)(slash - head) < root) { snprintf(real, PATH_MAX, "%.*s", (int)root, path); rest = path + root; break; }
         *slash = 0; rest = path + (slash - head) + 1;
     }
     for (const char *r = rest; *r; ) {   /* no climbing out through a folder that does not exist yet */
@@ -685,15 +785,19 @@ static int vow_fs_resolve(const char *p, char *real, VOW_LOCP) {
         if (l == 2 && r[0] == '.' && r[1] == '.') return 0;
         r += l; if (*r) r++;
     }
-    if (*rest) { size_t n = strlen(real); snprintf(real + n, PATH_MAX - n, "%s%s", n > 1 ? "/" : "", rest); }
+    if (*rest) { size_t n = strlen(real); snprintf(real + n, PATH_MAX - n, "%s%s", real[n - 1] == '/' ? "" : "/", rest); }
     return 1;
 }
 static int vow_fs_inside(const char *real, const char *scope, VOW_LOCP) {
     char s[PATH_MAX];
     if (!vow_fs_resolve(scope, s, vf_, vl_)) return 0;
     size_t n = strlen(s);
-    if (n == 1 && s[0] == '/') return 1;
+    if (n == vow_root_len(s)) return strncmp(real, s, n) == 0;     /* a whole drive, or / */
+#ifdef _WIN32
+    return strncasecmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');   /* C:/Users is c:/users */
+#else
     return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
+#endif
 }
 static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
     char b[PATH_MAX], real[PATH_MAX];
@@ -730,7 +834,11 @@ static int vow_decode_status(int st) {
 static inline VS_u8 vow_run(VowArena *a, VS_u8 cmd, VOW_LOCP) {
     vow_flush();
     char *c = (char *)vow_cstr(a, cmd, vf_, vl_);
+#ifdef _WIN32
+    FILE *fp = popen(c, "rb");
+#else
     FILE *fp = popen(c, "r");
+#endif
     if (!fp) vow_fs_fail("cannot start command", c, vf_, vl_);
     VS_u8 r = vow_slurp(a, fp, vf_, vl_);
     vow_last_status_v = vow_decode_status(pclose(fp));
@@ -752,24 +860,37 @@ static inline VS_u8 vow_arg_str(VowArena *a, int64_t k, VOW_LOCP) {
     int64_t n = (int64_t)strlen(vow_argv[k]); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, vow_argv[k], (size_t)n); return r;
 }
 static inline void vow_exit(int64_t code, VOW_LOCP) { vow_flush(); exit((int)code); }
+#ifdef _WIN32
+/* cmd.exe: double quotes, with " written \" (how programs read their own command line) */
+static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
+    int64_t n = 2; for (int64_t i = 0; i < s.len; i++) n += s.ptr[i] == '"' ? 2 : 1;
+    VS_u8 r = vow_str_new(a, n, vf_, vl_); int64_t k = 0; r.ptr[k++] = '"';
+    for (int64_t i = 0; i < s.len; i++) { if (s.ptr[i] == '"') r.ptr[k++] = '\\'; r.ptr[k++] = s.ptr[i]; }
+    r.ptr[k++] = '"'; return r;
+}
+#else
 static inline VS_u8 vow_shell_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
     int64_t n = 2; for (int64_t i = 0; i < s.len; i++) n += s.ptr[i] == '\'' ? 4 : 1;
     VS_u8 r = vow_str_new(a, n, vf_, vl_); int64_t k = 0; r.ptr[k++] = '\'';
     for (int64_t i = 0; i < s.len; i++) { if (s.ptr[i] == '\'') { memcpy(r.ptr + k, "'\\''", 4); k += 4; } else r.ptr[k++] = s.ptr[i]; }
     r.ptr[k++] = '\''; return r;
 }
+#endif
 
 
 /* ---------- networking ---------- */
 #ifndef VOW_WASM   /* Net: a page cannot open sockets or block on a request */
+#ifndef _WIN32
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netdb.h>
-#include <signal.h>
+#endif
 /* hosts is the function's Net(...) allow-list: "" listens on every interface,
    otherwise only on the first host's address (Net("127.0.0.1") = this machine only) */
 static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) {
+#ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
+#endif
     struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl(INADDR_ANY); a.sin_port = htons((uint16_t)port);
     if (hosts && *hosts) {
@@ -782,14 +903,16 @@ static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) 
         a.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr; freeaddrinfo(res);
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
-    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { close(fd); return -1; }
+    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { VOW_CLOSESOCK(fd); return -1; }
     return fd;
 }
 static inline int64_t vow_tcp_accept(int64_t fd, VOW_LOCP) { vow_flush(); return accept((int)fd, NULL, NULL); }
 static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts);
 static inline int64_t vow_tcp_connect(VS_u8 host, int64_t port, const char *hosts, VOW_LOCP) {
+#ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
+#endif
     char h[256], ps[16]; vow_cpath(host, h, sizeof h, vf_, vl_); snprintf(ps, sizeof ps, "%lld", (long long)port);
     if (hosts && *hosts && !vow_host_allowed(h, strlen(h), NULL, 0, hosts))
         vow_panic("host not permitted by this function's uses Net(...) allow-list", vf_, vl_);
@@ -799,7 +922,7 @@ static inline int64_t vow_tcp_connect(VS_u8 host, int64_t port, const char *host
     for (struct addrinfo *r = res; r; r = r->ai_next) {
         fd = socket(r->ai_family, r->ai_socktype, r->ai_protocol); if (fd < 0) continue;
         if (connect(fd, r->ai_addr, r->ai_addrlen) == 0) break;
-        close(fd); fd = -1;
+        VOW_CLOSESOCK(fd); fd = -1;
     }
     freeaddrinfo(res); return fd;
 }
@@ -809,7 +932,7 @@ static inline VS_u8 vow_sock_read(VowArena *a, int64_t fd, VOW_LOCP) {
     size_t cap = 8192, len = 0; char *t = (char *)malloc(cap);
     for (;;) {
         if (len == cap) { cap *= 2; t = (char *)realloc(t, cap); }
-        ssize_t k = recv((int)fd, t + len, cap - len, 0);
+        ssize_t k = recv((int)fd, t + len, (int)(cap - len), 0);
         if (k <= 0) break; len += (size_t)k;
         char *end = NULL;
         for (size_t i = 3; i < len; i++) if (!memcmp(t + i - 3, "\r\n\r\n", 4)) { end = t + i + 1; break; }
@@ -823,10 +946,10 @@ static inline VS_u8 vow_sock_read(VowArena *a, int64_t fd, VOW_LOCP) {
 }
 static inline bool vow_sock_write(int64_t fd, VS_u8 s, VOW_LOCP) {
     int64_t off = 0;
-    while (off < s.len) { ssize_t k = send((int)fd, s.ptr + off, (size_t)(s.len - off), 0); if (k <= 0) return false; off += k; }
+    while (off < s.len) { ssize_t k = send((int)fd, (const char *)s.ptr + off, (int)(s.len - off), 0); if (k <= 0) return false; off += k; }
     return true;
 }
-static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) close((int)fd); }
+static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) VOW_CLOSESOCK(fd); }
 /* fine-grained Net: hosts is a comma-separated allow-list of host or host/path; "" or NULL = unrestricted.
    path is the URL's path ("/v1/x?a=b"), or NULL for a raw connection, which only a bare host entry permits. */
 static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts) {
@@ -871,6 +994,28 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
         vow_panic("URL not permitted by this function's uses Net(...) allow-list", vf_, vl_);
 }
 
+/* a private temporary file for curl to read (vow_post_ is the prefix the sandbox lets it use) */
+static int vow_mktemp(char *path, size_t n, const char *tag) {
+#ifdef _WIN32
+    static int seq;
+    char t[MAX_PATH]; GetTempPathA(sizeof t, t);
+    for (int i = 0; i < 100; i++) {
+        snprintf(path, n, "%svow_post_%s%lu_%d", t, tag, (unsigned long)GetCurrentProcessId(), ++seq);
+        int fd = _open(path, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY, _S_IREAD | _S_IWRITE);
+        if (fd >= 0) return fd;
+    }
+    return -1;
+#else
+    snprintf(path, n, "/tmp/vow_post_%sXXXXXX", tag);
+    return mkstemp(path);
+#endif
+}
+/* "@path", quoted for the shell: curl reads the file at path */
+static VS_u8 vow_at_file(VowArena *a, const char *path, VOW_LOCP) {
+    size_t n = strlen(path); VS_u8 s = vow_str_new(a, (int64_t)n + 1, vf_, vl_);
+    s.ptr[0] = '@'; memcpy(s.ptr + 1, path, n);
+    return vow_shell_quote(a, s, vf_, vl_);
+}
 static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_LOCP) {
     vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
     VS_u8 q = vow_shell_quote(a, url, vf_, vl_);
@@ -882,14 +1027,16 @@ static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_
 }
 static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, const char *hosts, VOW_LOCP) {
     vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
-    char tmpl[] = "/tmp/vow_post_XXXXXX"; int fd = mkstemp(tmpl);
+    char tmpl[PATH_MAX]; int fd = vow_mktemp(tmpl, sizeof tmpl, "");
+    if (fd < 0) vow_panic("http_post: cannot make a temporary file", vf_, vl_);
     if (body.len) { ssize_t w = write(fd, body.ptr, (size_t)body.len); (void)w; } close(fd);
     char hdr[300]; int hn = snprintf(hdr, sizeof hdr, "Content-Type: %.*s", (int)ctype.len, (const char *)ctype.ptr);
     VS_u8 hs = { (uint8_t *)hdr, hn };
-    char *cmd = (char *)malloc(64 + (size_t)url.len * 4 + 1200);
-    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_shell_quote(a, hs, vf_, vl_);
-    int n = sprintf(cmd, "curl -sSL --max-time %ld -X POST -H %.*s --data-binary @%s %.*s",
-        vow_net_timeout > 0 ? vow_net_timeout : 30L, (int)qh.len, (const char *)qh.ptr, tmpl, (int)qu.len, (const char *)qu.ptr);
+    char *cmd = (char *)malloc(64 + (size_t)url.len * 4 + 1200 + 2 * PATH_MAX);
+    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_shell_quote(a, hs, vf_, vl_), qb = vow_at_file(a, tmpl, vf_, vl_);
+    int n = sprintf(cmd, "curl -sSL --max-time %ld -X POST -H %.*s --data-binary %.*s %.*s",
+        vow_net_timeout > 0 ? vow_net_timeout : 30L, (int)qh.len, (const char *)qh.ptr, (int)qb.len, (const char *)qb.ptr,
+        (int)qu.len, (const char *)qu.ptr);
     VS_u8 c = { (uint8_t *)cmd, n };
     VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
 }
@@ -905,8 +1052,9 @@ static VS_u8 vow_http_send(VowArena *a, VS_u8 method, VS_u8 url, VowList *header
         m[i] = (char)method.ptr[i];
     }
     m[method.len] = 0;
-    char ht[] = "/tmp/vow_post_hXXXXXX", bt[] = "/tmp/vow_post_bXXXXXX";
-    int hf = mkstemp(ht), bf = mkstemp(bt);
+    char ht[PATH_MAX], bt[PATH_MAX];
+    int hf = vow_mktemp(ht, sizeof ht, "h"), bf = vow_mktemp(bt, sizeof bt, "b");
+    if (hf < 0 || bf < 0) vow_panic("http_send: cannot make a temporary file", vf_, vl_);
     for (int64_t i = 0; i < headers->len; i++) {
         VS_u8 h = ((VS_u8 *)headers->ptr)[i];
         for (int64_t k = 0; k < h.len; k++)
@@ -917,11 +1065,13 @@ static VS_u8 vow_http_send(VowArena *a, VS_u8 method, VS_u8 url, VowList *header
     close(hf); close(bf);
     bool get = strcmp(m, "GET") == 0;
     long t = vow_net_timeout > 0 ? vow_net_timeout : 30L;
-    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_);
-    char *cmd = (char *)malloc(256 + (size_t)qu.len);
-    int n = snprintf(cmd, 256 + (size_t)qu.len, "curl -sSL --max-time %ld%s%.0ld -X %s -H @%s%s%s %.*s", t,
+    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_at_file(a, ht, vf_, vl_), qb = vow_at_file(a, bt, vf_, vl_);
+    size_t cap = 256 + (size_t)(qu.len + qh.len + qb.len);
+    char *cmd = (char *)malloc(cap);
+    int n = snprintf(cmd, cap, "curl -sSL --max-time %ld%s%.0ld -X %s -H %.*s%s%.*s %.*s", t,
         get && vow_net_retries > 0 ? " --retry-connrefused --retry " : "", get && vow_net_retries > 0 ? vow_net_retries : 0L,
-        m, ht, body.len ? " --data-binary @" : "", body.len ? bt : "", (int)qu.len, (const char *)qu.ptr);
+        m, (int)qh.len, (const char *)qh.ptr, body.len ? " --data-binary " : "", body.len ? (int)qb.len : 0, (const char *)qb.ptr,
+        (int)qu.len, (const char *)qu.ptr);
     VS_u8 r = vow_run(a, (VS_u8){ (uint8_t *)cmd, n }, vf_, vl_);
     free(cmd); remove(ht); remove(bt);
     return r;
@@ -1262,7 +1412,7 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
         FILE *f = fopen(cas, "rb");
         if (f) {
             char *line = NULL; size_t cap = 0; ssize_t n;
-            while ((n = getline(&line, &cap, f)) > 0) {
+            while ((n = vow_getline(&line, &cap, f)) > 0) {
                 if (n > 17 && memcmp(line, key, 16) == 0 && line[16] == '\t') {
                     char *s = line + 17; int64_t m = n - 17; if (m && s[m - 1] == '\n') m--;
                     uint8_t *q = (uint8_t *)vow_arena_alloc(a, m ? m : 1, 1, vf_, vl_); int64_t k = 0;
@@ -1308,8 +1458,8 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
         if (sys.len) { vmb_str(&body, "{\"role\":\"system\",\"content\":"); vmb_json(&body, sys.ptr, sys.len); vmb_str(&body, "},"); }
     }
     vmb_str(&body, "{\"role\":\"user\",\"content\":"); vmb_json(&body, prompt.ptr, prompt.len); vmb_str(&body, "}]}");
-    char bt[] = "/tmp/vow_ask_XXXXXX", ht[] = "/tmp/vow_hdr_XXXXXX";
-    int bf = mkstemp(bt), hf = mkstemp(ht);
+    char bt[PATH_MAX], ht[PATH_MAX];
+    int bf = vow_mktemp(bt, sizeof bt, "ask"), hf = vow_mktemp(ht, sizeof ht, "hdr");
     if (bf < 0 || hf < 0) { free(body.p); *err = vow_lit("ask: cannot make a temporary file"); return (VS_u8){ (uint8_t *)"", 0 }; }
     { ssize_t w = write(bf, body.p, body.n); (void)w; } close(bf); free(body.p);
     { char hb[700]; int hn = anth
@@ -1318,8 +1468,10 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
       ssize_t w = write(hf, hb, (size_t)hn); (void)w; } close(hf);
     const char *u = getenv("VOW_MODEL_URL");
     const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
-    if (strchr(url, '\'')) vow_panic("ask: VOW_MODEL_URL must not contain a quote", vf_, vl_);
-    char cmd[1400]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time %ld -H @%s --data-binary @%s '%s'", timeout, ht, bt, url);
+    VS_u8 qu = vow_shell_quote(a, (VS_u8){ (uint8_t *)url, (int64_t)strlen(url) }, vf_, vl_);
+    VS_u8 qh = vow_at_file(a, ht, vf_, vl_), qb = vow_at_file(a, bt, vf_, vl_);
+    char cmd[1400 + 4 * PATH_MAX]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time %ld -H %.*s --data-binary %.*s %.*s", timeout,
+        (int)qh.len, (const char *)qh.ptr, (int)qb.len, (const char *)qb.ptr, (int)qu.len, (const char *)qu.ptr);
     VS_u8 resp = vow_run(a, (VS_u8){ (uint8_t *)cmd, cn }, vf_, vl_);
     remove(bt); remove(ht);
     VS_u8 none = { (uint8_t *)"", 0 };
@@ -1446,7 +1598,7 @@ static VS_u8 vow_http_body(VowArena *a, VS_u8 r, VOW_LOCP) {
 #ifndef VOW_WASM
 static void vow_http_send_all(int64_t fd, const char *p, size_t left) {
     size_t off = 0;
-    while (left > 0) { ssize_t w = send((int)fd, p + off, left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
+    while (left > 0) { ssize_t w = send((int)fd, p + off, (int)left, 0); if (w <= 0) break; off += (size_t)w; left -= (size_t)w; }
 }
 static void vow_http_reply_as(int64_t fd, int64_t status, const char *ctype, VS_u8 body) {
     char hdr[200];
@@ -1519,7 +1671,7 @@ static inline bool vow_stdin_eof(VOW_LOCP) { (void)vf_; (void)vl_; return vow_st
 static VS_u8 vow_stdin_line(VowArena *a, VOW_LOCP) {
     vow_flush();      /* whatever was printed must reach the other side before we wait for its answer */
     char *ln = NULL; size_t cap = 0;
-    ssize_t r = getline(&ln, &cap, stdin);
+    ssize_t r = vow_getline(&ln, &cap, stdin);
     if (r < 0) { free(ln); vow_stdin_ended = true; VS_u8 e = { (uint8_t *)"", 0 }; return e; }
     if (r > 0 && ln[r - 1] == '\n') r--;
     VS_u8 out = vow_str_new(a, r, vf_, vl_);

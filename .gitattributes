@@ -1,0 +1,3 @@
+# Vow sources, expected outputs and scripts are LF everywhere, Windows included
+* text=auto eol=lf
+*.cmd text eol=crlf

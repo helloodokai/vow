@@ -127,7 +127,9 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
-    if platform.system() != "Darwin":
+    if platform.system() == "Windows":
+        cmd += ["-lws2_32", "-lpthread", "-static"]   # sockets, threads; one .exe that needs no compiler DLLs
+    elif platform.system() != "Darwin":
         cmd.append("-lpthread")
     r = subprocess.run(cmd, capture_output=True, text=True)
     os.unlink(cpath)
