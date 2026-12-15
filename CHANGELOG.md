@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.23.1
+
+- `vowc` runs its own compiler from any folder. Before, `vowc.sh`, `bin/vowc` and the Windows `vowc.cmd` files
+  ran `python -m vowc`, which looks in the current folder first: from a folder holding another copy of Vow
+  (its `vowc` package), that older compiler ran instead. The tests now check each one from such a folder.
+
 ## v0.23
 
 The OS sandbox from `vow.policy` now works on Linux and Windows, not just macOS.
