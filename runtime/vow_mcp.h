@@ -174,7 +174,7 @@ static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowM
         } else {
             const char *g = vow_guard_msg;
             vow_flush();
-            fprintf(stderr, "tool %.*s: %s\n", (int)name.len, (const char *)name.ptr, g);   /* the whole story, for the developer */
+            fprintf(stderr, "tool %.*s failed (the server goes on): %s\n", (int)name.len, (const char *)name.ptr, g);   /* the whole story, for the developer */
             if (!strncmp(g, "panic: ", 7)) g += 7;
             snprintf(why, sizeof why, "%s", g); ok = false;
             size_t wl = strlen(why);                   /* the client gets the reason without this machine's paths */

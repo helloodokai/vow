@@ -524,14 +524,15 @@ claude mcp add notes -- /full/path/to/tools  # Claude Code. Claude Desktop: "com
 
 - Every `pub fn` of that file (not `main`, not imported files) is a tool named after the function. Parameters are
   `str`, numbers, `bool`, structs of those and `List[...]` of those; the return is any of those or nothing.
-  A struct result is also sent as structured JSON. No `mut` parameters (E0580).
+  A struct result is also sent as structured JSON (other results, lists too, come as text: a list as its JSON).
+  No `mut` parameters (E0580).
 - The client sees: the comment (no comment is warning W0580), what the function may do in plain words (from its
   effects), its `requires` lines and its examples. Effects also give the hints: a tool with only read effects
-  (`Db(read)`, `Fs(read)`, pure) is marked read-only; `Net`, `Model`, `Proc` or `Mcp` mark it as reaching outside.
+  (`Db(read)`, `Fs(read)`, pure) is marked read-only, so give a query tool `uses Db(read)` (`db_open` works under it); `Net`, `Model`, `Proc` or `Mcp` mark it as reaching outside.
 - Arguments are checked against the types before the call (`n should be a whole number`, `missing argument b`).
   `requires` lines are always checked for tools, release builds too, and a failure is that call's error
   (`add_note needs title.trim().len > 0`). A panic (index out of range, `panic("...")`) is also just that call's
-  error; the server keeps running and prints the details to stderr.
+  error; the server keeps running and logs `tool NAME failed (the server goes on): ...` with the file and line to stderr.
 - `println` in a tool goes to stderr: stdout carries the protocol. A tool cannot read stdin or call `exit`.
 - Each call is its own run of the function: keep state in a database or files, not in memory.
 - Both protocol styles are served: 2026-07-28 (no handshake, every request says its version) and the older one
@@ -542,7 +543,7 @@ Call tools on other servers (any MCP server, in any language):
 ```
 fn main() uses Io, Proc, Mcp, Model, Alloc {
     let notes = mcp_start("./tools");                // a program on stdio; mcp_connect(url) for HTTP (uses Net("host"))
-    let tools = mcp_tools(notes);                    // ready for chat_turn
+    let tools = mcp_tools(notes);                    // ready for chat_turn; json_str(t, "name", "") is a tool's name
     var c = chat_add(chat_new("Use the tools."), "user", "What notes mention milk?");
     var t = chat_turn(c, tools);
     while t.stop == "tool_use" {

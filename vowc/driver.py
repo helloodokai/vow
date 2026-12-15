@@ -18,7 +18,7 @@ from . import ast as A
 
 RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
 USAGE = """usage:
-  vowc check    FILES... [--pretty] [--web]
+  vowc check    FILES... [--pretty] [--web] [--mcp]
   vowc build    FILES... --web [-o DIR] [--release]    a folder a browser opens (default: web/ beside the file)
   vowc run      FILES... --web [-- ARGS...]            build it and open it in the browser
   vowc build    FILE --mcp -o OUT [--release]          an MCP tool server: every pub fn of FILE is a tool
