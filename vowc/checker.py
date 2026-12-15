@@ -512,9 +512,13 @@ class Checker(ExprMixin):
                     continue
                 if not satisfies(eff, sig.uses):
                     shown = eff.replace("*", "")
-                    self.d.err("E0501", where,
-                               f"fn {f.name} calls {callee}, which uses {shown}, but {f.name} does not declare {shown}",
-                               {"kind": "add_clause", "fn": f.name, "text": f"uses {shown}"})
+                    msg = f"fn {f.name} calls {callee}, which uses {shown}, but {f.name} does not declare {shown}"
+                    narrower = sorted(u for u in sig.uses if eff_base(u) == eff_base(eff))
+                    if narrower:    # a deliberate limit: widening it is the reviewer's call, not an automatic fix
+                        self.d.err("E0501", where, msg, f"{f.name} is limited to {', '.join(narrower)}: narrow {callee} "
+                                   f"to fit inside that, or widen {f.name} on purpose")
+                    else:
+                        self.d.err("E0501", where, msg, {"kind": "add_clause", "fn": f.name, "text": f"uses {shown}"})
             for eff in sorted(sig.uses - set(self.used)):
                 if eff == "Alloc":
                     continue  # inferred; declaring it is allowed and never needed

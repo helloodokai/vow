@@ -38,7 +38,7 @@ Never guess a library function: run `vowc doc word` first.
    Database access can be limited to tables, `Db(read, "orders")`, `Db(write, "orders", "items")`, and the
    network to a path, `Net("api.stripe.com/v1/refunds")`. The runtime stops on any other table or URL.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
-2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `let s = "x"`, never `var s = "x"`.
+2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
 3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
    A `mut` argument may not share memory with another argument in the same call.
@@ -103,6 +103,9 @@ parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 Name the values that mean something: `type UserId = i64;` `type Pence = i64;` `type Email = str;`.
 A `UserId` is not an `i64` or an `OrderId`: mixing them is an error. Literals fit (`let u: UserId = 7;`),
 and `as` converts on purpose (`n as UserId`, `e as str` to use text functions). No run-time cost.
+Use them for the IDs and amounts a function's header talks about; values straight out of text, CSV, JSON or
+regex are plain `str`/`i64`, so convert once at the edge rather than naming every intermediate.
+`const` holds numbers and bools only; for fixed text write `fn header() -> str { return "a,b"; }`.
 
 ```
 struct Item { name: str, pence: i64, }
@@ -268,7 +271,8 @@ let z = zip_write(list_of(["a.csv", "b.txt"]), list_of([a, b]));  zip_names(z); 
 Regex matching never backtracks, so a user's text or pattern cannot hang a server. A bad pattern stops
 the program at once with what is wrong (patterns are code: an `example` catches it); check a pattern
 that comes from a user with `re_valid(p)` first. `zip_names` leaves
-out names that could escape a folder. See `examples/sales_report`.
+out names that could escape a folder. `read_file`/`write_file` keep bytes exactly, so they read and write
+.gz and .zip files. csv_parse skips blank lines. See `examples/sales_report`.
 
 Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 

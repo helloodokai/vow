@@ -69,8 +69,9 @@ GROUPS = [
         B("print_f64(x: f64, digits: i64)", "Io"),
         B("write_bytes(s: []u8)", "Io", "raw bytes to stdout"),
         ("eprintln(s)", "to stderr", ""),
-        B("arg_count() -> i64 / arg_i64(k) -> i64", "Io",
+        B("arg_count() -> i64", "Io",
           "counts arg(0), the program itself: the first user argument arg(1) exists when arg_count() > 1"),
+        B("arg_i64(k) -> i64", "Io", "argument k read as a number"),
         ("arg(i)", "argument i as text; arg(0) is the program", ""),
         ("read_stdin()", "all of standard input", ""),
         ("stdin_line()", "one line without its line break; \"\" at the end of input", ""),
@@ -166,7 +167,7 @@ GROUPS = [
         ("re_replace(text, pattern, with)", "every match replaced; $0 is the match, $1..$9 its groups, $$ a dollar",
          're_replace("Ada Lovelace", "(\\\\w+) (\\\\w+)", "$2, $1") == "Lovelace, Ada"'),
     ]),
-    ("CSV", "RFC 4180: quoted fields, \"\" inside quotes, commas and line breaks in quotes, CRLF or LF. csv_parse gives the "
+    ("CSV", "RFC 4180: quoted fields, \"\" inside quotes, commas and line breaks in quotes, CRLF or LF; blank lines are skipped. csv_parse gives the "
             "same JSON db_query does, so json_len, json_str and json_i64 read a spreadsheet export and a table alike.", [
         ("csv_parse(text)", "a JSON array of objects named by the header row; every value is text (json_i64 still reads numbers)",
          'json_str(csv_parse("name,qty\\nPen,3\\n"), "0.name", "") == "Pen"'),
@@ -177,7 +178,7 @@ GROUPS = [
     ("Compression", "gzip and ZIP with no library, in a page too. Unpacking stops at 512 MB and checks every checksum; "
                     "damaged or hostile data gives \"\" instead of stopping.", [
         ("gzip(text)", "gzip bytes; the same text always gives the same bytes", 'gunzip(gzip("hello")) == "hello"'),
-        ("gunzip(data)", "\"\" if it is not gzip, is damaged or is too large", 'gunzip("not gzip") == ""'),
+        ("gunzip(data)", "read_file keeps bytes exactly, so gunzip(read_file(\"x.gz\")) works; \"\" if it is not gzip, is damaged or is too large", 'gunzip("not gzip") == ""'),
         ("zip_write(names, contents)", "a ZIP file; names are relative paths without .. or backslashes",
          'zip_read(zip_write(list_of(["a.txt"]), list_of(["hi"])), "a.txt") == "hi"'),
         ("zip_names(data)", "the entries' names, leaving out any that could escape a folder (/x, ../x, C:x)",
