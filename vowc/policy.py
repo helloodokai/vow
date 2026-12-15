@@ -52,7 +52,7 @@ def load(entry, d):
     if not path.exists():
         return None
     pol = Policy(path)
-    for n, raw in enumerate(path.read_text().splitlines(), 1):
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.split("//", 1)[0].strip()
         if not line:
             continue

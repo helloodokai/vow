@@ -55,7 +55,7 @@ def front_end(paths, d, web=False):
             continue
         done.add(key)
         try:
-            src = p.read_text()
+            src = p.read_text(encoding="utf-8")
         except OSError as e:
             d.err("E0000", at or (str(p), 0, 0), f"cannot read file {p}: {e.strerror}")
             continue
@@ -120,8 +120,8 @@ def cc_flags(release, unchecked, fast_math):
 
 def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=()):
     if emit_c:
-        Path(emit_c).write_text(csrc)
-    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as fh:
+        Path(emit_c).write_text(csrc, encoding="utf-8")
+    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False, encoding="utf-8") as fh:
         fh.write(csrc)
         cpath = fh.name
     cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math) + ["-lm"]
