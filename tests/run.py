@@ -452,7 +452,8 @@ def _ai_more_checks():
     result(r.returncode == 0 and r.stdout == "oai:plain\nanth:polled|\nanth:search|\n",
            "ai: chat_stream_poll reads a stream without waiting; a stopped stream is let go", r.stdout + r.stderr[-300:])
     reqs = [json.loads(l) for l in open(log)]
-    named, search = reqs[0], reqs[-1]["body"]
+    named = reqs[0]   # the stopped stream may land at any point, so find the search request by what it says
+    search = next((q["body"] for q in reqs if "search" in json.dumps(q["body"].get("messages", ""))), {})
     result(named["path"] == "/v1/chat/completions" and not named["key"] and named["body"]["model"] == "m"
            and named["body"].get("reasoning_effort") == "none",
            "ai: NAME@URL goes to that server with no key; chat_think(false) asks for no thinking", json.dumps(named)[:300])
