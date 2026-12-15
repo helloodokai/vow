@@ -273,6 +273,10 @@ _svc2 = _read(_o2, "t.service")
 result(r.returncode == 0 and "PrivateNetwork=yes" in _svc2 and "Restart=on-failure" in _svc2
        and 'ExecStart=/opt/t/t "a b" "100%%"' in _svc2 and not os.path.exists(os.path.join(_o2, "secrets.env.example")),
        "deploy systemd: no network, arguments quoted", r.stdout + r.stderr[-400:] + _svc2)
+_d3, _o3, r = _deploy("systemd", "writer.vow", "--", "/srv/in", "/srv/out")
+_svc3 = _read(_o3, "t.service")
+result(r.returncode == 0 and "ReadWritePaths=-/srv/in -/srv/out" in _svc3 and "ProtectSystem=strict" in _svc3,
+       "deploy systemd: folders given on the command line are writable", r.stdout + r.stderr[-400:] + _svc3)
 if shutil.which("systemd-analyze"):
     for _u in (os.path.join(_o, "t.service"), os.path.join(_o, "t.timer"), os.path.join(_o2, "t.service")):
         _vd = tempfile.mkdtemp(); _txt = _read(_u).replace("ExecStart=/opt/t/t", "ExecStart=/bin/true")
@@ -296,7 +300,7 @@ result(r.returncode == 2 and "divide an hour" in r.stderr, "deploy: a bad schedu
 if os.name != "nt":
     _d, _o, r = _deploy("cron", "job.vow", "--every", "15m", "--", "--dry")
     _cr = subprocess.run(["sh", os.path.join(_o, "run.sh")], capture_output=True, text=True, env=dict(os.environ, PING_KEY="k"))
-    result(r.returncode == 0 and _read(_o, "crontab.txt").startswith("*/15 * * * * ") and _cr.returncode == 0
+    result(r.returncode == 0 and "*/15 * * * * " in _read(_o, "install.sh") and _cr.returncode == 0
            and _read(_o, "t.log").strip() == "dry run, key set: true", "deploy cron: run.sh runs the job once",
            r.stdout + r.stderr[-400:] + _read(_o, "t.log"))
     _d, _o, r = _deploy("lambda", "handler.vow")

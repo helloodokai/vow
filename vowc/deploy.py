@@ -32,14 +32,32 @@ def profile(ck, files):
     any_host = "Net" in bases and (not hosts or any(u == "Net" for u in used))
     src = "\n".join(Path(f).read_text(encoding="utf-8") for f in files)
     secrets = secrets_reached(ck.fns.get("main"))
+    calls_out = any(f + "(" in src for f in ("http_get", "http_post", "http_request", "http_all", "http_get_all",
+                                              "tcp_connect", "ws_connect", "ask", "ask_system", "try_ask_system"))
+    calls_out = calls_out or "Model" in bases or "postgres://" in src or "DATABASE_URL" in src
     return {
-        "net": "Net" in bases or "Model" in bases, "hosts": [] if any_host else sorted(set(hosts)),
+        "net": ("Net" in bases or "Model" in bases) and (calls_out or "tcp_listen(" not in src), "hosts": [] if any_host else sorted(set(hosts)),
         "listens": "tcp_listen(" in src, "db": "Db" in bases, "proc": "Proc" in bases,
         "writes": any(u == "Fs" or u.startswith("Fs(write") or (u.startswith("Fs(") and "write" in u) for u in used)
                   or "Db" in bases,
+        "write_dirs": write_dirs(used),
         "model": "Model" in bases, "secrets": [n for n, _ in secrets],
         "postgres": "postgres://" in src or "DATABASE_URL" in src,
     }
+
+
+def write_dirs(used):
+    """Where main may write: None for anywhere, else the folders (and "args" for paths given on the command line)."""
+    dirs = []
+    for u in used:
+        if u == "Fs":
+            return None
+        if u.startswith("Fs(") and "write" in u:
+            rest = [w.strip().strip('"') for w in u[3:-1].split(",")[1:] if w.strip()]
+            if not rest:
+                return None
+            dirs += rest
+    return dirs
 
 
 def schedule(when, kind):
@@ -127,9 +145,21 @@ def systemd_files(name, p, every, port, args=()):
         why.append("runs no other programs (no Proc effect)")
     if p["writes"]:
         hardening += [f"StateDirectory={name}", f"WorkingDirectory=/var/lib/{name}"]
-        why.append(f"writes only under /var/lib/{name}")
+        extra = []
+        for d in (p.get("write_dirs") or []):
+            if d == "args":
+                extra += [a for a in args if a.startswith("/")]
+            elif d.startswith("/"):
+                extra.append(d)
+        if extra:
+            hardening.append("ReadWritePaths=" + " ".join(f"-{d}" for d in extra))
+            why.append(f"writes under /var/lib/{name} and " + ", ".join(extra))
+        else:
+            why.append(f"writes only under /var/lib/{name}")
     else:
         why.append("writes no files")
+    if any(a.startswith(("/home/", "/root")) for a in args):
+        hardening[hardening.index("ProtectHome=yes")] = "ProtectHome=read-only"
     env = []
     if port:
         env.append(f"Environment=PORT={port}")
@@ -156,7 +186,7 @@ def systemd_files(name, p, every, port, args=()):
 # installs {name} as a systemd {'timer' if every else 'service'}: sudo sh install.sh
 set -eu
 cd "$(dirname "$0")"
-[ -x ./{name} ] || {{ echo "build first: vowc deploy systemd main.vow (on this Linux machine)"; exit 1; }}
+[ -x ./{name} ] || {{ echo "build it here first: vowc build ../../main.vow -o ./{name} --release"; exit 1; }}
 install -d -m 755 /opt/{name}
 install -m 755 ./{name} /opt/{name}/{name}
 """ + (f"""install -d -m 700 /etc/{name}
@@ -179,7 +209,6 @@ mkdir .lock 2>/dev/null || exit 0
 trap 'rmdir .lock' EXIT
 """ + ("set -a; [ -f secrets.env ] && . ./secrets.env; set +a\n" if secrets_env(p, name) else "") +
         f"./{name}{sh_words(args)} >> {name}.log 2>&1\n"}
-    files["crontab.txt"] = f"{every[0]} \"$HOME/PATH/TO/deploy/cron/run.sh\"\n"
     files["install.sh"] = f"""#!/bin/sh
 # adds {name} to your crontab (once): sh install.sh
 set -eu
@@ -306,9 +335,13 @@ WORKDIR /src
 COPY . .
 RUN sh /opt/vow/bin/vowc test {src_name} && sh /opt/vow/bin/vowc build {src_name} -o /out/handler --release \\
     && sh /opt/vow/bin/vowc test deploy/lambda/bootstrap.vow && sh /opt/vow/bin/vowc build deploy/lambda/bootstrap.vow -o /out/bootstrap --release
+# the shared libraries the two programs need (curl, sqlite and theirs), minus the C library the base image has
+RUN mkdir -p /out/lib && ldd /out/handler /out/bootstrap | awk '/=> \\// {{print $3}}' | sort -u \
+    | grep -Ev '/(libc|libm|libdl|libpthread|librt|ld-linux[^/]*)\\.so' | xargs -r -I{{}} cp -L {{}} /out/lib/
 
 FROM public.ecr.aws/lambda/provided:al2023
 COPY --from=build /out/handler /var/task/handler
+COPY --from=build /out/lib /var/task/lib
 COPY --from=build /out/bootstrap /var/runtime/bootstrap
 CMD ["handler"]
 """
@@ -427,7 +460,12 @@ def deploy(argv):
         said.append("runs no other programs")
     if p["secrets"]:
         said.append("secrets " + ", ".join(p["secrets"]))
-    print("sandbox from main's effects: " + "; ".join(said))
+    if kind == "cron":
+        print("what main may do (checked by the program itself; cron adds no OS sandbox): " + "; ".join(said))
+    else:
+        print("sandbox from main's effects: " + "; ".join(said))
+    if prog_args:
+        print(f"note: the arguments are copied as given ({' '.join(prog_args)}); use paths that exist where it will run")
     rel = os.path.relpath(dest)
     if env:
         print(f"next: copy {rel}/secrets.env.example to {rel}/secrets.env and fill it in, then")
@@ -437,7 +475,8 @@ def deploy(argv):
         else:
             import shlex
             again = " ".join(shlex.quote(a) for a in sys.argv[1:]) if sys.argv[1:2] == ["deploy"] else f"deploy systemd {src_name}"
-            print(f"next: on the Linux server, run vowc {again}, then sudo sh {rel}/install.sh")
+            print(f"next: copy the project folder to the Linux server; in it run vowc build {src_name} -o deploy/systemd/{name} "
+                  f"--release, then sudo sh deploy/systemd/install.sh")
     elif kind == "cron":
         print(f"next: sh {rel}/install.sh")
     elif kind == "container":
