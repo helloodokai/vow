@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 KINDS = ("systemd", "cron", "container", "lambda")
-USAGE = ("usage: vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR] [-- ARGS]\n"
+USAGE = ("usage: vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [--domain NAME] [-o DIR] [-- ARGS]\n"
          "  WHEN: 5m, 15m, hourly, daily, \"daily 09:30\", weekly, or a cron line \"*/10 * * * *\" (cron only)")
 
 
@@ -125,7 +125,31 @@ def systemd_words(args):
     return out
 
 
-def systemd_files(name, p, every, port, args=()):
+def caddy_site(name, domain, port):
+    """HTTPS for a server: Caddy gets and renews the certificate and passes requests to the program on this machine."""
+    return (f"# {name}: HTTPS for {domain}, written by vowc deploy. Caddy gets and renews the certificate;\n"
+            f"# the program listens on 127.0.0.1:{port} only. Visitors' addresses are in X-Forwarded-For.\n"
+            f"{domain} {{\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:{port}\n}}\n")
+
+
+def caddy_install(name, domain):
+    return f"""if command -v caddy >/dev/null 2>&1; then
+  install -d -m 755 /etc/caddy/sites
+  install -m 644 {name}.caddy /etc/caddy/sites/{name}.caddy
+  grep -qs '^import /etc/caddy/sites/\\*' /etc/caddy/Caddyfile || printf '\\nimport /etc/caddy/sites/*.caddy\\n' >> /etc/caddy/Caddyfile
+  if caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null; then
+    systemctl reload caddy
+    echo "https://{domain} (point its DNS at this server and open ports 80 and 443)"
+  else
+    echo "Caddy rejected /etc/caddy/Caddyfile (see above); {name} itself is running"; exit 1
+  fi
+else
+  echo "for HTTPS install Caddy (https://caddyserver.com/docs/install), then run this again"
+fi
+"""
+
+
+def systemd_files(name, p, every, port, args=(), domain=None):
     hardening = [
         "DynamicUser=yes", "NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes",
         "PrivateDevices=yes", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes",
@@ -164,6 +188,9 @@ def systemd_files(name, p, every, port, args=()):
     env = []
     if port:
         env.append(f"Environment=PORT={port}")
+    if domain:
+        env.append("Environment=VOW_LISTEN_HOST=127.0.0.1")
+        why.append(f"reached only through Caddy at https://{domain}")
     if p["db"] and not p["postgres"]:
         env.append(f"Environment=DB_PATH=/var/lib/{name}/{name}.db")
     if secrets_env(p, name):
@@ -198,7 +225,9 @@ systemctl daemon-reload
 systemctl enable --now {start}
 systemctl --no-pager status {start} | head -5
 echo "logs: journalctl -u {name} -f"
-"""
+""" + (caddy_install(name, domain) if domain else "")
+    if domain:
+        files[f"{name}.caddy"] = caddy_site(name, domain, port)
     return files
 
 
@@ -358,12 +387,13 @@ def deploy(argv):
     if "--" in argv:
         k = argv.index("--")
         argv, prog_args = argv[:k], argv[k + 1:]
-    args, every, name, out, i = [], None, None, None, 0
+    args, every, name, out, domain, i = [], None, None, None, None, 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--every", "--name", "-o", "--port") and i + 1 < len(argv):
+        if a in ("--every", "--name", "-o", "--port", "--domain") and i + 1 < len(argv):
             if a == "--every": every = argv[i + 1]
             elif a == "--name": name = argv[i + 1]
+            elif a == "--domain": domain = argv[i + 1].lower()
             elif a == "-o": out = argv[i + 1]
             i += 2
             continue
@@ -411,10 +441,18 @@ def deploy(argv):
         print("a Lambda function answers events, it does not listen on a port: use container or systemd for a server",
               file=sys.stderr)
         return 2
+    if domain:
+        if kind != "systemd" or not p["listens"] or every:
+            print("--domain puts Caddy (HTTPS) in front of a server deployed with systemd; for a container use your "
+                  "platform's load balancer or a proxy beside it", file=sys.stderr)
+            return 2
+        if not re.fullmatch(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]", domain):
+            print(f"--domain {domain}: a host name like api.example.com", file=sys.stderr)
+            return 2
     dest = Path(out) if out else project / "deploy" / kind
     src_name = os.path.relpath(Path(src).resolve(), project).replace(os.sep, "/")
     if kind == "systemd":
-        files = systemd_files(name, p, sched, port, prog_args)
+        files = systemd_files(name, p, sched, port, prog_args, domain)
     elif kind == "cron":
         files = cron_files(name, p, sched, prog_args)
     elif kind == "container":
@@ -455,7 +493,7 @@ def deploy(argv):
     elif not p["listens"]:
         said.append("no network")
     if p["listens"]:
-        said.append(f"listens on PORT={port}")
+        said.append(f"listens on 127.0.0.1:{port} behind Caddy for https://{domain}" if domain else f"listens on PORT={port}")
     said.append("writes files" if p["writes"] else "writes no files")
     if not p["proc"]:
         said.append("runs no other programs")

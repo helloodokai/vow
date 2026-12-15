@@ -354,6 +354,26 @@ if shutil.which("systemd-analyze"):
         if _u.endswith(".timer"): open(os.path.join(_vd, "t.service"), "w").write(_read(_o, "t.service").replace("ExecStart=/opt/t/t", "ExecStart=/bin/true"))
         r = subprocess.run(["systemd-analyze", "verify", os.path.join(_vd, os.path.basename(_u))], capture_output=True, text=True)
         result(r.returncode == 0, f"deploy systemd: systemd-analyze verify {os.path.basename(_u)}", r.stdout + r.stderr[-600:])
+_d4, _o4, r = _deploy("systemd", "server.vow", "--domain", "API.Example.com")
+_svc4, _cd4, _in4 = _read(_o4, "t.service"), _read(_o4, "t.caddy"), _read(_o4, "install.sh")
+_sh4 = subprocess.run(["sh", "-n", os.path.join(_o4, "install.sh")], capture_output=True, text=True) if os.name != "nt" else None
+result(r.returncode == 0 and "Environment=VOW_LISTEN_HOST=127.0.0.1" in _svc4 and "Environment=PORT=8080" in _svc4
+       and "api.example.com {" in _cd4 and "reverse_proxy 127.0.0.1:8080" in _cd4 and "/etc/caddy/sites/t.caddy" in _in4
+       and "import /etc/caddy/sites/*.caddy" in _in4 and (_sh4 is None or _sh4.returncode == 0) and "behind Caddy" in r.stdout,
+       "deploy systemd --domain: Caddy in front, the program on 127.0.0.1", r.stdout + r.stderr[-400:] + _svc4 + _cd4)
+for _bad, _why in ((["systemd", "server.vow", "--domain", "a.com;reboot"], "host name"),
+                   (["container", "server.vow", "--domain", "a.example.com"], "Caddy"),
+                   (["systemd", "offline.vow", "--domain", "a.example.com"], "Caddy")):
+    r = subprocess.run(VOWC + ["deploy", _bad[0], str(ROOT / "tests/deploy" / _bad[1]), *_bad[2:]], capture_output=True, text=True)
+    result(r.returncode == 2 and _why in r.stderr, f"deploy --domain refused: {' '.join(_bad)}", r.stderr)
+_lh = os.path.join(tempfile.mkdtemp(), "lh" + (".exe" if os.name == "nt" else ""))
+if subprocess.run(VOWC + ["build", str(ROOT / "tests/deploy/listen_host.vow"), "-o", _lh], capture_output=True).returncode == 0:
+    _r1 = subprocess.run([_lh], capture_output=True, text=True, env=dict(os.environ, VOW_LISTEN_HOST="127.0.0.1"))
+    _r2 = subprocess.run([_lh], capture_output=True, text=True, env=dict(os.environ, VOW_LISTEN_HOST="192.0.2.1"))
+    result(_r1.stdout.strip() == "true" and _r2.stdout.strip() == "false", "VOW_LISTEN_HOST narrows where a server listens",
+           _r1.stdout + _r2.stdout + _r1.stderr + _r2.stderr)
+else:
+    result(False, "VOW_LISTEN_HOST narrows where a server listens", "build failed")
 _d, _o, r = _deploy("container", "job.vow")
 _df = _read(_o, "Dockerfile")
 _rt = _df.split("FROM debian:bookworm-slim\n")[-1]     # the image that runs: only what the program needs

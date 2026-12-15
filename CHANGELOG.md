@@ -12,6 +12,9 @@ Deploying, written from what the program does.
 - systemd services and timers (`--every "daily 09:30"`), cron jobs that never overlap, non-root read-only
   containers, and AWS Lambda container images with a small Vow runtime loop: the event is the JSON file
   `arg(1)` and the answer is what the program prints. `examples/lambda_greeter`.
+- HTTPS: `vowc deploy systemd main.vow --domain api.example.com` adds a Caddy site. Caddy gets and renews
+  the certificate; the program listens on 127.0.0.1 only, set by the new `VOW_LISTEN_HOST`. Vow carries no TLS
+  server code of its own.
 
 ## v0.17
 
