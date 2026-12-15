@@ -709,7 +709,7 @@ def _app_checks():
                                          '<meta name="vow-menubar" content="icon=icon.png; page=bar.html"></head>'
                                          '<div data-vow-drag>top</div>')
     (d / "ui" / "bar.html").write_text("<p>bar</p>")
-    shutil.copy(ROOT / "examples/sonos/ui/menubar.png", d / "ui" / "icon.png")
+    shutil.copy(ROOT / "examples/noson/ui/menubar.png", d / "ui" / "icon.png")
     app = Path(tmp, "Chrome.app")
     b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(app)], capture_output=True, text=True)
     exe = app / "Contents/MacOS/Chrome"

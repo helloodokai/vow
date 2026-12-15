@@ -1,5 +1,6 @@
-// A Sonos controller: a window that finds the speakers on this network and plays, groups and turns them up.
-//   vowc run main.vow --app        (or: vowc build main.vow --app, then open "Sonos.app")
+// Noson: a controller for Sonos speakers, made with Vow by Odokai (https://github.com/helloodokai/noson).
+// A window that finds the speakers on this network and plays, groups and turns them up.
+//   vowc run main.vow --app        (or: vowc build main.vow --app, then open "Noson.app")
 // A native window on macOS; on Windows and Linux the same program opens its page in a browser app window.
 // The page in ui/ can call these pub functions and nothing else. Every speaker call is checked to stay on
 // a private address, so the page can never point the app at the internet. From outside come album art,
@@ -246,15 +247,15 @@ pub fn art(url: str) -> str
 }
 
 // --- what this app keeps on this computer ---
-//   ~/.config/vow-sonos: songs.csv (saved songs) with covers/ and song-notes/ (their art and notes), heard.csv (everything played), model.txt (the chosen model)
-//   ~/.cache/vow-sonos: notes/ and pictures/, one file per track or artist, made again when cleared
+//   ~/.config/noson: songs.csv (saved songs) with covers/ and song-notes/ (their art and notes), heard.csv (everything played), model.txt (the chosen model)
+//   ~/.cache/noson: notes/ and pictures/, one file per track or artist, made again when cleared
 // (on Windows under %USERPROFILE%). Keys are in the system's keychain, not in a file.
 
 fn home() -> str uses Env, Alloc {
     return env("HOME", env("USERPROFILE", "."));
 }
-fn config_dir() -> str uses Env, Alloc { return f"{home()}/.config/vow-sonos"; }
-fn cache_dir() -> str uses Env, Alloc { return f"{home()}/.cache/vow-sonos"; }
+fn config_dir() -> str uses Env, Alloc { return f"{home()}/.config/noson"; }
+fn cache_dir() -> str uses Env, Alloc { return f"{home()}/.cache/noson"; }
 fn songs_file() -> str uses Env, Alloc { return f"{config_dir()}/songs.csv"; }
 fn heard_file() -> str uses Env, Alloc { return f"{config_dir()}/heard.csv"; }
 fn settings_file() -> str uses Env, Alloc { return f"{config_dir()}/model.txt"; }
@@ -604,7 +605,7 @@ pub fn pictures(artist: str) -> List[Picture]
     let file = pictures_file(track_key("", artist));
     let kept = try_read_file(file, "");
     if kept.len > 0 { return pictures_from_json(kept); }
-    let ua = list_of(["User-Agent: vow-sonos/1.0 (https://github.com/helloodokai/vow; an example app)"]);
+    let ua = list_of(["User-Agent: noson/1.0 (https://github.com/helloodokai/noson)"]);
     let search = http_request("GET", search_url(artist), ua, "");
     if not search.ok { return list(Picture); }                          // try again next time
     let title = found_title(search.body, artist);

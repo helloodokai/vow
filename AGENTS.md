@@ -527,7 +527,7 @@ println(t.text);
   stream to request id). See `examples/ai_chat`.
   In an app page, start the stream in one `pub fn` and read it with `chat_stream_poll(s)` from another:
   it never waits, gives `p.text` so far, `p.done` at the end (then `p.error`) and `p.thinking` while a
-  reasoning model thinks. `chat_stream_stop(s)` lets it go. See `examples/sonos` (notes.vow, listen.js).
+  reasoning model thinks. `chat_stream_stop(s)` lets it go. See `examples/noson` (notes.vow, listen.js).
 - `chat_search(c, true)` lets the model search the web while it answers (Claude's web search tool, or
   OpenAI's Responses API). Local and other servers cannot.
 - `chat_think(c, false)` asks a reasoning model to answer without thinking first, which is much quicker on

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="36" viewBox="0 0 44 36">
+  <!-- the icon's shape in one colour, for the menu bar (shown at 22x18 points) -->
+  <circle cx="22" cy="18" r="6.2" fill="none" stroke="#000" stroke-width="2.6"/>
+  <circle cx="22" cy="18" r="2" fill="#000"/>
+  <g fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round">
+    <path d="M 13.2 12.6 A 10.5 10.5 0 0 0 13.2 23.4"/><path d="M 30.8 12.6 A 10.5 10.5 0 0 1 30.8 23.4"/>
+    <path d="M 7.6 9.4 A 16.5 16.5 0 0 0 7.6 26.6" opacity=".55"/><path d="M 36.4 9.4 A 16.5 16.5 0 0 1 36.4 26.6" opacity=".55"/>
+  </g>
+</svg>

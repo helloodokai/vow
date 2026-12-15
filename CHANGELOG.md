@@ -20,13 +20,14 @@
   Ollama and other OpenAI-style servers).
 - Fixes: a function's `timeout` no longer leaks into a model stream or other calls running on another
   thread (it is per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off.
-- `examples/sonos`: saved songs keep their album art and notes; a playlist of 20 from the song playing,
+- `examples/sonos` is now `examples/noson`, renamed Noson; it also lives at helloodokai/noson with an installer.
+- `examples/noson`: saved songs keep their album art and notes; a playlist of 20 from the song playing,
   made by the chosen model when asked, exported as CSV or text; the top bar uses icons with tooltips.
-- `examples/sonos` gains notes on what is playing, written as it plays by OpenAI, Anthropic or Ollama
+- `examples/noson` gains notes on what is playing, written as it plays by OpenAI, Anthropic or Ollama
   (with web search through each; for Ollama the app searches with Ollama's web search API and hands the
   model what it found), with credited Wikipedia photos of the artist; a log of everything heard
   with search; settings to clear any of it; and a layout that works down to phone size.
-- `examples/sonos`: a Sonos controller for the local network. Finds speakers with no account or keys, shows
+- `examples/noson`: a Sonos controller for the local network. Finds speakers with no account or keys, shows
   what each group plays with its album art, regroups rooms by dragging, sets room and group volume, plays
   favourites, and has a menu bar player.
 
