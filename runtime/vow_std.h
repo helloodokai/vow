@@ -1008,6 +1008,7 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
 
 #endif
 
+#include "vow_secret.h"
 #include "vow_crypto.h"
 #include "vow_regex.h"
 #include "vow_csv.h"
@@ -1229,7 +1230,17 @@ static int vow_db_auth(void *u, int action, const char *a1, const char *a2, cons
 static inline int64_t vow_db_open(VS_u8 path, VOW_LOCP) {
     vow_db_open_err[0] = 0;
     for (int i = 1; i < VOW_DB_MAX; i++) if (!vow_dbs[i] && !vow_pgs[i]) {
-        if (vow_pg_url(path)) return vow_pg_open(path, i);
+        if (vow_pg_url(path)) {
+            char host[512], *e; size_t en;
+            char *u = (char *)malloc((size_t)path.len + 1); memcpy(u, path.ptr, (size_t)path.len); u[path.len] = 0;
+            vow_secret_url_host(u, host, sizeof host); free(u);
+            e = vow_secret_expand(path.ptr, (size_t)path.len, host, VOW_SECRET_URL, &en, vf_, vl_);
+            if (!e) return vow_pg_open(path, i);
+            int64_t h = vow_pg_open((VS_u8){ (uint8_t *)e, (int64_t)en }, i);
+            vow_secret_free(e, en);
+            return h;
+        }
+        if (vow_secret_in(path.ptr, (size_t)path.len)) vow_panic("db_open: a secret goes in a postgres:// URL, not a file path", vf_, vl_);
         char p[4096]; vow_cpath(path, p, sizeof p, vf_, vl_);
         if (sqlite3_open(p, &vow_dbs[i]) != SQLITE_OK) {
             snprintf(vow_db_open_err, sizeof vow_db_open_err, "%s", vow_dbs[i] ? sqlite3_errmsg(vow_dbs[i]) : "out of memory");
@@ -1395,6 +1406,8 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
         return (VS_u8){ (uint8_t *)"", 0 };
     }
     const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *model = getenv("VOW_MODEL");
+    if (!ak || !*ak) ak = vow_secret_value("ANTHROPIC_API_KEY");     /* still usable after secret() took it out of the environment */
+    if (!ok || !*ok) ok = vow_secret_value("OPENAI_API_KEY");
     bool anth = ak && *ak;
     if (!anth && !(ok && *ok)) {
         *err = vow_lit("ask: set ANTHROPIC_API_KEY or OPENAI_API_KEY, or VOW_MODEL_CASSETTE to replay recorded answers");
@@ -1433,8 +1446,10 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
     const char *u = getenv("VOW_MODEL_URL");
     const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
     long saved = vow_net_timeout; vow_net_timeout = timeout;
+    vow_http_model = 1;           /* the prompt goes as written: a secret's stand-in is never filled in for a model */
     S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), (VS_u8){ (uint8_t *)url, (int64_t)strlen(url) }, &hl,
                                     (VS_u8){ (uint8_t *)body.p, (int64_t)body.n }, "", vf_, vl_);
+    vow_http_model = 0;
     vow_net_timeout = saved; free(body.p);
     VS_u8 resp = hr.body;
     VS_u8 none = { (uint8_t *)"", 0 };

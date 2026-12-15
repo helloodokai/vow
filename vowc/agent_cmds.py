@@ -292,6 +292,7 @@ def effects_in_english(effs):
         elif e == "Par": parts.append("parallel execution")
         elif e == "Ffi": parts.append("calls C code")
         elif e == "Model": parts.append("calls AI models")
+        elif e == "Secret": parts.append("reads secrets (each can only be sent to its own host)")
         elif e == "Ui": parts.append("user interface")
         else: parts.append(e)
     if not parts:
@@ -417,6 +418,10 @@ def review_cards(ck, caught=None):
             cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
         parts = fn_effects(r)
+        named = getattr(ck.fns.get(r["name"]), "secrets", None)
+        if named:
+            said = "; ".join(f"secret {n} only to {h}" if h else f"secret {n} for signing only" for n, h in named)
+            parts = [said if p.startswith("reads secrets") else p for p in parts]
         lim = (r.get("limits") or {}) if any(u.split("(")[0].rstrip("*") in ("Net", "Model") for u in r["uses"]) else {}
         if lim.get("timeout"):
             parts.append(f"gives up after {lim['timeout']}s")

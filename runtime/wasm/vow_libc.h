@@ -121,6 +121,11 @@ static int strncmp(const char *a, const char *b, size_t n) {
     return 0;
 }
 static int strcmp(const char *a, const char *b) { return strncmp(a, b, (size_t)-1); }
+static char *strstr(const char *h, const char *n) {
+    size_t k = strlen(n);
+    for (; *h; h++) if (!strncmp(h, n, k)) return (char *)h;
+    return k ? NULL : (char *)h;
+}
 static char *strpbrk(const char *s, const char *set) { for (; *s; s++) if (strchr(set, *s)) return (char *)s; return NULL; }
 static int strncasecmp(const char *a, const char *b, size_t n) {
     for (size_t i = 0; i < n; i++) {
@@ -131,6 +136,7 @@ static int strncasecmp(const char *a, const char *b, size_t n) {
     }
     return 0;
 }
+static int strcasecmp(const char *a, const char *b) { return strncasecmp(a, b, (size_t)-1); }
 static int isalnum(int c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 static int isdigit(int c) { return c >= '0' && c <= '9'; }
 static int isupper(int c) { return c >= 'A' && c <= 'Z'; }

@@ -225,6 +225,16 @@ GROUPS = [
          'url_encode("a b&c") == "a%20b%26c"'),
         ("url_decode(text)", "%XX and + as a space (query strings and form bodies)", 'url_decode("a+b%26c") == "a b&c"'),
     ]),
+    ("Secrets", "secret(name, host) reads an environment variable once and returns a stand-in like "
+                "[secret STRIPE_KEY 3f9a0c1d], never the value. Build headers, URLs and bodies with it like any text: "
+                "the HTTP and database layers put the value in at the moment of sending, and only for that host. "
+                "Printing, logging, files, other programs and model calls only ever see the stand-in. "
+                "\"Authorization: Basic user:{pw}\" is base64-encoded after the value goes in.", [
+        ("secret(name, host)", "the stand-in; name and host are written in the code so a reviewer sees where it goes. "
+         "host \"\" means it is only for hmac_sha256 and secure_equal. Stops if the variable is not set; "
+         "it is then taken out of the environment, so env() and child programs no longer see it", ""),
+        ("has_secret(name)", "true if the variable is set (or already read with secret)", ""),
+    ]),
     ("Randomness", "random_token and uuid come from the operating system and are safe for session IDs, API keys and "
                    "reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.", [
         ("random_token(bytes)", "2*bytes hex characters; 16 bytes for an ID, 32 for a key", ""),

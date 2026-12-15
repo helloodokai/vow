@@ -27,7 +27,7 @@ Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -313,6 +313,27 @@ Postgres needs libpq at run time (`brew install libpq`, `apt install libpq5`); a
 with certificate checks unless the URL says `sslmode=...`. Postgres DDL: `id BIGSERIAL PRIMARY KEY`
 (SQLite: `id INTEGER PRIMARY KEY`); `RETURNING` works on both. Use `INSERT ... RETURNING id` with `db_query`
 to get new ids. `Db(read, "orders")`-style table lists are checked for SQLite only. See `examples/pg_todo`.
+
+## Secrets (the Secret effect)
+
+API keys, tokens and passwords come from `secret(name, host)`, never `env()`:
+
+```
+fn charge(pence: i64) -> HttpResponse uses Secret, Net("api.stripe.com") {
+    let key = secret("STRIPE_KEY", "api.stripe.com");     // a stand-in: "[secret STRIPE_KEY 3f9a0c1d]"
+    return http_request("POST", "https://api.stripe.com/v1/charges",
+                        list_of([f"Authorization: Bearer {key}"]), f"amount={pence}");
+}
+let db = db_open(f"postgres://app:{secret("DB_PASSWORD", "db.example.com")}@db.example.com/app");
+let ok = secure_equal(f"sha256={hmac_sha256(secret("WEBHOOK_SECRET", ""), body)}", sig);   // "" = local use only
+```
+
+`secret` returns a stand-in, not the value, so printing it, logging it, writing it to a file or putting it
+in a prompt only ever shows the stand-in. The value goes in only when an HTTP request or `db_open` sends
+it to the host named in `secret`; sending it anywhere else stops the program. `hmac_sha256` and
+`secure_equal` read through it. For Basic auth write `f"Authorization: Basic {user}:{key}"`; Vow encodes it.
+Name and host must be literals (E0520). The variable is removed from the environment once read, so
+`has_secret(name)` checks for it. `env("..._KEY")` is a warning (W0510). See `examples/stripe_charge`.
 
 ## AI model calls (the Model effect)
 

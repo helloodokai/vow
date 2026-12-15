@@ -24,6 +24,7 @@ WEB_HINTS = {
     "Db": "a page has no SQLite; read the data from a file the user drops on the page instead",
     "Model": "a page cannot wait on a model call; keep this in the native build",
     "Ffi": "a page cannot load C libraries; keep this in the native build",
+    "Secret": "a page cannot keep a secret: everything in it is visible to the user; call the API from a server",
 }
 
 class Checker(ExprMixin):

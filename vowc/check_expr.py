@@ -1,3 +1,4 @@
+import re
 """Expression typing for the checker (mixed into Checker)."""
 import difflib
 from . import ast as A
@@ -779,5 +780,20 @@ class ExprMixin:
             if name == "printed" and getattr(self.fn, "scenario", None) is None:
                 self.d.err("E0540", e, "printed() works only in a scenario: example \"title\" { ...; check printed() == \"hi\\n\"; }")
             ps, ret, _, _ = STD[name]
+            if name == "env" and args and type(args[0]).__name__ == "Str" \
+                    and re.search(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD)", bytes(args[0].val).decode("utf-8", "replace")):
+                v = bytes(args[0].val).decode("utf-8", "replace")
+                self.d.warn("W0510", e, f"{v} looks like a secret: env() gives its value as text that can be printed, "
+                            f"logged or sent to a model", f"use secret(\"{v}\", \"host.it.is.for\"), which can only be sent to that host")
+            if name == "secret" and len(args) == 2:
+                for a, what in ((args[0], "name"), (args[1], "host")):
+                    if type(a).__name__ != "Str":
+                        self.d.err("E0520", a, f"secret's {what} must be written in the code, so a reviewer can see which "
+                                   "secret goes to which host", "write it as a literal: secret(\"STRIPE_KEY\", \"api.stripe.com\")")
+                if all(type(a).__name__ == "Str" for a in args) and self.fn is not None:
+                    pair = tuple(bytes(a.val).decode("utf-8", "replace") for a in args)
+                    seen = getattr(self.fn, "secrets", [])
+                    if pair not in seen:
+                        self.fn.secrets = seen + [pair]     # for the review card: which secret goes where
             return want(ps, ret or VOID)
         return ERR
