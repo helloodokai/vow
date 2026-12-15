@@ -1,2 +1,2 @@
-// expect trap "of the declared Fs folders"
+// expect trap "the declared Fs folders"
 fn main() { println(read_file("../allowed/data/in.txt")); }
