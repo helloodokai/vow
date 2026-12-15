@@ -24,6 +24,86 @@ static bool vow_secret_host_ok(VS_u8 s) {
     for (int64_t i = 0; i < s.len; i++) { uint8_t c = s.ptr[i]; if (!(isalnum(c) || c == '.' || c == '-' || c == ':')) return false; }
     return true;
 }
+/* ---- the OS keychain: an item with service "vow" and the secret's name as its account ----
+   macOS: the login keychain, through /usr/bin/security (so a rebuilt program never asks again for access);
+   Linux: the Secret Service (GNOME Keyring, KWallet), through secret-tool; Windows: the Credential Manager.
+   The value goes in on a pipe, never on a command line. secret() and has_secret() look here when the
+   environment has no such variable, so a key typed into an app once works in every later run. */
+#ifndef VOW_WASM
+#ifdef _WIN32
+#include <wincred.h>
+static char *vow_kc_get(const char *n, size_t *len) {
+    char t[80]; snprintf(t, sizeof t, "vow:%s", n);
+    PCREDENTIALA c = NULL;
+    if (!CredReadA(t, CRED_TYPE_GENERIC, 0, &c)) return NULL;
+    char *v = (char *)malloc((size_t)c->CredentialBlobSize + 1);
+    if (v) { memcpy(v, c->CredentialBlob, c->CredentialBlobSize); v[c->CredentialBlobSize] = 0; *len = c->CredentialBlobSize; }
+    SecureZeroMemory(c->CredentialBlob, c->CredentialBlobSize); CredFree(c);
+    return v;
+}
+static bool vow_kc_put(const char *n, const uint8_t *v, size_t len) {
+    char t[80]; snprintf(t, sizeof t, "vow:%s", n);
+    CREDENTIALA c; memset(&c, 0, sizeof c);
+    c.Type = CRED_TYPE_GENERIC; c.TargetName = t; c.UserName = (LPSTR)"vow";
+    c.CredentialBlob = (LPBYTE)v; c.CredentialBlobSize = (DWORD)len; c.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    return CredWriteA(&c, 0) != 0;
+}
+static bool vow_kc_del(const char *n) {
+    char t[80]; snprintf(t, sizeof t, "vow:%s", n);
+    return CredDeleteA(t, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
+}
+#else
+#ifdef __APPLE__
+#define VOW_KC_GET "/usr/bin/security find-generic-password -s vow -a %s -w 2>/dev/null"
+#define VOW_KC_PUT "/usr/bin/security -i >/dev/null 2>&1"
+#define VOW_KC_DEL "/usr/bin/security delete-generic-password -s vow -a %s >/dev/null 2>&1"
+#else
+#define VOW_KC_GET "secret-tool lookup service vow account %s 2>/dev/null"
+#define VOW_KC_PUT "secret-tool store --label='Vow %s' service vow account %s >/dev/null 2>&1"
+#define VOW_KC_DEL "secret-tool clear service vow account %s >/dev/null 2>&1"
+#endif
+static char *vow_kc_get(const char *n, size_t *len) {
+    char cmd[200]; snprintf(cmd, sizeof cmd, VOW_KC_GET, n);
+    FILE *f = popen(cmd, "r"); if (!f) return NULL;
+    size_t cap = 256, k = 0; char *v = (char *)malloc(cap); size_t got;
+    while (v && (got = fread(v + k, 1, cap - k - 1, f)) > 0) { k += got; if (k + 1 == cap) { char *w = (char *)realloc(v, cap *= 2); if (!w) { free(v); v = NULL; } else v = w; } }
+    int st = pclose(f);
+    if (!v) return NULL;
+    while (k && (v[k - 1] == '\n' || v[k - 1] == '\r')) k--;
+    v[k] = 0;
+    if (st != 0 || k == 0) { volatile char *z = v; for (size_t i = 0; i < k; i++) z[i] = 0; free(v); return NULL; }
+    *len = k; return v;
+}
+static bool vow_kc_put(const char *n, const uint8_t *v, size_t len) {
+    for (size_t i = 0; i < len; i++) if (v[i] < 0x20 || v[i] > 0x7e || v[i] == '"' || v[i] == '\\') return false;   /* keys and tokens are plain text */
+    char cmd[200];
+#ifdef __APPLE__
+    snprintf(cmd, sizeof cmd, "%s", VOW_KC_PUT);
+#else
+    snprintf(cmd, sizeof cmd, VOW_KC_PUT, n, n);
+#endif
+    FILE *f = popen(cmd, "w"); if (!f) return false;
+#ifdef __APPLE__
+    fprintf(f, "add-generic-password -U -s vow -a %s -l \"Vow %s\" -w \"%.*s\"\n", n, n, (int)len, (const char *)v);
+#else
+    fwrite(v, 1, len, f);
+#endif
+    pclose(f);
+    size_t gl = 0; char *back = vow_kc_get(n, &gl);                 /* stored only if it reads back the same */
+    bool ok = back && gl == len && !memcmp(back, v, len);
+    if (back) { volatile char *z = back; for (size_t i = 0; i < gl; i++) z[i] = 0; free(back); }
+    return ok;
+}
+static bool vow_kc_del(const char *n) {
+    char cmd[200]; snprintf(cmd, sizeof cmd, VOW_KC_DEL, n);
+    int st = system(cmd); (void)st;
+    size_t gl = 0; char *back = vow_kc_get(n, &gl);
+    if (back) { free(back); return false; }
+    return true;
+}
+#endif
+#endif
+
 static int vow_secret_find(VS_u8 name) {
     for (int i = 0; i < vow_nsecrets; i++) if (strlen(vow_secrets[i].name) == (size_t)name.len && !memcmp(vow_secrets[i].name, name.ptr, (size_t)name.len)) return i;
     return -1;
@@ -31,12 +111,17 @@ static int vow_secret_find(VS_u8 name) {
 static bool vow_has_secret(VS_u8 name, VOW_LOCP) {
     (void)vf_; (void)vl_;
     if (!vow_secret_name_ok(name)) return false;
-    if (vow_secret_find(name) >= 0) return true;
+    int k = vow_secret_find(name);
+    if (k >= 0 && vow_secrets[k].len) return true;
 #ifdef VOW_WASM
     return false;
 #else
     char n[64]; memcpy(n, name.ptr, (size_t)name.len); n[name.len] = 0;
-    const char *v = getenv(n); return v && *v;
+    const char *v = getenv(n); if (v && *v) return true;
+    size_t kl = 0; char *kv = vow_kc_get(n, &kl);
+    if (!kv) return false;
+    volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv);
+    return true;
 #endif
 }
 /* the stand-in for an environment variable that may only be sent to host ("" : only for hmac_sha256 and secure_equal) */
@@ -49,9 +134,10 @@ static VS_u8 vow_secret(VowArena *a, VS_u8 name, VS_u8 host, VOW_LOCP) {
         vow_panic("secret: a page has no secrets; anything in it is visible to the user", vf_, vl_);
 #else
         char n[64]; memcpy(n, name.ptr, (size_t)name.len); n[name.len] = 0;
-        const char *v = getenv(n);
+        const char *v = getenv(n); char *kv = NULL; size_t kl = 0;
         char m[200];
-        if (!v || !*v) { snprintf(m, sizeof m, "secret: %s is not set; set it in the environment (check with has_secret)", n); vow_panic(m, vf_, vl_); }
+        if (!v || !*v) v = kv = vow_kc_get(n, &kl);
+        if (!v) { snprintf(m, sizeof m, "secret: %s is not set; set it in the environment or the keychain (check with has_secret)", n); vow_panic(m, vf_, vl_); }
         if (vow_nsecrets == VOW_SECRET_MAX) vow_panic("secret: more than 64 secrets", vf_, vl_);
         if (!vow_secret_tag[0]) { uint8_t r[4]; vow_os_random(r, 4, vf_, vl_); snprintf(vow_secret_tag, sizeof vow_secret_tag, "%02x%02x%02x%02x", r[0], r[1], r[2], r[3]); }
         VowSecret *s = &vow_secrets[vow_nsecrets];
@@ -60,6 +146,7 @@ static VS_u8 vow_secret(VowArena *a, VS_u8 name, VS_u8 host, VOW_LOCP) {
         for (char *c = s->host; *c; c++) *c = (char)tolower((unsigned char)*c);
         snprintf(s->mark, sizeof s->mark, "[secret %s %s]", n, vow_secret_tag);
         s->len = strlen(v); s->val = (uint8_t *)malloc(s->len + 1); memcpy(s->val, v, s->len + 1);
+        if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
 #ifdef _WIN32
         { char e[80]; snprintf(e, sizeof e, "%s=", n); _putenv(e); }
 #else
@@ -71,6 +158,10 @@ static VS_u8 vow_secret(VowArena *a, VS_u8 name, VS_u8 host, VOW_LOCP) {
         char m[400]; snprintf(m, sizeof m, "secret: %s is already bound to host \"%s\"; one secret goes to one host", vow_secrets[k].name, vow_secrets[k].host);
         vow_panic(m, vf_, vl_);
     }
+    if (!vow_secrets[k].len) {
+        char m[200]; snprintf(m, sizeof m, "secret: %s was taken out of the keychain; set it again (check with has_secret)", vow_secrets[k].name);
+        vow_panic(m, vf_, vl_);
+    }
     size_t ml = strlen(vow_secrets[k].mark);
     VS_u8 r = vow_str_new(a, (int64_t)ml, vf_, vl_); memcpy(r.ptr, vow_secrets[k].mark, ml);
     return r;
@@ -78,8 +169,39 @@ static VS_u8 vow_secret(VowArena *a, VS_u8 name, VS_u8 host, VOW_LOCP) {
 
 /* the value of a secret already read by name, for the runtime's own use (the model API key); NULL if none */
 static const char *vow_secret_value(const char *name) {
-    for (int i = 0; i < vow_nsecrets; i++) if (!strcmp(vow_secrets[i].name, name)) return (const char *)vow_secrets[i].val;
+    for (int i = 0; i < vow_nsecrets; i++) if (!strcmp(vow_secrets[i].name, name)) return vow_secrets[i].len ? (const char *)vow_secrets[i].val : NULL;
     return NULL;
+}
+/* keychain_set: store a value (an API key typed into an app) under name; a secret already read takes the new value */
+static bool vow_keychain_set(VS_u8 name, VS_u8 value, VOW_LOCP) {
+    if (!vow_secret_name_ok(name)) vow_panic("keychain_set: the name is like OPENAI_API_KEY (A-Z, 0-9 and _)", vf_, vl_);
+#ifdef VOW_WASM
+    (void)value; return false;
+#else
+    if (value.len == 0 || value.len > 4096) return false;
+    char n[64]; memcpy(n, name.ptr, (size_t)name.len); n[name.len] = 0;
+    if (!vow_kc_put(n, value.ptr, (size_t)value.len)) return false;
+    int k = vow_secret_find(name);
+    if (k >= 0) {
+        VowSecret *s = &vow_secrets[k];
+        volatile uint8_t *z = s->val; for (size_t i = 0; i < s->len; i++) z[i] = 0; free(s->val);
+        s->len = (size_t)value.len; s->val = (uint8_t *)malloc(s->len + 1); memcpy(s->val, value.ptr, s->len); s->val[s->len] = 0;
+    }
+    return true;
+#endif
+}
+/* keychain_delete: take name out of the keychain; a secret already read is emptied, so it can no longer be sent */
+static bool vow_keychain_delete(VS_u8 name, VOW_LOCP) {
+    if (!vow_secret_name_ok(name)) vow_panic("keychain_delete: the name is like OPENAI_API_KEY (A-Z, 0-9 and _)", vf_, vl_);
+#ifdef VOW_WASM
+    return false;
+#else
+    char n[64]; memcpy(n, name.ptr, (size_t)name.len); n[name.len] = 0;
+    bool ok = vow_kc_del(n);
+    int k = vow_secret_find(name);
+    if (k >= 0) { VowSecret *s = &vow_secrets[k]; volatile uint8_t *z = s->val; for (size_t i = 0; i < s->len; i++) z[i] = 0; s->len = 0; }
+    return ok;
+#endif
 }
 /* the secret whose stand-in starts at p, or -1 */
 static int vow_secret_at(const uint8_t *p, size_t left) {

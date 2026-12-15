@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -53,6 +54,16 @@ PAGE_HELPERS = r"""
     return () => { on = false; };
   };
   Object.defineProperty(window, "vowCamera", { value: Object.freeze({ preview }) });
+  // the window: elements marked data-vow-drag move it (a double click zooms), as a title bar would;
+  // buttons, links and fields inside them, and anything marked data-vow-nodrag, still get their clicks
+  const shell = name => Promise.resolve(post(`_vow/${name}`, "")).then(() => undefined, () => undefined);
+  const fixed = "button, a, input, select, textarea, label, [contenteditable], [data-vow-nodrag]";
+  window.addEventListener("mousedown", e => {
+    if (e.button !== 0 || !e.target.closest || !e.target.closest("[data-vow-drag]") || e.target.closest(fixed)) return;
+    e.preventDefault();
+    shell(e.detail === 2 ? "zoom" : "drag");
+  }, true);
+  Object.defineProperty(window, "vowWindow", { value: Object.freeze({ show: () => shell("show") }) });
 """
 
 
@@ -104,6 +115,68 @@ def embedded(app):
     return files, icon.read_bytes() if icon.is_file() else b""
 
 
+# Window settings live in the page, so they read the same on every platform; the shell gets them as JSON
+# in vow_app_chrome: {"window": {"min_width", "min_height"}, "menubar": {"icon", "page", "width", "height", "template"}}
+#   <meta name="vow-window" content="min=360x640">   (the smallest the window may be made)
+#   <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x420">
+#     (template=no: the icon shows in its own colours instead of being tinted to match the menu bar)
+CHROME = {"vow-window": {"min": None},
+          "vow-menubar": {"icon": None, "page": None, "size": None, "template": ("yes", "no")}}
+_META = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def _meta_attr(tag, name):
+    m = re.search(r"\b" + name + r"""\s*=\s*(?:"([^"]*)"|'([^']*)')""", tag, re.I)
+    return None if not m else (m.group(1) if m.group(1) is not None else m.group(2))
+
+
+def chrome(ui):
+    """The page's vow-window and vow-menubar settings: ({"window": {...}, "menubar": {...}}, [(message, hint)])."""
+    found, bad = {}, []
+    if not (ui / "index.html").is_file():
+        return found, bad
+    page = (ui / "index.html").read_text(errors="replace")
+    for tag in _META.findall(page):
+        name = (_meta_attr(tag, "name") or "").lower()
+        if name not in CHROME:
+            continue
+        keys = CHROME[name]
+        opts = {}
+        for part in filter(None, (p.strip() for p in (_meta_attr(tag, "content") or "").split(";"))):
+            k, _, v = (x.strip() for x in part.partition("="))
+            if k not in keys:
+                bad.append((f"{name} has no setting {k!r}", f"{name} takes: {', '.join(keys)}"))
+            elif keys[k] and v not in keys[k]:
+                bad.append((f"{name}: {k}={v!r} is not one of {', '.join(keys[k])}", f"write {k}={keys[k][-1]}"))
+            else:
+                opts[k] = v
+        found[name.removeprefix("vow-")] = opts
+    win = found.get("window")
+    if win is not None and "min" in win:
+        m = re.fullmatch(r"(\d+)x(\d+)", win.pop("min"))
+        if not m or not all(200 <= int(n) <= 2000 for n in m.groups()):
+            bad.append(("vow-window min should be WIDTHxHEIGHT, each 200 to 2000", "e.g. min=360x640, about a phone"))
+        else:
+            win["min_width"], win["min_height"] = int(m.group(1)), int(m.group(2))
+    mb = found.get("menubar")
+    if mb is not None:
+        if not mb.get("icon"):
+            bad.append(("vow-menubar needs an icon", 'name a picture in ui/: content="icon=menubar.png"; '
+                        "black on clear, about 36 pixels high; the system tints it to match the menu bar"))
+        for k in ("icon", "page"):
+            f = mb.get(k)
+            if f and not ((ui / f).resolve().is_file() and (ui / f).resolve().is_relative_to(ui.resolve())):
+                bad.append((f"vow-menubar {k} {f} is not a file in ui/", f"put {f} in {ui}"))
+        size = mb.get("size", "320x420")
+        m = re.fullmatch(r"(\d+)x(\d+)", size)
+        if not m or not all(160 <= int(n) <= 900 for n in m.groups()):
+            bad.append((f"vow-menubar size {size!r} should be WIDTHxHEIGHT, each 160 to 900", "e.g. size=320x420"))
+        else:
+            mb["width"], mb["height"] = int(m.group(1)), int(m.group(2))
+            mb.pop("size", None)
+    return found, bad
+
+
 def problems(entry):
     """(message, hint) for anything that stops this file being an app."""
     ui = Path(entry).resolve().parent / "ui"
@@ -111,7 +184,7 @@ def problems(entry):
         return [(f"an app needs its page: {ui / 'index.html'} is missing",
                  "put the page in ui/ next to the program (index.html, and its CSS and JS), or start one with: "
                  "vowc new NAME --app")]
-    return []
+    return chrome(ui)[1]
 
 
 def _err(msg):

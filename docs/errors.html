@@ -206,7 +206,7 @@ xs.sort_by(by_len);</pre>
 <p>With --app, the page calls the entry file&#x27;s pub functions; there are none, or one takes or returns something the page cannot send or read as JSON (a mut parameter, a function value and so on).</p><p><b>Fix.</b> Mark each function the page may call pub, and keep its parameters and result to text, numbers, bools, lists and structs.</p>
 </div>
 <div class="err" id="E0591"><h3 id="e0591-an-app-needs-its-page"><span class="code">E0591</span> An app needs its page</h3>
-<p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app.</p>
+<p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing, or one of its vow-window or vow-menubar settings is wrong.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app. For a setting, the message names what it takes.</p>
 </div>
 <div class="err" id="E0601"><h3 id="e0601-match-does-not-cover-every-case"><span class="code">E0601</span> Match does not cover every case</h3>
 <p>A match on a union leaves variants out.</p><p><b>Fix.</b> Add the missing arms, or a final _ =&gt; { } arm.</p>

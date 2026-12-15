@@ -127,8 +127,9 @@ def mcp_front_end(ck, files, d, web, app=False):
         name = entry.parent.name if entry.stem == "main" else entry.stem     # examples/mcp_notes/main.vow is "mcp_notes"
         full.mcp = {"tools": M.tools_json(full, tools), "name": name, "fns": {f.name for f in tools}}
         if app:
-            from .app import page_js, title
-            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name)}
+            from .app import page_js, title, chrome
+            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name),
+                               "chrome": json.dumps(chrome(entry.parent / "ui")[0])}
     return full
 
 
@@ -177,7 +178,7 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)
     if platform.system() == "Windows":
-        cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-lpthread", "-static"]   # sockets, HTTP, randomness, threads; one .exe that needs no compiler DLLs
+        cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-ladvapi32", "-lpthread", "-static"]   # sockets, HTTP, randomness, credentials, threads; one .exe that needs no compiler DLLs
     elif platform.system() != "Darwin":
         cmd += ["-lpthread", "-ldl"]   # libcurl is loaded at run time, so building needs no curl headers
     r = subprocess.run(cmd, capture_output=True, text=True)

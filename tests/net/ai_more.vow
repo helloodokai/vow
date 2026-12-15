@@ -1,0 +1,21 @@
+// chat_think, chat_search, chat_stream_poll / chat_stop and NAME@URL, against tests/net/fake_model.py
+fn read_all(s: i64) -> str uses Model, Alloc {
+    var out = "";
+    var p = chat_stream_poll(s);
+    while not p.done {
+        out = f"{out}{p.text}";
+        p = chat_stream_poll(s);
+    }
+    return f"{out}{p.text}|{p.error}";
+}
+
+fn main() uses Io, Model, Alloc {
+    let port = arg(1);
+    let c = chat_model(chat_add(chat_new(""), "user", "plain"), f"m@http://127.0.0.1:{port}");
+    println(chat_turn(chat_think(c, false), list(str)).text);
+    println(read_all(chat_stream(chat_add(chat_new(""), "user", "polled"))));
+    let gone = chat_stream(chat_add(chat_new(""), "user", "dropped"));
+    chat_stream_stop(gone);
+    chat_stream_stop(gone);
+    println(read_all(chat_stream(chat_search(chat_add(chat_new(""), "user", "search"), true))));
+}
