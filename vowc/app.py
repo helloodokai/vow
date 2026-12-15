@@ -1,8 +1,10 @@
-"""vowc build --app: a desktop app, a native window around the program's ui/ folder (macOS for now).
+"""vowc build --app: a desktop app, a native window around the program's ui/ folder.
 
 The page calls every pub fn of the entry file through vow.js, written here from the functions' types; the
 calls go through the same argument checks as MCP tools (vowc/mcp.py, runtime/vow_mcp.h). The window, the
-locked-down vow:// scheme and the camera are runtime/vow_app_mac.m. The result is an ordinary .app bundle."""
+locked-down page and the camera are each system's own: runtime/vow_app_mac.m (AppKit, WKWebView,
+AVFoundation; a signed .app bundle), vow_app_linux.c (GTK, WebKitGTK, Video4Linux; one executable) and
+vow_app_win.c (Win32, WebView2, Media Foundation; one .exe). The last two embed ui/ in the program."""
 import json
 import os
 import platform
@@ -18,6 +20,9 @@ from .types import STR, plain, eff_base
 
 RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
 FRAMEWORKS = ("Cocoa", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo")
+WEBKITGTK = "webkit2gtk-4.1"
+WIN_LIBS = ["-lole32", "-loleaut32", "-luuid", "-lshlwapi", "-lshell32", "-ldwmapi", "-luser32", "-lgdi32", "-ladvapi32",
+            "-lmfplat", "-lmf", "-lmfreadwrite", "-lmfuuid"]
 
 # helpers the page gets besides the program's own functions
 PAGE_HELPERS = r"""
@@ -29,7 +34,7 @@ PAGE_HELPERS = r"""
     (async () => {
       while (on) {
         let r;
-        try { r = await fetch(`vow://app/_vow/camera/frame?after=${seq}`); } catch (e) { await sleep(250); continue; }
+        try { r = await fetch(`/_vow/camera/frame?after=${seq}`); } catch (e) { await sleep(250); continue; }
         if (r.status !== 200) { if (r.headers.get("X-Vow-Camera") === "off") await sleep(250); continue; }
         seq = Number(r.headers.get("X-Vow-Frame")) || seq + 1;
         const bmp = await createImageBitmap(await r.blob());
@@ -55,7 +60,22 @@ def page_js(ck, tools):
     """vow.js: window.vow with one async function per pub fn, taking the Vow parameters in order."""
     out = ["// written by vowc --app: each pub fn of the program, as an async function",
            "(() => {",
-           "  const post = (name, args) => window.webkit.messageHandlers.vow.postMessage({ name, args: JSON.stringify(args) });",
+           # WebKit (macOS, Linux) answers a message itself; WebView2 (Windows) answers with a message carrying the same id
+           "  const wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vow;",
+           "  const cw = !wk && window.chrome && window.chrome.webview;",
+           "  const waiting = new Map();",
+           "  let next = 0;",
+           "  if (cw) cw.addEventListener(\"message\", e => {",
+           "    const m = e.data, w = m && waiting.get(m.id);",
+           "    if (!w) return;",
+           "    waiting.delete(m.id);",
+           "    if (m.ok) w[0](m.text); else w[1](new Error(m.text));",
+           "  });",
+           "  const post = (name, args) => wk ? wk.postMessage({ name, args: JSON.stringify(args) }) : new Promise((ok, no) => {",
+           "    const id = ++next;",
+           "    waiting.set(id, [ok, no]);",
+           "    cw.postMessage(`${id}\\n${name}\\n${JSON.stringify(args)}`);",
+           "  });",
            "  const text = (name, args) => post(name, args);",
            "  const json = (name, args) => post(name, args).then(t => JSON.parse(t));",
            "  const none = (name, args) => post(name, args).then(() => undefined);",
@@ -71,6 +91,17 @@ def page_js(ck, tools):
             PAGE_HELPERS.rstrip("\n"),
             "})();"]
     return "\n".join(out) + "\n"
+
+
+def embedded(app):
+    """The files of ui/ and the icon, for a program that carries them inside (Windows, Linux)."""
+    if not app.get("embed"):
+        return [], b""
+    ui = Path(app["ui"])
+    files = sorted((f.relative_to(ui).as_posix(), f.read_bytes()) for f in ui.rglob("*")
+                   if f.is_file() and not any(part.startswith(".") for part in f.relative_to(ui).parts))
+    icon = ui.parent / "icon.png"
+    return files, icon.read_bytes() if icon.is_file() else b""
 
 
 def problems(entry):
@@ -149,10 +180,42 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
     return True
 
 
+def _compile(ck, csrc, exe, release, emit_c):
+    """The program and this system's shell, as one executable."""
+    from .driver import compile_c
+    system = platform.system()
+    if system == "Windows":
+        extra = [str(RUNTIME / "vow_app_win.c"), "-I", str(RUNTIME / "win"), "-DVOW_APP"] + WIN_LIBS
+        if release:
+            extra.append("-mwindows")                    # no console window; a debug build keeps it for messages
+    else:
+        flags = subprocess.run(["pkg-config", "--cflags", "--libs", WEBKITGTK], capture_output=True, text=True)
+        if flags.returncode:
+            _err(f"vowc --app needs WebKitGTK to build: sudo apt install libwebkit2gtk-4.1-dev "
+                 f"(Fedora: webkit2gtk4.1-devel; Arch: webkit2gtk-4.1)")
+            return False
+        extra = [str(RUNTIME / "vow_app_linux.c"), "-DVOW_APP"] + shlex.split(flags.stdout)
+    return compile_c(csrc, str(exe), release, emit_c=emit_c, links=ck.links, extra=extra)
+
+
+def _exe_name(ck):
+    shown = ck.mcp["app"]["title"]
+    return shown + ".exe" if platform.system() == "Windows" else ck.mcp["name"].replace("_", "-")
+
+
 def build(ck, csrc, entry, out, release, emit_c=None):
-    if platform.system() != "Darwin":
-        _err("vowc --app builds macOS apps for now; Windows and Linux are next. vowc check --app works everywhere")
+    system = platform.system()
+    if system not in ("Darwin", "Linux", "Windows"):
+        _err(f"vowc --app builds for macOS, Windows and Linux, not {system}")
         return 1
+    if system != "Darwin":
+        exe = Path(out) if out else Path(entry).resolve().parent / _exe_name(ck)
+        if system == "Windows" and exe.suffix.lower() != ".exe":
+            exe = exe.with_name(exe.name + ".exe")
+        if not _compile(ck, csrc, exe, release, emit_c):
+            return 1
+        print(f"built {exe}: one file with its page inside; run it with: {shlex.quote(str(exe))}")
+        return 0
     bundle = Path(out) if out else Path(entry).resolve().parent / f"{ck.mcp['app']['title']}.app"
     if bundle.suffix != ".app":
         bundle = bundle.with_name(bundle.name + ".app")
@@ -171,16 +234,22 @@ def build(ck, csrc, entry, out, release, emit_c=None):
 
 
 def run(ck, csrc, entry, release, run_args, emit_c=None):
-    """Build into a scratch bundle that reads ui/ from where it is, so a page edit shows on Reload Page (Cmd-R)."""
-    if platform.system() != "Darwin":
-        _err("vowc --app runs macOS apps for now; Windows and Linux are next")
-        return 1
+    """Build into a scratch folder; the app reads ui/ from where it is, so a page edit shows on Reload (Ctrl/Cmd-R)."""
+    system = platform.system()
     with tempfile.TemporaryDirectory() as td:
-        shown = ck.mcp["app"]["title"]
-        bundle = Path(td) / f"{shown}.app"
-        if not _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui=False):
+        if system == "Darwin":
+            shown = ck.mcp["app"]["title"]
+            bundle = Path(td) / f"{shown}.app"
+            if not _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui=False):
+                return 1
+            exe = bundle / "Contents" / "MacOS" / shown
+        elif system in ("Linux", "Windows"):
+            exe = Path(td) / _exe_name(ck)
+            if not _compile(ck, csrc, exe, release, emit_c):
+                return 1
+        else:
+            _err(f"vowc --app runs on macOS, Windows and Linux, not {system}")
             return 1
-        exe = bundle / "Contents" / "MacOS" / shown
         try:
             return subprocess.run([str(exe)] + run_args).returncode
         except KeyboardInterrupt:

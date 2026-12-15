@@ -480,7 +480,7 @@ $ claude mcp add notes -- /full/path/to/notes</pre>
 </section>
 <section>
 <h2 id="apps">Desktop apps</h2>
-<p><code>vowc build main.vow --app</code> makes a real desktop app: a native window, menus and full screen, around the page in <code>ui/</code> next to the program. The page draws; Vow does the work. Every <code>pub fn</code> becomes an async JavaScript function on <code>vow</code>, its arguments checked against the types and <code>requires</code> lines. A panic rejects that one call and the app goes on. macOS for now; Windows and Linux are next.</p>
+<p><code>vowc build main.vow --app</code> makes a real desktop app: a native window, menus and full screen, around the page in <code>ui/</code> next to the program. The page draws; Vow does the work. Every <code>pub fn</code> becomes an async JavaScript function on <code>vow</code>, its arguments checked against the types and <code>requires</code> lines. A panic rejects that one call and the app goes on. It is each system's own window and engine: WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux.</p>
 <pre class="vow" data-file="camera.vow" data-app><span class="codelabel">main.vow</span>struct Feed { label: str, smooth: bool, }
 
 // Opens the camera. macOS asks the person the first time.
@@ -504,8 +504,8 @@ pub fn describe(height: i64, fps: i64) -&gt; Feed
   }});
 }</pre>
 <pre class="sh"><span class="codelabel">Terminal</span>$ vowc run main.vow --app          # opens the window; Cmd-R reloads the page
-$ vowc build main.vow --app         # Camera.app, signed for this Mac</pre>
-<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. An <code>icon.png</code> beside the program becomes the app's icon. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
+$ vowc build main.vow --app         # Camera App.app on a Mac, Camera App.exe on Windows, camera-app on Linux</pre>
+<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. An <code>icon.png</code> beside the program becomes the app's icon. On macOS the page runs under the title bar as one surface; <code>var(--vow-titlebar)</code> is its height (0 elsewhere), for keeping content clear of the window buttons. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
 </section>
 <section>
 <h2 id="dates">Dates</h2>

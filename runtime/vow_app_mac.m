@@ -242,6 +242,24 @@ static NSString *mimeFor(NSString *ext) {
 }
 @end
 
+/* ---------- the title bar: the page runs underneath it, and this strip still moves the window ---------- */
+@interface VowTitleStrip : NSView
+@end
+@implementation VowTitleStrip
+- (BOOL)mouseDownCanMoveWindow { return YES; }
+- (void)mouseDown:(NSEvent *)e {
+    if (e.clickCount == 2) {                                     /* what the person set for a title-bar double click */
+        NSString *a = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleActionOnDoubleClick"];
+        if ([a isEqualToString:@"Minimize"]) [self.window performMiniaturize:nil];
+        else if (![a isEqualToString:@"None"]) [self.window performZoom:nil];
+    } else [self.window performWindowDragWithEvent:e];
+}
+@end
+
+static NSString *insetJS(CGFloat px) {
+    return [NSString stringWithFormat:@"document.documentElement.style.setProperty('--vow-titlebar', '%.0fpx')", px];
+}
+
 /* ---------- the app ---------- */
 @interface VowAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property (strong) NSWindow *window;
@@ -249,6 +267,8 @@ static NSString *mimeFor(NSString *ext) {
 @property (strong) VowBridge *bridge;
 @property (strong) VowScheme *scheme;
 @property (copy) NSString *name;
+@property (strong) VowTitleStrip *strip;
+@property CGFloat titlebar;
 @end
 
 static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModifierFlags mods) {
@@ -309,8 +329,17 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     NSRect frame = NSMakeRect(0, 0, 1100, 720);
     self.window = [[NSWindow alloc] initWithContentRect:frame
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                  | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
     self.window.title = self.name;
+    self.window.titlebarAppearsTransparent = YES;                /* one surface, like Notes or Photos */
+    self.window.titleVisibility = NSWindowTitleHidden;
+    self.titlebar = NSHeight(self.window.frame) - NSHeight(self.window.contentLayoutRect);
+    /* the page learns the title bar's height as var(--vow-titlebar), to keep its content clear of the window buttons */
+    NSString *inset = [NSString stringWithFormat:@"{ const s = new CSSStyleSheet(); s.replaceSync(':root { --vow-titlebar: %.0fpx; }'); "
+                       @"document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }", self.titlebar];
+    [cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:inset
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     self.window.minSize = NSMakeSize(420, 300);
     self.window.delegate = self;
     self.window.tabbingMode = NSWindowTabbingModeDisallowed;
@@ -326,6 +355,10 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     if (@available(macOS 13.3, *)) self.web.inspectable = vow_app_debug;
     self.window.backgroundColor = NSColor.windowBackgroundColor;
     [self.window.contentView addSubview:self.web];
+    NSRect cb = self.window.contentView.bounds;
+    self.strip = [[VowTitleStrip alloc] initWithFrame:NSMakeRect(0, NSHeight(cb) - self.titlebar, NSWidth(cb), self.titlebar)];
+    self.strip.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    [self.window.contentView addSubview:self.strip positioned:NSWindowAbove relativeTo:self.web];
 
     [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"vow://app/"]]];
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
@@ -338,6 +371,9 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
+
+- (void)windowWillEnterFullScreen:(NSNotification *)n { self.strip.hidden = YES; [self.web evaluateJavaScript:insetJS(0) completionHandler:nil]; }
+- (void)windowDidExitFullScreen:(NSNotification *)n { self.strip.hidden = NO; [self.web evaluateJavaScript:insetJS(self.titlebar) completionHandler:nil]; }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 - (void)applicationWillTerminate:(NSNotification *)n { dispatch_sync(vowq, ^{ vow_app_camera_stop(); }); fflush(stdout); }

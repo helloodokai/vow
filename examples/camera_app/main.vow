@@ -1,12 +1,12 @@
-// A camera app: a native window, a live preview, and Vow doing the thinking.
-// vowc run main.vow --app     (or: vowc build main.vow --app, then open "Camera App.app")
+// A camera app: a native window, a live viewfinder, photos saved by Vow.
+// vowc run main.vow --app     (or: vowc build main.vow --app)
 // The page in ui/ can call these pub functions and nothing else: no network, no files, no camera of its own.
 
 struct Feed { label: str, megapixels: f64, smooth: bool, }
 
-// Opens the camera at 1280x720. macOS asks the person the first time; false if they said no.
+// Opens the camera at 1920x1080. The system asks the person the first time; false if they said no.
 pub fn start_camera() -> bool uses Camera {
-    return camera_start(1280, 720);
+    return camera_start(1920, 1080);
 }
 
 // Closes the camera.
@@ -14,7 +14,7 @@ pub fn stop_camera() uses Camera {
     camera_stop();
 }
 
-// Says what a feed of this size and speed is, for the status bar.
+// Says what a feed of this size and speed is, for the status chip.
 pub fn describe(width: i64, height: i64, fps: i64) -> Feed
   requires width >= 0 and height >= 0 and fps >= 0
   example describe(1280, 720, 30).label == "720p HD"
@@ -25,4 +25,37 @@ pub fn describe(width: i64, height: i64, fps: i64) -> Feed
     if height >= 2160 { label = "4K"; } else if height >= 1080 { label = "1080p HD"; } else if height >= 720 { label = "720p HD"; }
     let mp = ((width * height) as f64) / 1000000.0;
     return Feed { label: label, megapixels: mp, smooth: fps >= 24, };
+}
+
+// A photo's file name from the time it was taken ("2026-12-15 09:05:31") and how many came before it that second.
+pub fn photo_name(stamp: str, n: i64) -> str uses Alloc
+  requires n >= 0
+  example photo_name("2026-12-15 09:05:31", 0) == "Photo 2026-12-15 at 09.05.31.jpg"
+  example photo_name("2026-12-15 09:05:31", 2) == "Photo 2026-12-15 at 09.05.31 (3).jpg"
+{
+    let parts = stamp.split(" ");
+    var when = stamp;
+    if parts.len == 2 { when = f"{parts[0]} at {parts[1].replace(":", ".")}"; }
+    if n == 0 { return f"Photo {when}.jpg"; }
+    return f"Photo {when} ({n + 1}).jpg";
+}
+
+// Saves a JPEG the page took (base64) in Pictures/Vow Camera; returns where, or "" if it could not.
+pub fn save_photo(jpeg_base64: str) -> str uses Fs(write), Fs(read), Env, Clock, Alloc {
+    let jpeg = base64_decode(jpeg_base64);
+    if jpeg.len < 4 { return ""; }
+    var home = env("HOME", "");
+    if home == "" { home = env("USERPROFILE", ""); }
+    if home == "" { return ""; }
+    let dir = f"{home}/Pictures/Vow Camera";
+    make_dir(dir);
+    let stamp = now_utc();
+    var n = 0;
+    var path = f"{dir}/{photo_name(stamp, n)}";
+    while file_exists(path) and n < 100 {
+        n += 1;
+        path = f"{dir}/{photo_name(stamp, n)}";
+    }
+    write_file(path, jpeg);
+    return path;
 }

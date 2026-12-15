@@ -52,7 +52,7 @@ The page opens; drop a folder on it and the program counts its lines, without th
 your machine. The first time, `--web` needs the WebAssembly linker: `brew install lld` on a Mac,
 `sudo apt install lld` on Linux.
 
-As a desktop app (macOS for now):
+As a desktop app (macOS, Windows or Linux):
 
 ```
 vowc new hello --app

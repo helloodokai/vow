@@ -1,6 +1,6 @@
 # Vow apps: native windows with a web UI, and the machine's devices
 
-Status: design, with a macOS prototype (`vowc build --app`, `examples/camera_app`).
+Status: shipped on macOS (v0.24), Windows and Linux (v0.25): `vowc build --app`, `examples/camera_app`.
 
 ## The problem
 
@@ -99,8 +99,10 @@ a sandboxed helper process and the UI process gets no permissions of its own.
 
 ## Plan
 
-1. macOS shell and bridge, camera preview (this prototype).
-2. Windows (WebView2) and Linux (WebKitGTK) shells; the same `vow.js`, `vow://` scheme and CSP.
+1. macOS shell and bridge, camera preview. Done (v0.24).
+2. Windows (WebView2) and Linux (WebKitGTK) shells; the same `vow.js` and CSP. Done (v0.25). Windows serves the
+   page from `https://app.vow.localhost/`, answering every request in-process, since WebView2's custom schemes need
+   an options object; Linux uses `vow://` like the Mac.
 3. Native menus, dialogs, notifications and the style kit as library functions.
 4. `Mic` and `Screen`; video in and out; shared-memory frames.
 5. The other devices.
