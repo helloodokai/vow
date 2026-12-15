@@ -1,9 +1,11 @@
 # constellation
 
-A map of ideas that a local model grows as you touch it. Type one thought and it blooms
-into a cluster of related concepts. Click a concept and press Return to grow it. Drag one
-concept onto another and the model fuses them into a new idea that sits between the two,
-with a line saying why it joins them. Nothing to chat with: the canvas is the conversation.
+A night sky of ideas that a local model grows as you touch it. Type one thought and it
+ignites as a star, with a constellation of related concepts around it. Drag one star onto
+another and the model fuses them into a new star. Drag the lens over any star and the model
+sees it through other eyes (a child, the year 2100, its opposite, a poet, a skeptic, deep
+time, or your own); click the lens to keep what it saw. Nothing to chat with: you move
+things and the model answers in place.
 
 ```
 vowc run main.vow --app
@@ -32,10 +34,11 @@ If the model isn't running the app keeps going and says so in a toast; every cal
 
 ## Using it
 
-- Type a thought, or pick a starter. Press N (or the + button) for another thought beside the map.
-- Click a concept to see why it belongs. Return grows it, Backspace removes it.
-- Drag a concept onto another to fuse them.
-- Drag the sky to pan, pinch or ⌘-scroll to zoom. ⌘1 fits the map, ⌘0 is 100%, ⌘K starts again.
+- Type a thought, or pick a starter. N types another one beside the sky.
+- Click a star to see why it's there. Return grows it, Backspace removes it, L puts the lens on it.
+- Drag a star onto another to fuse them.
+- Drag the lens over a star. 1 to 6 (or the menu in the dock) change what it sees through; click it or press Space to keep the result.
+- Drag the sky to pan, pinch or ⌘-scroll to zoom. ⌘1 fits the sky, ⌘0 is 100%, ⌘K starts again.
 
 ## What it may do
 
@@ -44,10 +47,11 @@ $ vowc review main.vow
 seed(thought) -> List[Star] | calls AI models | 1 requires | main.vow:11
 grow(name, root, taken) -> List[Star] | calls AI models | 1 requires | main.vow:20
 fuse(a, b) -> Star | calls AI models | 1 requires | main.vow:29
-model_name() -> str | reads environment variables | main.vow:38
+reframe(name, lens) -> Star | calls AI models | 1 requires | main.vow:38
+model_name() -> str | reads environment variables | main.vow:47
 ```
 
-Those four are the page's whole API (`vow.seed`, `vow.grow`, `vow.fuse`, `vow.model_name`).
+Those five are the page's whole API (`vow.seed`, `vow.grow`, `vow.fuse`, `vow.reframe`, `vow.model_name`).
 Everything else, reading the model's JSON, dropping repeats and tidying names, is pure and
 pinned by examples (`vowc test main.vow`). The page itself has no network and no disk.
 
@@ -56,12 +60,12 @@ pinned by examples (`vowc test main.vow`). The page itself has no network and no
 A debug build runs JavaScript in the page once it loads and prints the result:
 
 ```
-VOW_APP_PROBE='const s = await vow.seed("tides"); const f = await vow.fuse(s[0].name, s[1].name); return {seed: s.map(x => x.name), fused: f}' \
+VOW_APP_PROBE='const s = await vow.seed("tides"); const f = await vow.fuse(s[0].name, s[1].name); const r = await vow.reframe(s[2].name, "the eyes of a child"); return {seed: s.map(x => x.name), fused: f, child: r}' \
   vowc run main.vow --app
 ```
 
 ## Files
 
 - `main.vow`: the prompts, the shapes the model must answer in, and the clean-up of its replies.
-- `ui/index.html`, `ui/style.css`, `ui/app.js`: the canvas, physics, camera and inspector.
-- `icon.png`: the app icon.
+- `ui/index.html`, `ui/style.css`, `ui/app.js`: the sky, its physics, the lens and the card.
+- `icon.png` and `ui/orb.png`: drawn by `swift icon.swift icon.png ui/orb.png`.

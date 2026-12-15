@@ -61,7 +61,7 @@ vowc run main.vow --app
 ```
 
 A native window opens around the page in `ui/`, which calls the program's `pub` functions directly.
-`examples/camera_app` shows a live camera preview, and `examples/constellation` a map of ideas that a local model grows as you drag them.
+`examples/camera_app` shows a live camera preview, and `examples/constellation` a sky of ideas that a local model grows, fuses and rereads through a lens you drag.
 
 ## Use it with an agent
 

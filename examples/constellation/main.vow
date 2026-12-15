@@ -1,6 +1,6 @@
 // Constellation: think by moving ideas around. A local model grows, links and fuses them.
 // vowc run main.vow --app     (start a local model first: see README.md)
-// The page in ui/ draws the sky and handles the dragging; every model call goes through these functions.
+// The page in ui/ draws the sky, the dragging and the lens; every model call goes through these functions.
 
 // One idea on the map: its name and a short note on why it is there.
 struct Star { name: str, note: str, }
@@ -31,6 +31,15 @@ pub fn fuse(a: str, b: str) -> Star uses Model
 {
     let ask = f"Two ideas collide: \"{a}\" and \"{b}\". Name the one concept born from both, unexpected but true. Not a mix of the two words.";
     let reply = try_ask_json(system(), ask, "name: str 'one to three words', note: str 'why it joins them, under 14 words'", "{}");
+    return star_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+}
+
+// The same idea seen through a lens: as a child would see it, in the year 2100, as its opposite.
+pub fn reframe(name: str, lens: str) -> Star uses Model
+  requires name.trim().len > 0 and lens.trim().len > 0
+{
+    let ask = f"Look at the idea \"{name}\" through this lens: {lens}. What does it become? Name what you see, not the lens.";
+    let reply = try_ask_json(system(), ask, "name: str 'one to three words', note: str 'what changed, under 12 words'", "{}");
     return star_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
 }
 

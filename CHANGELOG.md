@@ -18,7 +18,7 @@ around the page in `ui/`, which calls the program's `pub fn`s as async JavaScrip
   JavaScript in the page and prints the result, so tests and agents can check an app with no one clicking.
 - New errors: E0590 (a function the page cannot call), E0591 (no `ui/index.html`).
 - `examples/camera_app`: a live camera preview with a mirror switch and a status bar Vow writes.
-- `examples/constellation`: a canvas of ideas a local model grows; drag one onto another and the model fuses them.
+- `examples/constellation`: a night sky of ideas a local model grows. Drag one star onto another to fuse them, or drag a lens over a star and the model sees it through other eyes.
 - design/app-shell.md: the plan for Windows (WebView2) and Linux (WebKitGTK), more devices, and fully native
   front ends.
 
