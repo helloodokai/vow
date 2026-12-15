@@ -1,0 +1,7 @@
+// a Lambda handler: the event is the file arg(1); the answer is what it prints
+fn reply(event: str) -> str
+  example reply("{\"name\": \"Ada\"}") == "{\"message\": \"hello Ada\"}"
+{
+    return f"{{\"message\": {json_quote(f"hello {json_str(event, "name", "world")}")}}}";
+}
+fn main() uses Io, Fs(read, args) { println(reply(read_file(arg(1)))); }
