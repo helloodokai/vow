@@ -24,6 +24,7 @@ STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("
                         ("tokens_in", I64), ("tokens_out", I64), ("ms", I64)]
 STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
+STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
 STD = {
@@ -78,6 +79,8 @@ STD = {
     "local_addresses": ([], ListT(STR), A | {"Env"}, "vow_local_addresses"),
     "secret":       ([STR, STR], STR, A | {"Secret"}, "vow_secret"),
     "has_secret":   ([STR], BOOL, {"Secret"}, "vow_has_secret"),
+    "keychain_set": ([STR, STR], BOOL, {"Secret"}, "vow_keychain_set"),
+    "keychain_delete": ([STR], BOOL, {"Secret"}, "vow_keychain_delete"),
     "arg":          ([I64], STR, A, "vow_arg_str"),
     "exit":         ([I64], None, {"Io"}, "vow_exit"),       # ends this program with a status: talking to the caller, like printing
     "shell_quote":  ([STR], STR, A, "vow_shell_quote"),
@@ -137,6 +140,10 @@ STD = {
     "chat_turn":    ([STR, ListT(STR)], StructT("ModelTurn"), {"Model", "Alloc"}, "vow_chat_turn"),
     "chat_stream":  ([STR], I64, {"Model", "Alloc"}, "vow_chat_stream"),
     "chat_stream_next": ([I64], STR, {"Model", "Alloc"}, "vow_chat_stream_next"),
+    "chat_stream_poll": ([I64], StructT("StreamPiece"), {"Model", "Alloc"}, "vow_chat_stream_poll"),
+    "chat_stream_stop": ([I64], None, {"Model"}, "vow_chat_stream_stop"),
+    "chat_search":  ([STR, BOOL], STR, A, "vow_chat_search"),
+    "chat_think":   ([STR, BOOL], STR, A, "vow_chat_think"),
     "tool":         ([STR, STR, STR], STR, A, "vow_tool"),
     "mcp_start":    ([STR], I64, {"Proc"}, "vow_mcp_start"),
     "mcp_connect":  ([STR], I64, {"Net*"}, "vow_mcp_connect"),

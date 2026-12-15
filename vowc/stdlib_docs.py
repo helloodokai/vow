@@ -292,7 +292,11 @@ GROUPS = [
         ("secret(name, host)", "the stand-in; name and host are written in the code so a reviewer sees where it goes. "
          "host \"\" means it is only for hmac_sha256 and secure_equal. Stops if the variable is not set; "
          "it is then taken out of the environment, so env() and child programs no longer see it", ""),
-        ("has_secret(name)", "true if the variable is set (or already read with secret)", ""),
+        ("has_secret(name)", "true if the variable is set (or already read with secret), or the system keychain holds it", ""),
+        ("keychain_set(name, value)", "keep a secret in the system keychain (macOS Keychain, Linux Secret Service via "
+         "secret-tool, Windows Credential Manager) under service \"vow\"; secret(name, host) and the model calls then find it "
+         "with no environment variable. For a key a person types into an app once. False if it could not", ""),
+        ("keychain_delete(name)", "take the secret out of the keychain, and out of this run", ""),
     ]),
     ("Randomness", "random_token and uuid come from the operating system and are safe for session IDs, API keys and "
                    "reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.", [
@@ -316,7 +320,8 @@ GROUPS = [
         ("chat_add(chat, role, text)", "role is \"user\" or \"assistant\"",
          'json_str(chat_add(chat_new(""), "user", "hi"), "messages.0.content.0.text", "") == "hi"'),
         ("chat_add_image(chat, path, text)", "the image and a question as the user's next message", ""),
-        ("chat_model(chat, model)", "this conversation's model, e.g. \"ollama:llama3.2\" for a small local one",
+        ("chat_model(chat, model)", "this conversation's model, e.g. \"ollama:llama3.2\" for a small local one, or "
+         "\"NAME@http://HOST:PORT\" for any OpenAI-compatible server (Ollama, LM Studio, vLLM), which is sent no key",
          'json_str(chat_model(chat_new(""), "ollama:llama3.2"), "model", "") == "ollama:llama3.2"'),
         ("chat_turn(chat, tools)", "the model's next turn: t.text, t.calls (ToolCall: id, name, input JSON), t.stop "
          "(end_turn, tool_use, max_tokens, refusal or error; on error t.text says why), t.chat (the conversation with "
@@ -330,6 +335,15 @@ GROUPS = [
         ("chat_stream(chat)", "start the reply as a stream; read it with chat_stream_next, or in a server let http_next "
          "deliver it as events \"model\" (ev.id the stream, ev.body the text) then \"model_end\" (ev.body any error)", ""),
         ("chat_stream_next(stream)", "the next piece of text, waiting for it; \"\" when the reply is complete", ""),
+        ("chat_stream_poll(stream)", "what has arrived, without waiting (for an app page or a loop that must not stop): "
+         "p.text, p.done once complete (the stream is then closed), p.error if it failed, p.thinking while a "
+         "reasoning model thinks before writing", ""),
+        ("chat_stream_stop(stream)", "let a stream go before it is complete", ""),
+        ("chat_search(chat, on)", "let the model search the web as it answers: Claude's web search tool, or OpenAI's "
+         "Responses API; other servers refuse it", 'json_str(chat_search(chat_new(""), true), "search", "") == "true"'),
+        ("chat_think(chat, on)", "false asks a reasoning model to answer without thinking first: quicker, above all on "
+         "a local model (OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only thinks when asked)",
+         'json_str(chat_think(chat_new(""), false), "think", "") == "false"'),
         ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text); stops the program if the call fails", ""),
         ("try_embed(text)", "like embed, but an empty vector (.len == 0) if the call fails; use it in servers", ""),
         ("cosine(a, b)", "similarity of two vectors, -1 to 1", "cosine(json_vec(\"[1, 0]\", \"\"), json_vec(\"[2, 0]\", \"\")) == 1.0"),

@@ -172,6 +172,7 @@ class CGen(ExprGen):
                     f"const unsigned long vow_app_icon_len = {len(icon)};",
                     f'const char vow_app_js[] = "{c_str(app["js"].encode())}";',
                     f'const char vow_app_ui[] = "{c_str(app["ui"].encode())}";',
+                    f'const char vow_app_chrome[] = "{c_str(app["chrome"].encode())}";',
                     f"const bool vow_app_debug = {'false' if self.release else 'true'};",
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",

@@ -127,12 +127,34 @@ static void vow_ai_need_chat(VS_u8 chat, VOW_LOCP) {
     if (!ai_raw(chat, "messages", &m) || m.ptr[0] != '[')
         vow_panic("this is not a conversation from chat_new (it has no \"messages\" list)", vf_, vl_);
 }
-static VS_u8 vow_chat_model(VowArena *a, VS_u8 chat, VS_u8 model, VOW_LOCP) {
+/* does the conversation search the web (chat_search)? */
+static bool vow_ai_searching(VS_u8 chat) { VS_u8 v; return ai_raw(chat, "search", &v) && v.len == 4 && !memcmp(v.ptr, "true", 4); }
+/* false once chat_think(chat, false) asks a reasoning model to answer without thinking first */
+static bool vow_ai_thinks(VS_u8 chat) { VS_u8 v; return !(ai_raw(chat, "think", &v) && v.len == 5 && !memcmp(v.ptr, "false", 5)); }
+/* the conversation made again with this model (JSON text, quoted) and search setting */
+static VS_u8 vow_ai_chat_with(VowArena *a, VS_u8 chat, VS_u8 model_json, bool search, bool think, VOW_LOCP) {
     vow_ai_need_chat(chat, vf_, vl_);
     VS_u8 sys = { (uint8_t *)"\"\"", 2 }, msgs; ai_raw(chat, "system", &sys); ai_raw(chat, "messages", &msgs);
-    VowMB o = {0}; vmb_str(&o, "{\"model\":"); vmb_q(&o, model); vmb_str(&o, ",\"system\":"); vmb_raw(&o, sys);
-    vmb_str(&o, ",\"messages\":"); vmb_raw(&o, msgs); vmb_str(&o, "}");
+    VowMB o = {0}; vmb_str(&o, "{\"model\":"); vmb_raw(&o, model_json); vmb_str(&o, ",\"system\":"); vmb_raw(&o, sys);
+    vmb_str(&o, ",\"messages\":"); vmb_raw(&o, msgs);
+    if (search) vmb_str(&o, ",\"search\":true");
+    vmb_str(&o, think ? "}" : ",\"think\":false}");
     VS_u8 r = ai_copy(a, o.p, o.n, vf_, vl_); free(o.p); return r;
+}
+static VS_u8 vow_chat_model(VowArena *a, VS_u8 chat, VS_u8 model, VOW_LOCP) {
+    VowMB q = {0}; vmb_q(&q, model);
+    VS_u8 r = vow_ai_chat_with(a, chat, (VS_u8){ (uint8_t *)q.p, (int64_t)q.n }, vow_ai_searching(chat), vow_ai_thinks(chat), vf_, vl_); free(q.p); return r;
+}
+/* let the model search the web while it answers: Claude's web search tool, or OpenAI's Responses API */
+static VS_u8 vow_chat_search(VowArena *a, VS_u8 chat, bool on, VOW_LOCP) {
+    VS_u8 m = vow_lit("\"\""); vow_ai_need_chat(chat, vf_, vl_); ai_raw(chat, "model", &m);
+    return vow_ai_chat_with(a, chat, m, on, vow_ai_thinks(chat), vf_, vl_);
+}
+/* whether a reasoning model thinks before it answers (on by default); off is quicker, notably for local models.
+   Sent to OpenAI's gpt-5 models and to other OpenAI-style servers (Ollama...); Claude only thinks when asked. */
+static VS_u8 vow_chat_think(VowArena *a, VS_u8 chat, bool on, VOW_LOCP) {
+    VS_u8 m = vow_lit("\"\""); vow_ai_need_chat(chat, vf_, vl_); ai_raw(chat, "model", &m);
+    return vow_ai_chat_with(a, chat, m, vow_ai_searching(chat), on, vf_, vl_);
 }
 /* add blocks (a JSON list body without brackets) as role's message; a user message right after a user
    message joins it, so text and every tool result of one turn travel together */

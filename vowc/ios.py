@@ -22,7 +22,7 @@ from .app import RUNTIME, _err, _uses_camera
 from .types import eff_base
 
 MIN_IOS = "16.0"
-FRAMEWORKS = ("UIKit", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "CoreGraphics", "ImageIO", "Foundation")
+FRAMEWORKS = ("UIKit", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "CoreGraphics", "ImageIO", "Security", "Foundation")
 PROFILES = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
 FORWARD = ("VOW_", "ANTHROPIC_", "OPENAI_")      # environment a Simulator run passes on, like a desktop run
 
@@ -187,7 +187,18 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     extra = [str(RUNTIME / "vow_app_ios.m"), "-DVOW_APP", "-DVOW_IOS", "-fobjc-arc", "-isysroot", sdk, "-target", arch]
     for fw in FRAMEWORKS:
         extra += ["-framework", fw]
-    if not compile_c(csrc, str(bundle / shown), release, emit_c=emit_c, links=ck.links, extra=extra, cross=True):
+    ents = None
+    if simulator:
+        # The Simulator reads an app's entitlements from its program, as Xcode puts them there; without a
+        # keychain group the app's own keychain refuses every item
+        with tempfile.NamedTemporaryFile("wb", suffix=".plist", delete=False) as fh:
+            plistlib.dump({"application-identifier": f"SIMULATOR.{ident}", "keychain-access-groups": [f"SIMULATOR.{ident}"]}, fh)
+            ents = fh.name
+        extra += ["-Wl,-sectcreate,__TEXT,__entitlements," + ents]
+    made = compile_c(csrc, str(bundle / shown), release, emit_c=emit_c, links=ck.links, extra=extra, cross=True)
+    if ents:
+        os.unlink(ents)
+    if not made:
         return False
     shutil.rmtree(bundle / f"{shown}.dSYM", ignore_errors=True)    # debug symbols stay out of the app
     shutil.copytree(Path(entry).resolve().parent / "ui", bundle / "ui")

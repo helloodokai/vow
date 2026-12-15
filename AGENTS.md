@@ -451,6 +451,10 @@ is the safe check. For Basic auth write the header as `f"Authorization: Basic {u
 starts `Authorization: Basic ` is base64-encoded after the value goes in, so do not encode it yourself.
 Name and host must be literals (E0570), and review cards then say which secret goes to which host.
 The variable is removed from the environment once read, so later `env()` and child programs see nothing.
+A key a person types into an app is kept with `keychain_set(name, value)` (macOS Keychain, the Secret
+Service through `secret-tool` on Linux, Credential Manager on Windows, the app's own keychain on iOS) and taken out with
+`keychain_delete(name)`; `secret`, `has_secret` and the model calls find it there when the environment
+has none. Never write a key to a file.
 Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
 server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
 See `examples/stripe_charge`.
@@ -521,6 +525,16 @@ println(t.text);
   `kind == "model"` (`ev.id` is the stream, `ev.body` the text) and then `kind == "model_end"` (`ev.body` is ""
   or the error), so one loop keeps serving everyone. Remember which request each stream answers (a map from
   stream to request id). See `examples/ai_chat`.
+  In an app page, start the stream in one `pub fn` and read it with `chat_stream_poll(s)` from another:
+  it never waits, gives `p.text` so far, `p.done` at the end (then `p.error`) and `p.thinking` while a
+  reasoning model thinks. `chat_stream_stop(s)` lets it go.
+- `chat_search(c, true)` lets the model search the web while it answers (Claude's web search tool, or
+  OpenAI's Responses API). Local and other servers cannot.
+- `chat_think(c, false)` asks a reasoning model to answer without thinking first, which is much quicker on
+  a local model. It reaches OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only
+  thinks when asked, so it changes nothing there.
+- `chat_model(c, "NAME@http://HOST:PORT")` uses any OpenAI-compatible server, such as Ollama on another
+  machine, LM Studio or vLLM. It is never sent your OpenAI or Anthropic key.
 - Embeddings for search: `let v = embed(text);` (stops the program on failure; `try_embed` gives `.len == 0`) then `cosine(v, w)` (1.0 means the same meaning). Store a
   vector as text with `vec_json(v)` and read it back with `json_vec(text, "")`. `VOW_EMBED_MODEL` picks the
   model (`ollama:nomic-embed-text` locally, default OpenAI's `text-embedding-3-small`; Claude has none).
@@ -785,6 +799,21 @@ copy it to /Applications (or ~/Applications); it is signed for this Mac only. Th
 Page URLs: use relative paths (`fetch("data.json")`), since the page's origin differs by system.
 On macOS the page runs under the title bar; keep content clear of the window buttons with
 `padding-top: var(--vow-titlebar, 0px)` (it is 0 on Windows, Linux and in full screen).
+
+More window settings go in the page's `<head>` (macOS for now; Windows and Linux ignore them):
+
+```
+<meta name="vow-window" content="min=360x640">     <!-- the smallest the window may be made -->
+<meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
+```
+
+`min=WIDTHxHEIGHT` (each 200 to 2000; 360x640 is about a phone, so lay the page out for that too).
+Mark parts of the page that should move the window with `data-vow-drag` (a double click zooms); buttons,
+links and fields inside still get their clicks, and so does anything marked `data-vow-nodrag`.
+`vow-menubar` puts an item in the menu bar: `icon` is a picture in `ui/` (black on clear, about 36 pixels
+high; macOS tints it, `template=no` keeps its colours), `page` (optional) opens in a popover of `size`
+with the same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar
+item the app keeps running when its window closes. A wrong setting is E0591, checked on every system.
 
 iPhone and iPad (a Mac with Xcode):
 

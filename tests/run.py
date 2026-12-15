@@ -46,6 +46,8 @@ def result(ok, name, detail=""):
     global passed, failed
     passed += ok
     failed += not ok
+    if isinstance(detail, bytes):
+        detail = detail.decode(errors="replace")
     line = f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}"
     enc = sys.stdout.encoding or "utf-8"                    # a Windows console may not print every character
     print(line.encode(enc, "backslashreplace").decode(enc))
@@ -434,6 +436,44 @@ def _ai_checks():
 _ai_checks()
 
 
+def _ai_more_checks():
+    """chat_think, chat_search, chat_stream_poll and chat_stream_stop, and a model named NAME@URL."""
+    port, tmp = 8795, tempfile.mkdtemp()
+    log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai_more" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai_more.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: chat_think, chat_search and chat_stream_poll build", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_"))}
+    env.update(ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/messages")
+    try:
+        wait_port(port)
+        r = subprocess.run([exe, str(port)], capture_output=True, text=True, env=env, timeout=60)
+    finally:
+        srv.kill()
+    result(r.returncode == 0 and r.stdout == "oai:plain\nanth:polled|\nanth:search|\n",
+           "ai: chat_stream_poll reads a stream without waiting; a stopped stream is let go", r.stdout + r.stderr[-300:])
+    reqs = [json.loads(l) for l in open(log)]
+    named = reqs[0]   # the stopped stream may land at any point, so find the search request by what it says
+    search = next((q["body"] for q in reqs if "search" in json.dumps(q["body"].get("messages", ""))), {})
+    result(named["path"] == "/v1/chat/completions" and not named["key"] and named["body"]["model"] == "m"
+           and named["body"].get("reasoning_effort") == "none",
+           "ai: NAME@URL goes to that server with no key; chat_think(false) asks for no thinking", json.dumps(named)[:300])
+    result(search.get("tools", [{}])[0].get("type") == "web_search_20260318",
+           "ai: chat_search gives Claude its web search tool", json.dumps(search)[:300])
+
+
+_ai_more_checks()
+
+# the keychain: names are checked before anything is stored; a name nowhere is not a secret (only reads the keychain)
+_kc = Path(tempfile.mkdtemp()) / "kc.vow"
+_kc.write_text('fn main() uses Io, Secret {\n    println(f"{has_secret(\"VOW_TEST_NEVER_SET_7Q\")}");\n'
+               '    keychain_set("not a name", "x");\n}\n')
+r = subprocess.run(VOWC + ["run", str(_kc)], capture_output=True, text=True, timeout=60)
+result(r.stdout.strip() == "false" and r.returncode == 101 and "keychain_set: the name is like" in r.stderr,
+       "keychain: an unknown name is no secret; a bad name stops before anything is stored", r.stdout + r.stderr[-300:])
+
+
 def _mcp_checks():
     """MCP: a Vow program served as tools (both protocol eras), and Vow calling other servers' tools."""
     tmp = tempfile.mkdtemp()
@@ -571,6 +611,25 @@ def _app_checks():
     result(r.returncode != 0 and "E0590" in r.stderr, "app: an app needs pub functions for its page (E0590)", r.stderr[-300:])
     r = check("pub fn f(mut xs: List[i64]) uses Alloc { xs.push(1); }\n", "--app")
     result(r.returncode != 0 and "E0590" in r.stderr and "mut" in r.stderr, "app: a page cannot pass mut parameters (E0590)", r.stderr[-300:])
+    def chrome(meta, files=()):
+        d = tempfile.mkdtemp(dir=tmp)
+        Path(d, "main.vow").write_text("pub fn f() -> i64 { return 1; }\n")
+        Path(d, "ui").mkdir()
+        Path(d, "ui", "index.html").write_text(f"<head>{meta}</head><p>hi</p>")
+        for f in files:
+            Path(d, "ui", f).write_text("x")
+        return subprocess.run(VOWC + ["check", str(Path(d, "main.vow")), "--app"], capture_output=True, text=True)
+    r = chrome('<meta name="vow-window" content="min=360x640"><meta name="vow-menubar" content="icon=i.png; page=m.html; size=300x200">', ["i.png", "m.html"])
+    result(r.returncode == 0 and r.stderr.strip() == "", "app: a smallest window size and a menu bar item check", r.stderr[-300:])
+    r = chrome('<meta name="vow-window" content="min=10x640">')
+    result(r.returncode != 0 and "200 to 2000" in r.stderr, "app: a window's smallest size must be sensible", r.stderr[-300:])
+    r = chrome('<meta name="vow-menubar" content="icon=i.png; template=maybe">', ["i.png"])
+    result(r.returncode != 0 and "E0591" in r.stderr and "template=no" in r.stderr, "app: a wrong setting is E0591 and names the right one", r.stderr[-300:])
+    r = chrome('<meta name="vow-menubar" content="page=m.html">', ["m.html"])
+    result(r.returncode != 0 and "needs an icon" in r.stderr, "app: a menu bar item needs an icon", r.stderr[-300:])
+    r = chrome('<meta name="vow-menubar" content="icon=../main.vow; size=10x10">')
+    result(r.returncode != 0 and "not a file in ui/" in r.stderr and "160 to 900" in r.stderr,
+           "app: the menu bar icon must be in ui/ and the popover a sensible size", r.stderr[-400:])
     r = check("pub fn go() -> bool uses Camera { return camera_start(640, 480); }\nfn main() uses Camera { go(); }\n", "--web")
     result(r.returncode != 0 and "--app" in r.stderr, "app: a web page cannot use the camera, and is told to build an app", r.stderr[-300:])
 
@@ -635,6 +694,24 @@ def _app_checks():
     result(got.get("net") == "blocked" and got.get("up") in (403, 404) and got.get("css") == "text/css",
            "app: the page reaches only its own files: no network, nothing outside ui/", out)
 
+    if system != "Darwin":
+        return
+    # window chrome: a smallest size and a menu bar item with its own page still load the page and its helpers
+    d = Path(tempfile.mkdtemp(dir=tmp), "chrome")
+    (d / "ui").mkdir(parents=True)
+    (d / "main.vow").write_text("pub fn f() -> i64 { return 7; }\n")
+    (d / "ui" / "index.html").write_text('<head><meta name="vow-window" content="min=360x640">'
+                                         '<meta name="vow-menubar" content="icon=icon.png; page=bar.html"></head>'
+                                         '<div data-vow-drag>top</div>')
+    (d / "ui" / "bar.html").write_text("<p>bar</p>")
+    shutil.copy(ROOT / "examples/camera_app/icon.png", d / "ui" / "icon.png")
+    app = Path(tmp, "Chrome.app")
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(app)], capture_output=True, text=True)
+    p = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, VOW_APP_PROBE="return [await vow.f(), typeof vowWindow.show]")) if b.returncode == 0 else b
+    result(b.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function"]'],
+           "app: with a menu bar item the page loads and calls Vow", p.stdout[-300:] + p.stderr[-500:])
+
 
 _app_checks()
 
@@ -672,13 +749,18 @@ def _ios_checks():
         "    let r = http_request(\"GET\", url, list(str), \"\");\n"
         "    return Got { status: r.status, ok: r.ok, error: r.error, };\n}\n"
         "pub fn addrs() -> List[str] uses Env, Alloc { return local_addresses(); }\n"
-        "pub fn shell() -> i64 uses Proc, Alloc { let out = run(\"echo hi\"); return last_status(); }\n")
+        "pub fn shell() -> i64 uses Proc, Alloc { let out = run(\"echo hi\"); return last_status(); }\n"
+        "pub fn kc() -> str uses Secret, Alloc {\n"
+        "    let put = keychain_set(\"VOW_TEST_KC\", \"s3cret\");\n"
+        "    let got = has_secret(\"VOW_TEST_KC\");\n"
+        "    let gone = keychain_delete(\"VOW_TEST_KC\");\n"
+        "    return f\"{put}/{got}/{gone}/{has_secret(\"VOW_TEST_KC\")}\";\n}\n")
     c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app", "--target", "ios"], capture_output=True, text=True)
     result(c.returncode == 0, "ios: an app that runs commands still checks for iOS", c.stderr[-300:])
     if os.environ.get("VOW_TEST_IOS") != "1":
         print("SKIP  ios: running in the Simulator (set VOW_TEST_IOS=1)")
         return
-    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(),
+    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(), kc: await vow.kc(),
                        w: innerWidth, top: getComputedStyle(document.documentElement).getPropertyValue("--vow-titlebar") };"""
     try:
         p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(os.environ, VOW_APP_PROBE=probe),
@@ -693,8 +775,8 @@ def _ios_checks():
             except ValueError: pass
     result("W0592" in (p.stderr if p else ""), "ios: running commands is a warning on iOS, not an error", out)
     result(got.get("https", {}).get("ok") is True and got.get("proc") == -1 and isinstance(got.get("addrs"), list)
-           and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
-           "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1 and the page fits the phone", out)
+           and got.get("kc") == "true/true/true/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
+           "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key and the page fits the phone", out)
 
 
 _ios_checks()

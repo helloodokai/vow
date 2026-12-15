@@ -22,6 +22,19 @@ iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app 
 - WebSocket clients (`ws_connect`) are not on iOS yet: it gives -1.
 - The camera example fits a phone: no keyboard hints on touch screens, controls above the home indicator.
 - CI builds for iOS and runs an app in the Simulator on the Mac.
+- App window settings in the page: `<meta name="vow-window" content="min=360x640">` sets the smallest window;
+  `vow-menubar` adds a menu bar item whose `page` opens in a popover with the same `vow` functions
+  (`vowWindow.show()` brings the window back; `template=no` keeps the icon's colours). Parts marked
+  `data-vow-drag` move the window. macOS for now; vowc checks the settings everywhere (E0591).
+- `keychain_set` and `keychain_delete` keep a typed-in key in the system keychain (macOS, Linux Secret
+  Service, Windows Credential Manager); `secret`, `has_secret` and model calls look there when the
+  environment has none. On iOS it is the app's own keychain (this device only), in the Simulator too.
+- Models: `chat_search` (web search through Claude's tool or OpenAI's Responses API), `chat_think(chat, false)`
+  (a reasoning model answers without thinking first), `chat_stream_poll` (never waits; `thinking` while a
+  reasoning model thinks) and `chat_stream_stop`; a model written `NAME@http://HOST:PORT` uses any
+  OpenAI-compatible server and is sent no key.
+- Fixes: a function's `timeout` no longer leaks into a model stream or other calls on another thread (it is
+  per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off once the page has loaded.
 
 ## v0.25
 

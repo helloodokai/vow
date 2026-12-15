@@ -157,8 +157,10 @@ CODES = [
      "Mark each function the page may call pub, and keep its parameters and result to text, numbers, bools, lists and structs.",
      "", ""),
     ("E0591", "An app needs its page",
-     "With --app, the program's page is ui/index.html next to the entry file, and it is missing.",
-     "Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app.",
+     "With --app, the program's page is ui/index.html next to the entry file, and it is missing, or one of its "
+     "vow-window or vow-menubar settings is wrong.",
+     "Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app. "
+     "For a setting, the message names what it takes.",
      "", ""),
     ("W0592", "Runs commands, which iOS does not allow",
      "With --target ios, the program uses Proc. iOS starts no other programs, so on an iPhone run() gives \"\" and last_status() is -1; the app still builds and runs.",

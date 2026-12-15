@@ -206,7 +206,7 @@ xs.sort_by(by_len);</pre>
 <p>With --app, the page calls the entry file&#x27;s pub functions; there are none, or one takes or returns something the page cannot send or read as JSON (a mut parameter, a function value and so on).</p><p><b>Fix.</b> Mark each function the page may call pub, and keep its parameters and result to text, numbers, bools, lists and structs.</p>
 </div>
 <div class="err" id="E0591"><h3 id="e0591-an-app-needs-its-page"><span class="code">E0591</span> An app needs its page</h3>
-<p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app.</p>
+<p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing, or one of its vow-window or vow-menubar settings is wrong.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app. For a setting, the message names what it takes.</p>
 </div>
 <div class="err" id="W0592"><h3 id="w0592-runs-commands-which-ios-does-not-allow"><span class="code w">W0592</span> Runs commands, which iOS does not allow</h3>
 <p>With --target ios, the program uses Proc. iOS starts no other programs, so on an iPhone run() gives &quot;&quot; and last_status() is -1; the app still builds and runs.</p><p><b>Fix.</b> Give the iOS app another way: local_addresses() for this machine&#x27;s addresses, HTTP for other machines, and links opened by the page (window.open).</p>

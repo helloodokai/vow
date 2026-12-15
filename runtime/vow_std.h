@@ -851,7 +851,8 @@ static ssize_t vow_getline(char **ln, size_t *cap, FILE *f) {
 #else
 #define vow_getline getline
 #endif
-static long vow_net_timeout = 0, vow_net_retries = 0;   /* set around calls by a function's timeout/retries */
+/* set around calls by a function's timeout/retries; per thread, so a model stream or a parallel call keeps its own */
+static _Thread_local long vow_net_timeout = 0, vow_net_retries = 0;
 static int vow_last_status_v = 0;
 /* set in a test scenario's process: paths must stay inside its own folder */
 static bool vow_sandboxed;
