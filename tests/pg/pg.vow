@@ -1,0 +1,27 @@
+// Postgres behind the db functions; tests/run.py starts a scratch server and passes its URL
+fn count(db: i64) -> str uses Db(read) {
+    return db_query(db, "SELECT count(*) AS n FROM todo", list(str));
+}
+fn sneaky(db: i64) -> str uses Db(read) {
+    return db_query(db, "WITH d AS (DELETE FROM todo RETURNING id) SELECT count(*) AS n FROM d", list(str));
+}
+fn main() uses Io, Env, Db {
+    let url = env("VOW_PG_URL", "");
+    println(f"bad password: {db_open(url.replace(":testpw@", ":wrong@"))} {db_error(-1).contains("password authentication failed")}");
+    let db = db_open(url);
+    if db < 0 { println(db_error(-1)); exit(1); }
+    db_exec(db, "DROP TABLE IF EXISTS todo; CREATE TABLE todo(id SERIAL PRIMARY KEY, title TEXT, done BOOLEAN DEFAULT false, price NUMERIC(6,2), meta JSONB)", list(str));
+    db_exec(db, "INSERT INTO todo(title, price, meta) VALUES (?, ?, ?)", list_of(["it's a 'test' ?", "9.50", "{\"tags\":[\"a\"]}"]));
+    println(f"last id {db_last_id(db)} changes {db_changes(db)}");
+    db_exec(db, "INSERT INTO todo(title) VALUES ($$literal ? mark$$)", list(str));
+    db_exec(db, "INSERT INTO todo(title) VALUES ('q?') -- ? in a comment", list(str));
+    let rows = db_query(db, "SELECT id, title, done, price, meta FROM todo WHERE id > ? ORDER BY id", list_of(["0"]));
+    println(rows);
+    println(json_str(rows, "0.meta.tags.0", "?"));
+    if not db_exec(db, "INSERT INTO nope VALUES (?)", list_of(["1"])) { println(f"error: {db_error(db)}"); }
+    println(f"count mismatch: {not db_exec(db, "SELECT ?, ?", list_of(["1"]))} {db_error(db)}");
+    println(f"read-only refused: [{sneaky(db)}] {count(db)}");
+    let remote = db_open(url.replace("@localhost:", "@127.1:"));
+    println(f"remote without TLS: {remote} {db_error(-1).contains("SSL")}");
+    db_close(db);
+}

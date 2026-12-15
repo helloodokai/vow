@@ -1,0 +1,14 @@
+union Route { Create(str), ListAll, Page(i64, str), NotFound, }
+fn route(method: str, path: str) -> Route
+  example route("GET", "/notes") == Route.ListAll
+  example route("POST", "/notes") == Route.Create("x")
+  example route("GET", "/p/2") == Route.Page(2, "p")
+  example route("GET", "/nope") != Route.ListAll
+  example route("GET", "/nope") == Route.NotFound
+{
+    if path == "/notes" and method == "GET" { return Route.ListAll; }
+    if path == "/notes" { return Route.Create("x"); }
+    if path == "/p/2" { return Route.Page(2, "p"); }
+    return Route.NotFound;
+}
+fn main() uses Io { println("ok"); }

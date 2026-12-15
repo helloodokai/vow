@@ -51,17 +51,18 @@ class ExprGen:
         return ",".join(found)
 
     def db_scope(self):
-        """Db tables the function may touch, as "rw:orders,r:*"; "" when no Db effect names a table."""
+        """Db tables the function may touch, as "rw:orders,r:*"; "" when any table may be read and written."""
         from .types import scope_parts
-        entries, named = [], False
+        entries, named, writes = [], False, False
         for u in self.fn_uses():
             if u.split("(")[0] != "Db":
                 continue
             modes, tables = scope_parts(u)
             named = named or bool(tables)
+            writes = writes or "write" in modes
             m = "".join(x[0] for x in sorted(modes))
             entries += [f"{m}:{t.strip(chr(34))}" for t in sorted(tables)] or [f"{m}:*"]
-        return ",".join(entries) if named else ""
+        return ",".join(entries) if named or not writes else ""   # Db(read) alone: the runtime refuses writes
 
     def fs_scopes(self, eff):
         """The calling function's declared folders for this kind of file access, as a C string body:
@@ -281,6 +282,13 @@ class ExprGen:
         if isinstance(t, StructT):
             fs = [self.equal(ft, f"{a}.{fn}", f"{b}.{fn}") for fn, ft in self.ck.inst_fields(t)]
             return "(" + " && ".join(fs or ["true"]) + ")"
+        if isinstance(t, UnionT):           # same variant, then the same payload
+            body = "true"
+            for idx, (vn, tys) in reversed(list(enumerate(self.ck.unions[t.name]))):
+                if tys:
+                    fs = " && ".join(self.equal(x, f"{a}.u.{vn}.f{i}", f"{b}.u.{vn}.f{i}") for i, x in enumerate(tys))
+                    body = f"({a}.tag == {idx} ? ({fs}) : {body})"
+            return f"({a}.tag == {b}.tag && {body})"
         if isinstance(t, ArrayT):
             pa, na, pb, nb = f"{a}.e", t.n, f"{b}.e", t.n
         elif isinstance(t, ListT):

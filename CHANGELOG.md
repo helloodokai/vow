@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.14
+
+Postgres, through the same database functions as SQLite.
+
+- `db_open("postgres://...")` connects to Postgres; everything else (`db_exec`, `db_query`, `db_last_id`,
+  `db_changes`, `db_error`) is unchanged, `?` placeholders included. libpq is loaded at run time (Homebrew,
+  apt or libpq.dll); nothing extra is needed to build.
+- Safe defaults: a remote server must use TLS with its certificate checked (`sslmode=verify-full` on libpq 16+,
+  else `require`), connections time out after 10 seconds, and the URL with its password is wiped from memory.
+- `uses Db(read)` is now enforced as read-only on both databases (SQLite through its authorizer, Postgres in a
+  read-only transaction). Before, a function with only `Db(read)` could still write.
+- `db_error(-1)` says why `db_open` failed. SQLite BOOLEAN columns come back as JSON true/false.
+- Union values compare with `==` (examples can now say `parse(s) == Shape.Empty`).
+- HTTP replies carry the right reason phrase (404 Not Found, not 404 OK).
+- `examples/pg_todo` runs the same code on SQLite or Postgres via DATABASE_URL.
+
 ## v0.13
 
 Hashing, signing and encoding, and randomness that is safe for secrets.

@@ -150,13 +150,15 @@ GROUPS = [
         B("from_json(s: str, default: T) -> T", "Alloc", "the default's type; anything missing keeps the default's value",
           'from_json("7", 0) == 7'),
     ]),
-    ("Database", "SQLite. Values are always bound with ?, never built into the SQL with f-strings. "
-                 "db_query returns a JSON array of row objects.", [
-        ("db_open(path)", "\":memory:\" for a scratch database", ""),
-        ("db_exec(db, sql, params)", "false on error; db_error says why", ""),
-        ("db_query(db, sql, params)", "rows as JSON: json_str(rows, \"0.title\", \"\")", ""),
-        ("db_error(db)", "", ""),
-        ("db_last_id(db)", "", ""),
+    ("Database", "SQLite for a file, Postgres for a postgres:// URL; the same functions for both. Values are always "
+                 "bound with ?, never built into the SQL with f-strings. db_query returns a JSON array of row objects. "
+                 "Db(read) alone makes the database refuse writes. Postgres: libpq is loaded at run time, a remote "
+                 "host gets TLS with certificate checks unless the URL sets sslmode, and Db tables are SQLite only.", [
+        ("db_open(path)", "a file, \":memory:\", or postgres://user:pass@host:5432/name; -1 if it fails", ""),
+        ("db_exec(db, sql, params)", "false on error; db_error says why. With no params, several statements may run", ""),
+        ("db_query(db, sql, params)", "rows as JSON: json_str(rows, \"0.title\", \"\"); numbers, booleans and json columns as JSON values. \"\" on error (check rows == \"\", then db_error); [] when no rows match", ""),
+        ("db_error(db)", "why the last call failed; db_error(-1) says why db_open failed", ""),
+        ("db_last_id(db)", "the id the last INSERT made (Postgres: lastval(); or use RETURNING id)", ""),
         ("db_changes(db)", "rows changed by the last db_exec", ""),
         ("db_close(db)", "", ""),
     ]),
