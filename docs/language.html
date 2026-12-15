@@ -275,6 +275,7 @@ fn cheaper_than_pound(it: Item) -&gt; bool { return it.pence &lt; 100; }</pre>
 <tr><td class="code">Env &nbsp; Secret</td><td>Environment variables; secrets that only go to their host</td><td></td></tr>
 <tr><td class="code">Clock &nbsp; Rand</td><td>The time; randomness</td><td></td></tr>
 <tr><td class="code">Model &nbsp; Mcp</td><td>AI models; tools on MCP servers</td><td></td></tr>
+<tr><td class="code">Camera</td><td>The camera, in a <a href="#apps">desktop app</a></td><td></td></tr>
 <tr><td class="code">Par &nbsp; Ffi</td><td><code>par for</code> loops; C libraries</td><td></td></tr>
 </table>
 <pre class="vow" data-file="effects.vow"><span class="codelabel">effects.vow</span>// Pure: no uses at all. It can only work out an answer.
@@ -476,6 +477,35 @@ $ claude mcp add notes -- /full/path/to/notes</pre>
     if r.ok { println(r.text); } else { eprintln(r.text); }
     mcp_close(notes);
 }</pre>
+</section>
+<section>
+<h2 id="apps">Desktop apps</h2>
+<p><code>vowc build main.vow --app</code> makes a real desktop app: a native window, menus and full screen, around the page in <code>ui/</code> next to the program. The page draws; Vow does the work. Every <code>pub fn</code> becomes an async JavaScript function on <code>vow</code>, its arguments checked against the types and <code>requires</code> lines. A panic rejects that one call and the app goes on. macOS for now; Windows and Linux are next.</p>
+<pre class="vow" data-file="camera.vow" data-app><span class="codelabel">main.vow</span>struct Feed { label: str, smooth: bool, }
+
+// Opens the camera. macOS asks the person the first time.
+pub fn start_camera() -&gt; bool uses Camera {
+    return camera_start(1280, 720);
+}
+
+// Says what a feed of this size and speed is.
+pub fn describe(height: i64, fps: i64) -&gt; Feed
+  requires height &gt;= 0 and fps &gt;= 0
+  example describe(1080, 60).smooth
+{
+    var label = f&quot;{height}p&quot;;
+    if height &gt;= 2160 { label = &quot;4K&quot;; }
+    return Feed { label: label, smooth: fps &gt;= 24, };
+}</pre>
+<pre class="sh"><span class="codelabel">ui/app.js</span>if (await vow.start_camera()) {
+  vowCamera.preview(canvas, { mirror: true, onFps: async fps =&gt; {
+    const feed = await vow.describe(canvas.height, fps);
+    status.textContent = `${feed.label} at ${fps} fps`;
+  }});
+}</pre>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc run main.vow --app          # opens the window; Cmd-R reloads the page
+$ vowc build main.vow --app         # Camera.app, signed for this Mac</pre>
+<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
 </section>
 <section>
 <h2 id="dates">Dates</h2>

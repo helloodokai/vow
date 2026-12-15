@@ -160,6 +160,18 @@ class CGen(ExprGen):
         pol = getattr(self.ck, "policy", None)
         prof = sandbox_profile(pol.sandbox_effects()) if pol is not None else None
         sandbox = [] if prof is None else [f'    vow_sandbox("{c_str(prof.encode())}", "{c_str(sandbox_spec(pol.sandbox_effects()).encode())}");']
+        if self.mcp and self.mcp.get("app"):
+            app = self.mcp["app"]
+            return [f'const char vow_app_js[] = "{c_str(app["js"].encode())}";',
+                    f'const char vow_app_ui[] = "{c_str(app["ui"].encode())}";',
+                    f"const bool vow_app_debug = {'false' if self.release else 'true'};",
+                    "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
+                    "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
+                    "}",
+                    "int main(int argc, char **argv) {",
+                    "    vow_argc = argc; vow_argv = argv;",
+                    f'    return vow_app_start("{c_str(self.mcp["tools"].encode())}", "{c_str(app["title"].encode())}", vow_mcp_tool_call);',
+                    "}"]
         if self.mcp:
             return ["static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",

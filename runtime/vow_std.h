@@ -1807,6 +1807,25 @@ static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
     int n = snprintf(b, sizeof b, "%04lld-%02lld-%02lld", (long long)(yoe + era * 400 + (m <= 2)), (long long)m, (long long)d);
     VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, b, (size_t)n); return o;
 }
+/* ---------- devices: Camera. Only an app (vowc build --app, macOS for now) has one; elsewhere start says false ---------- */
+#if defined(VOW_APP)
+bool vow_app_camera_start(int64_t width, int64_t height);
+void vow_app_camera_stop(void);
+#endif
+static bool vow_camera_start(int64_t width, int64_t height, VOW_LOCP) {
+    if (width < 1 || height < 1 || width > 7680 || height > 4320) vow_panic("camera_start: width and height must be between 1x1 and 7680x4320", vf_, vl_);
+#if defined(VOW_APP)
+    return vow_app_camera_start(width, height);
+#else
+    return false;
+#endif
+}
+static void vow_camera_stop(VOW_LOCP) {
+    (void)vf_; (void)vl_;
+#if defined(VOW_APP)
+    vow_app_camera_stop();
+#endif
+}
 static void vow_sleep_ms(int64_t ms, VOW_LOCP) {
     if (ms < 0 || ms > 86400000) vow_panic("sleep_ms: wait between 0 and 86400000 ms (a day)", vf_, vl_);
 #if defined(VOW_WASM)

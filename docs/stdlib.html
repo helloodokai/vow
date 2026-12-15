@@ -350,6 +350,12 @@ data: b
       <tr id="fn-mcp_call"><td class="code">mcp_call(server: i64, name: str, args: str) -&gt; McpResult</td><td>Mcp</td><td>call a tool with a JSON object of arguments (a ToolCall&#x27;s input); never stops the program. McpResult: r.ok (bool) is false when the tool or the server failed, r.text is the text (or why), r.data the structured result as JSON (&quot;&quot; if none)</td></tr>
       <tr id="fn-mcp_close"><td class="code">mcp_close(server: i64)</td><td>Mcp</td><td>stop a server mcp_start began (it gets 2 seconds to finish), or forget an HTTP one</td></tr>
   </table>
+  <h3 class="sub" id="apps-and-devices">Apps and devices</h3>
+  <p>vowc build main.vow --app makes a desktop app (macOS for now): a native window around the page in ui/ next to the program. The page calls every pub fn of main.vow as an async function, vow.name(args) in JavaScript, with the arguments checked against the types and requires lines; a panic rejects that one call and the app goes on. The page itself reaches nothing: no network, no files, no devices. Devices are effects, so a reviewer sees which functions touch them.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr id="fn-camera_start"><td class="code">camera_start(width: i64, height: i64) -&gt; bool</td><td>Camera</td><td>opens the camera at about this size (it picks the nearest it has); true once it is on. The first time, macOS asks the person and frames start when they say yes. false if they said no, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)</td></tr>
+      <tr id="fn-camera_stop"><td class="code">camera_stop()</td><td>Camera</td><td>closes the camera; the light goes off</td></tr>
+  </table>
   <h3 class="sub" id="pointers-and-c">Pointers and C</h3>
   <p>For extern fn interop.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>

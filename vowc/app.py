@@ -1,0 +1,163 @@
+"""vowc build --app: a desktop app, a native window around the program's ui/ folder (macOS for now).
+
+The page calls every pub fn of the entry file through vow.js, written here from the functions' types; the
+calls go through the same argument checks as MCP tools (vowc/mcp.py, runtime/vow_mcp.h). The window, the
+locked-down vow:// scheme and the camera are runtime/vow_app_mac.m. The result is an ordinary .app bundle."""
+import json
+import os
+import platform
+import plistlib
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .types import STR, plain, eff_base
+
+RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
+FRAMEWORKS = ("Cocoa", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo")
+
+# helpers the page gets besides the program's own functions
+PAGE_HELPERS = r"""
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // vowCamera.preview(canvas, {mirror, onFps}): draws each camera frame once, as soon as it exists; returns stop()
+  const preview = (canvas, opts = {}) => {
+    const ctx = canvas.getContext("2d");
+    let seq = 0, on = true, frames = 0, since = performance.now();
+    (async () => {
+      while (on) {
+        let r;
+        try { r = await fetch(`vow://app/_vow/camera/frame?after=${seq}`); } catch (e) { await sleep(250); continue; }
+        if (r.status !== 200) { if (r.headers.get("X-Vow-Camera") === "off") await sleep(250); continue; }
+        seq = Number(r.headers.get("X-Vow-Frame")) || seq + 1;
+        const bmp = await createImageBitmap(await r.blob());
+        if (!on) { bmp.close(); break; }
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) { canvas.width = bmp.width; canvas.height = bmp.height; }
+        ctx.save();
+        if (opts.mirror) { ctx.translate(bmp.width, 0); ctx.scale(-1, 1); }
+        ctx.drawImage(bmp, 0, 0);
+        ctx.restore();
+        bmp.close();
+        frames++;
+        const now = performance.now();
+        if (now - since >= 1000) { if (opts.onFps) opts.onFps(Math.round(frames * 1000 / (now - since))); frames = 0; since = now; }
+      }
+    })();
+    return () => { on = false; };
+  };
+  Object.defineProperty(window, "vowCamera", { value: Object.freeze({ preview }) });
+"""
+
+
+def page_js(ck, tools):
+    """vow.js: window.vow with one async function per pub fn, taking the Vow parameters in order."""
+    out = ["// written by vowc --app: each pub fn of the program, as an async function",
+           "(() => {",
+           "  const post = (name, args) => window.webkit.messageHandlers.vow.postMessage({ name, args: JSON.stringify(args) });",
+           "  const text = (name, args) => post(name, args);",
+           "  const json = (name, args) => post(name, args).then(t => JSON.parse(t));",
+           "  const none = (name, args) => post(name, args).then(() => undefined);",
+           "  const fns = {"]
+    for f in tools:
+        params = [n for n, _, _ in f.sig.params]
+        r = f.sig.ret
+        how = "none" if r is None else "text" if plain(r) == STR else "json"
+        args = "{ " + ", ".join(params) + " }" if params else "{}"
+        out.append(f"    {f.name}: ({', '.join(params)}) => {how}({json.dumps(f.name)}, {args}),")
+    out += ["  };",
+            '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
+            PAGE_HELPERS.rstrip("\n"),
+            "})();"]
+    return "\n".join(out) + "\n"
+
+
+def problems(entry):
+    """(message, hint) for anything that stops this file being an app."""
+    ui = Path(entry).resolve().parent / "ui"
+    if not (ui / "index.html").is_file():
+        return [(f"an app needs its page: {ui / 'index.html'} is missing",
+                 "put the page in ui/ next to the program (index.html, and its CSS and JS), or start one with: "
+                 "vowc new NAME --app")]
+    return []
+
+
+def _err(msg):
+    print(json.dumps({"severity": "error", "code": "E0591", "msg": msg}), file=sys.stderr)
+
+
+def title(name):
+    return " ".join(w[:1].upper() + w[1:] for w in name.replace("-", "_").split("_") if w) or "App"
+
+
+def _uses_camera(ck):
+    return any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
+
+
+def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
+    from .driver import compile_c
+    name, shown = ck.mcp["name"], ck.mcp["app"]["title"]
+    macos = bundle / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    extra = [str(RUNTIME / "vow_app_mac.m"), "-DVOW_APP", "-fobjc-arc"]
+    for fw in FRAMEWORKS:
+        extra += ["-framework", fw]
+    if not compile_c(csrc, str(macos / shown), release, emit_c=emit_c, links=ck.links, extra=extra):
+        return False
+    res = bundle / "Contents" / "Resources"
+    res.mkdir()
+    if copy_ui:
+        shutil.copytree(Path(entry).resolve().parent / "ui", res / "ui")
+    info = {"CFBundleName": shown, "CFBundleDisplayName": shown, "CFBundleExecutable": shown,
+            "CFBundleIdentifier": "dev.vow.app." + "".join(c if c.isalnum() else "-" for c in name),
+            "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
+            "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
+            "NSSupportsAutomaticGraphicsSwitching": True}
+    if _uses_camera(ck):
+        info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
+    with open(bundle / "Contents" / "Info.plist", "wb") as fh:
+        plistlib.dump(info, fh)
+    sign = subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], capture_output=True, text=True)
+    if sign.returncode != 0:
+        _err("could not sign the app for this Mac: " + sign.stderr.strip()[-300:])
+        return False
+    return True
+
+
+def build(ck, csrc, entry, out, release, emit_c=None):
+    if platform.system() != "Darwin":
+        _err("vowc --app builds macOS apps for now; Windows and Linux are next. vowc check --app works everywhere")
+        return 1
+    bundle = Path(out) if out else Path(entry).resolve().parent / f"{ck.mcp['app']['title']}.app"
+    if bundle.suffix != ".app":
+        bundle = bundle.with_name(bundle.name + ".app")
+    if bundle.exists():
+        if not (bundle / "Contents" / "Info.plist").is_file():
+            _err(f"{bundle} is in the way and is not an app; move it or choose another -o")
+            return 1
+        shutil.rmtree(bundle)
+    if not _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui=True):
+        shutil.rmtree(bundle, ignore_errors=True)
+        return 1
+    print(f"built {bundle}: open it with: open {shlex.quote(str(bundle))}")
+    if (Path(entry).resolve().parent / "vow.policy").exists():
+        print("vow.policy is checked against every function; apps do not run in the OS sandbox yet")
+    return 0
+
+
+def run(ck, csrc, entry, release, run_args, emit_c=None):
+    """Build into a scratch bundle that reads ui/ from where it is, so a page edit shows on Reload Page (Cmd-R)."""
+    if platform.system() != "Darwin":
+        _err("vowc --app runs macOS apps for now; Windows and Linux are next")
+        return 1
+    with tempfile.TemporaryDirectory() as td:
+        shown = ck.mcp["app"]["title"]
+        bundle = Path(td) / f"{shown}.app"
+        if not _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui=False):
+            return 1
+        exe = bundle / "Contents" / "MacOS" / shown
+        try:
+            return subprocess.run([str(exe)] + run_args).returncode
+        except KeyboardInterrupt:
+            return 130

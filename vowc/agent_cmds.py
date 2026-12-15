@@ -234,13 +234,64 @@ WantedBy=multi-user.target
 '''
 
 
-def new(name, server=False, web=False):
+APP_MAIN = """// __NAME__: a desktop app. The page in ui/ calls the pub functions below and nothing else.
+// vowc run main.vow --app      (Cmd-R in the window reloads the page after you edit ui/)
+
+// Says hello, for the page's button.
+pub fn greet(name: str) -> str uses Alloc
+  example greet("Ada") == "Hello, Ada!"
+{
+    if name.trim() == "" { return "Hello!"; }
+    return f"Hello, {name.trim()}!";
+}
+"""
+
+APP_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color-scheme: light dark; }
+  body { margin: 0; height: 100vh; display: grid; place-content: center; gap: 12px; text-align: center;
+         background: Canvas; color: CanvasText; -webkit-user-select: none; user-select: none; cursor: default; }
+  form { display: flex; gap: 8px; }
+  input { font: inherit; padding: 6px 10px; border-radius: 7px; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+          background: transparent; color: inherit; -webkit-user-select: text; user-select: text; }
+  button { font: inherit; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 7px; background: AccentColor; color: white; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<h1 id="out"></h1>
+<form id="f"><input id="name" placeholder="Your name" autofocus><button>Greet</button></form>
+<script>
+  // vow.greet is written by vowc --app from the pub fn in main.vow; it returns a promise
+  document.getElementById("f").addEventListener("submit", async e => {
+    e.preventDefault();
+    document.getElementById("out").textContent = await vow.greet(document.getElementById("name").value);
+  });
+</script>
+</body>
+</html>
+"""
+
+
+def new(name, server=False, web=False, app=False):
     if os.path.exists(name):
         print(f"{name} already exists", file=sys.stderr)
         return 1
     os.makedirs(name)
     base = os.path.basename(os.path.normpath(name))
-    if web:
+    if app:
+        from .app import title
+        os.makedirs(os.path.join(name, "ui"))
+        with open(os.path.join(name, "main.vow"), "w", encoding="utf-8") as f:
+            f.write(APP_MAIN.replace("__NAME__", base))
+        with open(os.path.join(name, "ui", "index.html"), "w", encoding="utf-8") as f:
+            f.write(APP_HTML.replace("__TITLE__", title(base)))
+    elif web:
         with open(os.path.join(name, "main.vow"), "w", encoding="utf-8") as f:
             f.write(WEB.replace("__NAME__", base))
     elif server:
@@ -256,7 +307,9 @@ def new(name, server=False, web=False):
     if os.path.exists(guide):
         with open(guide, encoding="utf-8") as src, open(os.path.join(name, "AGENTS.md"), "w", encoding="utf-8") as dst:
             dst.write(src.read())
-    print(f"created {name}/main.vow and {name}/AGENTS.md")
+    print(f"created {name}/main.vow{', ' + name + '/ui/index.html' if app else ''} and {name}/AGENTS.md")
+    if app:
+        print(f"next: cd {name} && vowc run main.vow --app")
     if web:
         print(f"next: cd {name} && vowc run main.vow --web")
     return 0
@@ -304,6 +357,7 @@ def effects_in_english(effs):
         elif e == "Mcp": parts.append("calls tools on MCP servers")
         elif e == "Secret": parts.append("reads secrets (each can only be sent to its own host)")
         elif e == "Ui": parts.append("user interface")
+        elif e == "Camera": parts.append("uses the camera")
         else: parts.append(e)
     if not parts:
         if "Alloc" in effs:

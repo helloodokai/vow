@@ -52,6 +52,17 @@ The page opens; drop a folder on it and the program counts its lines, without th
 your machine. The first time, `--web` needs the WebAssembly linker: `brew install lld` on a Mac,
 `sudo apt install lld` on Linux.
 
+As a desktop app (macOS for now):
+
+```
+vowc new hello --app
+cd hello
+vowc run main.vow --app
+```
+
+A native window opens around the page in `ui/`, which calls the program's `pub` functions directly.
+`examples/camera_app` shows a live camera preview.
+
 ## Use it with an agent
 
 `vowc new` puts an `AGENTS.md` in the folder with everything a coding agent needs.

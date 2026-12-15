@@ -26,6 +26,7 @@ WEB_HINTS = {
     "Mcp": "a page cannot reach MCP servers; keep this in the native build",
     "Ffi": "a page cannot load C libraries; keep this in the native build",
     "Secret": "a page cannot keep a secret: everything in it is visible to the user; call the API from a server",
+    "Camera": "a page cannot open the camera; build it as an app (vowc build --app) instead",
 }
 
 class Checker(ExprMixin):

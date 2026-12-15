@@ -31,7 +31,9 @@ USAGE = """usage:
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
-  vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md
+  vowc build    FILE --app [-o NAME.app] [--release]  a desktop app: a native window around FILE's ui/ folder (macOS)
+  vowc run      FILE --app                             build it and open the window; Cmd-R reloads the page
+  vowc new NAME [--server | --web | --app]   start a project folder with main.vow and AGENTS.md
   vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
                            files to run it as a service, a scheduled job, a container or a Lambda function,
                            with a sandbox no wider than main's effects"""
@@ -97,18 +99,23 @@ def front_end(paths, d, web=False, extra=None):
     return None if d.has_errors else ck
 
 
-def mcp_front_end(ck, files, d, web):
-    """vowc --mcp: checks the program again with the generated tool wrappers added."""
+def mcp_front_end(ck, files, d, web, app=False):
+    """vowc --mcp (and --app): checks the program again with the generated wrappers for its pub functions added."""
     from . import mcp as M
     tools = M.tool_fns(ck, files[0])
+    code, what = ("E0590", "app function") if app else ("E0580", "MCP tool")
     if not tools:
-        d.err("E0580", (files[0], 1, 1), "vowc --mcp serves the pub functions of this file as tools, and it has none",
-              "mark each function a client may call pub, with a // comment above it saying what it does")
+        if app:
+            d.err(code, (files[0], 1, 1), "vowc --app lets the page call the pub functions of this file, and it has none",
+                  "mark each function the page may call pub")
+        else:
+            d.err(code, (files[0], 1, 1), "vowc --mcp serves the pub functions of this file as tools, and it has none",
+                  "mark each function a client may call pub, with a // comment above it saying what it does")
         return None
-    for f, msg in M.problems(ck, tools):
-        d.err("E0580", f, msg)
+    for f, msg in M.problems(ck, tools, what):
+        d.err(code, f, msg)
     for f in tools:
-        if not getattr(f, "doc", ""):
+        if not app and not getattr(f, "doc", ""):
             d.warn("W0580", f, f"MCP tool {f.name} has no description; put a // comment right above it saying what it does")
     if d.has_errors:
         return None
@@ -118,6 +125,9 @@ def mcp_front_end(ck, files, d, web):
         entry = Path(files[0]).resolve()
         name = entry.parent.name if entry.stem == "main" else entry.stem     # examples/mcp_notes/main.vow is "mcp_notes"
         full.mcp = {"tools": M.tools_json(full, tools), "name": name, "fns": {f.name for f in tools}}
+        if app:
+            from .app import page_js, title
+            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name)}
     return full
 
 
@@ -153,7 +163,7 @@ def cc_flags(release, unchecked, fast_math):
     return f
 
 
-def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=()):
+def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=()):
     if emit_c:
         Path(emit_c).write_text(csrc, encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False, encoding="utf-8") as fh:
@@ -164,6 +174,7 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
+    cmd += list(extra)
     if platform.system() == "Windows":
         cmd += ["-lws2_32", "-lwinhttp", "-lbcrypt", "-lpthread", "-static"]   # sockets, HTTP, randomness, threads; one .exe that needs no compiler DLLs
     elif platform.system() != "Darwin":
@@ -260,9 +271,9 @@ def main(argv=None):
         from .agent_cmds import new
         names = [a for a in rest if not a.startswith("--")]
         if not names:
-            print("usage: vowc new NAME [--server | --web]", file=sys.stderr)
+            print("usage: vowc new NAME [--server | --web | --app]", file=sys.stderr)
             return 2
-        return new(names[0], server="--server" in rest, web="--web" in rest)
+        return new(names[0], server="--server" in rest, web="--web" in rest, app="--app" in rest)
     if cmd == "deploy":
         from .deploy import deploy
         return deploy(rest)
@@ -306,10 +317,17 @@ def main(argv=None):
         return review(files, base, "--strength" in flags)
     d = Diags()
     ck = front_end(files, d, web=web)
-    mcp = "--mcp" in flags and cmd in ("build", "run", "check")
+    app = "--app" in flags and cmd in ("build", "run", "check")
+    mcp = ("--mcp" in flags or app) and cmd in ("build", "run", "check")
     if ck and mcp:
-        d = Diags()           # the second pass reports everything again, with the tool wrappers checked too
-        ck = mcp_front_end(ck, files, d, web)
+        d = Diags()           # the second pass reports everything again, with the wrappers checked too
+        ck = mcp_front_end(ck, files, d, web, app)
+    if ck and app:
+        from .app import problems as app_problems
+        for msg, hint in app_problems(files[0]):
+            d.err("E0591", (files[0], 1, 1), msg, hint)
+        if d.has_errors:
+            ck = None
     if ck and cmd in ("build", "run") and "main" not in ck.fns and not mcp:
         d.err("E0201", (files[0], 1, 1), "no fn main to run")
         ck = None
@@ -331,6 +349,11 @@ def main(argv=None):
                 return 1
             return subprocess.run([exe]).returncode
     csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None)).program()
+    if app:
+        from . import app as P
+        if cmd == "build":
+            return P.build(ck, csrc, files[0], out, release, emit_c)
+        return P.run(ck, csrc, files[0], release, run_args, emit_c)
     if web and cmd in ("build", "run"):
         from . import web as W
         if cmd == "build":
