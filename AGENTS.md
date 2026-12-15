@@ -41,17 +41,22 @@ Never guess a library function: run `vowc doc word` first.
    - `Alloc` (making slices, lists, maps or new text) is worked out by the compiler; you never need to write it.
 2. **`let` is immutable, `var` is mutable.** Text literals are read-only: `var s = "x"; s += "y";` is fine (it makes new text), but `s[0] = ...` on a literal is not.
    To choose between two texts: `let s = if c { "a" } else { "b" };`.
-3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only).
+3. **Parameters are read-only** unless marked `mut` (slices, arrays, structs, lists, maps only):
+   `fn add(mut xs: List[i64], x: i64) { xs.push(x); }`, called as `add(xs, 3)` with `xs` a `var`.
    A `mut` argument may not share memory with another argument in the same call.
 4. **No null, no exceptions.** Missing values use unions, `has`/`get_or`, or `try_` functions with defaults.
    Fatal errors use `panic("message")` (exit code 101).
 5. **One way to write things.** Statements end in `;`. Blocks always use `{ }`. `if` has no parentheses.
    No `++`; use `i += 1`. No `?:`; `if` gives a value: `let x = if c { a } else { b };` (one expression per
-   branch, `else` required). `match` is a statement only.
+   branch, `else` required). `match` is a statement only, and `==` does not compare unions outside `example`
+   clauses: use `match`. Loops have `break` and `continue`.
 6. **Integers don't silently overflow** (debug builds stop). Use `wrap_add/wrap_sub/wrap_mul` for hashes.
 7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
-8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate,
-   wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape.
+8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate (servers!),
+   wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape, except through
+   `keep(text)`, which copies text to memory that lasts (each distinct text once):
+   `best.set(keep(item), Bid { bidder: keep(who), pence: p, });` inside the arena is fine. `vowc fix` adds it.
+   For state that changes a lot, a database (`db_open(":memory:")`) is the other good home.
 
 ## Common mistakes the compiler will catch (and the fix)
 
@@ -290,7 +295,11 @@ while true {
 }
 ```
 
-Any method works (GET, POST, PUT, PATCH, DELETE, QUERY...): compare `ev.method`. `http_header(ev.headers, "Authorization")`
+Any method works (GET, POST, PUT, PATCH, DELETE, QUERY...): compare `ev.method`. Routes with parts:
+`if path_match("/bookmarks/:id", ev.path) { let id = path_param("/bookmarks/:id", ev.path, "id"); ... }`
+(`"/static/*"` matches the rest). Send `405` with an `Allow: GET, POST` header for a wrong method, `401` with
+`WWW-Authenticate: Bearer`. Set `VOW_HTTP_MAX_BODY` to your largest real body so bigger ones are refused (413)
+before your code sees them. `http_header(ev.headers, "Authorization")`
 reads a request header. Never call http_respond twice for one id. Server-sent events and other streamed answers:
 
 ```
@@ -357,7 +366,8 @@ let w = date_weekday(t);                 // 0=Sunday..6=Saturday
 pow_f64(2.0, 10.0);                     // 1024.0
 stdin_line();                           // one line of input, "" at end of input (then stdin_eof() is true)
 ```
-let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id", json_i64, json_len, json_keys
+let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"; also json_i64, json_f64, json_bool,
+// json_has, json_len (-1 if missing or not JSON), json_keys, json_raw (the value as JSON), json_valid (check first!)
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
 ```
 

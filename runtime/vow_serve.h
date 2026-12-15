@@ -18,6 +18,59 @@
    CR or LF are dropped (header injection); text WebSocket messages must be valid UTF-8; client frames must be
    masked. TLS is left to the load balancer or reverse proxy in front, as is usual. */
 
+/* the program's lasting text: keep(s) copies s out of the arena, once per distinct value */
+static struct { VS_u8 *v; size_t n, cap; } vow_kept;
+static uint64_t vow_keep_hash(const uint8_t *p, int64_t n) { uint64_t h = 1469598103934665603ULL; for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h; }
+static VS_u8 vow_keep(VS_u8 s, VOW_LOCP) {
+    if (s.len == 0) return s;
+    if (vow_kept.n * 2 >= vow_kept.cap) {                         /* open addressing, kept under half full */
+        size_t nc = vow_kept.cap ? vow_kept.cap * 2 : 256;
+        VS_u8 *nv = (VS_u8 *)calloc(nc, sizeof *nv);
+        if (!nv) vow_panic("keep: out of memory", vf_, vl_);
+        for (size_t i = 0; i < vow_kept.cap; i++) if (vow_kept.v[i].ptr) {
+            size_t j = vow_keep_hash(vow_kept.v[i].ptr, vow_kept.v[i].len) & (nc - 1);
+            while (nv[j].ptr) j = (j + 1) & (nc - 1);
+            nv[j] = vow_kept.v[i];
+        }
+        free(vow_kept.v); vow_kept.v = nv; vow_kept.cap = nc;
+    }
+    size_t j = vow_keep_hash(s.ptr, s.len) & (vow_kept.cap - 1);
+    while (vow_kept.v[j].ptr) {
+        if (vow_kept.v[j].len == s.len && memcmp(vow_kept.v[j].ptr, s.ptr, (size_t)s.len) == 0) return vow_kept.v[j];
+        j = (j + 1) & (vow_kept.cap - 1);
+    }
+    uint8_t *p = (uint8_t *)malloc((size_t)s.len + 1);
+    if (!p) vow_panic("keep: out of memory", vf_, vl_);
+    memcpy(p, s.ptr, (size_t)s.len); p[s.len] = 0;
+    vow_kept.v[j] = (VS_u8){ p, s.len }; vow_kept.n++;
+    return vow_kept.v[j];
+}
+/* routes like "/bookmarks/:id": path_match says whether path fits; path_param gives one named part */
+static bool vow_route_walk(VS_u8 pat, VS_u8 path, VS_u8 name, VS_u8 *out) {
+    size_t i = 0, j = 0, pn = (size_t)pat.len, qn = (size_t)path.len;
+    while (qn > 1 && path.ptr[qn - 1] == '/') qn--;              /* a trailing slash is the same route */
+    while (pn > 1 && pat.ptr[pn - 1] == '/') pn--;
+    for (;;) {
+        if (i == pn || j == qn) return i == pn && j == qn;
+        if (pat.ptr[i] == ':' && i > 0 && pat.ptr[i - 1] == '/') {
+            size_t ne = i + 1; while (ne < pn && pat.ptr[ne] != '/') ne++;
+            size_t ve = j; while (ve < qn && path.ptr[ve] != '/') ve++;
+            if (ve == j) return false;                             /* a parameter is never empty */
+            if (out && (int64_t)(ne - i - 1) == name.len && memcmp(pat.ptr + i + 1, name.ptr, (size_t)name.len) == 0)
+                *out = (VS_u8){ path.ptr + j, (int64_t)(ve - j) };
+            i = ne; j = ve; continue;
+        }
+        if (pat.ptr[i] == '*' && i + 1 == pn) return true;          /* "/static/*" takes the rest */
+        if (pat.ptr[i] != path.ptr[j]) return false;
+        i++; j++;
+    }
+}
+static bool vow_path_match(VS_u8 pat, VS_u8 path, VOW_LOCP) { (void)vf_; (void)vl_; return vow_route_walk(pat, path, (VS_u8){0}, NULL); }
+static VS_u8 vow_path_param(VowArena *a, VS_u8 pat, VS_u8 path, VS_u8 name, VOW_LOCP) {
+    VS_u8 v = { (uint8_t *)"", 0 };
+    if (!vow_route_walk(pat, path, name, &v)) v = (VS_u8){ (uint8_t *)"", 0 };
+    VS_u8 o = vow_str_new(a, v.len, vf_, vl_); if (v.len) memcpy(o.ptr, v.ptr, (size_t)v.len); return o;
+}
 /* one value from a query string or form body ("a=1&b=x%20y"), decoded; dflt when absent. Pure: works in a page too. */
 static VS_u8 vow_query_value(VowArena *a, VS_u8 q, VS_u8 name, VS_u8 dflt, VOW_LOCP) {
     size_t n = (size_t)q.len, i = 0;
@@ -149,7 +202,7 @@ typedef struct {
     char remote[64]; char path[512];
 } VowConn;
 static struct {
-    int64_t lfd; bool on; VowConn *c; size_t n, cap; int64_t next_id;
+    int64_t lfd, handle; bool on; VowConn *c; size_t n, cap; int64_t next_id;
     int64_t max_body, max_conns, max_ws;
     struct { int kind; int64_t id; char *data; size_t n; } *q; size_t qn, qcap;   /* events ready for the program */
 } vow_srv = { -1 };
@@ -481,7 +534,7 @@ static int64_t vow_http_listen(int64_t port, const char *hosts, VOW_LOCP) {
     int64_t fd = vow_tcp_listen(port, hosts, vf_, vl_);
     if (fd < 0) return -1;
     vow_nonblock(fd);
-    vow_srv.lfd = fd; vow_srv.on = true; vow_srv.next_id = 1;
+    vow_srv.lfd = fd; vow_srv.handle = fd; vow_srv.on = true; vow_srv.next_id = 1;
     vow_srv.max_body = vow_env_i64("VOW_HTTP_MAX_BODY", 10 << 20, 0, (int64_t)1 << 40);
     vow_srv.max_conns = vow_env_i64("VOW_HTTP_MAX_CONNS", 4096, 1, 1000000);
     vow_srv.max_ws = vow_env_i64("VOW_WS_MAX_MESSAGE", 1 << 20, 125, (int64_t)1 << 32);
@@ -516,7 +569,7 @@ static S_HttpEvent vow_srv_event(VowArena *a, int kind, int64_t id, const char *
     return ev;
 }
 static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
-    if (!vow_srv.on || srv != vow_srv.lfd) vow_panic("http_next: not a server from http_listen", vf_, vl_);
+    if (!vow_srv.on || srv != vow_srv.handle) vow_panic("http_next: not a server from http_listen", vf_, vl_);
     vow_flush();
     for (;;) {
         /* requests already buffered (pipelined, or left after a response) */

@@ -286,6 +286,16 @@ def _server_checks():
         s.close()
         r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/ws_client.vow"), "--", str(port)], capture_output=True, text=True, timeout=60)
         result(r.stdout == "echo one\necho two ✓\ntimeout\n", "ws_connect, ws_send, ws_next", r.stdout + r.stderr[-400:])
+        if os.name != "nt":                      # SIGTERM mid-request: that request is still answered
+            s = socket.create_connection(("127.0.0.1", port))
+            s.sendall(b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nhalf")
+            time.sleep(0.3); p.send_signal(signal.SIGTERM); time.sleep(0.3)
+            s.sendall(b"-done!"); s.settimeout(3)
+            try: late = s.recv(4096)
+            except OSError: late = b""
+            s.close()
+            result(late.startswith(b"HTTP/1.1 200") and b'"bytes": 10' in late and b"Connection: close" in late,
+                   "server: a request in flight at SIGTERM is answered", repr(late[:200]))
     finally:
         if os.name == "nt": p.kill()
         else: p.send_signal(signal.SIGTERM)

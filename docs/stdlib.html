@@ -41,6 +41,7 @@
       <tr><td class="code">make(T, n: i64) -&gt; []T</td><td>pure</td><td>zeroed slice in the arena<br><span class="ex">make(i64, 3).len == 3</span></td></tr>
       <tr><td class="code">x.len</td><td>pure</td><td>length of a slice, str, list or map</td></tr>
       <tr><td class="code">copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)</td><td>pure</td><td>dst must be a var</td></tr>
+      <tr><td class="code">keep(text: str) -&gt; str</td><td>pure</td><td>the same text in memory that outlives every arena block, so it may be stored in a list, map or var from outside the block; each distinct text is kept once<br><span class="ex">keep(&quot;ada&quot;) == &quot;ada&quot;</span></td></tr>
   </table>
   <h3 class="sub">Lists</h3>
   <p>Methods, called on a list value: xs.push(3). The list must be a var to change it.</p>
@@ -175,6 +176,8 @@ b&quot;) == &quot;data: a
 data: b
 
 &quot;</span></td></tr>
+      <tr><td class="code">path_match(pattern: str, path: str) -&gt; bool</td><td>pure</td><td>whether a path fits a route like /bookmarks/:id; a trailing slash does not matter; /static/* matches the rest<br><span class="ex">path_match(&quot;/bookmarks/:id&quot;, &quot;/bookmarks/7&quot;)</span></td></tr>
+      <tr><td class="code">path_param(pattern: str, path: str, name: str) -&gt; str</td><td>pure</td><td>one :part of a matching path, &quot;&quot; if it does not match<br><span class="ex">path_param(&quot;/users/:id/posts&quot;, &quot;/users/42/posts&quot;, &quot;id&quot;) == &quot;42&quot;</span></td></tr>
       <tr><td class="code">query_value(query: str, name: str, default: str) -&gt; str</td><td>pure</td><td>one value from a query string or form body, decoded<br><span class="ex">query_value(&quot;q=red+shoes&amp;page=2&quot;, &quot;q&quot;, &quot;&quot;) == &quot;red shoes&quot;</span></td></tr>
       <tr><td class="code">ws_accept(id: i64) -&gt; bool</td><td>Net</td><td>turns a request into a WebSocket; its messages then arrive from http_next as kind &quot;ws_message&quot; with the same id. false (and a 400 sent) if it was not a WebSocket request</td></tr>
       <tr><td class="code">ws_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends a text message on a WebSocket, accepted or connected; false if it has gone</td></tr>

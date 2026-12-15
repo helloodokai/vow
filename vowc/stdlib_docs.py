@@ -19,6 +19,8 @@ GROUPS = [
         B("make(T, n: i64) -> []T", "Alloc", "zeroed slice in the arena", "make(i64, 3).len == 3"),
         B("x.len", "", "length of a slice, str, list or map"),
         B("copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)", "", "dst must be a var"),
+        ("keep(text)", "the same text in memory that outlives every arena block, so it may be stored in a list, map "
+         "or var from outside the block; each distinct text is kept once", 'keep("ada") == "ada"'),
     ]),
     ("Lists", "Methods, called on a list value: xs.push(3). The list must be a var to change it.", [
         B("list(T) -> List[T]", "Alloc", "empty growable list"),
@@ -160,6 +162,10 @@ GROUPS = [
         ("http_stream_end(id)", "finishes the response", ""),
         ("sse_event(data)", "one server-sent event; send it with http_stream_send under Content-Type: text/event-stream",
          'sse_event("a\nb") == "data: a\ndata: b\n\n"'),
+        ("path_match(pattern, path)", "whether a path fits a route like /bookmarks/:id; a trailing slash does "
+         "not matter; /static/* matches the rest", 'path_match("/bookmarks/:id", "/bookmarks/7")'),
+        ("path_param(pattern, path, name)", "one :part of a matching path, \"\" if it does not match",
+         'path_param("/users/:id/posts", "/users/42/posts", "id") == "42"'),
         ("query_value(query, name, default)", "one value from a query string or form body, decoded",
          'query_value("q=red+shoes&page=2", "q", "") == "red shoes"'),
         ("ws_accept(id)", "turns a request into a WebSocket; its messages then arrive from http_next as kind "

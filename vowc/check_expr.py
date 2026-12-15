@@ -665,7 +665,8 @@ class ExprMixin:
         }[name]
         want(*sig)
         if name in ("push", "pop", "clear", "insert", "remove_at", "extend", "sort"):
-            self.mut_handle(args[0], name, el if name in ("push", "insert", "extend") else None)
+            self.mut_handle(args[0], name, el if name in ("push", "insert", "extend") else None,
+                            args[1:2] if name in ("push", "extend") else args[2:3] if name == "insert" else ())
         if name == "sort" and not (is_num(el) or plain(el) in (STR, ERR)):
             self.d.err("E0202", args[0], f"sort works on lists of numbers and str, not {lt}")
         return sig[1] or VOID
@@ -685,7 +686,7 @@ class ExprMixin:
         want(*sig)
         if name in ("set", "remove", "clear"):
             esc = V if self.carries_slice(V) else K
-            self.mut_handle(args[0], name, esc if name == "set" else None)
+            self.mut_handle(args[0], name, esc if name == "set" else None, args[1:3] if name == "set" else ())
         return sig[1] or VOID
 
     def builtin(self, e, name, exp):

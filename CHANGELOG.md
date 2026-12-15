@@ -14,7 +14,10 @@ A production HTTP server with WebSockets, structured logging, and many HTTP requ
 - Streaming answers: `http_stream_start/send/end` and `sse_event` for server-sent events.
 - WebSockets: `ws_accept` on the server (messages arrive from `http_next`), `ws_connect` to ws:// and wss://
   as a client (checked against `Net(...)`), `ws_send`, `ws_next`, `ws_close`. Fragments, ping/pong, UTF-8
-  checks and close codes are handled. `query_value` reads a query string or form body.
+  checks and close codes are handled. `query_value` reads a query string or form body; `path_match` and
+  `path_param` handle routes like `/bookmarks/:id`.
+- `keep(text)`: text that outlives an `arena { }` block, so a server can keep state across requests and still
+  free each request's memory. The escape error (E0420) now suggests it and `vowc fix` adds it.
 - `vowc new --server` uses the new loop. `examples/chat`.
 - Docs on GitHub Pages are versioned: each release under /vX.Y/ with a version picker.
 
