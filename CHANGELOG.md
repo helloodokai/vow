@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## v0.13
+
+Hashing, signing and encoding, and randomness that is safe for secrets.
+
+- `sha256`, `hmac_sha256` (lower-case hex, the way webhooks send signatures) and `secure_equal`, which
+  compares in time that does not depend on where two texts differ. No library needed.
+- `hex_encode`/`hex_decode`, `base64_encode`, `base64url_encode` (JWT) and `base64_decode` (either alphabet,
+  padding optional), `url_encode`/`url_decode`. Decoders give "" for bad input instead of stopping.
+- `random_token(bytes)` and `uuid()` come from the operating system (getentropy, BCryptGenRandom, or
+  crypto.getRandomValues in a page); `rand_u64` stays the seeded generator for simulations.
+- `examples/webhook` verifies GitHub's X-Hub-Signature-256.
+- `vowc doc` no longer lists `Alloc` among a function's effects.
+- Windows: the compiler reads and writes source files as UTF-8, so a `.vow` file with non-ASCII text
+  compiles the same everywhere.
+
+## v0.12
+
+A native HTTP client, and an API reference for the whole library.
 
 - HTTP client, in-process: `http_request(method, url, headers, body)` returns an `HttpResponse`
   (`status`, `ok`, `body`, `headers`, `error`). TLS certificates are checked, connections are reused, gzip is
