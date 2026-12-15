@@ -1,0 +1,1229 @@
+// Name resolution, type checking, mutability, effects, par rules and the escape rule (vowc/checker.py).
+import "lex";
+import "ast";
+import "types";
+import "difflib";
+import "stdlib";
+import "check_expr";
+import "check_stmt";
+
+// a variable, parameter, loop counter or match binding; its id is its index in C.vars
+pub struct VarInfo {
+    name: str, ty: i64, kind: str, node: i64, cname: str,
+    mut_: bool, writable: bool, arena_depth: i64, par_level: i64, split: bool, by_ptr: bool, lit_ro: bool,
+}
+
+// a function's signature; ret is -1 when it returns nothing, effs is kept sorted
+pub struct Sig {
+    name: str, pnames: List[str], ptys: List[i64], pmuts: List[bool], ret: i64, effs: List[str], decl: i64,
+    infos: List[i64], generic: bool, tparams: List[str], cname: str, scenario: bool, policy: List[str], has_policy: bool,
+}
+
+pub struct SInfo { name: str, fnames: List[str], ftys: List[i64], tparams: List[str], ready: bool, inv: List[i64], }
+pub struct UInfo { name: str, vnames: List[str], vstart: List[i64], vcount: List[i64], vtys: List[i64], ready: bool, }
+pub struct Inst { node: i64, envn: List[str], envt: List[i64], sig: i64, }
+pub struct Use { eff: str, at: i64, callee: str, }
+pub struct Policy { on: bool, dir: str, effs: List[str], files: List[str], links: List[str], }
+
+pub struct C {
+    ast: Ast, tt: TT, ds: List[Diag], web: bool,
+    structs: List[SInfo], smap: Map[str, i64], unions: List[UInfo], umap: Map[str, i64],
+    sigs: List[Sig], fns: Map[str, i64], fn_order: List[str],
+    consts: Map[str, i64], const_order: List[str],
+    named: Map[str, i64], named_order: List[str], named_fn: Map[str, i64], named_fn_order: List[str],
+    decl_pub: Map[str, i64], decl_file: Map[str, str], decl_node: Map[str, i64],
+    struct_decls: List[i64], union_decls: List[i64], const_decls: List[i64], fn_decls: List[i64], scenario_decls: List[i64],
+    tvn: List[str], tvt: List[i64],
+    insts: List[Inst], inst_keys: Map[str, i64], inst_next: i64,
+    alloc_direct: List[i64], edge_from: List[i64], edge_to: List[i64],
+    def_sig: List[i64], def_code: List[str], def_at: List[i64], def_msg: List[str],
+    vars: List[VarInfo],
+    sc_names: List[str], sc_vars: List[i64], sc_starts: List[i64],
+    cname_counts: Map[str, i64], fn_vars: List[i64],
+    arena_depth: i64, par_stack: List[i64], loop_depth: i64, par_base: i64,
+    used: List[Use], used_direct: List[Use], ctx: str, cur: i64, in_old: bool,
+    cfile: str, aliases: Map[str, str], policy: Policy,
+    inv_structs: List[str], links: List[str], tmp: i64, cwd: str,
+    stdl: List[StdFn], stdm: Map[str, i64],
+}
+
+// ---------- small helpers
+pub fn has_s(xs: List[str], s: str) -> bool {
+    for x in xs { if x == s { return true; } }
+    return false;
+}
+
+pub fn index_s(xs: List[str], s: str) -> i64 {
+    for i in 0..xs.len { if xs[i] == s { return i; } }
+    return -1;
+}
+
+pub fn add_eff(mut xs: List[str], e: str) {
+    if has_s(xs, e) { return; }
+    var i = 0;
+    while i < xs.len and xs[i] < e { i += 1; }
+    xs.insert(i, e);
+}
+
+pub fn nd(c: C, n: i64) -> Node { return c.ast.nodes[n]; }
+pub fn sig_of(c: C, s: i64) -> Sig { return c.sigs[s]; }
+pub fn var_of(c: C, v: i64) -> VarInfo { return c.vars[v]; }
+pub fn tstr(c: C, t: i64) -> str { return ty_str(c.tt, t); }
+pub fn file_name(c: C, n: i64) -> str { return c.ast.files[c.ast.nodes[n].file]; }
+pub fn copy_str(s: str) -> str { return f"{s}"; }
+
+pub fn err(mut c: C, code: str, n: i64, msg: str, fix: str) {
+    let f = file_name(c, n);
+    let line = c.ast.nodes[n].line;
+    let col = c.ast.nodes[n].col;
+    diag_err(c.ds, code, f, line, col, msg, fix);
+}
+
+pub fn warn(mut c: C, code: str, n: i64, msg: str, fix: str) {
+    let f = file_name(c, n);
+    let line = c.ast.nodes[n].line;
+    let col = c.ast.nodes[n].col;
+    diag_warn(c.ds, code, f, line, col, msg, fix);
+}
+
+pub fn hint(s: str) -> str { return json_q(s); }
+
+pub fn fix_insert(line: i64, col: i64, text: str, file: str) -> str {
+    if file == "" {
+        return f"{{\"kind\": \"insert_text\", \"line\": {line}, \"col\": {col}, \"text\": {json_q(text)}}}";
+    }
+    return f"{{\"kind\": \"insert_text\", \"line\": {line}, \"col\": {col}, \"text\": {json_q(text)}, \"file\": {json_q(file)}}}";
+}
+
+pub fn fix_binding(line: i64, col: i64, old: str, new: str) -> str {
+    return f"{{\"kind\": \"change_binding\", \"line\": {line}, \"col\": {col}, \"old\": {json_q(old)}, \"new\": {json_q(new)}}}";
+}
+
+pub fn rename_at(c: C, n: i64, old: str, new: str) -> str {
+    if new == "" { return ""; }
+    return fix_rename(c.ast.nodes[n].line, c.ast.nodes[n].col, old, new);
+}
+
+pub fn suggest(name: str, opts: List[str]) -> str { return close_match(name, opts); }
+
+// ---------- visibility
+pub fn vis(mut c: C, name: str, n: i64) {
+    if not c.decl_pub.has(name) or c.decl_pub.get(name) == 1 { return; }
+    if c.cfile == c.decl_file.get(name) or c.cfile == "<mcp>" { return; }
+    let dn = c.decl_node.get(name);
+    let fx = fix_insert(c.ast.nodes[dn].line, c.ast.nodes[dn].col, "pub ", file_name(c, dn));
+    err(c, "E0208", n, f"'{name}' is private to another file; add 'pub' to its declaration to use it here", fx);
+}
+
+pub fn module_ok(mut c: C, alias: str, name: str, n: i64) -> bool {
+    let target = c.aliases.get_or(alias, "");
+    if not c.decl_file.has(name) or abs_path(c, c.decl_file.get(name)) != target {
+        err(c, "E0209", n, f"module '{alias}' has no pub '{name}'", "");
+        return false;
+    }
+    if c.decl_pub.get(name) != 1 {
+        let dn = c.decl_node.get(name);
+        let fx = fix_insert(c.ast.nodes[dn].line, c.ast.nodes[dn].col, "pub ", file_name(c, dn));
+        err(c, "E0208", n, f"'{name}' is private to module '{alias}'; add 'pub' to use it here", fx);
+        return false;
+    }
+    return true;
+}
+
+// ---------- paths (os.path.abspath and normpath)
+pub fn norm_path(p: str) -> str {
+    let absolute = starts_with(p, "/");
+    var out = list(str);
+    for part in p.split("/") {
+        if part == "" or part == "." { continue; }
+        if part == ".." {
+            if out.len > 0 and out[out.len - 1] != ".." { out.pop(); }
+            else if not absolute { out.push(".."); }
+            continue;
+        }
+        out.push(part);
+    }
+    let body = join(out, "/");
+    if absolute { return "/" + body; }
+    if body == "" { return "."; }
+    return body;
+}
+
+pub fn abs_path(c: C, p: str) -> str {
+    if starts_with(p, "/") { return norm_path(p); }
+    return norm_path(c.cwd + "/" + p);
+}
+
+// ---------- type variables in scope (generic structs and fns)
+pub fn tv_get(c: C, name: str) -> i64 {
+    for i in 0..c.tvn.len { if c.tvn[i] == name { return c.tvt[i]; } }
+    return -1;
+}
+
+pub fn tv_set_vars(mut c: C, names: List[str]) {
+    c.tvn.clear();
+    c.tvt.clear();
+    for nm in names {
+        let t = t_var(c.tt, copy_str(nm));
+        c.tvn.push(copy_str(nm));
+        c.tvt.push(t);
+    }
+}
+
+pub fn words_of(c: C, start: i64, count: i64) -> List[str] {
+    var out = list(str);
+    for k in 0..count { out.push(c.ast.nodes[c.ast.kids[start + k]].s); }
+    return out;
+}
+
+pub fn kids_of(c: C, start: i64, count: i64) -> List[i64] {
+    var out = list(i64);
+    for k in 0..count { out.push(c.ast.kids[start + k]); }
+    return out;
+}
+
+pub fn l1(c: C, n: i64) -> List[i64] { return kids_of(c, c.ast.nodes[n].l1, c.ast.nodes[n].n1); }
+pub fn l2(c: C, n: i64) -> List[i64] { return kids_of(c, c.ast.nodes[n].l2, c.ast.nodes[n].n2); }
+pub fn l3(c: C, n: i64) -> List[i64] { return kids_of(c, c.ast.nodes[n].l3, c.ast.nodes[n].n3); }
+pub fn l4(c: C, n: i64) -> List[i64] { return kids_of(c, c.ast.nodes[n].l4, c.ast.nodes[n].n4); }
+
+pub fn fn_tparams(c: C, f: i64) -> List[str] {
+    if (c.ast.nodes[f].flags & F_SCENARIO) != 0 { return list(str); }
+    return words_of(c, c.ast.nodes[f].l4, c.ast.nodes[f].n4);
+}
+
+// ---------- struct fields, with a generic struct's parameters filled in
+pub fn inst_ftys(mut c: C, t: i64) -> List[i64] {
+    let x = ty_at(c.tt, t);
+    let si = c.smap.get(x.name);
+    let s = c.structs[si];
+    var out = list(i64);
+    if x.args.len == 0 {
+        for ft in s.ftys { out.push(ft); }
+        return out;
+    }
+    var env = map(str, i64);
+    for i in 0..s.tparams.len {
+        if i < x.args.len { env.set(s.tparams[i], x.args[i]); }
+    }
+    for ft in s.ftys { out.push(subst(c.tt, ft, env)); }
+    return out;
+}
+
+pub fn fnames_of(c: C, t: i64) -> List[str] {
+    return c.structs[c.smap.get(c.tt.tys[t].name)].fnames;
+}
+
+// variant k of union u: its payload types
+pub fn vtys(c: C, ui: i64, k: i64) -> List[i64] {
+    var out = list(i64);
+    let u = c.unions[ui];
+    for j in 0..u.vcount[k] { out.push(u.vtys[u.vstart[k] + j]); }
+    return out;
+}
+
+// ---------- library types, from their text in stdlib.vow
+fn split_top(s: str) -> List[str] {
+    var out = list(str);
+    var depth = 0;
+    var start = 0;
+    for i in 0..s.len {
+        if s[i] == '[' { depth += 1; }
+        else if s[i] == ']' { depth -= 1; }
+        else if s[i] == ',' and depth == 0 {
+            out.push(s[start..i].trim());
+            start = i + 1;
+        }
+    }
+    out.push(s[start..s.len].trim());
+    return out;
+}
+
+pub fn type_text(mut c: C, s: str) -> i64 {
+    if s == "" { return -1; }
+    if s == "str" { return STR; }
+    let p = prim_named(s);
+    if p >= 0 { return p; }
+    if starts_with(s, "[]") { return t_slice(c.tt, type_text(c, s[2..s.len]), ""); }
+    if starts_with(s, "List[") { return t_list(c.tt, type_text(c, s[5..s.len - 1])); }
+    if starts_with(s, "Map[") {
+        let parts = split_top(s[4..s.len - 1]);
+        return t_map(c.tt, type_text(c, parts[0]), type_text(c, parts[1]));
+    }
+    return t_struct(c.tt, s, list(i64));
+}
+
+// ---------- declarations
+fn declare_named(mut c: C, d: i64) {
+    let n = c.ast.nodes[d].a;
+    let name = c.ast.nodes[d].s;
+    if c.ast.nodes[n].k == N_TFN {
+        c.named_fn.set(name, d);
+        c.named_fn_order.push(name);
+        return;
+    }
+    let tn = c.ast.nodes[n].s;
+    if not (c.ast.nodes[n].k == N_TNAME and (prim_named(tn) >= 0 or tn == "str") and tn != "ptr") {
+        err(c, "E0202", d, f"type {name} must be built on a number type, bool or str, such as type {name} = i64; (use a struct to group values)", "");
+        return;
+    }
+    var t = -1;
+    if tn == "str" { t = t_slice(c.tt, U8, copy_str(name)); } else { t = t_prim(c.tt, copy_str(tn), copy_str(name)); }
+    c.named.set(name, t);
+    c.named_order.push(name);
+}
+
+pub fn new_c(ast: Ast, ds: List[Diag], web: bool, cwd: str) -> C {
+    return C {
+        ast: ast, tt: new_tt(), ds: ds, web: web,
+        structs: list(SInfo), smap: map(str, i64), unions: list(UInfo), umap: map(str, i64),
+        sigs: list(Sig), fns: map(str, i64), fn_order: list(str),
+        consts: map(str, i64), const_order: list(str),
+        named: map(str, i64), named_order: list(str), named_fn: map(str, i64), named_fn_order: list(str),
+        decl_pub: map(str, i64), decl_file: map(str, str), decl_node: map(str, i64),
+        struct_decls: list(i64), union_decls: list(i64), const_decls: list(i64), fn_decls: list(i64), scenario_decls: list(i64),
+        tvn: list(str), tvt: list(i64),
+        insts: list(Inst), inst_keys: map(str, i64), inst_next: 0,
+        alloc_direct: list(i64), edge_from: list(i64), edge_to: list(i64),
+        def_sig: list(i64), def_code: list(str), def_at: list(i64), def_msg: list(str),
+        vars: list(VarInfo),
+        sc_names: list(str), sc_vars: list(i64), sc_starts: list(i64),
+        cname_counts: map(str, i64), fn_vars: list(i64),
+        arena_depth: 0, par_stack: list(i64), loop_depth: 0, par_base: 0,
+        used: list(Use), used_direct: list(Use), ctx: "body", cur: -1, in_old: false,
+        cfile: "", aliases: map(str, str), policy: Policy { on: false, dir: "", effs: list(str), files: list(str), links: list(str), },
+        inv_structs: list(str), links: list(str), tmp: 0, cwd: cwd,
+        stdl: std_fns(), stdm: std_index(),
+    };
+}
+
+fn std_index() -> Map[str, i64] {
+    var m = map(str, i64);
+    let fs = std_fns();
+    for i in 0..fs.len { m.set(fs[i].name, i); }
+    return m;
+}
+
+fn add_struct(mut c: C, name: str) -> i64 {
+    c.structs.push(SInfo { name: name, fnames: list(str), ftys: list(i64), tparams: list(str), ready: false, inv: list(i64), });
+    c.smap.set(name, c.structs.len - 1);
+    return c.structs.len - 1;
+}
+
+pub fn check_run(mut c: C, items: List[i64]) {
+    var seen = map(str, i64);
+    for it in items {
+        let name = c.ast.nodes[it].s;
+        if seen.has(name) {
+            let first = c.ast.nodes[seen.get(name)].line;
+            err(c, "E0206", it, f"'{name}' is already defined at line {first}", "");
+            continue;
+        }
+        seen.set(name, it);
+        c.decl_pub.set(name, if (c.ast.nodes[it].flags & F_PUB) != 0 { 1 } else { 0 });
+        c.decl_file.set(name, file_name(c, it));
+        c.decl_node.set(name, it);
+        let k = c.ast.nodes[it].k;
+        if k == N_FN and (c.ast.nodes[it].flags & F_SCENARIO) != 0 { c.scenario_decls.push(it); continue; }
+        if k == N_TYPEDECL { declare_named(c, it); continue; }
+        if k == N_STRUCT { c.struct_decls.push(it); }
+        else if k == N_UNION { c.union_decls.push(it); }
+        else if k == N_CONST { c.const_decls.push(it); }
+        else if k == N_FN { c.fn_decls.push(it); }
+    }
+    // the library's structs
+    let lib = std_structs();
+    for f in lib {
+        if not c.smap.has(f.owner) { add_struct(c, f.owner); }
+    }
+    for f in lib {
+        let si = c.smap.get(f.owner);
+        let t = type_text(c, f.ty);
+        c.structs[si].fnames.push(f.name);
+        c.structs[si].ftys.push(t);
+        c.structs[si].ready = true;
+    }
+    for s in c.struct_decls {
+        let name = c.ast.nodes[s].s;
+        if c.smap.has(name) and c.structs[c.smap.get(name)].ready {
+            err(c, "E0206", s, f"{name} is a library type; give your struct another name", "");
+            continue;
+        }
+        add_struct(c, copy_str(name));
+    }
+    for u in c.union_decls {
+        let name = c.ast.nodes[u].s;
+        c.unions.push(UInfo { name: name, vnames: list(str), vstart: list(i64), vcount: list(i64), vtys: list(i64), ready: false, });
+        c.umap.set(name, c.unions.len - 1);
+    }
+    var libs = map(str, i64);
+    for f in lib { libs.set(f.owner, 1); }
+    for s in c.struct_decls {
+        let name = c.ast.nodes[s].s;
+        if libs.has(name) { continue; }
+        c.cfile = file_name(c, s);
+        let si = c.smap.get(name);
+        let tps = words_of(c, c.ast.nodes[s].l2, c.ast.nodes[s].n2);
+        if tps.len > 0 {
+            for tp in tps { c.structs[si].tparams.push(tp); }
+            tv_set_vars(c, tps);
+        }
+        var names = list(str);
+        var fnames = list(str);
+        var ftys = list(i64);
+        for fd in l1(c, s) {
+            let fname = c.ast.nodes[fd].s;
+            if has_s(names, fname) { err(c, "E0206", fd, f"field '{fname}' appears twice in struct {name}", ""); }
+            names.push(fname);
+            fnames.push(fname);
+            ftys.push(resolve(c, c.ast.nodes[fd].a));
+        }
+        c.structs[si].fnames = fnames;
+        c.structs[si].ftys = ftys;
+        c.structs[si].ready = true;
+        c.tvn.clear();
+        c.tvt.clear();
+    }
+    for u in c.union_decls {
+        c.cfile = file_name(c, u);
+        let ui = c.umap.get(c.ast.nodes[u].s);
+        for v in l1(c, u) {
+            c.unions[ui].vnames.push(c.ast.nodes[v].s);
+            c.unions[ui].vstart.push(c.unions[ui].vtys.len);
+            var count = 0;
+            for tx in l1(c, v) {
+                let t = resolve(c, tx);
+                c.unions[ui].vtys.push(t);
+                count += 1;
+            }
+            c.unions[ui].vcount.push(count);
+        }
+        c.unions[ui].ready = true;
+    }
+    check_recursive(c);
+    for f in c.fn_decls {
+        c.cfile = file_name(c, f);
+        declare_fn(c, f);
+    }
+    for s in c.struct_decls {
+        if c.ast.nodes[s].n3 > 0 {
+            c.cfile = file_name(c, s);
+            check_invariants(c, s);
+        }
+    }
+    for cd in c.const_decls {
+        c.cfile = file_name(c, cd);
+        reset_scopes(c);
+        c.ctx = "const";
+        c.cur = -1;
+        let t = resolve(c, c.ast.nodes[cd].a);
+        if not (tk(c.tt, t) == K_PRIM and t != VOID) { err(c, "E0202", cd, "constants must have a scalar type", ""); }
+        let vt = check(c, c.ast.nodes[cd].b, t);
+        let name = c.ast.nodes[cd].s;
+        if not same(vt, t) {
+            err(c, "E0202", cd, f"constant {name} is {tstr(c, t)} but its value is {tstr(c, vt)}" + cast_hint(c, t, vt), "");
+        }
+        c.consts.set(name, t);
+        c.const_order.push(name);
+        c.ast.nodes[cd].ty = t;
+    }
+    for f in c.fn_decls {
+        c.cfile = file_name(c, f);
+        if fn_tparams(c, f).len > 0 { continue; }
+        check_fn(c, f);
+    }
+    for f in c.scenario_decls {
+        c.cfile = file_name(c, f);
+        var effs = list(str);
+        effs.push("Alloc");
+        let s = new_sig(c, copy_str(c.ast.nodes[f].s), list(str), list(i64), list(bool), -1, effs, f);
+        c.sigs[s].scenario = true;
+        c.ast.nodes[f].sig = s;
+        check_fn(c, f);
+    }
+    var guard = 0;
+    while c.inst_next < c.insts.len {
+        guard += 1;
+        if guard > 500 {
+            let at = if c.fn_decls.len > 0 { c.fn_decls[0] } else { 0 };
+            err(c, "E0211", at, "too many generic instantiations (over 500); recursive generics?", "");
+            break;
+        }
+        let rec = c.insts[c.inst_next];
+        c.inst_next += 1;
+        let saved_n = c.tvn;
+        let saved_t = c.tvt;
+        c.tvn = list(str);
+        c.tvt = list(i64);
+        for i in 0..rec.envn.len { c.tvn.push(rec.envn[i]); c.tvt.push(rec.envt[i]); }
+        c.cfile = file_name(c, rec.node);
+        check_fn(c, rec.node);
+        c.tvn = saved_n;
+        c.tvt = saved_t;
+    }
+    infer_alloc(c);
+}
+
+pub fn new_sig(mut c: C, name: str, pnames: List[str], ptys: List[i64], pmuts: List[bool], ret: i64, effs: List[str], decl: i64) -> i64 {
+    c.sigs.push(Sig { name: name, pnames: pnames, ptys: ptys, pmuts: pmuts, ret: ret, effs: effs, decl: decl,
+                      infos: list(i64), generic: false, tparams: list(str), cname: "", scenario: false,
+                      policy: list(str), has_policy: false, });
+    return c.sigs.len - 1;
+}
+
+fn env_key(c: C, f: i64, env: Map[str, i64]) -> str {
+    var tps = fn_tparams(c, f);
+    var ps = list(str);
+    tps.sort();
+    for tp in tps {
+        let t = env.get_or(tp, -1);
+        if t >= 0 { ps.push(f"{tp}={mangle(c.tt, t)}"); } else { ps.push(f"{tp}={tp}"); }
+    }
+    return c.ast.nodes[f].s + "|" + join(ps, ",");
+}
+
+// a concrete copy of generic fn f for the types in env (made once per set of types)
+pub fn instantiate(mut c: C, f: i64, env: Map[str, i64]) -> i64 {
+    let key = env_key(c, f, env);
+    if c.inst_keys.has(key) { return c.insts[c.inst_keys.get(key)].sig; }
+    let gs = sig_of(c, c.ast.nodes[f].sig);
+    var ptys = list(i64);
+    for pt in gs.ptys { ptys.push(subst(c.tt, pt, env)); }
+    let ret = if gs.ret >= 0 { subst(c.tt, gs.ret, env) } else { -1 };
+    var effs = list(str);
+    for e in gs.effs { effs.push(e); }
+    let node = clone_tree(c.ast, f);
+    let s2 = new_sig(c, gs.name, gs.pnames, ptys, gs.pmuts, ret, effs, node);
+    let tps = fn_tparams(c, f);
+    var ms = list(str);
+    for tp in tps { ms.push(mangle(c.tt, env.get(tp))); }
+    c.sigs[s2].tparams = tps;
+    c.sigs[s2].cname = f"v_{gs.name}__" + join(ms, "_");
+    c.ast.nodes[node].sig = s2;
+    c.ast.nodes[node].n4 = 0;          // the copy is concrete: check it like a plain fn
+    var envn = list(str);
+    var envt = list(i64);
+    for tp in tps { envn.push(tp); envt.push(env.get(tp)); }
+    c.insts.push(Inst { node: node, envn: envn, envt: envt, sig: s2, });
+    c.inst_keys.set(key, c.insts.len - 1);
+    return s2;
+}
+
+// a deep copy of the subtree at n; returns the copy's root
+pub fn clone_tree(mut ast: Ast, n: i64) -> i64 {
+    if n < 0 { return -1; }
+    let x = ast.nodes[n];
+    ast.nodes.push(x);
+    let m = ast.nodes.len - 1;
+    ast.nodes[m].a = clone_tree(ast, x.a);
+    ast.nodes[m].b = clone_tree(ast, x.b);
+    ast.nodes[m].c = clone_tree(ast, x.c);
+    ast.nodes[m].d = clone_tree(ast, x.d);
+    if x.n1 > 0 { ast.nodes[m].l1 = clone_list(ast, x.l1, x.n1); }
+    if x.n2 > 0 { ast.nodes[m].l2 = clone_list(ast, x.l2, x.n2); }
+    if x.n3 > 0 { ast.nodes[m].l3 = clone_list(ast, x.l3, x.n3); }
+    if x.n4 > 0 { ast.nodes[m].l4 = clone_list(ast, x.l4, x.n4); }
+    return m;
+}
+
+fn clone_list(mut ast: Ast, st: i64, count: i64) -> i64 {
+    var xs = list(i64);
+    for k in 0..count { xs.push(clone_tree(ast, ast.kids[st + k])); }
+    return put_kids(ast, xs);
+}
+
+pub fn resolve(mut c: C, x: i64) -> i64 {
+    let k = c.ast.nodes[x].k;
+    let n = c.ast.nodes[x].s;
+    if k == N_TGENERIC {
+        var args = list(i64);
+        for a in l1(c, x) { args.push(resolve(c, a)); }
+        if n == "List" and args.len == 1 { return t_list(c.tt, args[0]); }
+        if n == "Map" and args.len == 2 {
+            let key = args[0];
+            let pk = plain(c.tt, key);
+            if not (pk == STR or pk == I64 or pk == ERR) {
+                let extra = if is_int_t(c.tt, key) { " (convert with 'as i64')" } else { "" };
+                err(c, "E0202", x, f"map keys must be str or i64, not {tstr(c, key)}" + extra, "");
+            }
+            return t_map(c.tt, key, args[1]);
+        }
+        if c.smap.has(n) and c.structs[c.smap.get(n)].tparams.len > 0 {
+            let tps = c.structs[c.smap.get(n)].tparams;
+            if args.len != tps.len {
+                err(c, "E0202", x, f"struct {n} takes {tps.len} type argument(s), not {args.len}", "");
+                return ERR;
+            }
+            return t_struct(c.tt, copy_str(n), args);
+        }
+        err(c, "E0201", x, f"type '{n}' is not available", "");
+        return ERR;
+    }
+    if k == N_TFN { return res_fn_type(c, x); }
+    if k == N_TSLICE { return t_slice(c.tt, resolve(c, c.ast.nodes[x].a), ""); }
+    if k == N_TARRAY {
+        let len = c.ast.nodes[x].iv as i64;
+        if len <= 0 { err(c, "E0202", x, "array length must be positive", ""); }
+        return t_array(c.tt, len, resolve(c, c.ast.nodes[x].a));
+    }
+    let p = prim_named(n);
+    if p >= 0 { return p; }
+    if n == "str" { return STR; }
+    let tv = tv_get(c, n);
+    if tv >= 0 { return tv; }
+    if c.named.has(n) { vis(c, copy_str(n), x); return c.named.get(n); }
+    if c.named_fn.has(n) {
+        vis(c, copy_str(n), x);
+        let d = c.named_fn.get(n);
+        if (c.ast.nodes[d].cflags & C_BUSY) != 0 {
+            err(c, "E0202", d, f"type {n} refers to itself", "");
+            return ERR;
+        }
+        if (c.ast.nodes[d].cflags & C_FNTY) == 0 {
+            c.ast.nodes[d].cflags = c.ast.nodes[d].cflags | C_BUSY;
+            let ft = resolve(c, c.ast.nodes[d].a);
+            c.ast.nodes[d].ty = ft;
+            c.ast.nodes[d].cflags = (c.ast.nodes[d].cflags & (0 - 1 - C_BUSY)) | C_FNTY;
+        }
+        return c.ast.nodes[d].ty;
+    }
+    if c.smap.has(n) {
+        vis(c, copy_str(n), x);
+        if c.structs[c.smap.get(n)].tparams.len > 0 {
+            err(c, "E0202", x, f"generic struct {n} needs type arguments, like {n}[i64]", "");
+            return ERR;
+        }
+        return t_struct(c.tt, copy_str(n), list(i64));
+    }
+    if c.umap.has(n) { vis(c, copy_str(n), x); return t_union(c.tt, copy_str(n)); }
+    var opts = prim_names();
+    opts.push("str");
+    for q in c.named_order { opts.push(q); }
+    for q in c.named_fn_order { opts.push(q); }
+    for s in c.structs { opts.push(s.name); }
+    for u in c.unions { opts.push(u.name); }
+    let s = suggest(n, opts);
+    err(c, "E0201", x, f"unknown type '{n}'", rename_at(c, x, n, s));
+    return ERR;
+}
+
+fn contained(c: C, t: i64) -> List[str] {
+    var out = list(str);
+    let x = c.tt.tys[t];
+    if x.k == K_ARRAY { return contained(c, x.a); }
+    if x.k == K_STRUCT or x.k == K_UNION { out.push(x.name); }
+    return out;
+}
+
+struct Graph { names: List[str], edges: List[List[str]], state: Map[str, i64], }
+
+fn dfs(mut g: Graph, n: str) -> bool {
+    g.state.set(n, 1);
+    let i = index_s(g.names, n);
+    if i >= 0 {
+        let es = g.edges[i];
+        for m in es {
+            if g.state.get_or(m, 0) == 1 { return true; }
+            if not g.state.has(m) and dfs(g, copy_str(m)) { return true; }
+        }
+    }
+    g.state.set(n, 2);
+    return false;
+}
+
+fn check_recursive(mut c: C) {
+    var g = Graph { names: list(str), edges: list(List[str]), state: map(str, i64), };
+    for s in c.structs {
+        var es = list(str);
+        for ft in s.ftys { for m in contained(c, ft) { es.push(m); } }
+        g.names.push(s.name);
+        g.edges.push(es);
+    }
+    for u in c.unions {
+        var es = list(str);
+        for t in u.vtys { for m in contained(c, t) { es.push(m); } }
+        g.names.push(u.name);
+        g.edges.push(es);
+    }
+    for i in 0..g.names.len {
+        let n = g.names[i];
+        if not g.state.has(n) and dfs(g, copy_str(n)) {
+            var decl = -1;
+            for d in c.struct_decls { if c.ast.nodes[d].s == n { decl = d; } }
+            for d in c.union_decls { if c.ast.nodes[d].s == n { decl = d; } }
+            err(c, "E0230", decl, f"'{n}' contains itself by value; use indices into a slice instead", "");
+            for j in 0..g.edges.len { g.edges[j] = list(str); }
+        }
+    }
+}
+
+pub fn carries_slice(c: C, t: i64) -> bool {
+    var seen = list(str);
+    return carries(c, t, seen);
+}
+
+fn carries(c: C, t: i64, mut seen: List[str]) -> bool {
+    if t < 0 { return false; }
+    let x = c.tt.tys[t];
+    if x.k == K_SLICE or x.k == K_LIST or x.k == K_MAP { return true; }
+    if x.k == K_ARRAY { return carries(c, x.a, seen); }
+    if (x.k == K_STRUCT or x.k == K_UNION) and not has_s(seen, x.name) {
+        seen.push(x.name);
+        if x.k == K_STRUCT {
+            if not c.smap.has(x.name) { return false; }
+            for ft in c.structs[c.smap.get(x.name)].ftys { if carries(c, ft, seen) { return true; } }
+            return false;
+        }
+        if not c.umap.has(x.name) { return false; }
+        for vt in c.unions[c.umap.get(x.name)].vtys { if carries(c, vt, seen) { return true; } }
+    }
+    return false;
+}
+
+fn declare_fn(mut c: C, f: i64) {
+    let tps = fn_tparams(c, f);
+    if tps.len > 0 { tv_set_vars(c, tps); }
+    var pnames = list(str);
+    var ptys = list(i64);
+    var pmuts = list(bool);
+    for p in l1(c, f) {
+        let pn = c.ast.nodes[p].s;
+        if has_s(pnames, pn) { err(c, "E0206", p, f"parameter '{pn}' appears twice", ""); }
+        pnames.push(pn);
+        ptys.push(resolve(c, c.ast.nodes[p].a));
+        pmuts.push((c.ast.nodes[p].flags & F_MUT) != 0);
+    }
+    let ret = if c.ast.nodes[f].a >= 0 { resolve(c, c.ast.nodes[f].a) } else { -1 };
+    var effs = list(str);
+    for u in l2(c, f) {
+        let e = c.ast.nodes[u].s;
+        check_effect(c, copy_str(e), u);
+        add_eff(effs, e);
+    }
+    let name = c.ast.nodes[f].s;
+    let fx = c.ast.nodes[f].c;
+    for lim in l3(c, fx) {
+        let kw = c.ast.nodes[lim].s;
+        let v = c.ast.nodes[lim].iv as i64;
+        let top = if kw == "timeout" { 3600 } else { 10 };
+        if not (1 <= v and v <= top) and not (kw == "retries" and v == 0) {
+            let unit = if kw == "timeout" { " (seconds)" } else { "" };
+            err(c, "E0505", lim, f"{kw} must be between 1 and {top}" + unit, "");
+        } else {
+            var net = false;
+            for u in l2(c, f) {
+                let b = eff_base(c.ast.nodes[u].s);
+                if b == "Net" or b == "Model" { net = true; }
+            }
+            if not net { warn(c, "W0505", lim, f"{kw} applies to this function's own network and model calls, and {name} has none", ""); }
+        }
+    }
+    if (c.ast.nodes[f].flags & F_EXTERN) != 0 {
+        add_eff(effs, "Ffi");
+        for i in 0..pnames.len {
+            let t = ptys[i];
+            if tk(c.tt, t) != K_PRIM or t == VOID or pmuts[i] {
+                err(c, "E0250", f, f"extern fn {name}: parameter '{pnames[i]}' is {tstr(c, t)}; C functions take only numbers, bool and ptr (pass text with cstr(s))", "");
+            }
+        }
+        if ret >= 0 and tk(c.tt, ret) != K_PRIM {
+            err(c, "E0250", f, f"extern fn {name} returns {tstr(c, ret)}; C functions return only numbers, bool and ptr (read C text with from_cstr(p))", "");
+        }
+    }
+    var pol = list(str);
+    var has_pol = false;
+    if name == "main" {
+        if pnames.len > 0 or ret >= 0 { err(c, "E0203", f, "fn main takes no parameters and returns nothing", ""); }
+        effs = list(str);
+        for e in effects_all() { add_eff(effs, e); }
+        if c.policy.on {
+            has_pol = true;
+            for e in policy_allowed(c, file_name(c, f)) { add_eff(pol, e); }
+            add_eff(pol, "Alloc");
+        }
+    } else if c.policy.on {
+        for e in effs {
+            if e != "Alloc" and not satisfies(e, c.policy.effs) {
+                var tok = f;
+                for u in l2(c, f) { if c.ast.nodes[u].s == e and tok == f { tok = u; } }
+                err(c, "E0560", tok, f"fn {name} uses {e}, which vow.policy does not allow", "");
+            }
+        }
+    }
+    for i in 0..pnames.len {
+        let t = ptys[i];
+        if pmuts[i] and not (is_aggregate(c.tt, t) or is_handle(c.tt, t)) {
+            err(c, "E0202", f, f"only slices, arrays, lists, maps, structs and unions can be 'mut' parameters ('{pnames[i]}' is {tstr(c, t)})", "");
+        }
+    }
+    let s = new_sig(c, copy_str(name), pnames, ptys, pmuts, ret, effs, f);
+    c.sigs[s].policy = pol;
+    c.sigs[s].has_policy = has_pol;
+    c.fns.set(name, s);
+    c.fn_order.push(name);
+    c.ast.nodes[f].sig = s;
+    if tps.len > 0 {
+        c.sigs[s].generic = true;
+        c.sigs[s].tparams = tps;
+        c.tvn.clear();
+        c.tvt.clear();
+    }
+}
+
+pub fn check_effect(mut c: C, e: str, tok: i64) {
+    let base = eff_base(e);
+    let all = effects_all();
+    if not has_s(all, base) {
+        let s = suggest(base, all);
+        err(c, "E0201", tok, f"unknown effect '{base}'; the effects are {join(all, ", ")}", rename_at(c, tok, base, s));
+        return;
+    }
+    if not has_args(e) { return; }
+    let a = eff_args(e);
+    if base == "Fs" {
+        for x in a {
+            if not (x == "read" or x == "write" or x == "args" or starts_with(x, "\"")) {
+                err(c, "E0504", tok, "effect Fs takes read, write, args (paths given on the command line) and \"folder\" scopes", "");
+                return;
+            }
+        }
+    } else if base == "Db" {
+        for x in a {
+            if not (x == "read" or x == "write" or starts_with(x, "\"")) {
+                err(c, "E0504", tok, "effect Db takes read, write and \"table\" names", "");
+                return;
+            }
+        }
+    } else if base != "Net" {
+        err(c, "E0504", tok, f"effect {base} takes no arguments", "");
+    }
+}
+
+fn res_fn_type(mut c: C, x: i64) -> i64 {
+    var ps = list(i64);
+    for p in l1(c, x) { ps.push(resolve(c, p)); }
+    let ret = if c.ast.nodes[x].a >= 0 { resolve(c, c.ast.nodes[x].a) } else { -1 };
+    var effs = list(str);
+    for u in l2(c, x) {
+        let e = c.ast.nodes[u].s;
+        check_effect(c, copy_str(e), u);
+        if e != "Alloc" { effs.push(e); }
+    }
+    return t_fn(c.tt, ps, ret, effs);
+}
+
+// does a value of type t hold a function? (make cannot zero-fill one)
+pub fn has_fn(mut c: C, t: i64, seen: List[i64]) -> bool {
+    let x = ty_at(c.tt, t);
+    if x.k == K_FN { return true; }
+    if x.k == K_SLICE or x.k == K_ARRAY or x.k == K_LIST { return has_fn(c, x.a, seen); }
+    if x.k == K_MAP { return has_fn(c, x.b, seen); }
+    var inside = false;
+    for s in seen { if s == t { inside = true; } }
+    if inside { return false; }
+    var more = list(i64);
+    for s in seen { more.push(s); }
+    more.push(t);
+    if x.k == K_STRUCT and c.smap.has(x.name) and c.structs[c.smap.get(x.name)].ready {
+        for ft in inst_ftys(c, t) { if has_fn(c, ft, more) { return true; } }
+        return false;
+    }
+    if x.k == K_UNION and c.umap.has(x.name) and c.unions[c.umap.get(x.name)].ready {
+        let vts = c.unions[c.umap.get(x.name)].vtys;
+        for vt in vts { if has_fn(c, vt, more) { return true; } }
+    }
+    return false;
+}
+
+// ---------- scopes
+pub fn reset_scopes(mut c: C) {
+    c.sc_names.clear();
+    c.sc_vars.clear();
+    c.sc_starts.clear();
+    c.sc_starts.push(0);
+}
+
+pub fn push_scope(mut c: C) { c.sc_starts.push(c.sc_names.len); }
+
+pub fn pop_scope(mut c: C) {
+    let st = c.sc_starts.pop();
+    while c.sc_names.len > st { c.sc_names.pop(); c.sc_vars.pop(); }
+}
+
+pub fn lookup(c: C, name: str) -> i64 {
+    var i = c.sc_names.len - 1;
+    while i >= 0 {
+        if c.sc_names[i] == name { return c.sc_vars[i]; }
+        i -= 1;
+    }
+    return -1;
+}
+
+pub fn scope_names(c: C) -> List[str] {
+    var out = list(str);
+    for nm in c.sc_names { if not has_s(out, nm) { out.push(nm); } }
+    return out;
+}
+
+pub fn declare(mut c: C, name: str, ty: i64, kind: str, node: i64) -> i64 {
+    let st = c.sc_starts[c.sc_starts.len - 1];
+    for i in st..c.sc_names.len {
+        if c.sc_names[i] == name { err(c, "E0206", node, f"'{name}' is already declared in this block", ""); }
+    }
+    let k = c.cname_counts.get_or(name, 0) + 1;
+    c.cname_counts.set(name, k);
+    let cn = if k == 1 { f"v_{name}" } else { f"v_{name}_{k}" };
+    c.vars.push(VarInfo { name: copy_str(name), ty: ty, kind: kind, node: node, cname: cn, mut_: false, writable: false,
+                          arena_depth: c.arena_depth, par_level: c.par_stack.len, split: false, by_ptr: false, lit_ro: false, });
+    let v = c.vars.len - 1;
+    var replaced = false;
+    for i in st..c.sc_names.len {
+        if c.sc_names[i] == name { c.sc_vars[i] = v; replaced = true; }
+    }
+    if not replaced {
+        c.sc_names.push(copy_str(name));
+        c.sc_vars.push(v);
+    }
+    c.fn_vars.push(v);
+    return v;
+}
+
+// ---------- effects
+fn add_use(mut us: List[Use], eff: str, at: i64, callee: str) {
+    for u in us { if u.eff == eff { return; } }
+    us.push(Use { eff: eff, at: at, callee: callee, });
+}
+
+fn sorted_uses(us: List[Use]) -> List[Use] {
+    var keys = list(str);
+    for u in us { keys.push(u.eff); }
+    keys.sort();
+    var out = list(Use);
+    for k in keys { for u in us { if u.eff == k { out.push(u); } } }
+    return out;
+}
+
+fn ctx_contract(c: C) -> bool { return c.ctx == "requires" or c.ctx == "ensures" or c.ctx == "invariant"; }
+
+fn defer_alloc(mut c: C, callee_sig: i64, code: str, at: i64, msg: str) {
+    c.def_sig.push(callee_sig);
+    c.def_code.push(code);
+    c.def_at.push(at);
+    c.def_msg.push(msg);
+}
+
+fn note_alloc(mut c: C, at: i64, callee: str, callee_sig: i64) {
+    if ctx_contract(c) {
+        if callee_sig < 0 { err(c, "E0530", at, f"contracts may only call pure functions; {callee} uses Alloc", ""); }
+        else { defer_alloc(c, callee_sig, "E0530", at, f"contracts may only call pure functions; {callee} allocates"); }
+    } else if c.ctx == "const" {
+        err(c, "E0202", at, "constant initialisers cannot call functions", "");
+    } else if c.ctx == "body" and c.cur >= 0 {
+        if c.par_stack.len > 0 {
+            if callee_sig < 0 { err(c, "E0520", at, f"{callee} allocates, which is not allowed inside 'par for'", ""); }
+            else { defer_alloc(c, callee_sig, "E0520", at, f"{callee} allocates, which is not allowed inside 'par for'"); }
+        }
+        if callee_sig < 0 { c.alloc_direct.push(c.cur); }
+        else { c.edge_from.push(c.cur); c.edge_to.push(callee_sig); }
+        add_use(c.used, "Alloc", at, callee);
+    }
+}
+
+fn infer_alloc(mut c: C) {
+    var allocs = make(bool, c.sigs.len);
+    for i in 0..c.sigs.len { if has_s(c.sigs[i].effs, "Alloc") { allocs[i] = true; } }
+    for s in c.alloc_direct { allocs[s] = true; }
+    var changed = true;
+    while changed {
+        changed = false;
+        for i in 0..c.edge_from.len {
+            if allocs[c.edge_to[i]] and not allocs[c.edge_from[i]] {
+                allocs[c.edge_from[i]] = true;
+                changed = true;
+            }
+        }
+    }
+    for i in 0..c.sigs.len { if allocs[i] { add_eff(c.sigs[i].effs, "Alloc"); } }
+    for i in 0..c.def_sig.len {
+        if allocs[c.def_sig[i]] {
+            let code = c.def_code[i];
+            let msg = c.def_msg[i];
+            err(c, copy_str(code), c.def_at[i], copy_str(msg), "");
+        }
+    }
+}
+
+pub fn use_effects(mut c: C, effs: List[str], at: i64, callee: str, callee_sig: i64) {
+    if callee_sig >= 0 or has_s(effs, "Alloc") { note_alloc(c, at, callee, callee_sig); }
+    var sorted = list(str);
+    for e in effs { sorted.push(e); }
+    sorted.sort();
+    for e in sorted {
+        if e == "Alloc" { continue; }
+        if ctx_contract(c) {
+            err(c, "E0530", at, f"contracts may only call pure functions; {callee} uses {e}", "");
+        } else if c.ctx == "example" {
+            err(c, "E0540", at, f"examples may only call pure functions (Alloc allowed); {callee} uses {e}",
+                hint("test a pure helper instead, or check this behaviour from main"));
+        } else if c.ctx == "const" {
+            err(c, "E0202", at, "constant initialisers cannot call functions", "");
+        } else {
+            if c.par_stack.len > 0 { err(c, "E0520", at, f"{callee} uses {e}, which is not allowed inside 'par for'", ""); }
+            add_use(c.used, e, at, callee);
+            if callee_sig < 0 { add_use(c.used_direct, e, at, callee); }
+        }
+    }
+}
+
+pub fn use1(mut c: C, e: str, at: i64, callee: str) {
+    var effs = list(str);
+    effs.push(e);
+    use_effects(c, effs, at, callee, -1);
+}
+
+fn begin_fn(mut c: C, sig: i64) {
+    c.cur = sig;
+    reset_scopes(c);
+    c.cname_counts = map(str, i64);
+    c.fn_vars = list(i64);
+    c.arena_depth = 0;
+    c.par_stack = list(i64);
+    c.loop_depth = 0;
+    c.par_base = 0;
+    c.used = list(Use);
+    c.used_direct = list(Use);
+}
+
+fn check_invariants(mut c: C, s: i64) {
+    let name = c.ast.nodes[s].s;
+    let invs = l3(c, s);
+    if c.ast.nodes[s].n2 > 0 {
+        err(c, "E0202", invs[0], f"invariants on generic structs are not supported yet (struct {name})", "");
+        return;
+    }
+    begin_fn(c, -1);
+    c.ctx = "invariant";
+    let si = c.smap.get(name);
+    let fnames = c.structs[si].fnames;
+    let ftys = c.structs[si].ftys;
+    var inv = list(i64);
+    for i in 0..fnames.len { inv.push(declare(c, copy_str(fnames[i]), ftys[i], "param", s)); }
+    c.structs[si].inv = inv;
+    for cl in invs {
+        if not same(check(c, c.ast.nodes[cl].a, BOOL), BOOL) {
+            err(c, "E0202", cl, "an invariant must be a bool, such as invariant lo <= hi", "");
+        }
+    }
+    c.ctx = "body";
+    c.inv_structs.push(name);
+}
+
+// ---------- functions
+pub fn is_scenario(c: C) -> bool { return c.cur >= 0 and c.sigs[c.cur].scenario; }
+
+fn check_fn(mut c: C, f: i64) {
+    let sig = c.ast.nodes[f].sig;
+    begin_fn(c, sig);
+    c.ctx = "body";
+    let s = sig_of(c, sig);
+    let ps = l1(c, f);
+    for i in 0..s.pnames.len {
+        let t = s.ptys[i];
+        let info = declare(c, s.pnames[i], t, "param", ps[i]);
+        let m = s.pmuts[i];
+        c.vars[info].mut_ = m;
+        c.vars[info].writable = m;
+        c.vars[info].split = tk(c.tt, t) == K_SLICE;
+        c.vars[info].by_ptr = m and tk(c.tt, t) != K_SLICE;
+        c.sigs[sig].infos.push(info);
+    }
+    let fx = c.ast.nodes[f].c;
+    for cl in l3(c, f) {
+        c.ctx = "requires";
+        if not same(check(c, c.ast.nodes[cl].a, BOOL), BOOL) { err(c, "E0202", cl, "a requires clause must be a bool", ""); }
+    }
+    if fx >= 0 {
+        for cl in l1(c, fx) {
+            c.ctx = "ensures";
+            if not same(check(c, c.ast.nodes[cl].a, BOOL), BOOL) { err(c, "E0202", cl, "a ensures clause must be a bool", ""); }
+        }
+    }
+    c.ctx = "body";
+    let name = s.name;
+    if (c.ast.nodes[f].flags & F_EXTERN) != 0 {
+        c.ast.nodes[f].cflags = c.ast.nodes[f].cflags | C_CHECKED;
+        return;
+    }
+    let body = c.ast.nodes[f].b;
+    c_block(c, body);
+    if s.ret >= 0 and not returns(c, body) {
+        err(c, "E0207", f, f"fn {name} must end with a return of {tstr(c, s.ret)}", "");
+    }
+    c.ast.nodes[f].cflags = c.ast.nodes[f].cflags | C_CHECKED;
+    if s.scenario {
+        for u in sorted_uses(c.used) {
+            let b = eff_base(u.eff);
+            if not (b == "Alloc" or b == "Fs" or b == "Db" or b == "Io") {
+                err(c, "E0540", u.at, f"scenarios may use Alloc, Fs, Db and Io (in their own folder, with output captured); {u.callee} uses {b}",
+                    hint("test a pure helper instead, or check this from main"));
+            }
+        }
+    } else if name == "main" and s.has_policy {
+        for u in sorted_uses(c.used_direct) {
+            if u.eff != "Alloc" and not satisfies(u.eff, s.policy) {
+                let shown = u.eff.replace("*", "");
+                err(c, "E0560", u.at, f"main calls {u.callee}, which uses {shown}, but vow.policy does not allow {shown}", "");
+            }
+        }
+    } else if name != "main" {
+        if c.policy.on {
+            let here = policy_allowed(c, file_name(c, f));
+            for u in sorted_uses(c.used_direct) {
+                if u.eff != "Alloc" and satisfies(u.eff, s.effs) and not satisfies(u.eff, here) {
+                    let shown = u.eff.replace("*", "");
+                    var where = list(str);
+                    for i in 0..c.policy.effs.len {
+                        let pf = c.policy.files[i];
+                        var one = list(str);
+                        one.push(c.policy.effs[i]);
+                        if pf != "" and satisfies(u.eff, one) and not has_s(where, pf) { where.push(pf); }
+                    }
+                    where.sort();
+                    err(c, "E0560", u.at, f"{u.callee} uses {shown}, which vow.policy allows only in " + join(where, ", "), "");
+                }
+            }
+        }
+        let effs = c.sigs[sig].effs;
+        for u in sorted_uses(c.used) {
+            if u.eff == "Alloc" { continue; }
+            if not satisfies(u.eff, effs) {
+                let shown = u.eff.replace("*", "");
+                let msg = f"fn {name} calls {u.callee}, which uses {shown}, but {name} does not declare {shown}";
+                var narrower = list(str);
+                for e in effs { if eff_base(e) == eff_base(u.eff) { narrower.push(e); } }
+                narrower.sort();
+                if narrower.len > 0 {
+                    err(c, "E0501", u.at, msg, hint(f"{name} is limited to {join(narrower, ", ")}: narrow {u.callee} to fit inside that, or widen {name} on purpose"));
+                } else {
+                    err(c, "E0501", u.at, msg, f"{{\"kind\": \"add_clause\", \"fn\": {json_q(name)}, \"text\": {json_q("uses " + shown)}}}");
+                }
+            }
+        }
+        for e in effs {
+            if e == "Alloc" { continue; }
+            var used = false;
+            for u in c.used { if u.eff == e { used = true; } }
+            if used { continue; }
+            var covered = false;
+            var one = list(str);
+            one.push(e);
+            for u in c.used { if satisfies(u.eff, one) { covered = true; } }
+            if covered { continue; }
+            warn(c, "W0502", f, f"fn {name} declares {e} but never uses it", "");
+        }
+    }
+    if c.web and not s.scenario {
+        for u in sorted_uses(c.used) {
+            let b = eff_base(u.eff);
+            let h = web_hint(b);
+            var user_fn = false;
+            if c.fns.has(u.callee) {
+                let d = c.sigs[c.fns.get(u.callee)].decl;
+                user_fn = (c.ast.nodes[d].flags & F_EXTERN) == 0;
+            }
+            if h != "" and not user_fn {
+                err(c, "E0550", u.at, f"{u.callee} uses {b}, which a web page cannot do", hint(h));
+            }
+        }
+    }
+    if fx >= 0 {
+        for cl in l2(c, fx) {
+            reset_scopes(c);
+            c.ctx = "example";
+            if not same(check(c, c.ast.nodes[cl].a, BOOL), BOOL) { err(c, "E0202", cl, "an example must be a bool expression", ""); }
+        }
+    }
+    c.ctx = "body";
+}
+
+fn web_hint(b: str) -> str {
+    if b == "Proc" { return "a page cannot run other programs; keep this in the native build"; }
+    if b == "Env" { return "a page has no environment variables; pass settings in another way"; }
+    if b == "Net" { return "a page cannot open sockets or wait on a request; fetch in the page's JavaScript and pass the data in as a file"; }
+    if b == "Db" { return "a page has no SQLite; read the data from a file the user drops on the page instead"; }
+    if b == "Model" { return "a page cannot wait on a model call; keep this in the native build"; }
+    if b == "Mcp" { return "a page cannot reach MCP servers; keep this in the native build"; }
+    if b == "Ffi" { return "a page cannot load C libraries; keep this in the native build"; }
+    if b == "Secret" { return "a page cannot keep a secret: everything in it is visible to the user; call the API from a server"; }
+    if b == "Camera" { return "a page cannot open the camera; build it as an app (vowc build --app) instead"; }
+    return "";
+}
+
+pub fn returns(c: C, s: i64) -> bool {
+    let x = c.ast.nodes[s];
+    let k = x.k;
+    if k == N_RETURN { return true; }
+    if k == N_BLOCK {
+        for y in l1(c, s) { if returns(c, y) { return true; } }
+        return false;
+    }
+    if k == N_IF { return x.c >= 0 and returns(c, x.b) and returns(c, x.c); }
+    if k == N_MATCH {
+        if (x.cflags & C_EXHAUSTIVE) == 0 { return false; }
+        for a in l1(c, s) { if not returns(c, c.ast.nodes[a].a) { return false; } }
+        return true;
+    }
+    if k == N_EXPRSTMT {
+        let e = c.ast.nodes[x.a];
+        if e.k != N_CALL { return false; }
+        let fnode = c.ast.nodes[e.a];
+        return fnode.k == N_NAME and fnode.s == "panic";
+    }
+    if k == N_WHILE {
+        let cond = c.ast.nodes[x.a];
+        return cond.k == N_BOOL and cond.iv == 1 and not has_break(c, x.b);
+    }
+    return false;
+}
+
+fn has_break(c: C, s: i64) -> bool {
+    let x = c.ast.nodes[s];
+    let k = x.k;
+    if k == N_BREAK { return true; }
+    if k == N_WHILE or k == N_FOR or k == N_PARFOR { return false; }
+    if k == N_BLOCK {
+        for y in l1(c, s) { if has_break(c, y) { return true; } }
+        return false;
+    }
+    if k == N_IF { return has_break(c, x.b) or (x.c >= 0 and has_break(c, x.c)); }
+    if k == N_ARENA { return has_break(c, x.a); }
+    if k == N_ARM { return has_break(c, x.a); }
+    if k == N_MATCH {
+        for a in l1(c, s) { if has_break(c, c.ast.nodes[a].a) { return true; } }
+    }
+    return false;
+}
+
+// ---------- policy
+pub fn policy_allowed(c: C, file: str) -> List[str] {
+    let rel = norm_path(rel_path(abs_path(c, file), c.policy.dir));
+    var out = list(str);
+    for i in 0..c.policy.effs.len {
+        let pf = c.policy.files[i];
+        if pf == "" or norm_path(pf) == rel { add_eff(out, c.policy.effs[i]); }
+    }
+    return out;
+}
+
+// os.path.relpath for two absolute, normalised paths
+pub fn rel_path(p: str, base: str) -> str {
+    let a = p.split("/");
+    let b = base.split("/");
+    var i = 0;
+    while i < a.len and i < b.len and a[i] == b[i] { i += 1; }
+    var out = list(str);
+    for k in i..b.len { if b[k] != "" { out.push(".."); } }
+    for k in i..a.len { if a[k] != "" { out.push(a[k]); } }
+    if out.len == 0 { return "."; }
+    return join(out, "/");
+}

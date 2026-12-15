@@ -1,0 +1,475 @@
+// Types and effects (a port of vowc/types.py). Every type is interned in one table, so two types are
+// equal exactly when their indices are.
+import "lex";
+
+pub const K_PRIM: i64 = 1;
+pub const K_SLICE: i64 = 2;
+pub const K_ARRAY: i64 = 3;
+pub const K_STRUCT: i64 = 4;
+pub const K_UNION: i64 = 5;
+pub const K_LIST: i64 = 6;
+pub const K_MAP: i64 = 7;
+pub const K_FN: i64 = 8;
+pub const K_REF: i64 = 9;
+pub const K_VAR: i64 = 10;
+
+// the types made first, at fixed indices
+pub const VOID: i64 = 0;
+pub const BOOL: i64 = 1;
+pub const ERR: i64 = 2;
+pub const I32: i64 = 3;
+pub const I64: i64 = 4;
+pub const U8: i64 = 5;
+pub const U32: i64 = 6;
+pub const U64: i64 = 7;
+pub const F32: i64 = 8;
+pub const F64: i64 = 9;
+pub const PTR: i64 = 10;
+pub const STR: i64 = 11;
+
+// k: kind; name: a prim, struct, union or type variable name; alias: a named type's name;
+// n: array length; a: element, key, function result (-1 none) or referred type; b: map value;
+// args: struct type arguments or function parameters; uses: a function type's effects, sorted
+pub struct Ty { k: i64, name: str, alias: str, n: i64, a: i64, b: i64, args: List[i64], effs: List[str], }
+
+pub struct TT { tys: List[Ty], keys: Map[str, i64], }
+
+fn ints_text(xs: List[i64]) -> str {
+    var out = list(str);
+    for x in xs { out.push(f"{x}"); }
+    return join(out, ",");
+}
+
+pub fn intern(mut tt: TT, t: Ty) -> i64 {
+    let key = f"{t.k}|{t.name}|{t.alias}|{t.n}|{t.a}|{t.b}|{ints_text(t.args)}|{join(t.effs, ",")}";
+    if tt.keys.has(key) { return tt.keys.get(key); }
+    tt.tys.push(t);
+    tt.keys.set(key, tt.tys.len - 1);
+    return tt.tys.len - 1;
+}
+
+fn mk_ty(k: i64, name: str, alias: str, n: i64, a: i64, b: i64) -> Ty {
+    return Ty { k: k, name: name, alias: alias, n: n, a: a, b: b, args: list(i64), effs: list(str), };
+}
+
+pub fn t_prim(mut tt: TT, name: str, alias: str) -> i64 { return intern(tt, mk_ty(K_PRIM, name, alias, 0, -1, -1)); }
+pub fn t_slice(mut tt: TT, elem: i64, alias: str) -> i64 { return intern(tt, mk_ty(K_SLICE, "", alias, 0, elem, -1)); }
+pub fn t_array(mut tt: TT, n: i64, elem: i64) -> i64 { return intern(tt, mk_ty(K_ARRAY, "", "", n, elem, -1)); }
+pub fn t_union(mut tt: TT, name: str) -> i64 { return intern(tt, mk_ty(K_UNION, name, "", 0, -1, -1)); }
+pub fn t_list(mut tt: TT, elem: i64) -> i64 { return intern(tt, mk_ty(K_LIST, "", "", 0, elem, -1)); }
+pub fn t_map(mut tt: TT, k: i64, v: i64) -> i64 { return intern(tt, mk_ty(K_MAP, "", "", 0, k, v)); }
+pub fn t_ref(mut tt: TT, t: i64) -> i64 { return intern(tt, mk_ty(K_REF, "", "", 0, t, -1)); }
+pub fn t_var(mut tt: TT, name: str) -> i64 { return intern(tt, mk_ty(K_VAR, name, "", 0, -1, -1)); }
+
+pub fn t_struct(mut tt: TT, name: str, args: List[i64]) -> i64 {
+    var t = mk_ty(K_STRUCT, name, "", 0, -1, -1);
+    for x in args { t.args.push(x); }
+    return intern(tt, t);
+}
+
+pub fn sorted_set(xs: List[str]) -> List[str] {
+    var ys = list(str);
+    for x in xs { ys.push(x); }
+    ys.sort();
+    var out = list(str);
+    for y in ys {
+        if out.len == 0 or out[out.len - 1] != y { out.push(y); }
+    }
+    return out;
+}
+
+pub fn t_fn(mut tt: TT, params: List[i64], ret: i64, effs: List[str]) -> i64 {
+    var t = mk_ty(K_FN, "", "", 0, ret, -1);
+    for x in params { t.args.push(x); }
+    for u in sorted_set(effs) { t.effs.push(u); }
+    return intern(tt, t);
+}
+
+pub fn new_tt() -> TT {
+    var tt = TT { tys: list(Ty), keys: map(str, i64), };
+    t_prim(tt, "void", "");
+    t_prim(tt, "bool", "");
+    t_prim(tt, "<error>", "");
+    t_prim(tt, "i32", "");
+    t_prim(tt, "i64", "");
+    t_prim(tt, "u8", "");
+    t_prim(tt, "u32", "");
+    t_prim(tt, "u64", "");
+    t_prim(tt, "f32", "");
+    t_prim(tt, "f64", "");
+    t_prim(tt, "ptr", "");
+    t_slice(tt, U8, "");
+    return tt;
+}
+
+pub fn prim_named(name: str) -> i64 {
+    if name == "bool" { return BOOL; }
+    if name == "i32" { return I32; }
+    if name == "i64" { return I64; }
+    if name == "u8" { return U8; }
+    if name == "u32" { return U32; }
+    if name == "u64" { return U64; }
+    if name == "f32" { return F32; }
+    if name == "f64" { return F64; }
+    if name == "ptr" { return PTR; }
+    return -1;
+}
+
+pub fn prim_names() -> List[str] {
+    return list_of(["bool", "i32", "i64", "u8", "u32", "u64", "f32", "f64", "ptr"]);
+}
+
+pub fn ty_at(tt: TT, t: i64) -> Ty { return tt.tys[t]; }
+
+pub fn tk(tt: TT, t: i64) -> i64 { return tt.tys[t].k; }
+pub fn elem_of(tt: TT, t: i64) -> i64 { return tt.tys[t].a; }
+
+pub fn ty_str(tt: TT, t: i64) -> str {
+    let x = tt.tys[t];
+    let k = x.k;
+    if k == K_PRIM { if x.alias != "" { return x.alias; } return x.name; }
+    if k == K_SLICE {
+        if x.alias != "" { return x.alias; }
+        if x.a == U8 { return "str"; }
+        return "[]" + ty_str(tt, x.a);
+    }
+    if k == K_ARRAY { return f"[{x.n}]{ty_str(tt, x.a)}"; }
+    if k == K_STRUCT {
+        if x.args.len == 0 { return x.name; }
+        var ps = list(str);
+        for a in x.args { ps.push(ty_str(tt, a)); }
+        return f"{x.name}[{join(ps, ", ")}]";
+    }
+    if k == K_UNION { return x.name; }
+    if k == K_LIST { return f"List[{ty_str(tt, x.a)}]"; }
+    if k == K_MAP { return f"Map[{ty_str(tt, x.a)}, {ty_str(tt, x.b)}]"; }
+    if k == K_FN {
+        var ps = list(str);
+        for a in x.args { ps.push(ty_str(tt, a)); }
+        var s = f"fn({join(ps, ", ")})";
+        if x.a >= 0 { s = s + " -> " + ty_str(tt, x.a); }
+        if x.effs.len > 0 { s = s + " uses " + join(x.effs, ", "); }
+        return s;
+    }
+    if k == K_REF { return "type " + ty_str(tt, x.a); }
+    return x.name;
+}
+
+pub fn subst(mut tt: TT, t: i64, env: Map[str, i64]) -> i64 {
+    if t < 0 { return t; }
+    let x = ty_at(tt, t);
+    let k = x.k;
+    if k == K_VAR { return env.get_or(x.name, t); }
+    if k == K_SLICE { return t_slice(tt, subst(tt, x.a, env), ""); }
+    if k == K_ARRAY { return t_array(tt, x.n, subst(tt, x.a, env)); }
+    if k == K_LIST { return t_list(tt, subst(tt, x.a, env)); }
+    if k == K_MAP { return t_map(tt, subst(tt, x.a, env), subst(tt, x.b, env)); }
+    if k == K_STRUCT and x.args.len > 0 {
+        var args = list(i64);
+        for a in x.args { args.push(subst(tt, a, env)); }
+        return t_struct(tt, x.name, args);
+    }
+    if k == K_REF { return t_ref(tt, subst(tt, x.a, env)); }
+    if k == K_FN {
+        var ps = list(i64);
+        for a in x.args { ps.push(subst(tt, a, env)); }
+        return t_fn(tt, ps, subst(tt, x.a, env), x.effs);
+    }
+    return t;
+}
+
+pub fn has_tvar(tt: TT, t: i64) -> bool {
+    if t < 0 { return false; }
+    let x = tt.tys[t];
+    let k = x.k;
+    if k == K_VAR { return true; }
+    if k == K_SLICE or k == K_ARRAY or k == K_LIST { return has_tvar(tt, x.a); }
+    if k == K_MAP { return has_tvar(tt, x.a) or has_tvar(tt, x.b); }
+    if k == K_STRUCT {
+        for a in x.args { if has_tvar(tt, a) { return true; } }
+        return false;
+    }
+    if k == K_REF { return has_tvar(tt, x.a); }
+    if k == K_FN {
+        for a in x.args { if has_tvar(tt, a) { return true; } }
+        return x.a >= 0 and has_tvar(tt, x.a);
+    }
+    return false;
+}
+
+// a short safe name for a type, for C identifiers
+pub fn mangle(tt: TT, t: i64) -> str {
+    let x = tt.tys[t];
+    let k = x.k;
+    if k == K_PRIM { if x.alias != "" { return x.alias; } return x.name; }
+    if k == K_SLICE { if x.alias != "" { return x.alias; } return "s" + mangle(tt, x.a); }
+    if k == K_ARRAY { return f"a{x.n}_" + mangle(tt, x.a); }
+    if k == K_LIST { return "l" + mangle(tt, x.a); }
+    if k == K_MAP { return "m" + mangle(tt, x.a) + mangle(tt, x.b); }
+    if k == K_STRUCT {
+        var s = x.name;
+        for a in x.args { s = s + "$" + mangle(tt, a); }
+        return s;
+    }
+    if k == K_UNION { return x.name; }
+    if k == K_VAR { return x.name; }
+    if k == K_REF { return "r" + mangle(tt, x.a); }
+    if k == K_FN {
+        var s = "f";
+        for a in x.args { s = s + mangle(tt, a); }
+        let r = if x.a >= 0 { mangle(tt, x.a) } else { "v" };
+        return s + "_" + r;
+    }
+    return "x";
+}
+
+pub fn same(a: i64, b: i64) -> bool {
+    return a == b or a == ERR or b == ERR;
+}
+
+// first-order unification: binds type variables in param to match arg; "" on success, else what conflicts
+pub fn unify(mut tt: TT, param: i64, arg: i64, mut env: Map[str, i64]) -> str {
+    let p = ty_at(tt, param);
+    let a = ty_at(tt, arg);
+    if p.k == K_VAR {
+        if env.has(p.name) {
+            let had = env.get(p.name);
+            if same(had, arg) { return ""; }
+            return f"'{p.name}' is {ty_str(tt, had)} here but {ty_str(tt, arg)} there";
+        }
+        env.set(p.name, arg);
+        return "";
+    }
+    if p.k == K_SLICE and a.k == K_SLICE { return unify(tt, p.a, a.a, env); }
+    if p.k == K_ARRAY and a.k == K_ARRAY {
+        if p.n == a.n { return ""; }
+        return unify(tt, p.a, a.a, env);
+    }
+    if p.k == K_LIST and a.k == K_LIST { return unify(tt, p.a, a.a, env); }
+    if p.k == K_MAP and a.k == K_MAP {
+        let m = unify(tt, p.a, a.a, env);
+        if m != "" { return m; }
+        return unify(tt, p.b, a.b, env);
+    }
+    if p.k == K_STRUCT and a.k == K_STRUCT and p.name == a.name {
+        if p.args.len != a.args.len { return f"{ty_str(tt, param)} does not match {ty_str(tt, arg)}"; }
+        for i in 0..p.args.len {
+            let m = unify(tt, p.args[i], a.args[i], env);
+            if m != "" { return m; }
+        }
+        return "";
+    }
+    if p.k == K_FN and a.k == K_FN {
+        if p.args.len != a.args.len or (p.a < 0) != (a.a < 0) {
+            return f"{ty_str(tt, arg)} does not match {ty_str(tt, param)}";
+        }
+        var ps = list(i64);
+        var as_ = list(i64);
+        for x in p.args { ps.push(x); }
+        for x in a.args { as_.push(x); }
+        if p.a >= 0 { ps.push(p.a); }
+        if a.a >= 0 { as_.push(a.a); }
+        for i in 0..ps.len {
+            let m = unify(tt, ps[i], as_[i], env);
+            if m != "" { return m; }
+        }
+        var extra = list(str);
+        for u in a.effs {
+            if not satisfies(u, p.effs) { extra.push(u); }
+        }
+        if extra.len > 0 {
+            return f"{ty_str(tt, arg)} uses {join(sorted_set(extra), ", ")}, which {ty_str(tt, param)} does not allow";
+        }
+        return "";
+    }
+    if param == ERR or arg == ERR { return ""; }
+    if param == arg { return ""; }
+    return f"{ty_str(tt, param)} does not match {ty_str(tt, arg)}";
+}
+
+// may a function of type got be used where want is expected?
+pub fn fits(tt: TT, got: i64, want: i64) -> bool {
+    if got < 0 or want < 0 { return false; }
+    let g = tt.tys[got];
+    let w = tt.tys[want];
+    if g.k != K_FN or w.k != K_FN { return false; }
+    if g.a != w.a or g.args.len != w.args.len { return false; }
+    for i in 0..g.args.len { if g.args[i] != w.args[i] { return false; } }
+    for u in g.effs { if not satisfies(u, w.effs) { return false; } }
+    return true;
+}
+
+// these take the alias into account: a named type built on i64 is still an integer
+pub fn is_int_t(tt: TT, t: i64) -> bool {
+    if t < 0 { return false; }
+    let x = tt.tys[t];
+    return x.k == K_PRIM and (x.name == "i32" or x.name == "i64" or x.name == "u8" or x.name == "u32" or x.name == "u64");
+}
+
+pub fn is_float_t(tt: TT, t: i64) -> bool {
+    if t < 0 { return false; }
+    let x = tt.tys[t];
+    return x.k == K_PRIM and (x.name == "f32" or x.name == "f64");
+}
+
+pub fn is_num_t(tt: TT, t: i64) -> bool { return is_int_t(tt, t) or is_float_t(tt, t); }
+
+pub fn is_signed_t(tt: TT, t: i64) -> bool {
+    return is_int_t(tt, t) and tt.tys[t].name[0] == 'i';
+}
+
+// the type underneath a named type: UserId -> i64, Email -> str
+pub fn plain(mut tt: TT, t: i64) -> i64 {
+    if t < 0 { return t; }
+    let x = ty_at(tt, t);
+    if x.alias == "" { return t; }
+    if x.k == K_PRIM { return t_prim(tt, x.name, ""); }
+    if x.k == K_SLICE { return t_slice(tt, x.a, ""); }
+    return t;
+}
+
+pub fn is_aggregate(tt: TT, t: i64) -> bool {
+    let k = tt.tys[t].k;
+    return k == K_SLICE or k == K_ARRAY or k == K_STRUCT or k == K_UNION;
+}
+
+pub fn is_handle(tt: TT, t: i64) -> bool {
+    let k = tt.tys[t].k;
+    return k == K_LIST or k == K_MAP;
+}
+
+// ---------- effects
+pub fn effects_all() -> List[str] {
+    return list_of(["Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera"]);
+}
+
+pub fn eff_base(e: str) -> str {
+    var b = e;
+    let p = e.find("(");
+    if p >= 0 { b = e[0..p]; }
+    if b.len > 0 and b[b.len - 1] == '*' { return b[0..b.len - 1]; }
+    return b;
+}
+
+pub fn has_args(e: str) -> bool { return e.find("(") >= 0; }
+
+pub fn eff_args(e: str) -> List[str] {
+    let p = e.find("(");
+    if p < 0 { return list(str); }
+    return e[p + 1..e.len - 1].split(",");
+}
+
+fn has_str(xs: List[str], s: str) -> bool {
+    for x in xs { if x == s { return true; } }
+    return false;
+}
+
+fn is_scoped(base: str) -> bool { return base == "Fs" or base == "Db" or base == "Net"; }
+
+fn scope_modes(base: str) -> List[str] {
+    if base == "Fs" or base == "Db" { return list_of(["read", "write"]); }
+    return list(str);
+}
+
+// modes (read/write, both if none named) and scopes of a scoped effect
+pub struct Scope { modes: List[str], scopes: List[str], }
+
+pub fn scope_parts(e: str) -> Scope {
+    let allm = scope_modes(eff_base(e));
+    var modes = list(str);
+    var scopes = list(str);
+    for a in eff_args(e) {
+        if has_str(allm, a) { modes.push(a); } else { scopes.push(a); }
+    }
+    if modes.len == 0 { modes = allm; }
+    return Scope { modes: sorted_set(modes), scopes: sorted_set(scopes), };
+}
+
+fn strip_dot_slash(s: str) -> str {
+    if starts_with(s, "./") { return s[2..s.len]; }
+    return s;
+}
+
+fn rstrip_slash(s: str) -> str {
+    var e = s.len;
+    while e > 0 and s[e - 1] == '/' { e -= 1; }
+    return s[0..e];
+}
+
+// does declared scope d include required scope r? folders and URL paths include what is below them
+pub fn covers(base: str, d0: str, r0: str) -> bool {
+    if d0 == r0 { return true; }
+    if base == "Db" { return false; }
+    var d = d0;
+    var r = r0;
+    if base == "Fs" {
+        if not (starts_with(d, "\"") and starts_with(r, "\"")) { return false; }
+        d = strip_dot_slash(d[1..d.len - 1]);
+        r = strip_dot_slash(r[1..r.len - 1]);
+        if d == "" or d == "." { return not (starts_with(r, "/") or starts_with(r, "..")); }
+    }
+    return starts_with(r, rstrip_slash(d) + "/");
+}
+
+fn subset(a: List[str], b: List[str]) -> bool {
+    for x in a { if not has_str(b, x) { return false; } }
+    return true;
+}
+
+fn scoped_satisfies(required: str, declared: List[str]) -> bool {
+    let base = eff_base(required);
+    if required == base + "*" {
+        for d in declared { if eff_base(d) == base { return true; } }
+        return false;
+    }
+    let any_scope = starts_with(required, base + "*");
+    let r = scope_parts(required);
+    for d in declared {
+        if eff_base(d) != base { continue; }
+        let dp = scope_parts(d);
+        if not subset(r.modes, dp.modes) { continue; }
+        if dp.scopes.len == 0 or any_scope { return true; }
+        if r.scopes.len > 0 {
+            var all = true;
+            for y in r.scopes {
+                var one = false;
+                for x in dp.scopes { if covers(base, x, y) { one = true; } }
+                if not one { all = false; }
+            }
+            if all { return true; }
+        }
+    }
+    return false;
+}
+
+// does the declared effect set cover this requirement? 'Fs' unrestricted, 'Fs(read)' narrowed, 'Fs*' any form
+pub fn satisfies(required: str, declared: List[str]) -> bool {
+    let b = eff_base(required);
+    if is_scoped(b) { return scoped_satisfies(required, declared); }
+    if has_str(declared, required) { return true; }
+    if b == "Env" {
+        for d in declared { if eff_base(d) == "Proc" { return true; } }
+    }
+    if required == b + "*" {
+        for d in declared { if eff_base(d) == b { return true; } }
+        return false;
+    }
+    if required == b { return false; }
+    let a = eff_args(required);
+    for d in declared {
+        if eff_base(d) != b { continue; }
+        if not has_args(d) or subset(a, eff_args(d)) { return true; }
+    }
+    return false;
+}
+
+// does an integer literal's value go past the top of type t?
+pub fn too_big(tt: TT, t: i64, iv: u64, big: bool) -> bool {
+    if big { return true; }
+    let nm = tt.tys[t].name;
+    if nm == "i32" { return iv > 2147483648u64; }
+    if nm == "i64" { return iv > 9223372036854775808u64; }
+    if nm == "u8" { return iv > 255u64; }
+    if nm == "u32" { return iv > 4294967295u64; }
+    return false;
+}

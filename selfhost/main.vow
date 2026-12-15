@@ -1,0 +1,112 @@
+// vowc written in Vow.
+import "lex";
+import "dump";
+import "driver";
+import "cgen";
+
+fn kind_name(k: i64) -> str {
+    let names = ["", "id", "kw", "int", "float", "str", "char", "op", "eof", "fstr"];
+    return names[k];
+}
+
+fn dump_tokens(path: str) uses Io, Fs(read) {
+    var ds = list(Diag);
+    let src = read_file(path);
+    let toks = lex(src, path, ds);
+    var out = list(str);
+    for t in toks {
+        var v = "";
+        if t.kind == T_STR or t.kind == T_FSTR { v = hex_encode(t.sval); }
+        else if t.kind == T_INT or t.kind == T_CHAR or t.kind == T_FLOAT { v = t.num; }
+        out.push(f"{kind_name(t.kind)} {json_q(t.text)} {t.line}:{t.col} {v} {t.suffix}");
+    }
+    for d in ds { out.push(diag_json(d)); }
+    out.push("");
+    write_bytes(join(out, "\n"));
+}
+
+fn vow_root() -> str uses Env, Fs(read) {
+    let r = env("VOWC_ROOT", "");
+    if r != "" { return r; }
+    return dir_of(dir_of(real_path(arg(0))));
+}
+
+struct Args { files: List[str], flags: List[str], out: str, emit_c: str, run_args: List[str], }
+
+fn parse_args(cmd: str) -> Args uses Io {
+    var a = Args { files: list(str), flags: list(str), out: "", emit_c: "", run_args: list(str), };
+    var rest = list(str);
+    var after = false;
+    for i in 2..arg_count() {
+        let x = arg(i);
+        if after { a.run_args.push(x); continue; }
+        if x == "--" { after = true; continue; }
+        rest.push(x);
+    }
+    var i = 0;
+    while i < rest.len {
+        let x = rest[i];
+        if x == "-o" and i + 1 < rest.len { a.out = rest[i + 1]; i += 2; continue; }
+        if x == "--emit-c" and i + 1 < rest.len { a.emit_c = rest[i + 1]; i += 2; continue; }
+        if starts_with(x, "--") { a.flags.push(x); }
+        else if not starts_with(x, "-") {
+            if cmd == "run" and a.files.len > 0 and not ends_with(x, ".vow") { a.run_args.push(x); } else { a.files.push(x); }
+        }
+        i += 1;
+    }
+    return a;
+}
+
+fn has_flag_s(a: Args, f: str) -> bool {
+    for x in a.flags { if x == f { return true; } }
+    return false;
+}
+
+fn cmd_main(cmd: str) uses Io, Env, Fs, Proc, Clock {
+    let a = parse_args(cmd);
+    let pretty = has_flag_s(a, "--pretty");
+    let release = has_flag_s(a, "--release");
+    var ds = list(Diag);
+    let root = vow_root();
+    let fe = front_end(a.files, root, false, ds);
+    var ok = fe.ok;
+    if ok and (cmd == "build" or cmd == "run") and not fe.c.fns.has("main") {
+        diag_err(ds, "E0201", a.files[0], 1, 1, "no fn main to run", "");
+        ok = false;
+    }
+    report(ds, pretty);
+    if not ok { exit(1); }
+    if cmd == "check" { return; }
+    if cmd == "build" and a.out == "" and a.emit_c == "" {
+        eprintln("build needs -o OUT");
+        exit(2);
+    }
+    var g = new_g(fe.c, release and cmd != "test", cmd == "test");
+    if cmd != "test" { set_sandbox(g); }
+    let csrc = program(g);
+    let tool = Tool { root: root, release: release and cmd != "test", unchecked: has_flag_s(a, "--unchecked"),
+        fast: has_flag_s(a, "--fast-math"), emit_c: a.emit_c, links: fe.links, };
+    if cmd == "build" {
+        if not compile_c(tool, csrc, a.out) { exit(1); }
+        return;
+    }
+    if a.emit_c != "" and has_flag_s(a, "--no-cc") {
+        compile_c(tool, csrc, "");
+        return;
+    }
+    let exe = temp_path("vow_prog") + (if is_windows() { ".exe" } else { "" });
+    if not compile_c(tool, csrc, exe) { exit(1); }
+    var parts = list(str);
+    parts.push(shell_quote(exe));
+    for x in a.run_args { parts.push(shell_quote(x)); }
+    let code = run_status(join(parts, " "));
+    remove_file(exe);
+    exit(code);
+}
+
+fn main() {
+    let cmd = arg(1);
+    if cmd == "check" or cmd == "build" or cmd == "run" or cmd == "test" { cmd_main(cmd); }
+    if cmd == "lex" { dump_tokens(arg(2)); }
+    if cmd == "parse" { dump_ast(arg(2)); }
+}

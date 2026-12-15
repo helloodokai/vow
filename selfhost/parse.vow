@@ -1,0 +1,1387 @@
+// The parser: tokens to syntax tree (a port of vowc/parser.py). Vow has no exceptions, so a syntax error
+// sets p.failed; from then on the token helpers stand still (peek gives end of file, next does not move)
+// until the item loop recovers, as the Python parser does when it catches ParseError.
+import "lex";
+import "ast";
+
+pub struct P {
+    t: List[Tok], i: i64, src: str, lines: List[str], fidx: i64,
+    ast: Ast, ds: List[Diag], failed: bool, in_scenario: bool, discards: i64, eof: Tok,
+}
+
+// ---------- token helpers
+fn peek(p: P, k: i64) -> Tok {
+    if p.failed { return p.eof; }
+    var j = p.i + k;
+    if j >= p.t.len { j = p.t.len - 1; }
+    if j < 0 { j = p.t.len + j; }
+    return p.t[j];
+}
+
+fn is_op(t: Tok, text: str) -> bool {
+    return (t.kind == T_OP or t.kind == T_KW) and t.text == text;
+}
+
+fn at(p: P, text: str) -> bool {
+    return is_op(peek(p, 0), text);
+}
+
+fn at_k(p: P, text: str, k: i64) -> bool {
+    return is_op(peek(p, k), text);
+}
+
+fn next(mut p: P) -> Tok {
+    let t = peek(p, 0);
+    if not p.failed { p.i += 1; }
+    return t;
+}
+
+fn accept(mut p: P, text: str) -> bool {
+    if at(p, text) {
+        p.i += 1;
+        return true;
+    }
+    return false;
+}
+
+fn or_eof(t: Tok) -> str {
+    if t.text == "" { return "end of file"; }
+    return t.text;
+}
+
+fn fail(mut p: P, msg: str) {
+    if p.failed { return; }
+    let t = peek(p, 0);
+    diag_err(p.ds, "E0101", t.file, t.line, t.col, msg, "");
+    p.failed = true;
+}
+
+fn expect(mut p: P, text: str) -> Tok {
+    if not at(p, text) {
+        fail(p, f"expected '{text}' but found '{or_eof(peek(p, 0))}'");
+    }
+    return next(p);
+}
+
+fn ident(mut p: P) -> Tok {
+    let t = peek(p, 0);
+    if t.kind != T_ID {
+        fail(p, f"expected a name but found '{or_eof(t)}'");
+    }
+    return next(p);
+}
+
+fn err_node(mut p: P, code: str, n: i64, msg: str, fix: str) {
+    let nd = p.ast.nodes[n];
+    let fname = file_of(p.ast, nd.file);
+    diag_err(p.ds, code, fname, nd.line, nd.col, msg, fix);
+}
+
+// ---------- node helpers
+fn nn(mut p: P, k: i64, t: Tok) -> i64 {
+    return mk(p.ast, k, p.fidx, t.line, t.col);
+}
+
+fn word(mut p: P, text: str, t: Tok) -> i64 {
+    let n = nn(p, N_WORD, t);
+    p.ast.nodes[n].s = text;
+    return n;
+}
+
+fn src_text(p: P, start: i64, end: i64) -> str {
+    if end <= start { return ""; }
+    return p.src[start..end];
+}
+
+// ---------- program
+pub fn parse_tokens(toks: List[Tok], src: str, file: str, mut ast: Ast, mut ds: List[Diag]) -> List[i64] {
+    var fidx = -1;
+    for k in 0..ast.files.len {
+        if ast.files[k] == file { fidx = k; }
+    }
+    if fidx < 0 {
+        ast.files.push(file);
+        fidx = ast.files.len - 1;
+    }
+    var p = P { t: toks, i: 0, src: src, lines: src.split("\n"), fidx: fidx, ast: ast, ds: ds, failed: false,
+                in_scenario: false, discards: 0, eof: toks[toks.len - 1], };
+    var items = list(i64);
+    while peek(p, 0).kind != T_EOF {
+        let it = item(p);
+        if p.failed {
+            p.failed = false;
+            p.in_scenario = false;
+            p.i += 1;
+            while peek(p, 0).kind != T_EOF and not (peek(p, 0).kind == T_KW and is_top(peek(p, 0).text)) and not at_scenario(p) {
+                p.i += 1;
+            }
+            continue;
+        }
+        items.push(it);
+        let nd = p.ast.nodes[it];
+        if nd.k == N_FN and nd.b >= 0 {
+            stray_clauses(p, it);
+            if p.failed {
+                // a failure here happens after the item was kept, as in Python
+                p.failed = false;
+                p.i += 1;
+                while peek(p, 0).kind != T_EOF and not (peek(p, 0).kind == T_KW and is_top(peek(p, 0).text)) and not at_scenario(p) {
+                    p.i += 1;
+                }
+            }
+        }
+    }
+    return items;
+}
+
+fn is_top(w: str) -> bool {
+    return w == "fn" or w == "struct" or w == "union" or w == "const" or w == "type" or w == "extern" or w == "import" or w == "pub";
+}
+
+fn at_scenario(p: P) -> bool {
+    return at(p, "example") and peek(p, 1).kind == T_STR;
+}
+
+fn at_clause(p: P) -> bool {
+    let t = peek(p, 0);
+    return t.kind == T_KW and (t.text == "requires" or t.text == "ensures" or t.text == "example") and not at_scenario(p);
+}
+
+fn fix_move_lines(line: i64, end_line: i64, to_line: i64, to_col: i64, text: str) -> str {
+    return f"{{\"kind\": \"move_lines\", \"line\": {line}, \"end_line\": {end_line}, \"to_line\": {to_line}, \"to_col\": {to_col}, \"text\": {json_q(text)}}}";
+}
+
+// requires/ensures/example written after a body: report it with a fix that moves them into the header
+fn stray_clauses(mut p: P, f: i64) {
+    let first = peek(p, 0);
+    if not at_clause(p) { return; }
+    let x = p.ast.nodes[f].c;
+    var req = l3_of(p.ast, f);
+    var ens = l1_of(p.ast, x);
+    var exs = l2_of(p.ast, x);
+    while at_clause(p) and not p.failed {
+        clause(p, req, ens, exs);
+    }
+    set_l3(p.ast, f, req);
+    set_l1(p.ast, x, ens);
+    set_l2(p.ast, x, exs);
+    if p.failed { return; }
+    let last = peek(p, -1).line;
+    var pieces = list(str);
+    var k = first.line - 1;
+    while k < last and k < p.lines.len {
+        pieces.push(p.lines[k]);
+        k += 1;
+    }
+    let fx = p.ast.nodes[x];
+    let name = p.ast.nodes[f].s;
+    diag_err(p.ds, "E0101", first.file, first.line, first.col,
+             f"'{first.text}' belongs in the header of fn {name}, before its body's '{{'",
+             fix_move_lines(first.line, last, fx.x1, fx.x2, join(pieces, "\n")));
+}
+
+fn clause(mut p: P, mut req: List[i64], mut ens: List[i64], mut exs: List[i64]) {
+    let ct = next(p);
+    let start = peek(p, 0);
+    let e = expr(p, true);
+    if p.failed { return; }
+    let n = nn(p, N_CLAUSE, ct);
+    p.ast.nodes[n].s = ct.text;
+    p.ast.nodes[n].a = e;
+    p.ast.nodes[n].s2 = src_text(p, start.pos, peek(p, -1).end);
+    if ct.text == "requires" { req.push(n); }
+    else if ct.text == "ensures" { ens.push(n); }
+    else { exs.push(n); }
+}
+
+fn item(mut p: P) -> i64 {
+    var t = peek(p, 0);
+    let pub_ = accept(p, "pub");
+    if pub_ { t = peek(p, 0); }
+    let n = item_body(p, t);
+    if p.failed { return -1; }
+    if pub_ { set_flag(p.ast, n, F_PUB); }
+    if p.ast.nodes[n].k == N_FN {
+        let x = p.ast.nodes[n].c;
+        p.ast.nodes[x].s = doc_above(p, t.line);
+    }
+    return n;
+}
+
+fn strip_slashes(s: str) -> str {
+    var i = 0;
+    while i < s.len and s[i] == '/' { i += 1; }
+    return s[i..s.len];
+}
+
+// the // comment lines right above a declaration, as text: an MCP tool's description
+fn doc_above(p: P, line: i64) -> str {
+    var out = list(str);
+    var k = line - 2;
+    while k >= 0 and k < p.lines.len and starts_with(trim(p.lines[k]), "//") {
+        out.push(trim(strip_slashes(trim(p.lines[k]))));
+        k -= 1;
+    }
+    var rev = list(str);
+    var j = out.len - 1;
+    while j >= 0 {
+        rev.push(out[j]);
+        j -= 1;
+    }
+    return trim(join(rev, "\n"));
+}
+
+fn new_fnx(mut p: P, t: Tok) -> i64 {
+    return nn(p, N_FNX, t);
+}
+
+// example "title" { ...; check e; ... }: a test with steps, run by vowc test like an example
+fn scenario(mut p: P, t: Tok) -> i64 {
+    next(p);
+    let title = next(p).sval;
+    p.in_scenario = true;
+    let body = block(p);
+    p.in_scenario = false;
+    if p.failed { return -1; }
+    let n = nn(p, N_FN, t);
+    p.ast.nodes[n].s = f"scenario_{t.line}";
+    p.ast.nodes[n].b = body;
+    p.ast.nodes[n].flags = F_SCENARIO;
+    let eff = nn(p, N_EFFECT, t);
+    p.ast.nodes[eff].s = "Alloc";
+    set_l2(p.ast, n, list_of([eff]));
+    let x = new_fnx(p, t);
+    p.ast.nodes[x].s2 = title;
+    p.ast.nodes[n].c = x;
+    return n;
+}
+
+fn item_body(mut p: P, t: Tok) -> i64 {
+    if at_scenario(p) { return scenario(p, t); }
+    if accept(p, "fn") { return fn_decl(p, t, false); }
+    if accept(p, "extern") {
+        expect(p, "fn");
+        return fn_decl(p, t, true);
+    }
+    if accept(p, "import") {
+        let pt = next(p);
+        if pt.kind != T_STR {
+            fail(p, "import needs a path in quotes: import \"std/json\";");
+            return -1;
+        }
+        let n = nn(p, N_IMPORT, t);
+        p.ast.nodes[n].s = pt.sval;
+        if accept(p, "as") {
+            p.ast.nodes[n].s2 = ident(p).text;
+            set_flag(p.ast, n, F_ALIAS);
+        }
+        expect(p, ";");
+        return n;
+    }
+    if t.kind == T_ID and (t.text == "link" or t.text == "framework") and peek(p, 1).kind == T_STR {
+        next(p);
+        let lib = next(p).sval;
+        expect(p, ";");
+        let n = nn(p, N_LINK, t);
+        p.ast.nodes[n].s = t.text;
+        p.ast.nodes[n].s2 = lib;
+        return n;
+    }
+    if accept(p, "struct") {
+        let name = ident(p).text;
+        let tps = tparams(p);
+        expect(p, "{");
+        var fields = list(i64);
+        while not at(p, "}") and not p.failed {
+            let f = ident(p);
+            expect(p, ":");
+            let ty = type_(p, true);
+            let fd = nn(p, N_FIELDDECL, f);
+            p.ast.nodes[fd].s = f.text;
+            p.ast.nodes[fd].a = ty;
+            fields.push(fd);
+            if not accept(p, ",") { break; }
+        }
+        expect(p, "}");
+        if p.failed { return -1; }
+        let n = nn(p, N_STRUCT, t);
+        p.ast.nodes[n].s = name;
+        set_l1(p.ast, n, fields);
+        set_l2(p.ast, n, tps);
+        var invs = list(i64);
+        while peek(p, 0).kind == T_ID and peek(p, 0).text == "invariant" {
+            let it = next(p);
+            let start = peek(p, 0);
+            let e = expr(p, true);
+            if p.failed { return -1; }
+            let c = nn(p, N_CLAUSE, it);
+            p.ast.nodes[c].s = "invariant";
+            p.ast.nodes[c].a = e;
+            p.ast.nodes[c].s2 = src_text(p, start.pos, peek(p, -1).end);
+            invs.push(c);
+        }
+        set_l3(p.ast, n, invs);
+        return n;
+    }
+    if accept(p, "union") {
+        let name = ident(p).text;
+        expect(p, "{");
+        var vs = list(i64);
+        while not at(p, "}") and not p.failed {
+            let v = ident(p);
+            var tys = list(i64);
+            if accept(p, "(") {
+                tys.push(type_(p, true));
+                while accept(p, ",") { tys.push(type_(p, true)); }
+                expect(p, ")");
+            }
+            let vn = nn(p, N_VARIANT, v);
+            p.ast.nodes[vn].s = v.text;
+            set_l1(p.ast, vn, tys);
+            vs.push(vn);
+            if not accept(p, ",") { break; }
+        }
+        expect(p, "}");
+        if p.failed { return -1; }
+        let n = nn(p, N_UNION, t);
+        p.ast.nodes[n].s = name;
+        set_l1(p.ast, n, vs);
+        return n;
+    }
+    if accept(p, "const") {
+        let name = ident(p).text;
+        expect(p, ":");
+        let ty = type_(p, true);
+        expect(p, "=");
+        let v = expr(p, false);
+        expect(p, ";");
+        if p.failed { return -1; }
+        let n = nn(p, N_CONST, t);
+        p.ast.nodes[n].s = name;
+        p.ast.nodes[n].a = ty;
+        p.ast.nodes[n].b = v;
+        return n;
+    }
+    if accept(p, "type") {
+        let name = ident(p).text;
+        expect(p, "=");
+        let ty = type_(p, true);
+        expect(p, ";");
+        if p.failed { return -1; }
+        let n = nn(p, N_TYPEDECL, t);
+        p.ast.nodes[n].s = name;
+        p.ast.nodes[n].a = ty;
+        return n;
+    }
+    fail(p, f"expected 'fn', 'struct', 'union', 'const' or 'type' but found '{t.text}'");
+    return -1;
+}
+
+// optional generic parameters: <T, U> after a declaration name
+fn tparams(mut p: P) -> List[i64] {
+    var ps = list(i64);
+    if not at(p, "<") { return ps; }
+    next(p);
+    let a = ident(p);
+    ps.push(word(p, a.text, a));
+    while accept(p, ",") {
+        let b = ident(p);
+        ps.push(word(p, b.text, b));
+    }
+    expect(p, ">");
+    return ps;
+}
+
+fn effect(mut p: P, ct: Tok) -> i64 {
+    if peek(p, 0).kind != T_ID {
+        fail(p, "'uses' needs at least one effect, like 'uses Io'; a pure function has no uses clause at all");
+        return -1;
+    }
+    let name = ident(p).text;
+    var text = name;
+    if accept(p, "(") {
+        var args = list(str);
+        while not p.failed {
+            let t = peek(p, 0);
+            if t.kind == T_STR {
+                next(p);
+                if name == "Fs" or name == "Db" { args.push(f"\"{t.sval}\""); } else { args.push(t.sval); }
+            } else {
+                args.push(ident(p).text);
+            }
+            if not accept(p, ",") { break; }
+        }
+        expect(p, ")");
+        text = f"{name}({join(args, ",")})";
+    }
+    let n = nn(p, N_EFFECT, ct);
+    p.ast.nodes[n].s = text;
+    return n;
+}
+
+fn fn_decl(mut p: P, t: Tok, is_extern: bool) -> i64 {
+    let name = ident(p).text;
+    let tps = tparams(p);
+    expect(p, "(");
+    var params = list(i64);
+    while not at(p, ")") and not p.failed {
+        let pt = peek(p, 0);
+        let m = accept(p, "mut");
+        let pn = ident(p).text;
+        expect(p, ":");
+        let ty = type_(p, true);
+        let pr = nn(p, N_PARAM, pt);
+        if m { p.ast.nodes[pr].flags = F_MUT; }
+        p.ast.nodes[pr].s = pn;
+        p.ast.nodes[pr].a = ty;
+        params.push(pr);
+        if not accept(p, ",") { break; }
+    }
+    expect(p, ")");
+    var ret = -1;
+    if accept(p, "->") { ret = type_(p, false); }
+    var uses_ = list(i64);
+    var req = list(i64);
+    var ens = list(i64);
+    var exs = list(i64);
+    var limits = list(i64);
+    while not p.failed {
+        let ct = peek(p, 0);
+        if ct.kind == T_ID and (ct.text == "timeout" or ct.text == "retries") and peek(p, 1).kind == T_INT {
+            next(p);
+            let v = next(p);
+            var found = false;
+            for li in limits {
+                if p.ast.nodes[li].s == ct.text { p.ast.nodes[li].iv = v.iv; found = true; }
+            }
+            if not found {
+                let ln = nn(p, N_LIMIT, ct);
+                p.ast.nodes[ln].s = ct.text;
+                p.ast.nodes[ln].iv = v.iv;
+                limits.push(ln);
+            }
+        } else if accept(p, "uses") {
+            uses_.push(effect(p, ct));
+            while accept(p, ",") { uses_.push(effect(p, peek(p, -1))); }
+        } else if ct.kind == T_KW and (ct.text == "requires" or ct.text == "ensures" or ct.text == "example") {
+            clause(p, req, ens, exs);
+        } else {
+            break;
+        }
+    }
+    if p.failed { return -1; }
+    let n = nn(p, N_FN, t);
+    p.ast.nodes[n].s = name;
+    set_l1(p.ast, n, params);
+    p.ast.nodes[n].a = ret;
+    set_l2(p.ast, n, uses_);
+    set_l3(p.ast, n, req);
+    set_l4(p.ast, n, tps);
+    let x = new_fnx(p, t);
+    p.ast.nodes[n].c = x;
+    set_l1(p.ast, x, ens);
+    set_l2(p.ast, x, exs);
+    if is_extern {
+        expect(p, ";");
+        if p.failed { return -1; }
+        p.ast.nodes[n].s2 = "c";
+        set_flag(p.ast, n, F_EXTERN);
+        return n;
+    }
+    let brace = peek(p, 0);
+    if exs.len + ens.len + req.len > 0 and not at(p, "{") {
+        fail(p, f"each requires/ensures/example clause is one Vow expression, and '{brace.text}' can't continue it; put explanations in a // comment");
+        return -1;
+    }
+    let body = block(p);
+    if p.failed { return -1; }
+    p.ast.nodes[n].b = body;
+    p.ast.nodes[x].x1 = brace.line;
+    p.ast.nodes[x].x2 = brace.col;
+    set_l3(p.ast, x, limits);
+    return n;
+}
+
+fn generic_arity(name: str) -> i64 {
+    if name == "List" or name == "Res" { return 1; }
+    if name == "Map" { return 2; }
+    return 0;
+}
+
+fn type_(mut p: P, fn_uses: bool) -> i64 {
+    let t = peek(p, 0);
+    if accept(p, "fn") { return fn_type(p, t, fn_uses); }
+    if accept(p, "[") {
+        if accept(p, "]") {
+            let el = type_(p, true);
+            let n = nn(p, N_TSLICE, t);
+            p.ast.nodes[n].a = el;
+            return n;
+        }
+        let nt = next(p);
+        if nt.kind != T_INT {
+            fail(p, "array length must be an integer literal");
+            return -1;
+        }
+        expect(p, "]");
+        let el = type_(p, true);
+        let n = nn(p, N_TARRAY, t);
+        p.ast.nodes[n].iv = nt.iv;
+        p.ast.nodes[n].num = nt.num;
+        if nt.big { set_flag(p.ast, n, F_BIG); }
+        p.ast.nodes[n].a = el;
+        return n;
+    }
+    if at(p, "(") {
+        fail(p, "Vow has no tuples; return a struct with named fields, e.g. struct Pair { lo: i64, hi: i64, }");
+        return -1;
+    }
+    let name = ident(p).text;
+    if p.failed { return -1; }
+    if at(p, "[") {
+        next(p);
+        var args = list(i64);
+        args.push(type_(p, true));
+        while accept(p, ",") { args.push(type_(p, true)); }
+        expect(p, "]");
+        if p.failed { return -1; }
+        let ar = generic_arity(name);
+        if ar > 0 and args.len != ar {
+            diag_err(p.ds, "E0203", t.file, t.line, t.col, f"{name} takes {ar} type argument(s), not {args.len}", "");
+        }
+        let n = nn(p, N_TGENERIC, t);
+        p.ast.nodes[n].s = name;
+        set_l1(p.ast, n, args);
+        return n;
+    }
+    let n = nn(p, N_TNAME, t);
+    p.ast.nodes[n].s = name;
+    return n;
+}
+
+// fn(i64, str) -> bool uses Db(read). In a function's own result type the uses clause is that
+// function's, so a function type returned with effects needs a name: type Handler = fn(str) -> str uses Db;
+fn fn_type(mut p: P, t: Tok, with_uses: bool) -> i64 {
+    expect(p, "(");
+    var params = list(i64);
+    while not at(p, ")") and not p.failed {
+        if at(p, "mut") {
+            fail(p, "a function type cannot take mut parameters; return the new value instead");
+            return -1;
+        }
+        if peek(p, 0).kind == T_ID and at_k(p, ":", 1) {
+            fail(p, "a function type lists parameter types only: fn(i64, str) -> bool");
+            return -1;
+        }
+        params.push(type_(p, true));
+        if not accept(p, ",") { break; }
+    }
+    expect(p, ")");
+    var ret = -1;
+    if accept(p, "->") { ret = type_(p, with_uses); }
+    var uses_ = list(i64);
+    if with_uses and accept(p, "uses") {
+        uses_.push(effect(p, peek(p, -1)));
+        // more effects follow a comma, unless what follows is the next parameter or field (name: type)
+        while at(p, ",") and peek(p, 1).kind == T_ID and not at_k(p, ":", 2) {
+            next(p);
+            uses_.push(effect(p, peek(p, 0)));
+        }
+    }
+    if p.failed { return -1; }
+    let n = nn(p, N_TFN, t);
+    set_l1(p.ast, n, params);
+    p.ast.nodes[n].a = ret;
+    set_l2(p.ast, n, uses_);
+    return n;
+}
+
+// ---------- statements
+fn block(mut p: P) -> i64 {
+    let t = expect(p, "{");
+    var stmts = list(i64);
+    while not at(p, "}") and not p.failed {
+        if peek(p, 0).kind == T_EOF {
+            fail(p, "unclosed block");
+            return -1;
+        }
+        stmts.push(stmt(p));
+    }
+    next(p);
+    if p.failed { return -1; }
+    let n = nn(p, N_BLOCK, t);
+    set_l1(p.ast, n, stmts);
+    return n;
+}
+
+fn check_follow(text: str) -> bool {
+    return text == "(" or text == "." or text == "[" or text == "=" or text == "+=" or text == "-=" or text == "*=" or text == "/=" or text == "%=";
+}
+
+fn is_assign_op(t: Tok) -> bool {
+    return t.kind == T_OP and (t.text == "=" or t.text == "+=" or t.text == "-=" or t.text == "*=" or t.text == "/=");
+}
+
+fn stmt(mut p: P) -> i64 {
+    let t = peek(p, 0);
+    if t.kind == T_ID and t.text == "check" and not check_follow(peek(p, 1).text) {
+        if not p.in_scenario {
+            fail(p, "'check' works only inside a scenario: example \"what it shows\" { ...; check x == 1; }; in a function header write example f(1) == 2");
+            return -1;
+        }
+        next(p);
+        let start = peek(p, 0);
+        let e = expr(p, false);
+        let text = src_text(p, start.pos, peek(p, -1).end);
+        expect(p, ";");
+        if p.failed { return -1; }
+        let n = nn(p, N_CHECK, t);
+        p.ast.nodes[n].a = e;
+        p.ast.nodes[n].s = text;
+        return n;
+    }
+    if t.kind == T_KW {
+        let k = t.text;
+        if k == "let" or k == "var" {
+            next(p);
+            var name = "";
+            if accept(p, "_") {
+                p.discards += 1;
+                name = f"_discard{p.discards}";
+            } else {
+                if at(p, "(") {
+                    fail(p, "Vow has no tuples to unpack; return a struct and read its fields: let r = f(); r.lo");
+                    return -1;
+                }
+                name = ident(p).text;
+            }
+            var ty = -1;
+            if accept(p, ":") { ty = type_(p, true); }
+            if at(p, ";") {
+                let hint = if ty >= 0 { ": ..." } else { "" };
+                fail(p, f"every variable needs a starting value: {k} {name}{hint} = ...;");
+                return -1;
+            }
+            expect(p, "=");
+            let e = expr(p, false);
+            expect(p, ";");
+            if p.failed { return -1; }
+            let n = nn(p, N_LET, t);
+            if k == "var" { p.ast.nodes[n].flags = F_VAR; }
+            p.ast.nodes[n].s = name;
+            p.ast.nodes[n].a = ty;
+            p.ast.nodes[n].b = e;
+            return n;
+        }
+        if k == "if" { return if_stmt(p); }
+        if k == "while" {
+            next(p);
+            let c = expr(p, true);
+            let body = block(p);
+            if p.failed { return -1; }
+            let n = nn(p, N_WHILE, t);
+            p.ast.nodes[n].a = c;
+            p.ast.nodes[n].b = body;
+            return n;
+        }
+        if k == "for" {
+            next(p);
+            let v = ident(p).text;
+            expect(p, "in");
+            let lo = expr(p, true);
+            if accept(p, "..") {
+                if at(p, "=") {
+                    fail(p, "Vow ranges are half-open and have no '..=': write 'a..b + 1' to include b");
+                    return -1;
+                }
+                let hi = expr(p, true);
+                let body = block(p);
+                if p.failed { return -1; }
+                let n = nn(p, N_FOR, t);
+                p.ast.nodes[n].s = v;
+                p.ast.nodes[n].a = lo;
+                p.ast.nodes[n].b = hi;
+                p.ast.nodes[n].d = body;
+                return n;
+            }
+            let body = block(p);
+            if p.failed { return -1; }
+            let n = nn(p, N_FOR, t);
+            p.ast.nodes[n].s = v;
+            p.ast.nodes[n].c = lo;
+            p.ast.nodes[n].d = body;
+            return n;
+        }
+        if k == "par" {
+            next(p);
+            expect(p, "for");
+            let v = ident(p).text;
+            expect(p, "in");
+            let lo = expr(p, true);
+            expect(p, "..");
+            let hi = expr(p, true);
+            let body = block(p);
+            if p.failed { return -1; }
+            let n = nn(p, N_PARFOR, t);
+            p.ast.nodes[n].s = v;
+            p.ast.nodes[n].a = lo;
+            p.ast.nodes[n].b = hi;
+            p.ast.nodes[n].d = body;
+            return n;
+        }
+        if k == "arena" {
+            next(p);
+            let body = block(p);
+            if p.failed { return -1; }
+            let n = nn(p, N_ARENA, t);
+            p.ast.nodes[n].a = body;
+            return n;
+        }
+        if k == "match" {
+            next(p);
+            let subj = expr(p, true);
+            expect(p, "{");
+            var arms = list(i64);
+            while not at(p, "}") and not p.failed {
+                let at_t = peek(p, 0);
+                var variant = "";
+                var deflt = false;
+                var binds = list(i64);
+                if accept(p, "_") {
+                    deflt = true;
+                } else {
+                    variant = ident(p).text;
+                    if accept(p, "(") {
+                        let b1 = ident(p);
+                        binds.push(word(p, b1.text, b1));
+                        while accept(p, ",") {
+                            let b2 = ident(p);
+                            binds.push(word(p, b2.text, b2));
+                        }
+                        expect(p, ")");
+                    }
+                }
+                expect(p, "=>");
+                let body = block(p);
+                if p.failed { return -1; }
+                let arm = nn(p, N_ARM, at_t);
+                p.ast.nodes[arm].s = variant;
+                if deflt { p.ast.nodes[arm].flags = F_DEFAULT; }
+                set_l1(p.ast, arm, binds);
+                p.ast.nodes[arm].a = body;
+                arms.push(arm);
+            }
+            expect(p, "}");
+            if p.failed { return -1; }
+            let n = nn(p, N_MATCH, t);
+            p.ast.nodes[n].a = subj;
+            set_l1(p.ast, n, arms);
+            return n;
+        }
+        if k == "return" {
+            next(p);
+            var e = -1;
+            if not at(p, ";") { e = expr(p, false); }
+            expect(p, ";");
+            if p.failed { return -1; }
+            let n = nn(p, N_RETURN, t);
+            p.ast.nodes[n].a = e;
+            return n;
+        }
+        if k == "break" {
+            next(p);
+            expect(p, ";");
+            return nn(p, N_BREAK, t);
+        }
+        if k == "continue" {
+            next(p);
+            expect(p, ";");
+            return nn(p, N_CONTINUE, t);
+        }
+    }
+    if at(p, "{") { return block(p); }
+    let e = expr(p, false);
+    if p.failed { return -1; }
+    if is_assign_op(peek(p, 0)) {
+        let op = next(p).text;
+        let v = expr(p, false);
+        expect(p, ";");
+        if p.failed { return -1; }
+        let ek = p.ast.nodes[e].k;
+        if ek != N_NAME and ek != N_FIELD and ek != N_INDEX {
+            err_node(p, "E0101", e, "the left side of an assignment must be a variable, field or element", "");
+        }
+        let n = nn(p, N_ASSIGN, t);
+        p.ast.nodes[n].a = e;
+        p.ast.nodes[n].s = op;
+        p.ast.nodes[n].b = v;
+        return n;
+    }
+    expect(p, ";");
+    if p.failed { return -1; }
+    if p.ast.nodes[e].k != N_CALL {
+        err_node(p, "E0101", e, "an expression used as a statement must be a call", "");
+    }
+    let n = nn(p, N_EXPRSTMT, t);
+    p.ast.nodes[n].a = e;
+    return n;
+}
+
+fn if_stmt(mut p: P) -> i64 {
+    let t = expect(p, "if");
+    let c = expr(p, true);
+    let then = block(p);
+    var els = -1;
+    if accept(p, "else") {
+        if at(p, "if") { els = if_stmt(p); } else { els = block(p); }
+    }
+    if p.failed { return -1; }
+    let n = nn(p, N_IF, t);
+    p.ast.nodes[n].a = c;
+    p.ast.nodes[n].b = then;
+    p.ast.nodes[n].c = els;
+    return n;
+}
+
+// ---------- expressions
+fn expr(mut p: P, ns: bool) -> i64 {
+    let start = peek(p, 0);
+    let e = binop(p, 1, ns);
+    if p.failed { return -1; }
+    // for fixes that rewrite the whole expression
+    p.ast.nodes[e].src_line = start.line;
+    p.ast.nodes[e].src_col = start.col;
+    p.ast.nodes[e].src_text = src_text(p, start.pos, peek(p, -1).end);
+    set_flag(p.ast, e, F_SRC);
+    return e;
+}
+
+fn in_level(lvl: i64, t: Tok) -> bool {
+    if t.kind != T_OP and t.kind != T_KW { return false; }
+    let x = t.text;
+    if lvl == 1 { return x == "or"; }
+    if lvl == 2 { return x == "and"; }
+    if lvl == 4 { return x == "==" or x == "!=" or x == "<" or x == "<=" or x == ">" or x == ">="; }
+    if lvl == 5 { return x == "|"; }
+    if lvl == 6 { return x == "^"; }
+    if lvl == 7 { return x == "&"; }
+    if lvl == 8 { return x == "<<" or x == ">>"; }
+    if lvl == 9 { return x == "+" or x == "-"; }
+    if lvl == 10 { return x == "*" or x == "/" or x == "%"; }
+    return false;
+}
+
+fn fix_insert_text(line: i64, col: i64, text: str) -> str {
+    return f"{{\"kind\": \"insert_text\", \"line\": {line}, \"col\": {col}, \"text\": {json_q(text)}}}";
+}
+
+// an integer or float literal's value as Python prints it
+pub fn num_text(ast: Ast, n: i64) -> str {
+    let nd = ast.nodes[n];
+    if nd.k == N_FLOAT { return float_repr(nd.num); }
+    if has_flag(ast, n, F_BIG) { return nd.num; }
+    return f"{nd.iv}";
+}
+
+fn binop(mut p: P, lvl: i64, ns: bool) -> i64 {
+    if lvl == 3 {
+        let t = peek(p, 0);
+        if accept(p, "not") {
+            let e = binop(p, 3, ns);
+            if p.failed { return -1; }
+            let n = nn(p, N_UNARY, t);
+            p.ast.nodes[n].s = "not";
+            p.ast.nodes[n].a = e;
+            return n;
+        }
+        return binop(p, 4, ns);
+    }
+    if lvl == 11 { return cast(p, ns); }
+    var left = binop(p, lvl + 1, ns);
+    if p.failed { return -1; }
+    while in_level(lvl, peek(p, 0)) {
+        let t = next(p);
+        let right = binop(p, lvl + 1, ns);
+        if p.failed { return -1; }
+        let n = nn(p, N_BINARY, t);
+        p.ast.nodes[n].s = t.text;
+        p.ast.nodes[n].a = left;
+        p.ast.nodes[n].b = right;
+        left = n;
+        let pk = peek(p, 0);
+        if lvl == 4 and pk.kind == T_OP and in_level(4, pk) {
+            let mk_ = p.ast.nodes[right].k;
+            var fix = "";
+            if mk_ == N_NAME {
+                fix = fix_insert_text(pk.line, pk.col, f"and {p.ast.nodes[right].s} ");
+            } else if mk_ == N_INT or mk_ == N_FLOAT {
+                fix = fix_insert_text(pk.line, pk.col, f"and {num_text(p.ast, right)} ");
+            }
+            diag_err(p.ds, "E0102", pk.file, pk.line, pk.col, "comparisons cannot be chained; use 'and'", fix);
+        }
+    }
+    return left;
+}
+
+fn cast(mut p: P, ns: bool) -> i64 {
+    var e = unary(p, ns);
+    if p.failed { return -1; }
+    while at(p, "as") {
+        let t = next(p);
+        let ty = type_(p, true);
+        if p.failed { return -1; }
+        let n = nn(p, N_CAST, t);
+        p.ast.nodes[n].a = e;
+        p.ast.nodes[n].b = ty;
+        e = n;
+    }
+    return e;
+}
+
+fn unary(mut p: P, ns: bool) -> i64 {
+    let t = peek(p, 0);
+    if accept(p, "try") {
+        let e = unary(p, ns);
+        if p.failed { return -1; }
+        let n = nn(p, N_TRY, t);
+        p.ast.nodes[n].a = e;
+        return n;
+    }
+    if t.kind == T_OP and (t.text == "-" or t.text == "~") {
+        next(p);
+        let e = unary(p, ns);
+        if p.failed { return -1; }
+        let n = nn(p, N_UNARY, t);
+        p.ast.nodes[n].s = t.text;
+        p.ast.nodes[n].a = e;
+        return n;
+    }
+    return postfix(p, ns);
+}
+
+fn type_arg_count(name: str) -> i64 {
+    if name == "make" or name == "list" { return 1; }
+    if name == "map" { return 2; }
+    return 0;
+}
+
+fn mk_call(mut p: P, t: Tok, f: i64, args: List[i64], targs: List[i64], has_targs: bool) -> i64 {
+    let n = nn(p, N_CALL, t);
+    p.ast.nodes[n].a = f;
+    set_l1(p.ast, n, args);
+    if has_targs {
+        set_l2(p.ast, n, targs);
+        set_flag(p.ast, n, F_TYPEARGS);
+    }
+    return n;
+}
+
+fn postfix(mut p: P, ns: bool) -> i64 {
+    var e = primary(p, ns);
+    while not p.failed {
+        let t = peek(p, 0);
+        if accept(p, "(") {
+            var args = list(i64);
+            var targs = list(i64);
+            var has_targs = false;
+            var done = false;
+            let fnd = p.ast.nodes[e];
+            if fnd.k == N_NAME and type_arg_count(fnd.s) > 0 and not at(p, ")") {
+                has_targs = true;
+                targs.push(type_(p, true));
+                for _r in 0..type_arg_count(fnd.s) - 1 {
+                    expect(p, ",");
+                    targs.push(type_(p, true));
+                }
+                if not accept(p, ",") {
+                    expect(p, ")");
+                    if p.failed { return -1; }
+                    e = mk_call(p, t, e, args, targs, true);
+                    done = true;
+                }
+            }
+            if not done {
+                while not at(p, ")") and not p.failed {
+                    args.push(expr(p, false));
+                    if not accept(p, ",") { break; }
+                }
+                expect(p, ")");
+                if p.failed { return -1; }
+                e = mk_call(p, t, e, args, targs, has_targs);
+            }
+        } else if accept(p, "[") {
+            let lo = expr(p, false);
+            if accept(p, "..") {
+                let hi = expr(p, false);
+                expect(p, "]");
+                if p.failed { return -1; }
+                let n = nn(p, N_SLICE, t);
+                p.ast.nodes[n].a = e;
+                p.ast.nodes[n].b = lo;
+                p.ast.nodes[n].c = hi;
+                e = n;
+            } else {
+                expect(p, "]");
+                if p.failed { return -1; }
+                let n = nn(p, N_INDEX, t);
+                p.ast.nodes[n].a = e;
+                p.ast.nodes[n].b = lo;
+                e = n;
+            }
+        } else if at(p, ".") and peek(p, 1).kind == T_ID {
+            next(p);
+            let nt = next(p);
+            let n = nn(p, N_FIELD, t);
+            p.ast.nodes[n].a = e;
+            p.ast.nodes[n].s = nt.text;
+            p.ast.nodes[n].x1 = nt.line;
+            p.ast.nodes[n].x2 = nt.col;
+            set_flag(p.ast, n, F_NAMEAT);
+            e = n;
+        } else {
+            return e;
+        }
+    }
+    return -1;
+}
+
+// `if c { a } else { b }` as a value: each branch is one expression, and `else` is required
+fn if_value(mut p: P, t: Tok) -> i64 {
+    let cond = expr(p, true);
+    expect(p, "{");
+    let a = expr(p, false);
+    expect(p, "}");
+    if not at(p, "else") {
+        fail(p, "an 'if' used as a value needs an 'else' branch");
+        return -1;
+    }
+    next(p);
+    var b = -1;
+    if at(p, "if") {
+        let t2 = next(p);
+        b = if_value(p, t2);
+    } else {
+        expect(p, "{");
+        b = expr(p, false);
+        expect(p, "}");
+    }
+    if p.failed { return -1; }
+    let n = nn(p, N_IFE, t);
+    p.ast.nodes[n].a = cond;
+    p.ast.nodes[n].b = a;
+    p.ast.nodes[n].c = b;
+    return n;
+}
+
+fn int_node(mut p: P, t: Tok, suffix: str) -> i64 {
+    let n = nn(p, N_INT, t);
+    p.ast.nodes[n].iv = t.iv;
+    p.ast.nodes[n].num = t.num;
+    if t.big { set_flag(p.ast, n, F_BIG); }
+    p.ast.nodes[n].s2 = suffix;
+    return n;
+}
+
+fn primary(mut p: P, ns: bool) -> i64 {
+    let t = peek(p, 0);
+    if t.kind == T_INT {
+        next(p);
+        let n = int_node(p, t, t.suffix);
+        p.ast.nodes[n].x1 = t.col + cols(t.text, 0, t.text.len);
+        return n;
+    }
+    if t.kind == T_FLOAT {
+        next(p);
+        let n = nn(p, N_FLOAT, t);
+        p.ast.nodes[n].num = t.num;
+        p.ast.nodes[n].s2 = t.suffix;
+        return n;
+    }
+    if t.kind == T_STR {
+        next(p);
+        let n = nn(p, N_STR, t);
+        p.ast.nodes[n].s = t.sval;
+        return n;
+    }
+    if t.kind == T_FSTR {
+        next(p);
+        return fstring(p, t);
+    }
+    if t.kind == T_CHAR {
+        next(p);
+        return int_node(p, t, "u8");
+    }
+    if accept(p, "true") {
+        let n = nn(p, N_BOOL, t);
+        p.ast.nodes[n].iv = 1;
+        return n;
+    }
+    if accept(p, "false") { return nn(p, N_BOOL, t); }
+    if accept(p, "(") {
+        let e = expr(p, false);
+        expect(p, ")");
+        if p.failed { return -1; }
+        return e;
+    }
+    if accept(p, "[") {
+        if at(p, "]") {
+            fail(p, "an empty [] has no type; check emptiness with .len == 0, or make one with list(T) or make(T, 0)");
+            return -1;
+        }
+        let first = expr(p, false);
+        if accept(p, ";") {
+            let nt = next(p);
+            if nt.kind != T_INT {
+                fail(p, "array repeat count must be an integer literal");
+                return -1;
+            }
+            expect(p, "]");
+            if p.failed { return -1; }
+            let n = nn(p, N_ARRAYREP, t);
+            p.ast.nodes[n].a = first;
+            p.ast.nodes[n].iv = nt.iv;
+            p.ast.nodes[n].num = nt.num;
+            if nt.big { set_flag(p.ast, n, F_BIG); }
+            return n;
+        }
+        var elems = list(i64);
+        elems.push(first);
+        while accept(p, ",") {
+            if at(p, "]") { break; }
+            elems.push(expr(p, false));
+        }
+        expect(p, "]");
+        if p.failed { return -1; }
+        let n = nn(p, N_ARRAYLIT, t);
+        set_l1(p.ast, n, elems);
+        return n;
+    }
+    if t.kind == T_ID {
+        next(p);
+        // where '{' could open a block (headers, if/while/for), `Name { field: ...` is still a struct
+        // literal: no block can start with `name :`
+        if at(p, "{") and (not ns or (peek(p, 1).kind == T_ID and peek(p, 2).text == ":")) {
+            next(p);
+            var fields = list(i64);
+            while not at(p, "}") and not p.failed {
+                let f = ident(p);
+                expect(p, ":");
+                let v = expr(p, false);
+                let fi = nn(p, N_FIELDINIT, f);
+                p.ast.nodes[fi].s = f.text;
+                p.ast.nodes[fi].a = v;
+                fields.push(fi);
+                if not accept(p, ",") { break; }
+            }
+            expect(p, "}");
+            if p.failed { return -1; }
+            let n = nn(p, N_STRUCTLIT, t);
+            p.ast.nodes[n].s = t.text;
+            set_l1(p.ast, n, fields);
+            return n;
+        }
+        let n = nn(p, N_NAME, t);
+        p.ast.nodes[n].s = t.text;
+        return n;
+    }
+    if accept(p, "if") { return if_value(p, t); }
+    if t.kind == T_KW and t.text == "match" {
+        fail(p, "'match' is a statement in Vow, not an expression: declare 'var x = ...;' first, then assign x in each branch");
+        return -1;
+    }
+    fail(p, f"expected an expression but found '{or_eof(t)}'");
+    return -1;
+}
+
+// ---------- f-strings
+// the format after the last ':', as in Python and Rust: {x:.2}, {x:.2f}, {n:05}, {s:>8}, {s:-<10}
+struct Spec { ok: bool, fill: str, align: str, zero: bool, width: str, prec: str, }
+
+fn is_align(c: u8) -> bool {
+    return c == '<' or c == '>' or c == '^';
+}
+
+// (0)?(\d+)?(?:\.(\d+))?([dfs]?)$ from byte i
+fn spec_rest(s: str, i0: i64, fill: str, align: str) -> Spec {
+    var i = i0;
+    let zero = i < s.len and s[i] == '0';
+    if zero { i += 1; }
+    let ws = i;
+    while i < s.len and is_digit(s[i]) { i += 1; }
+    let width = s[ws..i];
+    var prec = "";
+    var has_prec = false;
+    if i + 1 < s.len and s[i] == '.' and is_digit(s[i + 1]) {
+        i += 1;
+        let ps = i;
+        while i < s.len and is_digit(s[i]) { i += 1; }
+        prec = s[ps..i];
+        has_prec = true;
+    }
+    if i < s.len and (s[i] == 'd' or s[i] == 'f' or s[i] == 's') { i += 1; }
+    let pr = if has_prec { prec } else { "-" };
+    return Spec { ok: i == s.len, fill: fill, align: align, zero: zero, width: width, prec: pr, };
+}
+
+fn fmt_spec(s: str) -> Spec {
+    if s.len > 0 and s[0] != '\n' {
+        let l = utf8_len(s[0]);
+        if l < s.len and is_align(s[l]) {
+            let r = spec_rest(s, l + 1, s[0..l], s[l..l + 1]);
+            if r.ok { return r; }
+        }
+    }
+    if s.len > 0 and is_align(s[0]) {
+        let r = spec_rest(s, 1, "", s[0..1]);
+        if r.ok { return r; }
+    }
+    return spec_rest(s, 0, "", "");
+}
+
+fn last_colon(s: str) -> i64 {
+    var k = s.len - 1;
+    while k >= 0 {
+        if s[k] == ':' { return k; }
+        k -= 1;
+    }
+    return -1;
+}
+
+fn add_fpart(mut p: P, t: Tok, mut parts: List[i64], buf: List[str]) {
+    if buf.len == 0 { return; }
+    let n = nn(p, N_FPART, t);
+    p.ast.nodes[n].s = join(buf, "");
+    parts.push(n);
+}
+
+fn fstring(mut p: P, t: Tok) -> i64 {
+    let raw = t.sval;
+    var parts = list(i64);
+    var buf = list(str);
+    var i = 0;
+    while i < raw.len {
+        let c = raw[i];
+        if c == '\\' and i + 1 < raw.len {
+            let e = raw[i + 1];
+            let el = utf8_len(e);
+            let ev = esc_of(e);
+            if ev >= 0 {
+                buf.push(byte_str(ev as u8));
+            } else if e == '{' or e == '}' {
+                buf.push(byte_str(e));
+            } else {
+                let ech = raw[i + 1..min(i + 1 + el, raw.len)];
+                diag_err(p.ds, "E0004", t.file, t.line, t.col, f"unknown escape '\\{ech}' in f-string", "");
+            }
+            i += 1 + el;
+            continue;
+        }
+        if c == '{' and i + 1 < raw.len and raw[i + 1] == '{' {
+            buf.push("{");
+            i += 2;
+            continue;
+        }
+        if c == '{' {
+            var j = i + 1;
+            var depth = 1;
+            while j < raw.len and depth > 0 {
+                if raw[j] == '{' {
+                    depth += 1;
+                } else if raw[j] == '}' {
+                    depth -= 1;
+                } else if raw[j] == '"' {
+                    j += 1;
+                    while j < raw.len and raw[j] != '"' {
+                        if raw[j] == '\\' { j += 2; } else { j += 1; }
+                    }
+                }
+                j += 1;
+            }
+            var inner = "";
+            if j - 1 > i + 1 { inner = raw[i + 1..min(j - 1, raw.len)]; }
+            var digits = -1;
+            var pad = -1;
+            var fill = "";
+            var align = "";
+            let k = last_colon(inner);
+            if k >= 0 and k + 1 < inner.len {
+                let m = fmt_spec(inner[k + 1..inner.len]);
+                if m.ok {
+                    inner = inner[0..k];
+                    if m.prec != "-" { digits = parse_i64(m.prec, 0); }
+                    if m.width.len > 0 {
+                        pad = parse_i64(m.width, 0);
+                        fill = m.fill;
+                        if fill == "" {
+                            if m.zero { fill = "0"; } else { fill = " "; }
+                        }
+                        align = m.align;
+                        if align == "" and m.zero { align = "="; }
+                    }
+                }
+            }
+            add_fpart(p, t, parts, buf);
+            buf = list(str);
+            if trim(inner) == "" {
+                diag_err(p.ds, "E0101", t.file, t.line, t.col, "empty {} in f-string; write {{ for a literal brace", "");
+                i = j;
+                continue;
+            }
+            let base = t.col + 2 + cols(raw, 0, i);
+            var sub_d = list(Diag);
+            var sub_toks = lex(inner, t.file, sub_d);
+            for q in 0..sub_toks.len {
+                sub_toks[q].line = t.line;
+                sub_toks[q].col = base + sub_toks[q].col;
+            }
+            for d in sub_d {
+                diag_err(p.ds, d.code, d.file, t.line, base + d.col, d.msg, d.fix);
+            }
+            // parse the {} text with the same parser state, then put the outer text back
+            let save_t = p.t;
+            let save_i = p.i;
+            let save_src = p.src;
+            let save_eof = p.eof;
+            p.t = sub_toks;
+            p.i = 0;
+            p.src = inner;
+            p.eof = sub_toks[sub_toks.len - 1];
+            let ex = expr(p, false);
+            if not p.failed and peek(p, 0).kind != T_EOF {
+                fail(p, "unexpected text inside {} in f-string");
+            }
+            let ok = not p.failed;
+            p.failed = false;
+            p.t = save_t;
+            p.i = save_i;
+            p.src = save_src;
+            p.eof = save_eof;
+            if ok {
+                let fe = nn(p, N_FEXPR, t);
+                p.ast.nodes[fe].a = ex;
+                if digits >= 0 {
+                    set_flag(p.ast, fe, F_HASDIGITS);
+                    p.ast.nodes[fe].iv = digits as u64;
+                }
+                p.ast.nodes[fe].x1 = pad;
+                p.ast.nodes[fe].s = fill;
+                p.ast.nodes[fe].s2 = align;
+                parts.push(fe);
+            }
+            i = j;
+            continue;
+        }
+        if c == '}' {
+            if i + 1 < raw.len and raw[i + 1] == '}' { i += 1; }
+            buf.push("}");
+            i += 1;
+            continue;
+        }
+        buf.push(raw[i..i + 1]);
+        i += 1;
+    }
+    add_fpart(p, t, parts, buf);
+    let n = nn(p, N_FSTRING, t);
+    set_l1(p.ast, n, parts);
+    return n;
+}

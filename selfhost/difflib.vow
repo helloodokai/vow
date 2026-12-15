@@ -1,0 +1,64 @@
+// Python's difflib, the parts the compiler's suggestions use: SequenceMatcher.ratio and get_close_matches.
+
+// matching characters of a and b, as SequenceMatcher's matching blocks count them
+fn matches(a: str, b: str, alo: i64, ahi: i64, blo: i64, bhi: i64) -> i64 {
+    if alo >= ahi or blo >= bhi { return 0; }
+    var besti = alo;
+    var bestj = blo;
+    var best = 0;
+    var prev = make(i64, b.len + 1);
+    var cur = make(i64, b.len + 1);
+    for i in alo..ahi {
+        for j in blo..bhi {
+            if a[i] == b[j] {
+                let k = (if j > blo { prev[j] } else { 0 }) + 1;
+                cur[j + 1] = k;
+                if k > best {
+                    besti = i - k + 1;
+                    bestj = j - k + 1;
+                    best = k;
+                }
+            } else {
+                cur[j + 1] = 0;
+            }
+        }
+        for j in blo..bhi { prev[j + 1] = cur[j + 1]; }
+    }
+    if best == 0 { return 0; }
+    return best + matches(a, b, alo, besti, blo, bestj) + matches(a, b, besti + best, ahi, bestj + best, bhi);
+}
+
+pub fn seq_ratio(a: str, b: str) -> f64 {
+    let t = a.len + b.len;
+    if t == 0 { return 1.0; }
+    return 2.0 * (matches(a, b, 0, a.len, 0, b.len) as f64) / (t as f64);
+}
+
+// the closest option to word with a ratio of at least 0.6, or ""
+pub fn close_match(word: str, options: List[str]) -> str {
+    var best = "";
+    var score = -1.0;
+    for x in options {
+        let r = seq_ratio(x, word);
+        if r >= 0.6 and (r > score or (r == score and x > best)) {
+            best = x;
+            score = r;
+        }
+    }
+    return best;
+}
+
+fn is_upper(c: u8) -> bool { return c >= 'A' and c <= 'Z'; }
+
+// only near-certain renames become automatic fixes: a typo, not a different word that shares letters
+pub fn safe_fix(old: str, new: str) -> bool {
+    if new == "" { return false; }
+    let lo = old.to_lower();
+    let ln = new.to_lower();
+    if lo == ln { return true; }
+    let uo = old.len > 0 and is_upper(old[0]);
+    let un = is_upper(new[0]);
+    if uo != un { return false; }
+    if old.contains(new) or new.contains(old) { return true; }
+    return seq_ratio(lo, ln) >= 0.8 and abs(old.len - new.len) <= 2;
+}

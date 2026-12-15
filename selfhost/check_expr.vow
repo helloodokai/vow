@@ -1,0 +1,1203 @@
+// Expression typing (vowc/check_expr.py).
+import "lex";
+import "ast";
+import "types";
+import "difflib";
+import "stdlib";
+import "parse";
+import "check";
+import "check_stmt";
+
+// what a call is, once checked (Node.ck)
+pub const CK_USER: i64 = 1;
+pub const CK_BUILTIN: i64 = 2;
+pub const CK_VARIANT: i64 = 3;
+pub const CK_FNVAL: i64 = 4;
+pub const CK_OLD: i64 = 5;
+
+pub fn is_math1(n: str) -> bool {
+    return n == "sqrt" or n == "sin" or n == "cos" or n == "exp" or n == "log" or n == "floor" or n == "ceil" or n == "fabs";
+}
+
+pub fn is_list_fn(n: str) -> bool {
+    return n == "list" or n == "push" or n == "pop" or n == "last" or n == "clear" or n == "insert" or n == "remove_at"
+        or n == "to_slice" or n == "extend" or n == "sort" or n == "list_of" or n == "sort_by" or n == "filter"
+        or n == "any" or n == "all" or n == "map" or n == "set" or n == "get" or n == "get_or" or n == "has"
+        or n == "remove" or n == "keys" or n == "values";
+}
+
+fn is_fn_method(n: str) -> bool {
+    return n == "sort_by" or n == "filter" or n == "any" or n == "all" or n == "map";
+}
+
+pub fn is_builtin(c: C, n: str) -> bool {
+    if is_math1(n) or is_list_fn(n) or c.stdm.has(n) { return true; }
+    return n == "make" or n == "copy" or n == "fill" or n == "print" or n == "println" or n == "print_f64" or n == "eprintln"
+        or n == "write_bytes" or n == "arg_count" or n == "arg_i64" or n == "now_ns" or n == "rand_u64" or n == "rand_seed"
+        or n == "fma" or n == "min" or n == "max" or n == "abs" or n == "panic" or n == "wrap_add" or n == "wrap_sub"
+        or n == "wrap_mul" or n == "to_json" or n == "from_json";
+}
+
+fn builtin_names(c: C) -> List[str] {
+    var out = list_of(["sqrt", "sin", "cos", "exp", "log", "floor", "ceil", "fabs", "make", "copy", "fill", "print", "println",
+        "print_f64", "eprintln", "write_bytes", "arg_count", "arg_i64", "now_ns", "rand_u64", "rand_seed", "fma", "min", "max",
+        "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul", "to_json", "from_json", "list", "push", "pop", "last", "clear",
+        "insert", "remove_at", "to_slice", "extend", "sort", "list_of", "sort_by", "filter", "any", "all", "map", "set", "get",
+        "get_or", "has", "remove", "keys", "values"]);
+    for f in c.stdl { if not has_s(out, f.name) { out.push(f.name); } }
+    return out;
+}
+
+pub fn builtin_effects(c: C, n: str) -> List[str] {
+    if c.stdm.has(n) { return c.stdl[c.stdm.get(n)].effs; }
+    var out = list(str);
+    if n == "to_json" or n == "from_json" or n == "make" or n == "list" or n == "push" or n == "insert" or n == "to_slice"
+        or n == "extend" or n == "list_of" or n == "map" or n == "filter" or n == "set" or n == "keys" or n == "values" {
+        out.push("Alloc");
+    } else if n == "print" or n == "println" or n == "print_f64" or n == "write_bytes" or n == "arg_count" or n == "arg_i64" {
+        out.push("Io");
+    } else if n == "now_ns" { out.push("Clock"); }
+    else if n == "rand_u64" or n == "rand_seed" { out.push("Rand"); }
+    return out;
+}
+
+pub fn plain_of(c: C, t: i64) -> i64 {
+    if t < 0 { return t; }
+    let x = c.tt.tys[t];
+    if x.alias == "" { return t; }
+    if x.k == K_PRIM { return prim_named(x.name); }
+    if x.k == K_SLICE and x.a == U8 { return STR; }
+    return t;
+}
+
+fn set_cf(mut c: C, n: i64, f: i64) { c.ast.nodes[n].cflags = c.ast.nodes[n].cflags | f; }
+
+fn safe_rename(c: C, n: i64, old: str, new: str) -> str {
+    if safe_fix(old, new) { return rename_at(c, n, old, new); }
+    return "";
+}
+
+fn int_text(c: C, n: i64) -> str { return num_text(c.ast, n); }
+
+// ---------- the entry point
+pub fn check(mut c: C, e: i64, exp: i64) -> i64 {
+    var t = check_kind(c, e, exp);
+    if t >= 0 and exp >= 0 and tk(c.tt, t) == K_FN and tk(c.tt, exp) == K_FN and t != exp and fits(c.tt, t, exp) { t = exp; }
+    c.ast.nodes[e].ty = t;
+    return t;
+}
+
+fn check_kind(mut c: C, e: i64, exp: i64) -> i64 {
+    let k = c.ast.nodes[e].k;
+    if k == N_INT { return e_int(c, e, exp); }
+    if k == N_FLOAT { return e_float(c, e, exp); }
+    if k == N_STR { if plain_of(c, exp) == STR { return exp; } return STR; }
+    if k == N_BOOL { if plain_of(c, exp) == BOOL { return exp; } return BOOL; }
+    if k == N_NAME { return e_name(c, e, exp); }
+    if k == N_UNARY { return e_unary(c, e, exp); }
+    if k == N_FSTRING { return e_fstring(c, e); }
+    if k == N_BINARY { return e_binary(c, e, exp); }
+    if k == N_IFE { return e_ife(c, e, exp); }
+    if k == N_CAST { return e_cast(c, e); }
+    if k == N_INDEX { return e_index(c, e); }
+    if k == N_SLICE { return e_slice(c, e); }
+    if k == N_FIELD { return e_field(c, e); }
+    if k == N_STRUCTLIT { return e_structlit(c, e); }
+    if k == N_ARRAYLIT { return e_arraylit(c, e, exp); }
+    if k == N_ARRAYREP { return e_arrayrep(c, e, exp); }
+    if k == N_CALL { return e_call(c, e, exp); }
+    return ERR;
+}
+
+fn is_lit(c: C, e: i64) -> bool {
+    let x = c.ast.nodes[e];
+    if (x.k == N_INT or x.k == N_FLOAT) and x.s2 == "" { return true; }
+    return x.k == N_UNARY and x.s == "-" and is_lit(c, x.a);
+}
+
+pub fn operands(mut c: C, l: i64, r: i64, exp: i64) -> List[i64] {
+    var out = list(i64);
+    if is_lit(c, l) and not is_lit(c, r) {
+        let rt = check(c, r, exp);
+        out.push(check(c, l, rt));
+        out.push(rt);
+        return out;
+    }
+    let lt = check(c, l, exp);
+    out.push(lt);
+    out.push(check(c, r, lt));
+    return out;
+}
+
+fn e_int(mut c: C, e: i64, exp: i64) -> i64 {
+    let x = nd(c, e);
+    var t = I64;
+    if x.s2 != "" { t = prim_named(x.s2); }
+    else if is_int_t(c.tt, exp) { t = exp; }
+    else if is_float_t(c.tt, exp) {
+        let v = int_text(c, e);
+        err(c, "E0202", e, f"integer literal {v} where {tstr(c, exp)} is expected; write {v}.0",
+            fix_insert(x.line, x.col + v.len, ".0", ""));
+        return exp;
+    }
+    if too_big(c.tt, t, x.iv, (x.flags & F_BIG) != 0) {
+        err(c, "E0003", e, f"{int_text(c, e)} does not fit in {tstr(c, t)}", "");
+    }
+    return t;
+}
+
+fn e_float(mut c: C, e: i64, exp: i64) -> i64 {
+    let x = nd(c, e);
+    if x.s2 != "" { return prim_named(x.s2); }
+    if is_float_t(c.tt, exp) { return exp; }
+    if is_int_t(c.tt, exp) {
+        err(c, "E0202", e, f"float literal where {tstr(c, exp)} is expected", "");
+        return exp;
+    }
+    return F64;
+}
+
+fn e_name(mut c: C, e: i64, exp: i64) -> i64 {
+    let id = c.ast.nodes[e].s;
+    if id == "result" and c.ctx == "ensures" {
+        let ret = c.sigs[c.cur].ret;
+        if ret >= 0 {
+            set_cf(c, e, C_RESULT);
+            return ret;
+        }
+        err(c, "E0201", e, "'result' in an ensures clause needs a function that returns a value", "");
+        return ERR;
+    }
+    let info = lookup(c, id);
+    if info >= 0 {
+        c.ast.nodes[e].vr = info;
+        return c.vars[info].ty;
+    }
+    if c.consts.has(id) {
+        vis(c, copy_str(id), e);
+        set_cf(c, e, C_CONST);
+        return c.consts.get(id);
+    }
+    if c.umap.has(id) {
+        vis(c, copy_str(id), e);
+        return t_ref(c.tt, t_union(c.tt, copy_str(id)));
+    }
+    if c.fns.has(id) { return fn_value(c, e, c.fns.get(id)); }
+    if is_builtin(c, id) {
+        err(c, "E0204", e, f"'{id}' is a library function, which cannot be passed as a value; call it with (), or pass your own fn that calls it", "");
+        return ERR;
+    }
+    let owner = variant_owner(c, id);
+    if owner != "" {
+        let new = f"{owner}.{id}";
+        err(c, "E0201", e, f"'{id}' is a variant of union {owner}: write {new}", rename_at(c, e, id, new));
+        return ERR;
+    }
+    var opts = scope_names(c);
+    for q in c.const_order { opts.push(q); }
+    let s = suggest(id, opts);
+    let extra = if s != "" { f"; did you mean '{s}'?" } else { "" };
+    err(c, "E0201", e, f"unknown name '{id}'" + extra, safe_rename(c, e, id, s));
+    return ERR;
+}
+
+// a variable or a chain of its fields: safe to type twice
+fn field_path(c: C, b0: i64) -> bool {
+    var b = b0;
+    while c.ast.nodes[b].k == N_FIELD { b = c.ast.nodes[b].a; }
+    return c.ast.nodes[b].k == N_NAME and lookup(c, c.ast.nodes[b].s) >= 0;
+}
+
+fn fn_value(mut c: C, e: i64, s: i64) -> i64 {
+    let id = c.ast.nodes[e].s;
+    vis(c, copy_str(id), e);
+    let sg = sig_of(c, s);
+    var why = "";
+    var anymut = false;
+    for m in sg.pmuts { if m { anymut = true; } }
+    if sg.name == "main" { why = "main is the program's entry point"; }
+    else if sg.generic { why = "a generic function has no single type; write a non-generic fn that calls it"; }
+    else if (c.ast.nodes[sg.decl].flags & F_EXTERN) != 0 { why = "it is a C function; wrap it in a Vow fn"; }
+    else if anymut { why = "a function with mut parameters changes its arguments in place"; }
+    if why != "" {
+        err(c, "E0204", e, f"{sg.name} cannot be used as a value: {why}", "");
+        return ERR;
+    }
+    c.ast.nodes[e].sig = s;
+    set_cf(c, e, C_FNREF);
+    var effs = list(str);
+    for u in sg.effs { if u != "Alloc" { effs.push(u); } }
+    return t_fn(c.tt, sg.ptys, sg.ret, effs);
+}
+
+fn value_call(mut c: C, e: i64, callee: i64, ft: i64, label: str) -> i64 {
+    c.ast.nodes[e].ck = CK_FNVAL;
+    c.ast.nodes[e].r1 = ft;
+    c.ast.nodes[e].r2 = callee;
+    let f = ty_at(c.tt, ft);
+    let args = l1(c, e);
+    if args.len != f.args.len { err(c, "E0203", e, f"{label} takes {f.args.len} argument(s), not {args.len}", ""); }
+    for i in 0..args.len {
+        let a = args[i];
+        if i >= f.args.len { check(c, a, -1); continue; }
+        let pt = f.args[i];
+        let at = check(c, a, pt);
+        if not same(at, pt) {
+            err(c, "E0202", a, f"argument {i + 1} of {label} is {tstr(c, pt)}, not {tstr(c, at)}" + cast_hint(c, pt, at), cast_fix(c, a, pt, at));
+        }
+    }
+    let ret = if f.a >= 0 { f.a } else { VOID };
+    if c.ctx == "requires" or c.ctx == "ensures" or c.ctx == "invariant" {
+        err(c, "E0530", e, f"contracts cannot call {label}: any function value may allocate, and contracts are pure", "");
+    } else if c.par_stack.len > 0 {
+        err(c, "E0520", e, f"'par for' cannot call {label}: any function value may allocate; call a named function, or run the loop without par", "");
+    } else {
+        var effs = list(str);
+        for u in f.effs { effs.push(u); }
+        add_eff(effs, "Alloc");
+        use_effects(c, effs, e, label, -1);
+        return ret;
+    }
+    use_effects(c, f.effs, e, label, -1);
+    return ret;
+}
+
+fn variant_owner(c: C, name: str) -> str {
+    var owners = list(str);
+    for u in c.unions { if u.ready and has_s(u.vnames, name) { owners.push(u.name); } }
+    if owners.len == 1 { return owners[0]; }
+    return "";
+}
+
+fn e_unary(mut c: C, e: i64, exp: i64) -> i64 {
+    let x = nd(c, e);
+    if x.s == "not" {
+        let t = check(c, x.a, BOOL);
+        if not same(t, BOOL) { err(c, "E0202", e, f"'not' needs a bool, not {tstr(c, t)}", ""); }
+        return BOOL;
+    }
+    let t = check(c, x.a, exp);
+    if x.s == "-" and not (is_num_t(c.tt, t) or t == ERR) { err(c, "E0202", e, f"cannot negate a {tstr(c, t)}", ""); }
+    if x.s == "~" and not (is_int_t(c.tt, t) or t == ERR) { err(c, "E0202", e, f"'~' needs an integer, not {tstr(c, t)}", ""); }
+    return t;
+}
+
+fn e_fstring(mut c: C, e: i64) -> i64 {
+    use1(c, "Alloc", e, "f-string");
+    for p in l1(c, e) {
+        if c.ast.nodes[p].k != N_FEXPR { continue; }
+        let x = c.ast.nodes[p].a;
+        let t = plain_of(c, check(c, x, -1));
+        if not (t == STR or t == BOOL or t == ERR or is_num_t(c.tt, t)) {
+            err(c, "E0202", x, f"f-strings can show str, bool and numbers, not {tstr(c, t)}", "");
+        } else if (c.ast.nodes[p].flags & F_HASDIGITS) != 0 and not (is_float_t(c.tt, t) or t == ERR) {
+            let dg = c.ast.nodes[p].iv;
+            err(c, "E0202", x, f"':.{dg}' sets decimal places, so it only applies to floats, not {tstr(c, t)}", "");
+        }
+    }
+    return STR;
+}
+
+fn is_cmp(op: str) -> bool { return op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">="; }
+
+fn e_binary(mut c: C, e: i64, exp: i64) -> i64 {
+    let x = nd(c, e);
+    let op = x.s;
+    if op == "and" or op == "or" {
+        for y in list_of([x.a, x.b]) {
+            let t = check(c, y, BOOL);
+            if not same(t, BOOL) { err(c, "E0202", y, f"'{op}' needs bools, not {tstr(c, t)}", ""); }
+        }
+        return BOOL;
+    }
+    if is_cmp(op) {
+        let ts = operands(c, x.a, x.b, -1);
+        let lt = ts[0];
+        let rt = ts[1];
+        let pl = plain_of(c, lt);
+        if not same(lt, rt) {
+            let nf = named_first(c, lt, rt);
+            err(c, "E0202", e, f"cannot compare {tstr(c, lt)} with {tstr(c, rt)}" + cast_hint(c, nf[0], nf[1]), "");
+        } else if (op == "==" or op == "!=") and (pl == STR or (testing(c) and comparable(c, lt))) and not (is_num_t(c.tt, lt) or pl == BOOL) {
+            set_cf(c, e, C_DEEPEQ);
+        } else if (op == "==" or op == "!=") and not (is_num_t(c.tt, lt) or pl == BOOL or pl == ERR) {
+            var h = "";
+            let k = tk(c.tt, lt);
+            if k == K_LIST or k == K_SLICE or k == K_STRUCT or k == K_ARRAY or k == K_UNION {
+                h = "; outside examples, compare fields or use match (examples may compare structs, unions, arrays, lists and slices made of numbers, bools and text)";
+            }
+            err(c, "E0202", e, f"'{op}' works on numbers and bools, not {tstr(c, lt)}{h}", "");
+        } else if op != "==" and op != "!=" and pl == STR {
+            set_cf(c, e, C_STRCMP);
+        } else if op != "==" and op != "!=" and not (is_num_t(c.tt, lt) or lt == ERR) {
+            err(c, "E0202", e, f"'{op}' works on numbers and text, not {tstr(c, lt)}", "");
+        }
+        return BOOL;
+    }
+    let ts = operands(c, x.a, x.b, exp);
+    let lt = ts[0];
+    let rt = ts[1];
+    if not same(lt, rt) {
+        let nf = named_first(c, lt, rt);
+        err(c, "E0202", e, f"'{op}' needs both sides the same type, but got {tstr(c, lt)} and {tstr(c, rt)}" + cast_hint(c, nf[0], nf[1]), "");
+        return ERR;
+    }
+    if op == "+" and plain_of(c, lt) == STR {
+        set_cf(c, e, C_CONCAT);
+        use1(c, "Alloc", e, "+");
+        return lt;
+    }
+    let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%";
+    let bits = op == "&" or op == "|" or op == "^" or op == "<<" or op == ">>";
+    if arith and not (is_num_t(c.tt, lt) or lt == ERR) { err(c, "E0202", e, f"'{op}' works on numbers, not {tstr(c, lt)}", ""); }
+    if (op == "%" or bits) and not (is_int_t(c.tt, lt) or lt == ERR) { err(c, "E0202", e, f"'{op}' works on integers, not {tstr(c, lt)}", ""); }
+    return lt;
+}
+
+fn named_first(c: C, a: i64, b: i64) -> List[i64] {
+    if plain_of(c, a) == a and a != b { return list_of([b, a]); }
+    return list_of([a, b]);
+}
+
+pub fn cast_fix(c: C, e: i64, want: i64, got: i64) -> str {
+    let x = c.ast.nodes[e];
+    if (x.flags & F_SRC) == 0 or plain_of(c, want) != plain_of(c, got) or want == got { return ""; }
+    let k = x.k;
+    let wrapped = if k == N_BINARY or k == N_UNARY or k == N_CAST or k == N_IFE { f"({x.src_text})" } else { x.src_text };
+    return fix_binding(x.src_line, x.src_col, x.src_text, f"{wrapped} as {tstr(c, want)}");
+}
+
+pub fn cast_hint(c: C, want: i64, got: i64) -> str {
+    if want < 0 or got < 0 { return ""; }
+    if plain_of(c, want) == plain_of(c, got) and want != got {
+        return f"; {tstr(c, got)} and {tstr(c, want)} are different types, so convert on purpose with 'x as {tstr(c, want)}'";
+    }
+    if is_num_t(c.tt, want) and is_num_t(c.tt, got) { return f"; convert one side with 'as', e.g. 'x as {tstr(c, want)}'"; }
+    let w = c.tt.tys[want];
+    let g = c.tt.tys[got];
+    if w.k == K_FN and g.k == K_FN and w.a == g.a and w.args.len == g.args.len {
+        for i in 0..w.args.len { if w.args[i] != g.args[i] { return ""; } }
+        var extra = list(str);
+        for u in g.effs { if not satisfies(u, w.effs) { extra.push(u); } }
+        extra.sort();
+        return f"; this function uses {join(extra, ", ")}, which the type does not allow: add it to the type (and to the caller's header), or pass a function without it";
+    }
+    return "";
+}
+
+fn e_ife(mut c: C, e: i64, exp: i64) -> i64 {
+    let x = nd(c, e);
+    let ct = check(c, x.a, BOOL);
+    if not same(ct, BOOL) { err(c, "E0202", x.a, f"an if condition must be a bool, not {tstr(c, ct)}", ""); }
+    let ta = check(c, x.b, exp);
+    let tb = check(c, x.c, if ta != ERR { ta } else { exp });
+    if not (same(ta, tb)) {
+        err(c, "E0202", x.c, f"both branches of an if value must have the same type, not {tstr(c, ta)} and {tstr(c, tb)}", "");
+    }
+    return ta;
+}
+
+fn e_cast(mut c: C, e: i64) -> i64 {
+    let x = nd(c, e);
+    let it = check(c, x.a, -1);
+    let t = resolve(c, x.b);
+    if plain_of(c, it) == U8 and plain_of(c, t) == STR {
+        set_cf(c, e, C_BYTESTR);
+        use1(c, "Alloc", e, "as str");
+    } else if plain_of(c, it) == plain_of(c, t) {
+        set_cf(c, e, C_RELABEL);
+    } else if not ((is_num_t(c.tt, it) or it == ERR) and (is_num_t(c.tt, t) or t == ERR)) {
+        err(c, "E0202", e, f"'as' converts between number types, a byte to str, or to and from a named type, not {tstr(c, it)} to {tstr(c, t)}", "");
+    }
+    return t;
+}
+
+fn e_index(mut c: C, e: i64) -> i64 {
+    let x = nd(c, e);
+    let bt = check(c, x.a, -1);
+    let it = check(c, x.b, I64);
+    if not (is_int_t(c.tt, it) or it == ERR) { err(c, "E0202", x.b, f"an index must be an integer, not {tstr(c, it)}", ""); }
+    let k = tk(c.tt, bt);
+    if k == K_SLICE or k == K_ARRAY or k == K_LIST { return elem_of(c.tt, bt); }
+    if bt != ERR { err(c, "E0202", e, f"cannot index a value of type {tstr(c, bt)}", ""); }
+    return ERR;
+}
+
+fn e_slice(mut c: C, e: i64) -> i64 {
+    let x = nd(c, e);
+    let bt = check(c, x.a, -1);
+    for y in list_of([x.b, x.c]) {
+        let it = check(c, y, I64);
+        if not (is_int_t(c.tt, it) or it == ERR) { err(c, "E0202", y, f"slice bounds must be integers, not {tstr(c, it)}", ""); }
+    }
+    let k = tk(c.tt, bt);
+    let bk = c.ast.nodes[x.a].k;
+    if k == K_ARRAY and not (bk == N_NAME or bk == N_FIELD or bk == N_INDEX) and (x.flags & F_WHOLE) == 0 {
+        err(c, "E0202", e, "only an array stored in a variable can be sliced",
+            hint("store it first: 'let a = [...];' then 'a[0..n]'; in one expression (an example) use 'list_of([...]).to_slice()'"));
+    }
+    if k == K_SLICE or k == K_ARRAY { return t_slice(c.tt, elem_of(c.tt, bt), ""); }
+    if bt != ERR { err(c, "E0202", e, f"cannot slice a value of type {tstr(c, bt)}", ""); }
+    return ERR;
+}
+
+fn testing(c: C) -> bool { return c.ctx == "example" or is_scenario(c); }
+
+pub fn comparable(mut c: C, t: i64) -> bool {
+    let p = plain_of(c, t);
+    if is_num_t(c.tt, t) or p == BOOL or p == STR { return true; }
+    let x = ty_at(c.tt, t);
+    if x.k == K_SLICE or x.k == K_LIST or x.k == K_ARRAY { return comparable(c, x.a); }
+    if x.k == K_STRUCT {
+        for ft in inst_ftys(c, t) { if not comparable(c, ft) { return false; } }
+        return true;
+    }
+    if x.k == K_UNION and c.umap.has(x.name) {
+        let vts = c.unions[c.umap.get(x.name)].vtys;
+        for vt in vts { if not comparable(c, vt) { return false; } }
+        return true;
+    }
+    return false;
+}
+
+fn e_field(mut c: C, e: i64) -> i64 {
+    let x = nd(c, e);
+    let b = nd(c, x.a);
+    if b.k == N_NAME and lookup(c, b.s) < 0 and c.umap.has(b.s) { return variant(c, e, b.s, x.s, list(i64)); }
+    let bt = check(c, x.a, -1);
+    let k = tk(c.tt, bt);
+    if (k == K_SLICE or k == K_ARRAY or k == K_LIST or k == K_MAP) and x.s == "len" { return I64; }
+    if k == K_STRUCT {
+        let fnames = fnames_of(c, bt);
+        let ftys = inst_ftys(c, bt);
+        for i in 0..fnames.len { if fnames[i] == x.s { return ftys[i]; } }
+        let s = suggest(x.s, fnames);
+        let sn = c.tt.tys[bt].name;
+        err(c, "E0205", e, f"struct {sn} has no field '{x.s}'", rename_at(c, e, x.s, s));
+        return ERR;
+    }
+    if bt != ERR { err(c, "E0205", e, f"a value of type {tstr(c, bt)} has no field '{x.s}'", ""); }
+    return ERR;
+}
+
+fn variant(mut c: C, e: i64, uname: str, vname: str, args: List[i64]) -> i64 {
+    let ui = c.umap.get(uname);
+    let names = c.unions[ui].vnames;
+    if not has_s(names, vname) {
+        let s = suggest(vname, names);
+        err(c, "E0602", e, f"union {uname} has no variant '{vname}'", rename_at(c, e, vname, s));
+        return ERR;
+    }
+    let idx = index_s(names, vname);
+    let tys = vtys(c, ui, idx);
+    if args.len != tys.len { err(c, "E0603", e, f"{uname}.{vname} takes {tys.len} value(s), not {args.len}", ""); }
+    var i = 0;
+    while i < args.len and i < tys.len {
+        let at = check(c, args[i], tys[i]);
+        if not same(at, tys[i]) { err(c, "E0202", args[i], f"{uname}.{vname} expects {tstr(c, tys[i])} here, not {tstr(c, at)}", ""); }
+        i += 1;
+    }
+    c.ast.nodes[e].r1 = idx;
+    set_cf(c, e, C_VARIANT);
+    return t_union(c.tt, uname);
+}
+
+fn e_structlit(mut c: C, e: i64) -> i64 {
+    let name = c.ast.nodes[e].s;
+    let finits = l1(c, e);
+    if not c.smap.has(name) {
+        var opts = list(str);
+        for s in c.structs { opts.push(s.name); }
+        let s = suggest(name, opts);
+        err(c, "E0201", e, f"unknown struct '{name}'", rename_at(c, e, name, s));
+        for fi in finits { check(c, c.ast.nodes[fi].a, -1); }
+        return ERR;
+    }
+    vis(c, copy_str(name), e);
+    let si = c.smap.get(name);
+    if c.structs[si].tparams.len > 0 { return generic_struct_lit(c, e, si); }
+    let fnames = c.structs[si].fnames;
+    let ftys = c.structs[si].ftys;
+    var seen = list(str);
+    for fi in finits {
+        let fname = c.ast.nodes[fi].s;
+        let v = c.ast.nodes[fi].a;
+        var fidx = -1;
+        for i in 0..fnames.len { if fnames[i] == fname { fidx = i; } }
+        if fidx < 0 {
+            err(c, "E0205", v, f"struct {name} has no field '{fname}'", "");
+            check(c, v, -1);
+            continue;
+        }
+        if has_s(seen, fname) { err(c, "E0206", v, f"field '{fname}' given twice", ""); }
+        seen.push(fname);
+        let ft = ftys[fidx];
+        let vt = check(c, v, ft);
+        if not same(vt, ft) {
+            err(c, "E0202", v, f"field {name}.{fname} is {tstr(c, ft)}, not {tstr(c, vt)}" + cast_hint(c, ft, vt), cast_fix(c, v, ft, vt));
+        }
+    }
+    var missing = list(str);
+    for fname in fnames { if not has_s(seen, fname) and not has_s(missing, fname) { missing.push(fname); } }
+    if missing.len > 0 { err(c, "E0205", e, f"struct literal {name} is missing field(s): {join(missing, ", ")}", ""); }
+    let t = t_struct(c.tt, copy_str(name), list(i64));
+    c.ast.nodes[e].r1 = t;
+    return t;
+}
+
+fn generic_struct_lit(mut c: C, e: i64, si: i64) -> i64 {
+    let name = c.ast.nodes[e].s;
+    let tps = c.structs[si].tparams;
+    let fnames = c.structs[si].fnames;
+    let ftys = c.structs[si].ftys;
+    let finits = l1(c, e);
+    var env = map(str, i64);
+    for fi in finits {
+        let fname = c.ast.nodes[fi].s;
+        let v = c.ast.nodes[fi].a;
+        var ft = -1;
+        for i in 0..fnames.len { if fnames[i] == fname { ft = ftys[i]; } }
+        if ft < 0 {
+            err(c, "E0205", v, f"struct {name} has no field '{fname}'", "");
+            check(c, v, -1);
+            continue;
+        }
+        if has_tvar(c.tt, ft) {
+            let vt = check(c, v, -1);
+            unify(c.tt, ft, vt, env);
+        } else {
+            let vt = check(c, v, ft);
+            if not same(vt, ft) {
+                err(c, "E0202", v, f"field {name}.{fname} is {tstr(c, ft)}, not {tstr(c, vt)}" + cast_hint(c, ft, vt), cast_fix(c, v, ft, vt));
+            }
+        }
+    }
+    var missing_t = list(str);
+    for tp in tps { if not env.has(tp) { missing_t.push(tp); } }
+    var given = list(str);
+    for fi in finits { given.push(c.ast.nodes[fi].s); }
+    if missing_t.len > 0 {
+        err(c, "E0202", e, f"cannot infer {join(missing_t, ", ")} for {name} from its fields", "");
+        for fname in fnames {
+            if not has_s(given, fname) { err(c, "E0205", e, f"struct literal {name} is missing field(s): {fname}", ""); }
+        }
+        return ERR;
+    }
+    var seen = list(str);
+    for fi in finits {
+        let fname = c.ast.nodes[fi].s;
+        let v = c.ast.nodes[fi].a;
+        var ft = -1;
+        for i in 0..fnames.len { if fnames[i] == fname { ft = ftys[i]; } }
+        if ft < 0 { continue; }
+        let st = subst(c.tt, ft, env);
+        if has_s(seen, fname) { err(c, "E0206", v, f"field '{fname}' given twice", ""); }
+        seen.push(fname);
+        let vt = check(c, v, st);
+        if not same(vt, st) {
+            err(c, "E0202", v, f"field {name}.{fname} is {tstr(c, st)}, not {tstr(c, vt)}" + cast_hint(c, st, vt), cast_fix(c, v, st, vt));
+        }
+    }
+    var args = list(i64);
+    for tp in tps { args.push(env.get(tp)); }
+    let t = t_struct(c.tt, copy_str(name), args);
+    c.ast.nodes[e].r1 = t;
+    return t;
+}
+
+fn e_arraylit(mut c: C, e: i64, exp: i64) -> i64 {
+    let els = l1(c, e);
+    let et = if exp >= 0 and tk(c.tt, exp) == K_ARRAY { elem_of(c.tt, exp) } else { -1 };
+    let t = check(c, els[0], et);
+    for i in 1..els.len {
+        let xt = check(c, els[i], t);
+        if not same(xt, t) { err(c, "E0202", els[i], f"array elements must all be {tstr(c, t)}, not {tstr(c, xt)}", ""); }
+    }
+    return t_array(c.tt, els.len, t);
+}
+
+fn e_arrayrep(mut c: C, e: i64, exp: i64) -> i64 {
+    let et = if exp >= 0 and tk(c.tt, exp) == K_ARRAY { elem_of(c.tt, exp) } else { -1 };
+    let count = c.ast.nodes[e].iv as i64;
+    if count <= 0 { err(c, "E0202", e, "array length must be positive", ""); }
+    let t = check(c, c.ast.nodes[e].a, et);
+    return t_array(c.tt, count, t);
+}
+
+// ---------- calls
+fn check_all(mut c: C, xs: List[i64]) {
+    for a in xs { check(c, a, -1); }
+}
+
+fn set_args(mut c: C, e: i64, xs: List[i64]) { set_l1(c.ast, e, xs); }
+
+fn new_name_at(mut c: C, f: i64, name: str) -> i64 {
+    let x = nd(c, f);
+    let n = mk(c.ast, N_NAME, x.file, x.line, x.col);
+    c.ast.nodes[n].s = name;
+    if (x.flags & F_NAMEAT) != 0 {
+        c.ast.nodes[n].flags = F_NAMEAT;
+        c.ast.nodes[n].x1 = x.x1;
+        c.ast.nodes[n].x2 = x.x2;
+    }
+    return n;
+}
+
+fn e_call(mut c: C, e: i64, exp: i64) -> i64 {
+    var f = c.ast.nodes[e].a;
+    let fx = nd(c, f);
+    if fx.k == N_FIELD and field_path(c, fx.a) {
+        let bt = check(c, fx.a, -1);
+        if tk(c.tt, bt) == K_STRUCT {
+            let fnames = fnames_of(c, bt);
+            let ftys = inst_ftys(c, bt);
+            var ft = -1;
+            for i in 0..fnames.len { if fnames[i] == fx.s { ft = ftys[i]; } }
+            if ft >= 0 and tk(c.tt, ft) == K_FN { return value_call(c, e, f, ft, f"{tstr(c, bt)}.{fx.s}"); }
+        }
+    }
+    if fx.k == N_FIELD {
+        let b = nd(c, fx.a);
+        if b.k == N_NAME and lookup(c, b.s) < 0 and c.aliases.has(b.s) {
+            if not module_ok(c, b.s, fx.s, f) {
+                check_all(c, l1(c, e));
+                return ERR;
+            }
+            if c.fns.has(fx.s) {
+                vis(c, fx.s, f);
+                let n = new_name_at(c, f, fx.s);
+                c.ast.nodes[n].flags = 0;
+                c.ast.nodes[e].a = n;
+                return user_call(c, e, c.fns.get(fx.s));
+            }
+            err(c, "E0204", f, f"module '{b.s}' member '{fx.s}' is not a function", "");
+            check_all(c, l1(c, e));
+            return ERR;
+        }
+        if b.k == N_NAME and lookup(c, b.s) < 0 and c.umap.has(b.s) {
+            vis(c, b.s, fx.a);
+            c.ast.nodes[e].ck = CK_VARIANT;
+            return variant(c, e, b.s, fx.s, l1(c, e));
+        }
+        if c.fns.has(fx.s) or is_builtin(c, fx.s) {
+            var args = list(i64);
+            args.push(fx.a);
+            for a in l1(c, e) { args.push(a); }
+            set_args(c, e, args);
+            f = new_name_at(c, f, fx.s);
+            c.ast.nodes[e].a = f;
+        } else if fx.s == "len" and c.ast.nodes[e].n1 == 0 {
+            err(c, "E0204", f, "'len' is a field, not a method: write '.len' without '()'", fix_rename(fx.x1, fx.x2, "len()", "len"));
+            return ERR;
+        } else {
+            err(c, "E0204", f, f"no function named '{fx.s}'", "");
+            check_all(c, l1(c, e));
+            return ERR;
+        }
+    }
+    if c.ast.nodes[f].k != N_NAME {
+        let ft = check(c, f, -1);
+        if tk(c.tt, ft) == K_FN { return value_call(c, e, f, ft, "this function value"); }
+        if ft != ERR { err(c, "E0204", e, f"only functions can be called, and this is {tstr(c, ft)}", ""); }
+        return ERR;
+    }
+    let name = c.ast.nodes[f].s;
+    if name == "old" and not c.fns.has(name) and lookup(c, name) < 0 { return old(c, e); }
+    let info = lookup(c, name);
+    if info >= 0 {
+        let vt = c.vars[info].ty;
+        if tk(c.tt, vt) == K_FN {
+            c.ast.nodes[f].vr = info;
+            c.ast.nodes[f].ty = vt;
+            return value_call(c, e, f, vt, copy_str(name));
+        }
+        err(c, "E0204", f, f"'{name}' is a variable, not a function", "");
+        return ERR;
+    }
+    if c.fns.has(name) {
+        vis(c, copy_str(name), f);
+        return user_call(c, e, c.fns.get(name));
+    }
+    if is_builtin(c, name) { return builtin(c, e, copy_str(name), exp); }
+    let owner = variant_owner(c, name);
+    if owner != "" {
+        let new = f"{owner}.{name}";
+        err(c, "E0201", f, f"'{name}' is a variant of union {owner}: write {new}(...)", rename_at(c, f, name, new));
+        check_all(c, l1(c, e));
+        return ERR;
+    }
+    var opts = list(str);
+    for q in c.fn_order { opts.push(q); }
+    for q in builtin_names(c) { opts.push(q); }
+    let s = suggest(name, opts);
+    let extra = if s != "" { f"; did you mean '{s}'?" } else { "" };
+    err(c, "E0201", f, f"unknown function '{name}'" + extra, safe_rename(c, f, name, s));
+    check_all(c, l1(c, e));
+    return ERR;
+}
+
+fn old(mut c: C, e: i64) -> i64 {
+    let args = l1(c, e);
+    if c.ctx != "ensures" or c.in_old {
+        err(c, "E0201", e, "old(...) can be used only in ensures, and not inside another old(...): it is a value from when the call began", "");
+        check_all(c, args);
+        return ERR;
+    }
+    if args.len != 1 {
+        err(c, "E0203", e, f"old takes 1 argument, not {args.len}", "");
+        return ERR;
+    }
+    c.in_old = true;
+    let t = check(c, args[0], -1);
+    c.in_old = false;
+    if not (is_num_t(c.tt, t) or t == BOOL or t == STR or t == ERR) {
+        err(c, "E0202", e, f"old() keeps numbers, bools and text, not {tstr(c, t)}; for a list or slice use old(xs.len)", "");
+        return ERR;
+    }
+    c.ast.nodes[e].ck = CK_OLD;
+    return t;
+}
+
+fn user_call(mut c: C, e: i64, s: i64) -> i64 {
+    if c.sigs[s].generic { return generic_call(c, e, s); }
+    c.ast.nodes[e].ck = CK_USER;
+    c.ast.nodes[e].sig = s;
+    let sg = sig_of(c, s);
+    let n = c.ast.nodes[e].n1;
+    if n != sg.ptys.len { err(c, "E0203", e, f"{sg.name} takes {sg.ptys.len} argument(s), not {n}", ""); }
+    for i in 0..n {
+        let a0 = kid(c.ast, c.ast.nodes[e].l1, i);
+        if i >= sg.ptys.len { check(c, a0, -1); continue; }
+        let pt = sg.ptys[i];
+        let at0 = check(c, a0, pt);
+        let a = whole_slice(c, e, i, at0, pt);
+        let at = c.ast.nodes[a].ty;
+        if not same(at, pt) {
+            err(c, "E0202", a, f"argument '{sg.pnames[i]}' of {sg.name} is {tstr(c, pt)}, not {tstr(c, at)}" + cast_hint(c, pt, at), cast_fix(c, a, pt, at));
+        }
+        if sg.pmuts[i] { check_mut_arg(c, a, pt, sg.name); }
+    }
+    use_effects(c, sg.effs, e, sg.name, s);
+    if sg.ret >= 0 { return sg.ret; }
+    return VOID;
+}
+
+// a fixed array passed where a slice is wanted becomes a slice of all of it; returns the argument
+fn whole_slice(mut c: C, e: i64, i: i64, at: i64, pt: i64) -> i64 {
+    let a = kid(c.ast, c.ast.nodes[e].l1, i);
+    let ak = c.ast.nodes[a].k;
+    if not (tk(c.tt, pt) == K_SLICE and tk(c.tt, at) == K_ARRAY and same(elem_of(c.tt, at), elem_of(c.tt, pt))
+            and (ak == N_NAME or ak == N_FIELD or ak == N_INDEX or ak == N_ARRAYLIT or ak == N_ARRAYREP)) {
+        return a;
+    }
+    let x = nd(c, a);
+    let lo = mk(c.ast, N_INT, x.file, x.line, x.col);
+    let hi = mk(c.ast, N_INT, x.file, x.line, x.col);
+    c.ast.nodes[hi].iv = c.tt.tys[at].n as u64;
+    let s = mk(c.ast, N_SLICE, x.file, x.line, x.col);
+    c.ast.nodes[s].a = a;
+    c.ast.nodes[s].b = lo;
+    c.ast.nodes[s].c = hi;
+    c.ast.nodes[s].flags = F_WHOLE;
+    c.ast.kids[c.ast.nodes[e].l1 + i] = s;
+    check(c, s, pt);
+    return s;
+}
+
+fn generic_call(mut c: C, e: i64, s: i64) -> i64 {
+    let sg = sig_of(c, s);
+    let n = c.ast.nodes[e].n1;
+    if n != sg.ptys.len {
+        err(c, "E0203", e, f"{sg.name} takes {sg.ptys.len} argument(s), not {n}", "");
+        check_all(c, l1(c, e));
+        return ERR;
+    }
+    var env = map(str, i64);
+    for i in 0..n {
+        let a0 = kid(c.ast, c.ast.nodes[e].l1, i);
+        let pt = sg.ptys[i];
+        if has_tvar(c.tt, pt) {
+            let at = check(c, a0, -1);
+            let m = unify(c.tt, pt, at, env);
+            if m != "" { err(c, "E0202", a0, f"argument '{sg.pnames[i]}' of {sg.name} does not fit: {m}", ""); }
+        } else {
+            let at0 = check(c, a0, pt);
+            let a = whole_slice(c, e, i, at0, pt);
+            let at = c.ast.nodes[a].ty;
+            if not same(at, pt) {
+                err(c, "E0202", a, f"argument '{sg.pnames[i]}' of {sg.name} is {tstr(c, pt)}, not {tstr(c, at)}" + cast_hint(c, pt, at), cast_fix(c, a, pt, at));
+            }
+        }
+    }
+    var missing = list(str);
+    for tp in sg.tparams { if not env.has(tp) { missing.push(tp); } }
+    if missing.len > 0 {
+        err(c, "E0202", e, f"cannot infer {join(missing, ", ")} for {sg.name} from the arguments", "");
+        return ERR;
+    }
+    let s2 = instantiate(c, sg.decl, env);
+    c.ast.nodes[e].ck = CK_USER;
+    c.ast.nodes[e].sig = s2;
+    let sg2 = sig_of(c, s2);
+    for i in 0..n {
+        let a0 = kid(c.ast, c.ast.nodes[e].l1, i);
+        let pt = sg2.ptys[i];
+        let at0 = check(c, a0, pt);
+        let a = whole_slice(c, e, i, at0, pt);
+        let at = c.ast.nodes[a].ty;
+        if not same(at, pt) {
+            err(c, "E0202", a, f"argument '{sg2.pnames[i]}' of {sg.name} is {tstr(c, pt)}, not {tstr(c, at)}" + cast_hint(c, pt, at), cast_fix(c, a, pt, at));
+        }
+        if sg2.pmuts[i] { check_mut_arg(c, a, pt, sg.name); }
+    }
+    use_effects(c, sg2.effs, e, sg.name, s2);
+    if sg2.ret >= 0 { return sg2.ret; }
+    return VOID;
+}
+
+fn json_builtin(mut c: C, e: i64, name: str, args: List[i64]) -> i64 {
+    let n = if name == "to_json" { 1 } else { 2 };
+    if args.len != n {
+        if n == 1 { err(c, "E0203", e, "to_json takes one value: to_json(order)", ""); }
+        else { err(c, "E0203", e, "from_json takes the text and a default of the type to read: from_json(body, Order { id: 0, item: \"\", })", ""); }
+        check_all(c, args);
+        return ERR;
+    }
+    if name == "from_json" {
+        let tt = check(c, args[0], STR);
+        if tt != STR and tt != ERR and plain_of(c, tt) != STR { err(c, "E0202", args[0], f"from_json reads JSON text, not {tstr(c, tt)}", ""); }
+    }
+    let last = args[args.len - 1];
+    let t = check(c, last, -1);
+    let bad = not_jsonable(c, t, list(i64));
+    if bad >= 0 {
+        err(c, "E0202", last, f"{name} works on numbers, bool, str, structs, lists and slices of those, not {tstr(c, bad)}", "");
+        return ERR;
+    }
+    if name == "to_json" { return STR; }
+    return t;
+}
+
+fn not_jsonable(mut c: C, t: i64, seen: List[i64]) -> i64 {
+    let p = plain_of(c, t);
+    if t == ERR or is_num_t(c.tt, p) or p == BOOL or p == STR { return -1; }
+    let k = tk(c.tt, t);
+    if k == K_LIST or k == K_SLICE { return not_jsonable(c, elem_of(c.tt, t), seen); }
+    if k == K_STRUCT {
+        for s in seen { if s == t { return -1; } }
+        var more = list(i64);
+        for s in seen { more.push(s); }
+        more.push(t);
+        for ft in inst_ftys(c, t) {
+            let bad = not_jsonable(c, ft, more);
+            if bad >= 0 { return bad; }
+        }
+        return -1;
+    }
+    return t;
+}
+
+fn fn_method(mut c: C, e: i64, name: str, args: List[i64], lt: i64) -> i64 {
+    let el = elem_of(c.tt, lt);
+    if args.len != 2 {
+        err(c, "E0203", e, f"{name} takes one function", "");
+        for i in 1..args.len { check(c, args[i], -1); }
+        return ERR;
+    }
+    let ft = check(c, args[1], -1);
+    let es = tstr(c, el);
+    var shape = f"fn({es}) -> bool";
+    if name == "sort_by" { shape = f"fn({es}, {es}) -> bool, true when the first comes before the second"; }
+    if name == "map" { shape = f"fn({es}) -> R, giving a List[R]"; }
+    if ft == ERR { return ERR; }
+    var ok = false;
+    if tk(c.tt, ft) == K_FN {
+        let f = c.tt.tys[ft];
+        let pok = if name == "sort_by" { f.args.len == 2 and f.args[0] == el and f.args[1] == el } else { f.args.len == 1 and f.args[0] == el };
+        let rok = if name == "map" { f.a >= 0 } else { f.a == BOOL };
+        ok = pok and rok;
+    }
+    if not ok {
+        err(c, "E0202", args[1], f"{name} on {tstr(c, lt)} takes a function {shape}; this is {tstr(c, ft)}", "");
+        return ERR;
+    }
+    let f = ty_at(c.tt, ft);
+    var effs = list(str);
+    for u in f.effs { effs.push(u); }
+    add_eff(effs, "Alloc");
+    use_effects(c, effs, e, name, -1);
+    if name == "sort_by" {
+        mut_handle(c, args[0], name, -1, list(i64));
+        return VOID;
+    }
+    if name == "map" { return t_list(c.tt, f.a); }
+    if name == "filter" { return t_list(c.tt, el); }
+    return BOOL;
+}
+
+fn want(mut c: C, e: i64, name: str, args: List[i64], types: List[i64], ret: i64) -> i64 {
+    if args.len != types.len {
+        let fnode = c.ast.nodes[e].a;
+        if name == "get" and args.len == 3 {
+            var fx = "";
+            if (c.ast.nodes[fnode].flags & F_NAMEAT) != 0 { fx = fix_rename(c.ast.nodes[fnode].x1, c.ast.nodes[fnode].x2, "get", "get_or"); }
+            err(c, "E0203", e, "get takes a key only; for a default when the key is missing use get_or(key, default)", fx);
+        } else {
+            err(c, "E0203", e, f"{name} takes {types.len} argument(s), not {args.len}", "");
+        }
+    }
+    var i = 0;
+    while i < args.len and i < types.len {
+        let at = check(c, args[i], types[i]);
+        if not same(at, types[i]) {
+            err(c, "E0202", args[i], f"{name} expects {tstr(c, types[i])} here, not {tstr(c, at)}" + cast_hint(c, types[i], at), cast_fix(c, args[i], types[i], at));
+        }
+        i += 1;
+    }
+    while i < args.len { check(c, args[i], -1); i += 1; }
+    return ret;
+}
+
+fn type_args(c: C, e: i64) -> List[i64] {
+    if (c.ast.nodes[e].flags & F_TYPEARGS) == 0 { return list(i64); }
+    return l2(c, e);
+}
+
+fn has_type_args(c: C, e: i64) -> bool { return (c.ast.nodes[e].flags & F_TYPEARGS) != 0; }
+
+fn list_builtin(mut c: C, e: i64, name: str, args: List[i64]) -> i64 {
+    if is_fn_method(name) and args.len > 0 and not (name == "map" and has_type_args(c, e)) {
+        let lt = check(c, args[0], -1);
+        if tk(c.tt, lt) == K_LIST { return fn_method(c, e, name, args, lt); }
+        if lt != ERR {
+            let extra = if tk(c.tt, lt) == K_SLICE { "; for a slice, list_of(xs) copies it into one" } else { "" };
+            err(c, "E0202", args[0], f"{name} works on a List, not {tstr(c, lt)}" + extra, "");
+        }
+        for i in 1..args.len { check(c, args[i], -1); }
+        return ERR;
+    }
+    if name == "list" {
+        let ta = type_args(c, e);
+        if not has_type_args(c, e) or ta.len != 1 {
+            err(c, "E0203", e, "list needs an element type: list(i64)", "");
+            return ERR;
+        }
+        want(c, e, name, args, list(i64), -1);
+        return t_list(c.tt, resolve(c, ta[0]));
+    }
+    if name == "map" {
+        let ta = type_args(c, e);
+        if not has_type_args(c, e) or ta.len != 2 {
+            err(c, "E0203", e, "map needs a key and a value type: map(str, i64)", "");
+            return ERR;
+        }
+        want(c, e, name, args, list(i64), -1);
+        let x = nd(c, e);
+        let g = mk(c.ast, N_TGENERIC, x.file, x.line, x.col);
+        c.ast.nodes[g].s = "Map";
+        c.ast.nodes[g].l1 = c.ast.nodes[e].l2;
+        c.ast.nodes[g].n1 = c.ast.nodes[e].n2;
+        return resolve(c, g);
+    }
+    if args.len == 0 {
+        err(c, "E0203", e, f"{name} needs a list or map as its first argument", "");
+        return ERR;
+    }
+    let lt = check(c, args[0], -1);
+    let k = tk(c.tt, lt);
+    if k == K_MAP { return map_builtin(c, e, name, args, lt); }
+    if name == "set" or name == "get" or name == "get_or" or name == "has" or name == "remove" or name == "keys" or name == "values" {
+        if lt != ERR { err(c, "E0202", args[0], f"{name} needs a Map, not {tstr(c, lt)}", ""); }
+        for i in 1..args.len { check(c, args[i], -1); }
+        return ERR;
+    }
+    if name == "sort" and k == K_SLICE {
+        let el = elem_of(c.tt, lt);
+        if not writable(c, args[0]) { err(c, "E0310", args[0], "sort writes to this slice, but it is read-only here", ""); }
+        else if not (is_num_t(c.tt, el) or plain_of(c, el) == STR) { err(c, "E0202", args[0], f"sort works on numbers and str, not {tstr(c, el)}", ""); }
+        want(c, e, name, args, list_of([lt]), -1);
+        return VOID;
+    }
+    if name == "list_of" {
+        if k == K_ARRAY {
+            want(c, e, name, args, list_of([lt]), -1);
+            return t_list(c.tt, elem_of(c.tt, lt));
+        }
+        if k != K_SLICE {
+            if lt != ERR { err(c, "E0202", args[0], f"list_of copies a slice into a new list, not {tstr(c, lt)}", ""); }
+            return ERR;
+        }
+        want(c, e, name, args, list_of([lt]), -1);
+        return t_list(c.tt, elem_of(c.tt, lt));
+    }
+    if k != K_LIST {
+        if lt != ERR { err(c, "E0202", args[0], f"{name} needs a List, not {tstr(c, lt)}", ""); }
+        for i in 1..args.len { check(c, args[i], -1); }
+        return ERR;
+    }
+    let el = elem_of(c.tt, lt);
+    var types = list(i64);
+    types.push(lt);
+    var ret = -1;
+    if name == "push" { types.push(el); }
+    else if name == "pop" or name == "last" { ret = el; }
+    else if name == "insert" { types.push(I64); types.push(el); }
+    else if name == "remove_at" { types.push(I64); ret = el; }
+    else if name == "to_slice" { ret = t_slice(c.tt, el, ""); }
+    else if name == "extend" { types.push(t_slice(c.tt, el, "")); }
+    want(c, e, name, args, types, ret);
+    if name == "push" or name == "pop" or name == "clear" or name == "insert" or name == "remove_at" or name == "extend" or name == "sort" {
+        let vt = if name == "push" or name == "insert" or name == "extend" { el } else { -1 };
+        var vals = list(i64);
+        if (name == "push" or name == "extend") and args.len > 1 { vals.push(args[1]); }
+        if name == "insert" and args.len > 2 { vals.push(args[2]); }
+        mut_handle(c, args[0], name, vt, vals);
+    }
+    if name == "sort" and not (is_num_t(c.tt, el) or plain_of(c, el) == STR or plain_of(c, el) == ERR) {
+        err(c, "E0202", args[0], f"sort works on lists of numbers and str, not {tstr(c, lt)}", "");
+    }
+    if ret >= 0 { return ret; }
+    return VOID;
+}
+
+fn map_builtin(mut c: C, e: i64, name: str, args: List[i64], mt: i64) -> i64 {
+    let kt = c.tt.tys[mt].a;
+    let vt = c.tt.tys[mt].b;
+    var types = list(i64);
+    types.push(mt);
+    var ret = -1;
+    if name == "set" { types.push(kt); types.push(vt); }
+    else if name == "get" { types.push(kt); ret = vt; }
+    else if name == "get_or" { types.push(kt); types.push(vt); ret = vt; }
+    else if name == "has" or name == "remove" { types.push(kt); ret = BOOL; }
+    else if name == "keys" { ret = t_list(c.tt, kt); }
+    else if name == "values" { ret = t_list(c.tt, vt); }
+    else if name != "clear" {
+        err(c, "E0202", args[0], f"{name} does not work on a Map; maps have set, get, get_or, has, remove, keys, values, clear and len", "");
+        for i in 1..args.len { check(c, args[i], -1); }
+        return ERR;
+    }
+    want(c, e, name, args, types, ret);
+    if name == "set" or name == "remove" or name == "clear" {
+        let esc = if carries_slice(c, vt) { vt } else { kt };
+        var vals = list(i64);
+        if name == "set" { for i in 1..min(args.len, 3) { vals.push(args[i]); } }
+        mut_handle(c, args[0], name, if name == "set" { esc } else { -1 }, vals);
+    }
+    if ret >= 0 { return ret; }
+    return VOID;
+}
+
+fn looks_secret(s: str) -> bool {
+    return s.contains("KEY") or s.contains("TOKEN") or s.contains("SECRET") or s.contains("PASSWORD") or s.contains("PASSWD");
+}
+
+fn builtin(mut c: C, e: i64, name: str, exp: i64) -> i64 {
+    c.ast.nodes[e].ck = CK_BUILTIN;
+    c.ast.nodes[e].s3 = name;
+    let args = l1(c, e);
+    use_effects(c, builtin_effects(c, name), e, name, -1);
+    if name == "to_json" or name == "from_json" { return json_builtin(c, e, name, args); }
+    if is_list_fn(name) { return list_builtin(c, e, name, args); }
+    if name == "make" {
+        if not has_type_args(c, e) {
+            err(c, "E0203", e, "make needs a type and a length: make(f64, n)", "");
+            return ERR;
+        }
+        let t = resolve(c, type_args(c, e)[0]);
+        want(c, e, name, args, list_of([I64]), -1);
+        if has_fn(c, t, list(i64)) {
+            err(c, "E0202", e, f"make fills a slice with zeros, and {tstr(c, t)} holds a function, which has no zero; build a list with push instead", "");
+        }
+        return t_slice(c.tt, t, "");
+    }
+    if name == "copy" or name == "fill" {
+        if args.len != 2 {
+            err(c, "E0203", e, f"{name} takes 2 arguments", "");
+            return VOID;
+        }
+        let dt = check(c, args[0], -1);
+        if tk(c.tt, dt) != K_SLICE {
+            if dt != ERR { err(c, "E0202", args[0], f"{name} needs a slice to write into, not {tstr(c, dt)}", ""); }
+            return VOID;
+        }
+        let want_t = if name == "copy" { dt } else { elem_of(c.tt, dt) };
+        let st = check(c, args[1], want_t);
+        if not same(st, want_t) { err(c, "E0202", args[1], f"{name} expects {tstr(c, want_t)} here, not {tstr(c, st)}", ""); }
+        check_mut_arg(c, args[0], dt, name);
+        return VOID;
+    }
+    if name == "print" or name == "println" {
+        if name == "println" and args.len == 0 { return VOID; }
+        if args.len != 1 {
+            err(c, "E0203", e, f"{name} takes one argument", "");
+            return VOID;
+        }
+        let t = plain_of(c, check(c, args[0], -1));
+        if not (t == STR or t == BOOL or t == ERR or is_int_t(c.tt, t)) {
+            err(c, "E0202", args[0], f"{name} prints str, bool or integers; use print_f64(x, digits) for {tstr(c, t)}", "");
+        }
+        return VOID;
+    }
+    if name == "print_f64" { return want(c, e, name, args, list_of([F64, I64]), VOID); }
+    if name == "eprintln" or name == "write_bytes" or name == "panic" { return want(c, e, name, args, list_of([STR]), VOID); }
+    if name == "arg_count" or name == "now_ns" { return want(c, e, name, args, list(i64), I64); }
+    if name == "arg_i64" { return want(c, e, name, args, list_of([I64]), I64); }
+    if name == "rand_u64" { return want(c, e, name, args, list(i64), U64); }
+    if name == "rand_seed" { return want(c, e, name, args, list_of([U64]), VOID); }
+    if is_math1(name) { return want(c, e, name, args, list_of([F64]), F64); }
+    if name == "pow_f64" { return want(c, e, name, args, list_of([F64, F64]), F64); }
+    if name == "fma" { return want(c, e, name, args, list_of([F64, F64, F64]), F64); }
+    if name == "wrap_add" or name == "wrap_sub" or name == "wrap_mul" or name == "min" or name == "max" {
+        if args.len != 2 {
+            err(c, "E0203", e, f"{name} takes 2 arguments", "");
+            return ERR;
+        }
+        let ts = operands(c, args[0], args[1], exp);
+        let lt = ts[0];
+        let rt = ts[1];
+        if name == "min" or name == "max" {
+            if not same(lt, rt) or not (is_num_t(c.tt, lt) or lt == ERR) {
+                err(c, "E0202", e, f"{name} needs two numbers of the same type, not {tstr(c, lt)} and {tstr(c, rt)}", "");
+            }
+        } else if not same(lt, rt) or not (is_int_t(c.tt, lt) or lt == ERR) {
+            err(c, "E0202", e, f"{name} needs two integers of the same type, not {tstr(c, lt)} and {tstr(c, rt)}", "");
+        }
+        return lt;
+    }
+    if name == "abs" {
+        if args.len != 1 {
+            err(c, "E0203", e, "abs takes 1 argument", "");
+            return ERR;
+        }
+        let t = check(c, args[0], exp);
+        if not (is_num_t(c.tt, t) or t == ERR) { err(c, "E0202", e, f"abs needs a number, not {tstr(c, t)}", ""); }
+        return t;
+    }
+    if c.stdm.has(name) {
+        if name == "printed" and not is_scenario(c) {
+            err(c, "E0540", e, "printed() works only in a scenario: example \"title\" { ...; check printed() == \"hi\\n\"; }", "");
+        }
+        let sf = c.stdl[c.stdm.get(name)];
+        if name == "env" and args.len > 0 and c.ast.nodes[args[0]].k == N_STR and looks_secret(c.ast.nodes[args[0]].s) {
+            let v = c.ast.nodes[args[0]].s;
+            warn(c, "W0510", e, f"{v} looks like a secret: env() gives its value as text that can be printed, logged or sent to a model",
+                 hint(f"use secret(\"{v}\", \"host.it.is.for\"), which can only be sent to that host"));
+        }
+        if name == "secret" and args.len == 2 {
+            if c.ast.nodes[args[0]].k != N_STR {
+                err(c, "E0570", args[0], "secret's name must be written in the code, so a reviewer can see which secret goes to which host",
+                    hint("write it as a literal: secret(\"STRIPE_KEY\", \"api.stripe.com\")"));
+            }
+            if c.ast.nodes[args[1]].k != N_STR {
+                err(c, "E0570", args[1], "secret's host must be written in the code, so a reviewer can see which secret goes to which host",
+                    hint("write it as a literal: secret(\"STRIPE_KEY\", \"api.stripe.com\")"));
+            }
+        }
+        var ps = list(i64);
+        for p in sf.params { ps.push(type_text(c, copy_str(p))); }
+        let ret = if sf.ret == "" { VOID } else { type_text(c, copy_str(sf.ret)) };
+        return want(c, e, name, args, ps, ret);
+    }
+    return ERR;
+}

@@ -1,0 +1,193 @@
+// Text dumps of the compiler's stages, matching tools/selfhost_dump.py, so the two compilers can be diffed.
+import "lex";
+import "ast";
+import "parse";
+
+struct D { head: List[str], names: List[str], starts: List[i64], counts: List[i64], vals: List[i64], }
+
+fn new_d(first: str) -> D {
+    var h = list(str);
+    h.push(first);
+    return D { head: h, names: list(str), starts: list(i64), counts: list(i64), vals: list(i64), };
+}
+
+fn kids(mut d: D, name: str, xs: List[i64]) {
+    d.names.push(name);
+    d.starts.push(d.vals.len);
+    d.counts.push(xs.len);
+    for x in xs { d.vals.push(x); }
+}
+
+fn f_node(mut d: D, name: str, n: i64) {
+    if n < 0 { d.head.push(f"{name}=-"); return; }
+    kids(d, name, list_of([n]));
+}
+
+fn f_list(mut d: D, name: str, xs: List[i64]) {
+    if xs.len == 0 { d.head.push(f"{name}=[]"); return; }
+    kids(d, name, xs);
+}
+
+fn f_s(mut d: D, name: str, s: str) {
+    d.head.push(f"{name}={json_q(s)}");
+}
+
+fn f_opt(mut d: D, name: str, s: str) {
+    if s == "" { d.head.push(f"{name}=-"); } else { f_s(d, name, s); }
+}
+
+fn f_raw(mut d: D, name: str, s: str) {
+    d.head.push(f"{name}={s}");
+}
+
+fn f_bool(mut d: D, name: str, b: bool) {
+    let v = if b { "true" } else { "false" };
+    d.head.push(f"{name}={v}");
+}
+
+fn name_words(ast: Ast, xs: List[i64]) -> str {
+    var out = list(str);
+    for x in xs { out.push(ast.nodes[x].s); }
+    return "[" + join(out, ",") + "]";
+}
+
+fn dump_item(ast: Ast, x: i64, ind: str, mut out: List[str]) {
+    let nd = ast.nodes[x];
+    let k = nd.k;
+    if k == N_FPART { out.push(f"{ind}FPart x{hex_encode(nd.s)}"); return; }
+    if k == N_FIELDDECL {
+        out.push(f"{ind}FieldDecl {nd.s} {nd.line}:{nd.col}");
+        dump_item(ast, nd.a, ind + "  ", out);
+        return;
+    }
+    if k == N_FEXPR {
+        let dg = if has_flag(ast, x, F_HASDIGITS) { f"{nd.iv}" } else { "-" };
+        let pad = if nd.x1 < 0 { "-" } else { f"{nd.x1},{json_q(nd.s)},{json_q(nd.s2)}" };
+        out.push(f"{ind}FExpr {dg} {pad}");
+        dump_item(ast, nd.a, ind + "  ", out);
+        return;
+    }
+    if k == N_VARIANT {
+        out.push(f"{ind}Variant {nd.s}");
+        for t in l1_of(ast, x) { dump_item(ast, t, ind + "  ", out); }
+        return;
+    }
+    if k == N_FIELDINIT {
+        out.push(f"{ind}FieldInit {nd.s}");
+        dump_item(ast, nd.a, ind + "  ", out);
+        return;
+    }
+    if k == N_EFFECT { out.push(f"{ind}Effect {nd.s} {nd.line}:{nd.col}"); return; }
+    dump_node(ast, x, ind, out);
+}
+
+fn dump_node(ast: Ast, x: i64, ind: str, mut out: List[str]) {
+    let nd = ast.nodes[x];
+    let k = nd.k;
+    var d = new_d(f"{ind}{kind_class(k)} {nd.line}:{nd.col}");
+    if k == N_TNAME { f_s(d, "name", nd.s); }
+    else if k == N_TSLICE { f_node(d, "elem", nd.a); }
+    else if k == N_TARRAY { f_raw(d, "n", num_text(ast, x)); f_node(d, "elem", nd.a); }
+    else if k == N_TGENERIC { f_s(d, "name", nd.s); f_list(d, "args", l1_of(ast, x)); }
+    else if k == N_TFN { f_list(d, "params", l1_of(ast, x)); f_node(d, "ret", nd.a); f_list(d, "uses", l2_of(ast, x)); }
+    else if k == N_INT { f_raw(d, "val", num_text(ast, x)); f_opt(d, "suffix", nd.s2); }
+    else if k == N_FLOAT { f_raw(d, "val", num_text(ast, x)); f_opt(d, "suffix", nd.s2); }
+    else if k == N_STR { f_raw(d, "val", "x" + hex_encode(nd.s)); }
+    else if k == N_BOOL { f_bool(d, "val", nd.iv == 1); }
+    else if k == N_NAME { f_s(d, "id", nd.s); }
+    else if k == N_UNARY { f_s(d, "op", nd.s); f_node(d, "e", nd.a); }
+    else if k == N_TRY { f_node(d, "e", nd.a); }
+    else if k == N_BINARY { f_s(d, "op", nd.s); f_node(d, "l", nd.a); f_node(d, "r", nd.b); }
+    else if k == N_CAST { f_node(d, "e", nd.a); f_node(d, "tyx", nd.b); }
+    else if k == N_IFE { f_node(d, "cond", nd.a); f_node(d, "a", nd.b); f_node(d, "b", nd.c); }
+    else if k == N_CALL {
+        f_node(d, "fn", nd.a);
+        f_list(d, "args", l1_of(ast, x));
+        if has_flag(ast, x, F_TYPEARGS) { f_list(d, "type_arg", l2_of(ast, x)); } else { f_raw(d, "type_arg", "-"); }
+    }
+    else if k == N_FSTRING { f_list(d, "parts", l1_of(ast, x)); }
+    else if k == N_INDEX { f_node(d, "base", nd.a); f_node(d, "idx", nd.b); }
+    else if k == N_SLICE { f_node(d, "base", nd.a); f_node(d, "lo", nd.b); f_node(d, "hi", nd.c); }
+    else if k == N_FIELD { f_node(d, "base", nd.a); f_s(d, "name", nd.s); }
+    else if k == N_STRUCTLIT { f_s(d, "name", nd.s); f_list(d, "fields", l1_of(ast, x)); }
+    else if k == N_ARRAYLIT { f_list(d, "elems", l1_of(ast, x)); }
+    else if k == N_ARRAYREP { f_node(d, "elem", nd.a); f_raw(d, "count", num_text(ast, x)); }
+    else if k == N_LET { f_bool(d, "is_var", has_flag(ast, x, F_VAR)); f_s(d, "name", nd.s); f_node(d, "tyx", nd.a); f_node(d, "init", nd.b); }
+    else if k == N_ASSIGN { f_node(d, "target", nd.a); f_s(d, "op", nd.s); f_node(d, "value", nd.b); }
+    else if k == N_IF { f_node(d, "cond", nd.a); f_node(d, "then", nd.b); f_node(d, "els", nd.c); }
+    else if k == N_WHILE { f_node(d, "cond", nd.a); f_node(d, "body", nd.b); }
+    else if k == N_FOR { f_s(d, "var", nd.s); f_node(d, "lo", nd.a); f_node(d, "hi", nd.b); f_node(d, "iter", nd.c); f_node(d, "body", nd.d); }
+    else if k == N_PARFOR { f_s(d, "var", nd.s); f_node(d, "lo", nd.a); f_node(d, "hi", nd.b); f_node(d, "body", nd.d); }
+    else if k == N_ARENA { f_node(d, "body", nd.a); }
+    else if k == N_MATCH { f_node(d, "subject", nd.a); f_list(d, "arms", l1_of(ast, x)); }
+    else if k == N_ARM {
+        if has_flag(ast, x, F_DEFAULT) { f_raw(d, "variant", "-"); } else { f_s(d, "variant", nd.s); }
+        f_raw(d, "binds", name_words(ast, l1_of(ast, x)));
+        f_node(d, "body", nd.a);
+    }
+    else if k == N_RETURN { f_node(d, "e", nd.a); }
+    else if k == N_CHECK { f_node(d, "e", nd.a); f_s(d, "text", nd.s); }
+    else if k == N_EXPRSTMT { f_node(d, "e", nd.a); }
+    else if k == N_BLOCK { f_list(d, "stmts", l1_of(ast, x)); }
+    else if k == N_PARAM { f_bool(d, "mut", has_flag(ast, x, F_MUT)); f_s(d, "name", nd.s); f_node(d, "tyx", nd.a); }
+    else if k == N_CLAUSE { f_s(d, "kind", nd.s); f_node(d, "e", nd.a); f_s(d, "text", nd.s2); }
+    else if k == N_FN {
+        let fx = ast.nodes[nd.c];
+        f_s(d, "name", nd.s);
+        f_list(d, "params", l1_of(ast, x));
+        f_node(d, "ret", nd.a);
+        f_list(d, "uses", l2_of(ast, x));
+        f_list(d, "requires", l3_of(ast, x));
+        f_list(d, "ensures", l1_of(ast, nd.c));
+        f_list(d, "examples", l2_of(ast, nd.c));
+        f_node(d, "body", nd.b);
+        f_opt(d, "extern", nd.s2);
+        f_bool(d, "pub", has_flag(ast, x, F_PUB));
+        f_s(d, "doc", fx.s);
+        if not has_flag(ast, x, F_SCENARIO) { f_raw(d, "tparams", name_words(ast, l4_of(ast, x))); }
+        if has_flag(ast, x, F_SCENARIO) { f_s(d, "scenario", fx.s2); }
+        if not has_flag(ast, x, F_SCENARIO) and not has_flag(ast, x, F_EXTERN) {
+            f_raw(d, "brace", f"{fx.x1}:{fx.x2}");
+            var ls = list(str);
+            for li in l3_of(ast, nd.c) { ls.push(f"{ast.nodes[li].s}:{ast.nodes[li].iv}"); }
+            f_raw(d, "limits", "{" + join(ls, ",") + "}");
+        }
+    }
+    else if k == N_IMPORT {
+        f_s(d, "path", nd.s);
+        f_bool(d, "pub", has_flag(ast, x, F_PUB));
+        if has_flag(ast, x, F_ALIAS) { f_s(d, "alias", nd.s2); }
+    }
+    else if k == N_LINK { f_s(d, "kind", nd.s); f_s(d, "lib", nd.s2); f_bool(d, "pub", has_flag(ast, x, F_PUB)); }
+    else if k == N_STRUCT {
+        f_s(d, "name", nd.s);
+        f_list(d, "fields", l1_of(ast, x));
+        f_bool(d, "pub", has_flag(ast, x, F_PUB));
+        f_raw(d, "tparams", name_words(ast, l2_of(ast, x)));
+        if nd.n3 > 0 { kids(d, "invariants", l3_of(ast, x)); }
+    }
+    else if k == N_UNION { f_s(d, "name", nd.s); f_list(d, "variants", l1_of(ast, x)); f_bool(d, "pub", has_flag(ast, x, F_PUB)); }
+    else if k == N_CONST { f_s(d, "name", nd.s); f_node(d, "tyx", nd.a); f_node(d, "value", nd.b); f_bool(d, "pub", has_flag(ast, x, F_PUB)); }
+    else if k == N_TYPEDECL { f_s(d, "name", nd.s); f_node(d, "tyx", nd.a); f_bool(d, "pub", has_flag(ast, x, F_PUB)); }
+    if has_flag(ast, x, F_NAMEAT) { f_raw(d, "name_at", f"{nd.x1}:{nd.x2}"); }
+    if k == N_INT and nd.x1 > 0 { f_raw(d, "end_col", f"{nd.x1}"); }
+    if has_flag(ast, x, F_SRC) { f_raw(d, "src", f"{nd.src_line}:{nd.src_col}:{json_q(nd.src_text)}"); }
+    out.push(join(d.head, " "));
+    for q in 0..d.names.len {
+        out.push(f"{ind}  {d.names[q]}:");
+        for r in 0..d.counts[q] { dump_item(ast, d.vals[d.starts[q] + r], ind + "    ", out); }
+    }
+}
+
+pub fn dump_ast(path: str) uses Io, Fs(read) {
+    var ds = list(Diag);
+    let src = read_file(path);
+    let toks = lex(src, path, ds);
+    var ast = new_ast();
+    let items = parse_tokens(toks, src, path, ast, ds);
+    var out = list(str);
+    for it in items { dump_node(ast, it, "", out); }
+    for d in ds { out.push(diag_json(d)); }
+    out.push("");
+    write_bytes(join(out, "\n"));
+}

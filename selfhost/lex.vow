@@ -1,0 +1,522 @@
+// Tokens and diagnostics: the first pass of the Vow compiler written in Vow (a port of vowc/lexer.py).
+
+pub const T_ID: i64 = 1;
+pub const T_KW: i64 = 2;
+pub const T_INT: i64 = 3;
+pub const T_FLOAT: i64 = 4;
+pub const T_STR: i64 = 5;
+pub const T_CHAR: i64 = 6;
+pub const T_OP: i64 = 7;
+pub const T_EOF: i64 = 8;
+pub const T_FSTR: i64 = 9;
+
+// One token. Text is the source bytes; sval holds a string's decoded bytes or an f-string's raw body;
+// iv an integer's value (big when it does not fit in u64), num its decimal digits or a float's literal.
+pub struct Tok { kind: i64, text: str, sval: str, iv: u64, big: bool, num: str, file: str, line: i64, col: i64,
+                 pos: i64, end: i64, suffix: str, }
+
+// One diagnostic; fix is its "fix" value already written as JSON ("" when there is none).
+pub struct Diag { sev: str, code: str, file: str, line: i64, col: i64, msg: str, fix: str, }
+
+pub fn diag_err(mut ds: List[Diag], code: str, file: str, line: i64, col: i64, msg: str, fix: str) {
+    ds.push(Diag { sev: "error", code: code, file: file, line: line, col: col, msg: msg, fix: fix, });
+}
+
+pub fn diag_warn(mut ds: List[Diag], code: str, file: str, line: i64, col: i64, msg: str, fix: str) {
+    ds.push(Diag { sev: "warning", code: code, file: file, line: line, col: col, msg: msg, fix: fix, });
+}
+
+pub fn has_errors(ds: List[Diag]) -> bool {
+    for d in ds {
+        if d.sev == "error" { return true; }
+    }
+    return false;
+}
+
+// ---------- JSON text, as Python's json.dumps writes it (ASCII only, \uXXXX for the rest)
+fn hex4(v: i64) -> str {
+    let digits = "0123456789abcdef";
+    var out = "";
+    var k = 12;
+    while k >= 0 {
+        out += digits[(v >> k) & 15] as str;
+        k -= 4;
+    }
+    return out;
+}
+
+pub fn utf8_len(b: u8) -> i64
+  example utf8_len('a') == 1
+{
+    if b < 128u8 { return 1; }
+    if b >= 240u8 { return 4; }
+    if b >= 224u8 { return 3; }
+    if b >= 192u8 { return 2; }
+    return 1;
+}
+
+pub fn json_q(s: str) -> str
+  example json_q("a\"b") == "\"a\\\"b\""
+{
+    var parts = list(str);
+    parts.push("\"");
+    var start = 0;
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c >= 32u8 and c < 127u8 and c != '"' and c != '\\' {
+            i += 1;
+            continue;
+        }
+        if start < i { parts.push(s[start..i]); }
+        if c == '"' { parts.push("\\\""); i += 1; }
+        else if c == '\\' { parts.push("\\\\"); i += 1; }
+        else if c == '\n' { parts.push("\\n"); i += 1; }
+        else if c == '\r' { parts.push("\\r"); i += 1; }
+        else if c == '\t' { parts.push("\\t"); i += 1; }
+        else if c == 8u8 { parts.push("\\b"); i += 1; }
+        else if c == 12u8 { parts.push("\\f"); i += 1; }
+        else if c < 128u8 { parts.push(f"\\u{hex4(c as i64)}"); i += 1; }
+        else {
+            let n = utf8_len(c);
+            var cp = 0;
+            if n == 2 and i + 1 < s.len { cp = ((c as i64 & 31) << 6) | (s[i + 1] as i64 & 63); }
+            else if n == 3 and i + 2 < s.len { cp = ((c as i64 & 15) << 12) | ((s[i + 1] as i64 & 63) << 6) | (s[i + 2] as i64 & 63); }
+            else if n == 4 and i + 3 < s.len {
+                cp = ((c as i64 & 7) << 18) | ((s[i + 1] as i64 & 63) << 12) | ((s[i + 2] as i64 & 63) << 6) | (s[i + 3] as i64 & 63);
+            } else { cp = c as i64; }
+            if cp >= 65536 {
+                let v = cp - 65536;
+                parts.push(f"\\u{hex4(55296 + (v >> 10))}\\u{hex4(56320 + (v & 1023))}");
+            } else {
+                parts.push(f"\\u{hex4(cp)}");
+            }
+            i += n;
+        }
+        start = i;
+    }
+    if start < s.len { parts.push(s[start..s.len]); }
+    parts.push("\"");
+    return join(parts, "");
+}
+
+pub fn diag_json(d: Diag) -> str {
+    let fix = if d.fix == "" { "" } else { f", \"fix\": {d.fix}" };
+    return f"{{\"severity\": {json_q(d.sev)}, \"code\": {json_q(d.code)}, \"file\": {json_q(d.file)}, \"line\": {d.line}, \"col\": {d.col}, \"msg\": {json_q(d.msg)}{fix}}}";
+}
+
+pub fn diag_pretty(d: Diag) -> str {
+    let fix = if d.fix == "" { "" } else { f"\n    fix: {d.fix}" };
+    return f"{d.file}:{d.line}:{d.col}: {d.sev}[{d.code}]: {d.msg}{fix}";
+}
+
+// {"kind": "rename", "old": a, "new": b} and the other fix shapes, keys in the order Python writes them
+pub fn fix_rename(line: i64, col: i64, old: str, new: str) -> str {
+    return f"{{\"kind\": \"rename\", \"line\": {line}, \"col\": {col}, \"old\": {json_q(old)}, \"new\": {json_q(new)}}}";
+}
+
+// ---------- the lexer
+pub fn is_keyword(w: str) -> bool {
+    if w.len < 2 or w.len > 8 { return false; }
+    let c = w[0];
+    if c == 'a' { return w == "and" or w == "as" or w == "arena"; }
+    if c == 'b' { return w == "break"; }
+    if c == 'c' { return w == "const" or w == "continue"; }
+    if c == 'e' { return w == "else" or w == "ensures" or w == "example" or w == "extern"; }
+    if c == 'f' { return w == "fn" or w == "for" or w == "false"; }
+    if c == 'i' { return w == "if" or w == "in" or w == "import"; }
+    if c == 'l' { return w == "let"; }
+    if c == 'm' { return w == "mut" or w == "match"; }
+    if c == 'n' { return w == "not"; }
+    if c == 'o' { return w == "or"; }
+    if c == 'p' { return w == "par" or w == "pub"; }
+    if c == 'r' { return w == "return" or w == "requires"; }
+    if c == 's' { return w == "struct"; }
+    if c == 't' { return w == "true" or w == "try" or w == "type"; }
+    if c == 'u' { return w == "union" or w == "uses"; }
+    if c == 'v' { return w == "var"; }
+    if c == 'w' { return w == "while"; }
+    return false;
+}
+
+fn is_alnum(c: u8) -> bool {
+    return is_alpha(c) or is_digit(c) or c >= 128u8;
+}
+
+// Python's str.isalpha for the start of a name: ASCII letters, and letters past ASCII
+// (the Latin-1 and Latin Extended blocks; other symbols such as dashes are not names)
+// a letter as Python's isalpha sees it, roughly: ASCII, Latin, Greek, Cyrillic and CJK
+fn name_start(src: str, i: i64) -> bool {
+    let c = src[i];
+    if c < 128u8 { return is_alpha(c); }
+    if c == 195u8 and i + 1 < src.len { return src[i + 1] != 151u8 and src[i + 1] != 183u8; }
+    return (c >= 196u8 and c <= 201u8) or (c >= 206u8 and c <= 211u8) or (c >= 228u8 and c <= 233u8);
+}
+
+// the end of a name that starts at i
+fn name_end(src: str, i0: i64) -> i64 {
+    var i = i0;
+    while i < src.len {
+        if src[i] < 128u8 {
+            if not (is_alpha(src[i]) or is_digit(src[i]) or src[i] == '_') { return i; }
+            i += 1;
+        } else if name_start(src, i) {
+            i += utf8_len(src[i]);
+        } else {
+            return i;
+        }
+    }
+    return src.len;
+}
+
+// columns count characters, not bytes, as Python does
+pub fn cols(src: str, from: i64, to: i64) -> i64 {
+    var n = 0;
+    var i = from;
+    while i < to {
+        if src[i] < 128u8 or src[i] >= 192u8 { n += 1; }
+        i += 1;
+    }
+    return n;
+}
+
+fn src_at(src: str, i: i64, s: str) -> bool {
+    if i + s.len > src.len { return false; }
+    var k = 0;
+    while k < s.len {
+        if src[i + k] != s[k] { return false; }
+        k += 1;
+    }
+    return true;
+}
+
+fn suffix_at(src: str, i: i64) -> str {
+    let all = ["i32", "i64", "u8", "u32", "u64", "f32", "f64"];
+    for s in all {
+        if src_at(src, i, s) {
+            let j = i + s.len;
+            if not (j < src.len and (is_alnum(src[j]) or src[j] == '_')) { return s; }
+        }
+    }
+    return "";
+}
+
+fn hexval(c: u8) -> i64 {
+    if c >= '0' and c <= '9' { return (c - '0') as i64; }
+    if c >= 'a' and c <= 'f' { return (c - 'a') as i64 + 10; }
+    if c >= 'A' and c <= 'F' { return (c - 'A') as i64 + 10; }
+    return -1;
+}
+
+fn esc_byte(e: u8) -> i64 {
+    if e == 'n' { return 10; }
+    if e == 't' { return 9; }
+    if e == 'r' { return 13; }
+    if e == '\\' { return 92; }
+    if e == '"' { return 34; }
+    if e == '\'' { return 39; }
+    if e == '0' { return 0; }
+    return -1;
+}
+
+pub fn esc_of(e: u8) -> i64 {
+    return esc_byte(e);
+}
+
+struct NumVal { iv: u64, big: bool, ok: bool, }
+
+// the value of digits (underscores already gone) in a base, and whether it fits in u64
+fn num_value(body: str, base: i64) -> NumVal {
+    var v: u64 = 0;
+    var big = false;
+    if body.len == 0 { return NumVal { iv: 0, big: false, ok: false, }; }
+    let b = base as u64;
+    for c in body {
+        let d = hexval(c);
+        if d < 0 or d >= base { return NumVal { iv: 0, big: false, ok: false, }; }
+        if not big {
+            let lim = (18446744073709551615u64 - d as u64) / b;
+            if v > lim { big = true; }
+            else { v = v * b + d as u64; }
+        }
+    }
+    return NumVal { iv: v, big: big, ok: true, };
+}
+
+fn no_underscores(s: str) -> str {
+    if not s.contains("_") { return s; }
+    return s.replace("_", "");
+}
+
+// a float literal's text as Python's float() accepts it: digits, one '.', an exponent
+fn float_ok(s: str) -> bool {
+    var i = 0;
+    var digits = 0;
+    while i < s.len and is_digit(s[i]) { i += 1; digits += 1; }
+    if i < s.len and s[i] == '.' {
+        i += 1;
+        while i < s.len and is_digit(s[i]) { i += 1; digits += 1; }
+    }
+    if digits == 0 { return false; }
+    if i < s.len and (s[i] == 'e' or s[i] == 'E') {
+        i += 1;
+        if i < s.len and (s[i] == '+' or s[i] == '-') { i += 1; }
+        var ed = 0;
+        while i < s.len and is_digit(s[i]) { i += 1; ed += 1; }
+        if ed == 0 { return false; }
+    }
+    return i == s.len;
+}
+
+struct Lx { file: str, toks: List[Tok], line: i64, ls: i64, }
+
+fn push_tok(mut lx: Lx, src: str, kind: i64, start: i64, i: i64, sval: str, iv: u64, big: bool, num: str, suffix: str) {
+    lx.toks.push(Tok { kind: kind, text: src[start..i], sval: sval, iv: iv, big: big, num: num, file: lx.file,
+                       line: lx.line, col: cols(src, lx.ls, start) + 1, pos: start, end: i, suffix: suffix, });
+}
+
+fn col_of(lx: Lx, src: str, i: i64) -> i64 {
+    return cols(src, lx.ls, i) + 1;
+}
+
+fn newlines_in(mut lx: Lx, src: str, start: i64, i: i64) {
+    var k = i - 1;
+    while k >= start and src[k] != '\n' { k -= 1; }
+    if k >= start {
+        var j = start;
+        while j < i {
+            if src[j] == '\n' { lx.line += 1; }
+            j += 1;
+        }
+        lx.ls = k + 1;
+    }
+}
+
+pub fn lex(src: str, file: str, mut ds: List[Diag]) -> List[Tok] {
+    var lx = Lx { file: file, toks: list(Tok), line: 1, ls: 0, };
+    let n = src.len;
+    var i = 0;
+    while i < n {
+        let c = src[i];
+        if c == '\n' {
+            i += 1; lx.line += 1; lx.ls = i; continue;
+        }
+        if c == ' ' or c == '\t' or c == '\r' {
+            i += 1; continue;
+        }
+        if src_at(src, i, "//") {
+            while i < n and src[i] != '\n' { i += 1; }
+            continue;
+        }
+        let start = i;
+        if c == 'f' and i + 1 < n and src[i + 1] == '"' {
+            i += 2;
+            var depth = 0;
+            while i < n {
+                let ch = src[i];
+                if ch == '\\' and depth == 0 {
+                    i += 2;
+                    continue;
+                }
+                if depth == 0 and (src_at(src, i, "{{") or src_at(src, i, "}}")) {
+                    i += 2;
+                    continue;
+                }
+                if ch == '{' {
+                    depth += 1;
+                } else if ch == '}' and depth > 0 {
+                    depth -= 1;
+                } else if ch == '"' {
+                    if depth == 0 { break; }
+                    var j = i + 1;
+                    while j < n and src[j] != '"' and src[j] != '\n' {
+                        if src[j] == '\\' { j += 2; } else { j += 1; }
+                    }
+                    i = j;
+                }
+                i += 1;
+            }
+            if i > n { i = n; }
+            if i >= n or src[i] != '"' {
+                diag_err(ds, "E0002", file, lx.line, col_of(lx, src, start), "unterminated f-string", "");
+                push_tok(lx, src, T_FSTR, start, i, src[start + 2..i], 0, false, "", "");
+            } else {
+                i += 1;
+                push_tok(lx, src, T_FSTR, start, i, src[start + 2..i - 1], 0, false, "", "");
+            }
+            newlines_in(lx, src, start, i);
+            continue;
+        }
+        if name_start(src, i) or (c == '_' and i + 1 < n and (is_alnum(src[i + 1]) or src[i + 1] == '_')) {
+            i = min(name_end(src, i), n);
+            let w = src[start..i];
+            let kind = if is_keyword(w) { T_KW } else { T_ID };
+            push_tok(lx, src, kind, start, i, w, 0, false, "", "");
+            continue;
+        }
+        if is_digit(c) {
+            var is_float = false;
+            var base = 10;
+            if src_at(src, i, "0x") or src_at(src, i, "0X") {
+                base = 16;
+                i += 2;
+                while i < n and (hexval(src[i]) >= 0 or src[i] == '_') { i += 1; }
+            } else if src_at(src, i, "0b") or src_at(src, i, "0B") {
+                base = 2;
+                i += 2;
+                while i < n and (src[i] == '0' or src[i] == '1' or src[i] == '_') { i += 1; }
+            } else {
+                while i < n and (is_digit(src[i]) or src[i] == '_') { i += 1; }
+                if i + 1 < n and src[i] == '.' and is_digit(src[i + 1]) {
+                    is_float = true;
+                    i += 1;
+                    while i < n and (is_digit(src[i]) or src[i] == '_') { i += 1; }
+                }
+                if i < n and (src[i] == 'e' or src[i] == 'E') {
+                    var j = i + 1;
+                    if j < n and (src[j] == '+' or src[j] == '-') { j += 1; }
+                    if j < n and is_digit(src[j]) {
+                        is_float = true;
+                        i = j;
+                        while i < n and is_digit(src[i]) { i += 1; }
+                    }
+                }
+            }
+            let body = no_underscores(src[start..i]);
+            let suffix = suffix_at(src, i);
+            i += suffix.len;
+            let fsuf = suffix == "f32" or suffix == "f64";
+            if fsuf and base == 10 {
+                is_float = true;
+            } else if fsuf {
+                diag_err(ds, "E0003", file, lx.line, col_of(lx, src, start), "float suffix on a hex or binary literal", "");
+            }
+            if is_float {
+                if suffix != "" and not fsuf {
+                    diag_err(ds, "E0003", file, lx.line, col_of(lx, src, start), "integer suffix on a float literal", "");
+                }
+                if float_ok(body) {
+                    push_tok(lx, src, T_FLOAT, start, i, "", 0, false, body, suffix);
+                } else {
+                    diag_err(ds, "E0003", file, lx.line, col_of(lx, src, start), f"bad number literal '{src[start..i]}'", "");
+                    push_tok(lx, src, T_INT, start, i, "", 0, false, "0", "");
+                }
+            } else {
+                let digits = if base != 10 { body[2..body.len] } else { body };
+                let v = num_value(digits, base);
+                if v.ok {
+                    let num = if v.big { body } else { f"{v.iv}" };
+                    push_tok(lx, src, T_INT, start, i, "", v.iv, v.big, num, suffix);
+                } else {
+                    diag_err(ds, "E0003", file, lx.line, col_of(lx, src, start), f"bad number literal '{src[start..i]}'", "");
+                    push_tok(lx, src, T_INT, start, i, "", 0, false, "0", "");
+                }
+            }
+            continue;
+        }
+        if c == '"' or c == '\'' {
+            let q = c;
+            i += 1;
+            var out = list(str);
+            var seg = i;
+            while i < n and src[i] != q and (q == '"' or src[i] != '\n') {
+                if src[i] == '\\' and i + 1 < n {
+                    if seg < i { out.push(src[seg..i]); }
+                    let e = src[i + 1];
+                    let ev = esc_byte(e);
+                    if ev >= 0 {
+                        out.push((ev as u8) as str); i += 2;
+                    } else if e == 'x' and i + 3 < n {
+                        let h1 = hexval(src[i + 2]);
+                        let h2 = hexval(src[i + 3]);
+                        if h1 >= 0 and h2 >= 0 {
+                            out.push(((h1 * 16 + h2) as u8) as str); i += 4;
+                        } else {
+                            diag_err(ds, "E0004", file, lx.line, col_of(lx, src, i), "bad \\x escape", ""); i += 2;
+                        }
+                    } else {
+                        let el = utf8_len(e);
+                        let shown = src[i + 1..min(i + 1 + el, n)];
+                        diag_err(ds, "E0004", file, lx.line, col_of(lx, src, i), f"unknown escape '\\{shown}'", ""); i += 1 + el;
+                    }
+                    seg = i;
+                } else {
+                    i += 1;
+                }
+            }
+            if seg < i and seg <= n { out.push(src[seg..min(i, n)]); }
+            if i >= n or src[i] != q {
+                diag_err(ds, "E0002", file, lx.line, col_of(lx, src, start), "unterminated string or character literal", "");
+            } else {
+                i += 1;
+            }
+            let val = join(out, "");
+            if q == '"' {
+                push_tok(lx, src, T_STR, start, i, val, 0, false, "", "");
+                newlines_in(lx, src, start, i);
+            } else {
+                if val.len != 1 {
+                    diag_err(ds, "E0005", file, lx.line, col_of(lx, src, start), "character literal must be exactly one byte", "");
+                }
+                var b: u64 = 0;
+                if val.len > 0 { b = val[0] as u64; }
+                push_tok(lx, src, T_CHAR, start, i, val, b, false, f"{b}", "");
+            }
+            continue;
+        }
+        if src_at(src, i, "&&") or src_at(src, i, "||") {
+            let bad = src[i..i + 2];
+            let word = if bad == "&&" { "and" } else { "or" };
+            var pad = word;
+            if i > 0 and not is_space(src[i - 1]) { pad = " " + pad; }
+            if not (i + 2 < n and is_space(src[i + 2])) { pad = pad + " "; }
+            let fix = f"{{\"kind\": \"rename\", \"old\": {json_q(bad)}, \"new\": {json_q(pad)}}}";
+            diag_err(ds, "E0001", file, lx.line, col_of(lx, src, i), f"'{bad}' is not Vow syntax: write '{word}'", fix);
+            i += 2;
+            push_tok(lx, src, T_KW, start, i, word, 0, false, "", "");
+            continue;
+        }
+        if c == '!' and not src_at(src, i, "!=") {
+            var pad = "not ";
+            if i > 0 and (is_alnum(src[i - 1]) or src[i - 1] == '_' or src[i - 1] == ')') { pad = " not "; }
+            let fix = f"{{\"kind\": \"rename\", \"old\": \"!\", \"new\": {json_q(pad)}}}";
+            diag_err(ds, "E0001", file, lx.line, col_of(lx, src, i), "'!' is not Vow syntax: write 'not x'", fix);
+            i += 1;
+            push_tok(lx, src, T_KW, start, i, "not", 0, false, "", "");
+            continue;
+        }
+        let op_len = op_at(src, i);
+        if op_len > 0 {
+            i += op_len;
+            push_tok(lx, src, T_OP, start, i, src[start..i], 0, false, "", "");
+        } else {
+            let el = utf8_len(c);
+            let shown = src[i..min(i + el, n)];
+            diag_err(ds, "E0001", file, lx.line, col_of(lx, src, i), f"unexpected character '{shown}'", "");
+            i += el;
+        }
+    }
+    lx.toks.push(Tok { kind: T_EOF, text: "", sval: "", iv: 0, big: false, num: "", file: file, line: lx.line,
+                       col: cols(src, lx.ls, i) + 1, pos: i, end: i, suffix: "", });
+    return lx.toks;
+}
+
+// length of the operator at i (two-character operators first), 0 if none
+fn op_at(src: str, i: i64) -> i64 {
+    let c = src[i];
+    if i + 1 < src.len {
+        let d = src[i + 1];
+        if (c == '<' and d == '<') or (c == '>' and d == '>') or (c == '=' and d == '=') or (c == '!' and d == '=')
+                or (c == '<' and d == '=') or (c == '>' and d == '=') or (c == '+' and d == '=') or (c == '-' and d == '=')
+                or (c == '*' and d == '=') or (c == '/' and d == '=') or (c == '-' and d == '>') or (c == '=' and d == '>')
+                or (c == '.' and d == '.') {
+            return 2;
+        }
+    }
+    if c == '+' or c == '-' or c == '*' or c == '/' or c == '%' or c == '&' or c == '|' or c == '^' or c == '~'
+            or c == '<' or c == '>' or c == '=' or c == '.' or c == ',' or c == ':' or c == ';' or c == '('
+            or c == ')' or c == '[' or c == ']' or c == '{' or c == '}' or c == '_' {
+        return 1;
+    }
+    return 0;
+}

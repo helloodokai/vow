@@ -1,0 +1,314 @@
+// The aliasing rule and length facts for bounds-check removal (vowc/analysis.py).
+import "lex";
+import "ast";
+import "types";
+import "check";
+
+// the children of node n, in the order vowc/analysis.py walks them
+pub fn children(c: C, n: i64) -> List[i64] {
+    var out = list(i64);
+    let x = c.ast.nodes[n];
+    let k = x.k;
+    if k == N_CALL {
+        if x.a >= 0 { out.push(x.a); }
+        for y in l1(c, n) { out.push(y); }
+        if (x.flags & F_TYPEARGS) != 0 { for y in l2(c, n) { out.push(y); } }
+        return out;
+    }
+    if k == N_FSTRING {
+        for p in l1(c, n) { if c.ast.nodes[p].k == N_FEXPR { out.push(c.ast.nodes[p].a); } }
+        return out;
+    }
+    if k == N_STRUCTLIT {
+        for fi in l1(c, n) { out.push(c.ast.nodes[fi].a); }
+        return out;
+    }
+    if k == N_ARRAYLIT or k == N_BLOCK or k == N_TGENERIC { return l1(c, n); }
+    if k == N_MATCH {
+        out.push(x.a);
+        for y in l1(c, n) { out.push(y); }
+        return out;
+    }
+    if k == N_TFN {
+        for y in l1(c, n) { out.push(y); }
+        if x.a >= 0 { out.push(x.a); }
+        return out;
+    }
+    if k == N_FOR or k == N_PARFOR {
+        for y in list_of([x.a, x.b, x.c, x.d]) { if y >= 0 { out.push(y); } }
+        return out;
+    }
+    if k == N_INT or k == N_FLOAT or k == N_STR or k == N_BOOL or k == N_NAME or k == N_TNAME or k == N_BREAK or k == N_CONTINUE {
+        return out;
+    }
+    for y in list_of([x.a, x.b, x.c]) { if y >= 0 { out.push(y); } }
+    return out;
+}
+
+pub fn walk(c: C, n: i64) -> List[i64] {
+    var out = list(i64);
+    walk_into(c, n, out);
+    return out;
+}
+
+fn walk_into(c: C, n: i64, mut out: List[i64]) {
+    out.push(n);
+    for k in children(c, n) { walk_into(c, k, out); }
+}
+
+// ---------- aliasing
+// an origin is a variable (v * 4), a stored value (v * 4 + 1) or a fresh value (node * 4 + 2)
+struct Origins { sets: List[List[i64]], has: List[bool], }
+
+fn add_all(mut xs: List[i64], ys: List[i64]) -> bool {
+    var changed = false;
+    for y in ys {
+        var found = false;
+        for x in xs { if x == y { found = true; } }
+        if not found { xs.push(y); changed = true; }
+    }
+    return changed;
+}
+
+fn meets(xs: List[i64], ys: List[i64]) -> bool {
+    for x in xs { for y in ys { if x == y { return true; } } }
+    return false;
+}
+
+fn root_var(c: C, e0: i64) -> i64 {
+    var e = e0;
+    while c.ast.nodes[e].k == N_FIELD or c.ast.nodes[e].k == N_INDEX or c.ast.nodes[e].k == N_SLICE { e = c.ast.nodes[e].a; }
+    if c.ast.nodes[e].k == N_NAME { return c.ast.nodes[e].vr; }
+    return -1;
+}
+
+fn one(x: i64) -> List[i64] {
+    var out = list(i64);
+    out.push(x);
+    return out;
+}
+
+fn origin(c: C, o: Origins, e: i64) -> List[i64] {
+    let x = c.ast.nodes[e];
+    if not carries_slice(c, x.ty) {
+        let r = root_var(c, e);
+        if r >= 0 { return one(r * 4 + 1); }
+        return one(e * 4 + 2);
+    }
+    if x.k == N_NAME and x.vr >= 0 {
+        if o.has[x.vr] { return o.sets[x.vr]; }
+        return one(x.vr * 4);
+    }
+    if x.k == N_FIELD or x.k == N_INDEX or x.k == N_SLICE {
+        if carries_slice(c, c.ast.nodes[x.a].ty) { return origin(c, o, x.a); }
+        return one(e * 4 + 2);
+    }
+    var out = one(e * 4 + 2);
+    if x.k == N_STRUCTLIT {
+        for fi in l1(c, e) { add_all(out, origin(c, o, c.ast.nodes[fi].a)); }
+    } else if x.k == N_ARRAYLIT {
+        for y in l1(c, e) { add_all(out, origin(c, o, y)); }
+    } else if x.k == N_CALL and x.ck == 3 {
+        for y in l1(c, e) { add_all(out, origin(c, o, y)); }
+    }
+    return out;
+}
+
+fn arg_origin(c: C, o: Origins, a: i64) -> List[i64] {
+    if not carries_slice(c, c.ast.nodes[a].ty) {
+        let r = root_var(c, a);
+        if r >= 0 { return one(r * 4 + 1); }
+        return one(a * 4 + 2);
+    }
+    return origin(c, o, a);
+}
+
+fn check_aliasing(mut c: C, f: i64, nodes: List[i64]) {
+    var o = Origins { sets: list(List[i64]), has: list(bool), };
+    for i in 0..c.vars.len { o.sets.push(list(i64)); o.has.push(false); }
+    for info in c.sigs[c.ast.nodes[f].sig].infos {
+        o.sets[info] = one(info * 4);
+        o.has[info] = true;
+    }
+    var avars = list(i64);
+    var aexprs = list(i64);
+    for n in nodes {
+        let x = c.ast.nodes[n];
+        if x.k == N_LET and x.vr >= 0 { avars.push(x.vr); aexprs.push(x.b); }
+        else if x.k == N_ASSIGN and c.ast.nodes[x.a].k == N_NAME and c.ast.nodes[x.a].vr >= 0 { avars.push(c.ast.nodes[x.a].vr); aexprs.push(x.b); }
+        else if x.k == N_FOR and x.c >= 0 and x.vr >= 0 { avars.push(x.vr); aexprs.push(x.c); }
+        else if x.k == N_MATCH {
+            for arm in l1(c, n) {
+                let first = c.ast.nodes[arm].r2;
+                if first < 0 { continue; }
+                for b in 0..c.ast.nodes[arm].n1 { avars.push(first + b); aexprs.push(x.a); }
+            }
+        }
+    }
+    for v in avars { o.has[v] = true; }
+    var changed = true;
+    while changed {
+        changed = false;
+        for i in 0..avars.len {
+            let v = avars[i];
+            let og = if carries_slice(c, c.vars[v].ty) { origin(c, o, aexprs[i]) } else { one(v * 4 + 1) };
+            var cur = o.sets[v];
+            if add_all(cur, og) {
+                o.sets[v] = cur;
+                changed = true;
+            }
+        }
+    }
+    for n in nodes {
+        let x = c.ast.nodes[n];
+        if x.k != N_CALL or x.ck != 1 { continue; }
+        let sg = c.sigs[x.sig];
+        let args = l1(c, n);
+        let np = min(args.len, sg.ptys.len);
+        for i in 0..np {
+            if not sg.pmuts[i] { continue; }
+            let oi = arg_origin(c, o, args[i]);
+            for j in 0..np {
+                let pk = tk(c.tt, sg.ptys[j]);
+                if j == i or (not (pk == K_SLICE or pk == K_ARRAY) and not carries_slice(c, sg.ptys[j]) and not (pk == K_STRUCT or pk == K_UNION)) {
+                    continue;
+                }
+                if meets(oi, arg_origin(c, o, args[j])) {
+                    err(c, "E0701", args[j], f"argument '{sg.pnames[j]}' of {sg.name} may share memory with '{sg.pnames[i]}', which is passed mut; pass separate data or copy it first", "");
+                }
+            }
+        }
+    }
+}
+
+// ---------- length facts
+struct Facts { parent: Map[str, str], up_a: List[str], up_b: List[str], }
+
+fn uf_find(mut fs: Facts, t: str) -> str {
+    if not fs.parent.has(t) { fs.parent.set(t, t); }
+    var x = t;
+    while fs.parent.get(x) != x {
+        fs.parent.set(x, fs.parent.get(fs.parent.get(x)));
+        x = fs.parent.get(x);
+    }
+    return x;
+}
+
+fn unite(mut fs: Facts, a: str, b: str) {
+    if a == "" or b == "" { return; }
+    let ra = uf_find(fs, a);
+    let rb = uf_find(fs, b);
+    fs.parent.set(ra, rb);
+}
+
+fn imm(c: C, v: i64) -> bool {
+    if v < 0 { return false; }
+    let k = c.vars[v].kind;
+    return k == "let" or k == "param" or k == "loop" or k == "bind";
+}
+
+fn term(c: C, e: i64) -> str {
+    let x = c.ast.nodes[e];
+    if x.k == N_INT { return "c:" + num_text(c.ast, e); }
+    if x.k == N_NAME and imm(c, x.vr) and is_int_t(c.tt, x.ty) { return f"n:{x.vr}"; }
+    if x.k == N_FIELD and x.s == "len" and c.ast.nodes[x.a].k == N_NAME {
+        let v = c.ast.nodes[x.a].vr;
+        if v >= 0 and tk(c.tt, c.vars[v].ty) == K_ARRAY { return f"c:{c.tt.tys[c.vars[v].ty].n}"; }
+        if imm(c, v) { return f"len:{v}"; }
+    }
+    return "";
+}
+
+fn add_req(c: C, mut fs: Facts, e: i64) {
+    let x = c.ast.nodes[e];
+    if x.k != N_BINARY { return; }
+    if x.s == "and" {
+        add_req(c, fs, x.a);
+        add_req(c, fs, x.b);
+        return;
+    }
+    let a = term(c, x.a);
+    let b = term(c, x.b);
+    if a == "" or b == "" { return; }
+    if x.s == "==" { unite(fs, a, b); }
+    else if x.s == "<=" or x.s == "<" { fs.up_a.push(a); fs.up_b.push(b); }
+    else if x.s == ">=" or x.s == ">" { fs.up_a.push(b); fs.up_b.push(a); }
+}
+
+fn cval(t: str) -> i64 { return parse_i64(t[2..t.len], 0); }
+
+fn bounded(mut fs: Facts, b: str, l: str) -> bool {
+    let fb = uf_find(fs, b);
+    let fl = uf_find(fs, l);
+    if fb == fl { return true; }
+    if starts_with(b, "c:") and starts_with(fl, "c:") { return cval(b) <= cval(fl); }
+    for i in 0..fs.up_a.len {
+        if uf_find(fs, copy_str(fs.up_a[i])) == fb and uf_find(fs, copy_str(fs.up_b[i])) == fl { return true; }
+    }
+    return false;
+}
+
+fn nonneg(c: C, e: i64, bounds: Map[i64, str]) -> bool {
+    let x = c.ast.nodes[e];
+    if x.k == N_INT { return true; }
+    if x.k == N_NAME and x.vr >= 0 { return bounds.has(x.vr); }
+    if x.k == N_BINARY and (x.s == "+" or x.s == "*") { return nonneg(c, x.a, bounds) and nonneg(c, x.b, bounds); }
+    return false;
+}
+
+fn find_facts(mut c: C, f: i64, nodes: List[i64]) {
+    var fs = Facts { parent: map(str, str), up_a: list(str), up_b: list(str), };
+    for cl in l3(c, f) { add_req(c, fs, c.ast.nodes[cl].a); }
+    for n in nodes {
+        let x = c.ast.nodes[n];
+        if x.k == N_LET and (x.flags & F_VAR) == 0 and x.vr >= 0 {
+            let vt = c.vars[x.vr].ty;
+            if is_int_t(c.tt, vt) { unite(fs, f"n:{x.vr}", term(c, x.b)); }
+            else if tk(c.tt, vt) == K_SLICE {
+                let init = c.ast.nodes[x.b];
+                if init.k == N_CALL and init.s3 == "make" and init.n1 > 0 {
+                    unite(fs, f"len:{x.vr}", term(c, kid(c.ast, init.l1, 0)));
+                }
+            }
+        }
+    }
+    var bounds = map(i64, str);
+    for n in nodes {
+        let x = c.ast.nodes[n];
+        if (x.k == N_FOR or x.k == N_PARFOR) and x.a >= 0 and x.vr >= 0 {
+            if nonneg(c, x.a, bounds) {
+                let b = term(c, x.b);
+                if b != "" { bounds.set(x.vr, b); }
+            }
+        }
+    }
+    for n in nodes {
+        let x = c.ast.nodes[n];
+        if x.k != N_INDEX { continue; }
+        let bt = c.ast.nodes[x.a].ty;
+        let ix = c.ast.nodes[x.b];
+        if tk(c.tt, bt) == K_ARRAY and ix.k == N_INT and (ix.flags & F_BIG) == 0 and (ix.iv as i64) < c.tt.tys[bt].n and ix.iv < 9223372036854775807u64 {
+            c.ast.nodes[n].cflags = c.ast.nodes[n].cflags | C_SAFE;
+            continue;
+        }
+        if not (ix.k == N_NAME and ix.vr >= 0 and bounds.has(ix.vr)) { continue; }
+        let b = bounds.get(ix.vr);
+        if tk(c.tt, bt) == K_ARRAY {
+            if bounded(fs, b, f"c:{c.tt.tys[bt].n}") { c.ast.nodes[n].cflags = c.ast.nodes[n].cflags | C_SAFE; }
+        } else if tk(c.tt, bt) == K_SLICE and c.ast.nodes[x.a].k == N_NAME and imm(c, c.ast.nodes[x.a].vr) {
+            if bounded(fs, b, f"len:{c.ast.nodes[x.a].vr}") { c.ast.nodes[n].cflags = c.ast.nodes[n].cflags | C_SAFE; }
+        }
+    }
+}
+
+pub fn analyse(mut c: C) {
+    var fns = list(i64);
+    for f in c.fn_decls { fns.push(f); }
+    for f in c.scenario_decls { fns.push(f); }
+    for f in fns {
+        if (c.ast.nodes[f].cflags & C_CHECKED) == 0 or (c.ast.nodes[f].flags & F_EXTERN) != 0 { continue; }
+        let nodes = walk(c, c.ast.nodes[f].b);
+        check_aliasing(c, f, nodes);
+        find_facts(c, f, nodes);
+    }
+}

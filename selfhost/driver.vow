@@ -1,0 +1,332 @@
+// The front end: read the files and their imports, load vow.policy, check, analyse (vowc/driver.py).
+import "lex";
+import "ast";
+import "parse";
+import "types";
+import "check";
+import "analysis";
+
+// pathlib's light clean-up: no empty or "." parts, no trailing slash ("..": kept)
+pub fn path_clean(p: str) -> str {
+    let absolute = starts_with(p, "/");
+    var out = list(str);
+    for part in p.split("/") {
+        if part != "" and part != "." { out.push(part); }
+    }
+    let body = join(out, "/");
+    if absolute { return "/" + body; }
+    if body == "" { return "."; }
+    return body;
+}
+
+pub fn dir_of(p: str) -> str {
+    var i = p.len - 1;
+    while i > 0 and p[i] != '/' { i -= 1; }
+    if i <= 0 { if starts_with(p, "/") { return "/"; } return "."; }
+    return p[0..i];
+}
+
+fn resolved_dir(p: str) -> str uses Fs(read) {
+    let r = real_path(p);
+    if r != "" { return dir_of(r); }
+    let d = real_path(dir_of(p));
+    if d != "" { return d; }
+    return dir_of(p);
+}
+
+// 'std/json' -> ROOT/std/json.vow; 'util' -> util.vow next to the importing file
+pub fn import_path(spec: str, from_file: str, root: str) -> str uses Fs(read) {
+    let name = if ends_with(spec, ".vow") { spec } else { spec + ".vow" };
+    if starts_with(spec, "std/") { return path_clean(root + "/std/" + name[4..name.len]); }
+    return path_clean(resolved_dir(from_file) + "/" + name);
+}
+
+// ---------- vow.policy
+fn p_space(b: u8) -> bool { return b == ' ' or b == '\t' or b == '\r' or b == '\n'; }
+
+fn skip_ws(s: str, i0: i64) -> i64 {
+    var i = i0;
+    while i < s.len and p_space(s[i]) { i += 1; }
+    return i;
+}
+
+fn p_alpha(b: u8) -> bool { return (b >= 'a' and b <= 'z') or (b >= 'A' and b <= 'Z'); }
+
+// one policy line: kind "link" (a = lib), "effect" (a = name, b = args or "-", f = file or ""), or "" if it does not parse
+struct PLine { kind: str, a: str, b: str, f: str, }
+
+fn bad_line() -> PLine { return PLine { kind: "", a: "", b: "", f: "", }; }
+
+// the end of the line from i: \s*(in\s+"file")?\s*;$ ; f is "" when there is none, "?" when it does not fit
+fn line_tail(s: str, i0: i64) -> str {
+    var i = skip_ws(s, i0);
+    var f = "";
+    if i + 2 <= s.len and s[i..i + 2] == "in" {
+        var j = i + 2;
+        if j < s.len and p_space(s[j]) {
+            j = skip_ws(s, j);
+            if j < s.len and s[j] == '"' {
+                let q = s[j + 1..s.len].find("\"");
+                if q > 0 {
+                    f = s[j + 1..j + 1 + q];
+                    i = j + 2 + q;
+                }
+            }
+        }
+    }
+    i = skip_ws(s, i);
+    if i == s.len - 1 and s[i] == ';' {
+        if f == "" { return "-"; }
+        return f;
+    }
+    return "?";
+}
+
+fn parse_pline(s: str) -> PLine {
+    if not starts_with(s, "allow") or s.len < 6 or not p_space(s[5]) { return bad_line(); }
+    let i = skip_ws(s, 5);
+    if starts_with(s[i..s.len], "link") and i + 4 < s.len and p_space(s[i + 4]) {
+        let j = skip_ws(s, i + 4);
+        if j < s.len and s[j] == '"' {
+            let q = s[j + 1..s.len].find("\"");
+            if q > 0 {
+                let tail = line_tail(s, j + 2 + q);
+                if tail != "?" { return PLine { kind: "link", a: s[j + 1..j + 1 + q], b: "", f: "", }; }
+            }
+        }
+    }
+    var j = i;
+    while j < s.len and p_alpha(s[j]) { j += 1; }
+    if j == i { return bad_line(); }
+    let name = s[i..j];
+    var k = skip_ws(s, j);
+    var args = "-";
+    if k < s.len and s[k] == '(' {
+        let q = s[k + 1..s.len].find(")");
+        if q < 0 { return bad_line(); }
+        args = s[k + 1..k + 1 + q];
+        k = k + 2 + q;
+    }
+    let tail = line_tail(s, k);
+    if tail == "?" { return bad_line(); }
+    let f = if tail == "-" { "" } else { tail };
+    return PLine { kind: "effect", a: name, b: args, f: f, };
+}
+
+fn effect_text(name: str, args: str) -> str {
+    if args == "-" { return name; }
+    var parts = list(str);
+    for a in args.split(",") {
+        let t = a.trim();
+        if t == "" { continue; }
+        if name != "Fs" and name != "Db" { parts.push(strip_quotes(t)); } else { parts.push(t); }
+    }
+    return f"{name}({join(parts, ",")})";
+}
+
+fn strip_quotes(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b and s[a] == '"' { a += 1; }
+    while b > a and s[b - 1] == '"' { b -= 1; }
+    return s[a..b];
+}
+
+pub fn load_policy(entry: str, mut ds: List[Diag]) -> Policy uses Fs(read) {
+    let dir = resolved_dir(entry);
+    let path = dir + "/vow.policy";
+    var pol = Policy { on: false, dir: dir, effs: list(str), files: list(str), links: list(str), };
+    if not file_exists(path) { return pol; }
+    pol.on = true;
+    let text = read_file(path);
+    var n = 0;
+    for raw in text.lines() {
+        n += 1;
+        var line = raw;
+        let cm = line.find("//");
+        if cm >= 0 { line = line[0..cm]; }
+        line = line.trim();
+        if line == "" { continue; }
+        let pl = parse_pline(line);
+        if pl.kind == "" {
+            diag_err(ds, "E0561", path, n, 1, "vow.policy lines look like: allow Net(\"api.x.com\"); or allow Fs(read, \"data\") in \"a.vow\"; or allow link \"sqlite3\";", "");
+            continue;
+        }
+        if pl.kind == "link" {
+            if not has_s(pol.links, pl.a) { pol.links.push(pl.a); }
+            continue;
+        }
+        if not has_s(effects_all(), pl.a) {
+            diag_err(ds, "E0561", path, n, 1, f"unknown effect '{pl.a}' in vow.policy; the effects are {join(effects_all(), ", ")}", "");
+            continue;
+        }
+        pol.effs.push(effect_text(pl.a, pl.b));
+        pol.files.push(pl.f);
+    }
+    return pol;
+}
+
+// ---------- the front end
+pub struct Link { kind: str, lib: str, }
+
+pub struct Front { ok: bool, c: C, links: List[Link], files: List[str], }
+
+pub fn front_end(files: List[str], root: str, web: bool, mut ds: List[Diag]) -> Front uses Fs(read) {
+    var ast = new_ast();
+    var items = list(i64);
+    var links = list(Link);
+    var done = list(str);
+    var pol = Policy { on: false, dir: "", effs: list(str), files: list(str), links: list(str), };
+    if files.len > 0 { pol = load_policy(files[0], ds); }
+    var aliases = map(str, str);
+    var queue = list(str);
+    var qat = list(i64);
+    for p in files { queue.push(path_clean(p)); qat.push(-1); }
+    var qi = 0;
+    while qi < queue.len {
+        let p = queue[qi];
+        let at = qat[qi];
+        qi += 1;
+        let rp = real_path(p);
+        let key = if rp != "" { rp } else { p };
+        if has_s(done, key) { continue; }
+        done.push(key);
+        if not file_exists(p) or is_dir(p) {
+            let why = if is_dir(p) { "Is a directory" } else { "No such file or directory" };
+            if at >= 0 {
+                let x = ast.nodes[at];
+                diag_err(ds, "E0000", file_of(ast, x.file), x.line, x.col, f"cannot read file {p}: {why}", "");
+            } else {
+                diag_err(ds, "E0000", p, 0, 0, f"cannot read file {p}: {why}", "");
+            }
+            continue;
+        }
+        let src = read_file(p);
+        let toks = lex(src, p, ds);
+        for it in parse_tokens(toks, src, p, ast, ds) {
+            let x = ast.nodes[it];
+            if x.k == N_IMPORT {
+                let ip = import_path(x.s, p, root);
+                queue.push(ip);
+                qat.push(it);
+                if (x.flags & F_ALIAS) != 0 { aliases.set(x.s2, ip); }
+            } else if x.k == N_LINK {
+                if pol.on and not has_s(pol.links, x.s2) {
+                    diag_err(ds, "E0560", file_of(ast, x.file), x.line, x.col, f"link {x.s2} loads C code that vowc cannot check; vow.policy needs allow link \"{x.s2}\";", "");
+                }
+                var seen = false;
+                for l in links { if l.kind == x.s and l.lib == x.s2 { seen = true; } }
+                if not seen { links.push(Link { kind: x.s, lib: x.s2, }); }
+            } else {
+                items.push(it);
+            }
+        }
+    }
+    let here = real_path(".");
+    var c = new_c(ast, ds, web, here);
+    if has_errors(ds) { return Front { ok: false, c: c, links: links, files: done, }; }
+    c.policy = pol;
+    for a in aliases { c.aliases.set(a, norm_path(aliases.get(a))); }
+    check_run(c, items);
+    done.sort();
+    if has_errors(ds) { return Front { ok: false, c: c, links: links, files: done, }; }
+    analyse(c);
+    return Front { ok: not has_errors(ds), c: c, links: links, files: done, };
+}
+
+pub fn report(ds: List[Diag], pretty: bool) uses Io {
+    for d in ds {
+        if pretty { eprintln(diag_pretty(d)); } else { eprintln(diag_json(d)); }
+    }
+}
+
+// ---------- the C compiler
+pub struct Tool { root: str, release: bool, unchecked: bool, fast: bool, emit_c: str, links: List[Link], }
+
+pub fn temp_path(stem: str) -> str uses Env, Clock {
+    let dir = env("TMPDIR", "/tmp");
+    return path_clean(f"{dir}/{stem}_{now_ns()}");
+}
+
+pub fn is_windows() -> bool uses Env { return env("OS", "") == "Windows_NT"; }
+
+fn c_compiler() -> str uses Env, Proc {
+    let cc = env("VOW_CC", "");
+    if cc != "" { return cc; }
+    if is_windows() { return "gcc"; }
+    let found = run("command -v clang || command -v cc || echo gcc").trim();
+    return found.lines()[0];
+}
+
+fn uname_parts() -> List[str] uses Env, Proc {
+    if is_windows() { return list_of(["Windows", env("PROCESSOR_ARCHITECTURE", "AMD64")]); }
+    return run("uname -sm").trim().words();
+}
+
+fn cc_flags(t: Tool, sysname: str, machine: str) -> List[str] uses Env {
+    var f = list_of(["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{t.root}/runtime",
+        "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]);
+    if t.release {
+        var cpu = "";
+        if env("VOW_PORTABLE", "") != "" { cpu = ""; }
+        else if machine == "x86_64" or machine == "AMD64" { cpu = "-march=native"; }
+        else if sysname == "Darwin" { cpu = "-mcpu=apple-m1"; }
+        else { cpu = "-mcpu=native"; }
+        f.push("-O3");
+        f.push("-DNDEBUG");
+        if cpu != "" { f.push(cpu); }
+    } else {
+        f.push("-O1");
+        f.push("-g");
+        f.push("-DVOW_DEBUG=1");
+    }
+    if t.unchecked { f.push("-DVOW_UNCHECKED=1"); }
+    f.push(if t.fast { "-ffast-math" } else { "-ffp-contract=off" });
+    return f;
+}
+
+pub fn compile_c(t: Tool, csrc: str, out: str) -> bool uses Io, Env, Fs, Proc, Clock {
+    if t.emit_c != "" { write_file(t.emit_c, csrc); }
+    if out == "" { return true; }   // --emit-c alone: the C only
+    let cpath = temp_path("vow") + ".c";
+    write_file(cpath, csrc);
+    let un = uname_parts();
+    let sysname = if un.len > 0 { un[0] } else { "" };
+    let machine = if un.len > 1 { un[1] } else { "" };
+    var cmd = list(str);
+    cmd.push(shell_quote(c_compiler()));
+    cmd.push(shell_quote(cpath));
+    cmd.push("-o");
+    cmd.push(shell_quote(out));
+    for x in cc_flags(t, sysname, machine) { cmd.push(shell_quote(x)); }
+    cmd.push("-lm");
+    if csrc.contains("vow_db_") {
+        cmd.push("-DVOW_USE_SQLITE");
+        cmd.push("-lsqlite3");
+    }
+    for l in t.links {
+        if l.kind == "framework" {
+            cmd.push("-framework");
+            cmd.push(shell_quote(l.lib));
+        } else {
+            cmd.push(shell_quote("-l" + l.lib));
+        }
+    }
+    if sysname == "Windows" {
+        for x in list_of(["-lws2_32", "-lwinhttp", "-lbcrypt", "-lpthread", "-static"]) { cmd.push(x); }
+    } else if sysname != "Darwin" {
+        cmd.push("-lpthread");
+        cmd.push("-ldl");
+    }
+    let errp = cpath + ".err";
+    let code = run_status(join(cmd, " ") + " 2>" + shell_quote(errp));
+    let err = try_read_file(errp, "");
+    remove_file(cpath);
+    remove_file(errp);
+    if code != 0 {
+        let detail = if err.len > 4000 { err[err.len - 4000..err.len] } else { err };
+        eprintln("{\"severity\": \"error\", \"code\": \"E0900\", \"msg\": \"C compiler failed (a vowc bug)\", \"detail\": " + json_q(detail) + "}");
+        return false;
+    }
+    return true;
+}

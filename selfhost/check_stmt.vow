@@ -1,0 +1,434 @@
+// Statement checking: mutability, par rules and the arena escape rule (vowc/checker.py, second half).
+import "lex";
+import "ast";
+import "types";
+import "difflib";
+import "check";
+import "check_expr";
+
+pub fn c_block(mut c: C, b: i64) {
+    push_scope(c);
+    for s in l1(c, b) { c_stmt(c, s); }
+    pop_scope(c);
+}
+
+fn block_body(mut c: C, b: i64) {
+    for s in l1(c, b) { c_stmt(c, s); }
+    pop_scope(c);
+}
+
+pub fn c_stmt(mut c: C, s: i64) {
+    let k = c.ast.nodes[s].k;
+    if k == N_BLOCK { c_block(c, s); }
+    else if k == N_CHECK {
+        if not same(check(c, c.ast.nodes[s].a, BOOL), BOOL) { err(c, "E0202", s, "check needs a bool, such as check total == 3", ""); }
+    }
+    else if k == N_EXPRSTMT { check(c, c.ast.nodes[s].a, -1); }
+    else if k == N_LET { s_let(c, s); }
+    else if k == N_ASSIGN { s_assign(c, s); }
+    else if k == N_IF { s_if(c, s); }
+    else if k == N_WHILE {
+        if not same(check(c, c.ast.nodes[s].a, BOOL), BOOL) { err(c, "E0202", c.ast.nodes[s].a, "a 'while' condition must be a bool", ""); }
+        c.loop_depth += 1;
+        c_block(c, c.ast.nodes[s].b);
+        c.loop_depth -= 1;
+    }
+    else if k == N_FOR { s_for(c, s); }
+    else if k == N_PARFOR { s_parfor(c, s); }
+    else if k == N_ARENA {
+        use1(c, "Alloc", s, "arena");
+        c.arena_depth += 1;
+        c_block(c, c.ast.nodes[s].a);
+        c.arena_depth -= 1;
+    }
+    else if k == N_MATCH { s_match(c, s); }
+    else if k == N_RETURN { s_return(c, s); }
+    else if k == N_BREAK { loop_exit(c, s, "break"); }
+    else if k == N_CONTINUE { loop_exit(c, s, "continue"); }
+}
+
+fn s_let(mut c: C, s: i64) {
+    let x = nd(c, s);
+    let dt = if x.a >= 0 { resolve(c, x.a) } else { -1 };
+    let t = check(c, x.b, dt);
+    if dt >= 0 and not same(t, dt) {
+        err(c, "E0202", x.b, f"'{x.s}' is declared {tstr(c, dt)} but the value is {tstr(c, t)}" + cast_hint(c, dt, t), cast_fix(c, x.b, dt, t));
+    }
+    var ty = if dt >= 0 { dt } else { t };
+    if ty == VOID or tk(c.tt, ty) == K_REF {
+        err(c, "E0202", s, f"'{x.s}' cannot be bound to a value of type {tstr(c, ty)}", "");
+        ty = ERR;
+    }
+    let is_var = (x.flags & F_VAR) != 0;
+    let info = declare(c, x.s, ty, if is_var { "var" } else { "let" }, s);
+    c.vars[info].lit_ro = is_var and has_text_literal(c, x.b);
+    if tk(c.tt, ty) == K_SLICE { c.vars[info].writable = writable(c, x.b); }
+    if c.par_stack.len > 0 and carries_slice(c, ty) {
+        let r = root_info(c, x.b);
+        if r >= 0 and c.vars[r].par_level < c.par_stack.len {
+            if is_row_view(c, x.b) { c.vars[info].writable = writable(c, x.b); }
+            else { c.vars[info].par_level = c.vars[r].par_level; }
+        }
+    }
+    c.ast.nodes[s].vr = info;
+}
+
+struct KTerm { kind: i64, v: i64, }      // kind 0 none, 1 int literal, 2 a let/param from outside the loop
+
+fn is_k(c: C, k: i64) -> KTerm {
+    let x = c.ast.nodes[k];
+    if x.k == N_INT { return KTerm { kind: 1, v: x.iv as i64, }; }
+    if x.k == N_NAME and x.vr >= 0 {
+        let v = c.vars[x.vr];
+        if (v.kind == "let" or v.kind == "param") and v.par_level < c.par_stack.len { return KTerm { kind: 2, v: x.vr, }; }
+    }
+    return KTerm { kind: 0, v: 0, };
+}
+
+fn mul_k(c: C, e: i64) -> KTerm {
+    let x = c.ast.nodes[e];
+    let loop = c.par_stack[c.par_stack.len - 1];
+    if x.k == N_BINARY and x.s == "*" and c.ast.nodes[x.a].k == N_NAME and c.ast.nodes[x.a].vr == loop { return is_k(c, x.b); }
+    return KTerm { kind: 0, v: 0, };
+}
+
+fn is_row_view(c: C, e: i64) -> bool {
+    let x = c.ast.nodes[e];
+    if x.k != N_SLICE or c.ast.nodes[x.a].k != N_NAME { return false; }
+    let lo = mul_k(c, x.b);
+    let hi = c.ast.nodes[x.c];
+    if lo.kind == 0 or not (hi.k == N_BINARY and hi.s == "+") { return false; }
+    let m = mul_k(c, hi.a);
+    let r = is_k(c, hi.b);
+    return m.kind == lo.kind and m.v == lo.v and r.kind == lo.kind and r.v == lo.v;
+}
+
+fn s_assign(mut c: C, s: i64) {
+    let x = nd(c, s);
+    let tt = check(c, x.a, -1);
+    let vt = check(c, x.b, tt);
+    if not same(vt, tt) { err(c, "E0202", x.b, f"cannot assign {tstr(c, vt)} to a place of type {tstr(c, tt)}", ""); }
+    if x.s == "+=" and plain(c.tt, tt) == STR {
+        c.ast.nodes[s].cflags = c.ast.nodes[s].cflags | C_CONCAT;
+        use1(c, "Alloc", s, "+=");
+    } else if x.s != "=" and not is_num_t(c.tt, tt) and tt != ERR {
+        err(c, "E0202", s, f"'{x.s}' needs a number, but the target is {tstr(c, tt)}", "");
+    }
+    let root = root_info(c, x.a);
+    if root < 0 {
+        err(c, "E0301", x.a, "this value cannot be assigned to", "");
+        return;
+    }
+    let tg = nd(c, x.a);
+    if tg.k == N_FIELD {
+        let bk = tk(c.tt, c.ast.nodes[tg.a].ty);
+        if bk == K_SLICE or bk == K_ARRAY or bk == K_LIST or bk == K_MAP {
+            err(c, "E0301", x.a, "'len' is read-only", "");
+            return;
+        }
+    }
+    let rv = var_of(c, root);
+    if rv.lit_ro and slice_index_in(c, x.a) >= 0 {
+        err(c, "E0310", x.a, f"'{rv.name}' started as a text literal, so its bytes are read-only; build new text with an f-string or concat, or start from make(u8, n)", "");
+        return;
+    }
+    if not place_mutable(c, x.a) {
+        let code = if slice_index_in(c, x.a) >= 0 { "E0310" } else { "E0301" };
+        var fx = "";
+        if rv.kind == "let" { fx = fix_binding(c.ast.nodes[rv.node].line, c.ast.nodes[rv.node].col, "let", "var"); }
+        let extra = if code == "E0310" { " (its slice is read-only)" } else { "" };
+        err(c, code, x.a, f"cannot assign through '{rv.name}', which is not mutable" + extra, fx);
+    }
+    if c.par_stack.len > 0 and rv.par_level < c.par_stack.len {
+        let loop = c.par_stack[c.par_stack.len - 1];
+        var ok = false;
+        if tg.k == N_INDEX {
+            let b = nd(c, tg.a);
+            let ix = nd(c, tg.b);
+            ok = b.k == N_NAME and b.vr == root and tk(c.tt, b.ty) == K_SLICE and ix.k == N_NAME and ix.vr == loop;
+        }
+        if not ok {
+            let ln = c.vars[loop].name;
+            if slice_index_in(c, x.a) >= 0 {
+                err(c, "E0522", x.a, f"inside 'par for', outer slice '{rv.name}' may only be written at [{ln}] or through a row view 'let row = {rv.name}[{ln} * K .. {ln} * K + K];'", "");
+            } else {
+                err(c, "E0521", x.a, f"'{rv.name}' is declared outside the 'par for' and is read-only inside it", "");
+            }
+        }
+    }
+    if c.arena_depth > 0 and carries_slice(c, vt) and rv.arena_depth < c.arena_depth and not (x.s == "=" and durable(c, x.b)) {
+        err(c, "E0420", s, f"a slice made inside this arena block would escape into '{rv.name}'" + keep_hint(c, vt), keep_fix(c, x.b, vt));
+    }
+}
+
+pub fn durable(c: C, e: i64) -> bool {
+    let x = c.ast.nodes[e];
+    let t = if x.ty >= 0 { x.ty } else { ERR };
+    if x.k == N_STR or not carries_slice(c, t) { return true; }
+    if x.k == N_CALL and c.ast.nodes[x.a].k == N_NAME and c.ast.nodes[x.a].s == "keep" { return true; }
+    if x.k == N_STRUCTLIT {
+        for fi in l1(c, e) { if not durable(c, c.ast.nodes[fi].a) { return false; } }
+        return true;
+    }
+    if x.k == N_NAME or x.k == N_FIELD or x.k == N_INDEX {
+        let r = root_info(c, e);
+        return r >= 0 and c.vars[r].arena_depth < c.arena_depth;
+    }
+    return false;
+}
+
+pub fn keep_hint(c: C, t: i64) -> str {
+    if plain_of(c, t) == STR { return "; to hold on to text across iterations, store keep(text)"; }
+    let k = tk(c.tt, t);
+    if k == K_STRUCT or k == K_LIST or k == K_MAP {
+        return "; keep(text) for the text fields, or hold the state in a database (db_open(\":memory:\"))";
+    }
+    return "";
+}
+
+pub fn keep_fix(c: C, e: i64, t: i64) -> str {
+    let x = c.ast.nodes[e];
+    if plain_of(c, t) != STR or (x.flags & F_SRC) == 0 { return ""; }
+    return fix_binding(x.src_line, x.src_col, x.src_text, f"keep({x.src_text})");
+}
+
+// a list or map argument that callee changes must be reachable through a var or mut param
+pub fn mut_handle(mut c: C, a: i64, callee: str, value_t: i64, values: List[i64]) {
+    let root = root_info(c, a);
+    if root < 0 { return; }
+    let rv = var_of(c, root);
+    if not root_mutable(c, a) {
+        var fx = "";
+        if rv.kind == "let" { fx = fix_binding(c.ast.nodes[rv.node].line, c.ast.nodes[rv.node].col, "let", "var"); }
+        let how = if rv.kind != "param" { "declare it with 'var'" } else { "mark the parameter 'mut'" };
+        err(c, "E0301", a, f"{callee} changes '{rv.name}', which is not mutable here; {how}", fx);
+    }
+    if c.par_stack.len > 0 and rv.par_level < c.par_stack.len {
+        err(c, "E0522", a, f"inside 'par for', '{rv.name}' is shared between threads and cannot be changed", "");
+    }
+    if value_t >= 0 and c.arena_depth > 0 and carries_slice(c, value_t) and rv.arena_depth < c.arena_depth {
+        var bad = -1;
+        for v in values { if bad < 0 and not durable(c, v) { bad = v; } }
+        if bad >= 0 {
+            let fx = if c.ast.nodes[bad].ty >= 0 { keep_fix(c, bad, c.ast.nodes[bad].ty) } else { "" };
+            err(c, "E0420", bad, f"a value made inside this arena block would escape into '{rv.name}'" + keep_hint(c, value_t), fx);
+        }
+    }
+}
+
+pub fn slice_index_in(c: C, e0: i64) -> i64 {
+    var e = e0;
+    while true {
+        let x = c.ast.nodes[e];
+        if not (x.k == N_FIELD or x.k == N_INDEX or x.k == N_SLICE) { return -1; }
+        if (x.k == N_INDEX or x.k == N_SLICE) and tk(c.tt, c.ast.nodes[x.a].ty) == K_SLICE { return e; }
+        e = x.a;
+    }
+    return -1;
+}
+
+pub fn root_info(c: C, e0: i64) -> i64 {
+    var e = e0;
+    while c.ast.nodes[e].k == N_FIELD or c.ast.nodes[e].k == N_INDEX or c.ast.nodes[e].k == N_SLICE { e = c.ast.nodes[e].a; }
+    if c.ast.nodes[e].k == N_NAME { return c.ast.nodes[e].vr; }
+    return -1;
+}
+
+pub fn root_mutable(c: C, e: i64) -> bool {
+    let r = root_info(c, e);
+    return r >= 0 and (c.vars[r].kind == "var" or (c.vars[r].kind == "param" and c.vars[r].mut_));
+}
+
+fn has_text_literal(c: C, e: i64) -> bool {
+    let x = c.ast.nodes[e];
+    if x.k == N_IFE { return has_text_literal(c, x.b) or has_text_literal(c, x.c); }
+    return x.k == N_STR;
+}
+
+pub fn writable(c: C, e: i64) -> bool {
+    let x = c.ast.nodes[e];
+    if x.k == N_STR { return false; }
+    if x.k == N_NAME { return x.vr >= 0 and c.vars[x.vr].writable; }
+    if x.k == N_SLICE {
+        if tk(c.tt, c.ast.nodes[x.a].ty) == K_SLICE { return writable(c, x.a); }
+        return root_mutable(c, x.a);
+    }
+    if x.k == N_CALL { return true; }
+    if x.k == N_FIELD or x.k == N_INDEX { return root_mutable(c, e); }
+    return false;
+}
+
+pub fn place_mutable(c: C, t: i64) -> bool {
+    let si = slice_index_in(c, t);
+    if si >= 0 { return writable(c, c.ast.nodes[si].a); }
+    let r = root_info(c, t);
+    if r < 0 { return false; }
+    let v = c.vars[r];
+    if v.kind == "var" { return true; }
+    return v.kind == "param" and v.mut_ and tk(c.tt, v.ty) != K_SLICE;
+}
+
+pub fn check_mut_arg(mut c: C, a: i64, pt: i64, callee: str) {
+    let k = c.ast.nodes[a].k;
+    if not (k == N_NAME or k == N_FIELD or k == N_INDEX or k == N_SLICE) {
+        err(c, "E0310", a, f"an argument passed to a 'mut' parameter of {callee} must be a variable, field, element or slice",
+            hint("store the value in a 'var' first and pass that variable"));
+        return;
+    }
+    let root = root_info(c, a);
+    if tk(c.tt, pt) == K_SLICE {
+        if not writable(c, a) { err(c, "E0310", a, f"{callee} writes to this slice, but it is read-only here", ""); }
+    } else if not place_mutable(c, a) {
+        err(c, "E0301", a, f"{callee} modifies this argument, but it is not mutable here", "");
+    }
+    if root >= 0 and c.par_stack.len > 0 and c.vars[root].par_level < c.par_stack.len {
+        let rn = c.vars[root].name;
+        err(c, "E0522", a, f"inside 'par for', '{rn}' cannot be passed to a 'mut' parameter", "");
+    }
+    let content = if tk(c.tt, pt) == K_SLICE { elem_of(c.tt, pt) } else { pt };
+    if root >= 0 and c.arena_depth > 0 and c.vars[root].arena_depth < c.arena_depth and carries_slice(c, content) {
+        let rn = c.vars[root].name;
+        err(c, "E0420", a, f"passing '{rn}' as mut inside an arena block could let a slice escape", "");
+    }
+}
+
+fn s_if(mut c: C, s: i64) {
+    let x = nd(c, s);
+    if not same(check(c, x.a, BOOL), BOOL) { err(c, "E0202", x.a, "an 'if' condition must be a bool", ""); }
+    c_block(c, x.b);
+    if x.c >= 0 { c_stmt(c, x.c); }
+}
+
+pub fn range_types(mut c: C, lo: i64, hi: i64) -> i64 {
+    let ts = operands(c, lo, hi, -1);
+    let lt = ts[0];
+    let ht = ts[1];
+    if not (same(lt, ht) and (is_int_t(c.tt, lt) or lt == ERR)) {
+        err(c, "E0202", lo, f"a range needs two integers of the same type, not {tstr(c, lt)} and {tstr(c, ht)}", "");
+    }
+    return lt;
+}
+
+fn s_for(mut c: C, s: i64) {
+    let x = nd(c, s);
+    var vt = ERR;
+    var wr = false;
+    if x.c < 0 {
+        vt = range_types(c, x.a, x.b);
+    } else {
+        let it = check(c, x.c, -1);
+        let k = tk(c.tt, it);
+        if k == K_SLICE or k == K_ARRAY or k == K_LIST { vt = elem_of(c.tt, it); }
+        else if k == K_MAP { vt = elem_of(c.tt, it); }
+        else {
+            if it != ERR { err(c, "E0202", x.c, f"cannot loop over a value of type {tstr(c, it)}", ""); }
+            vt = ERR;
+        }
+        wr = writable(c, x.c);
+    }
+    c.loop_depth += 1;
+    push_scope(c);
+    let info = declare(c, x.s, vt, "loop", s);
+    c.vars[info].writable = wr;
+    c.ast.nodes[s].vr = info;
+    block_body(c, x.d);
+    c.loop_depth -= 1;
+}
+
+fn s_parfor(mut c: C, s: i64) {
+    let x = nd(c, s);
+    if c.par_stack.len > 0 { err(c, "E0520", s, "'par for' cannot be nested", ""); }
+    use1(c, "Par", s, "par for");
+    let vt = range_types(c, x.a, x.b);
+    let saved_loop = c.loop_depth;
+    let saved_base = c.par_base;
+    c.loop_depth += 1;
+    c.par_base = c.loop_depth;
+    push_scope(c);
+    let info = declare(c, x.s, vt, "loop", s);
+    c.par_stack.push(info);
+    c.vars[info].par_level = c.par_stack.len;
+    c.ast.nodes[s].vr = info;
+    block_body(c, x.d);
+    c.par_stack.pop();
+    c.loop_depth = saved_loop;
+    c.par_base = saved_base;
+}
+
+fn s_match(mut c: C, s: i64) {
+    let x = nd(c, s);
+    let st = check(c, x.a, -1);
+    let arms = l1(c, s);
+    if tk(c.tt, st) != K_UNION {
+        if st != ERR { err(c, "E0202", x.a, f"'match' needs a union value, not {tstr(c, st)}", ""); }
+        for a in arms { c_block(c, c.ast.nodes[a].a); }
+        return;
+    }
+    let uname = c.tt.tys[st].name;
+    let ui = c.umap.get(uname);
+    let names = c.unions[ui].vnames;
+    var seen = list(str);
+    var has_default = false;
+    for a in arms {
+        let ax = nd(c, a);
+        var tys = list(i64);
+        let binds = words_of(c, ax.l1, ax.n1);
+        if (ax.flags & F_DEFAULT) != 0 {
+            has_default = true;
+            c.ast.nodes[a].r1 = -1;
+        } else if not has_s(names, ax.s) {
+            let sg = suggest(ax.s, names);
+            err(c, "E0602", a, f"{uname} has no variant '{ax.s}'", rename_at(c, a, ax.s, sg));
+            c.ast.nodes[a].r1 = -1;
+        } else {
+            if has_s(seen, ax.s) { err(c, "E0602", a, f"variant '{ax.s}' is matched twice", ""); }
+            seen.push(ax.s);
+            let idx = index_s(names, ax.s);
+            c.ast.nodes[a].r1 = idx;
+            tys = vtys(c, ui, idx);
+            if binds.len != tys.len {
+                err(c, "E0603", a, f"{ax.s} has {tys.len} payload value(s) but the pattern binds {binds.len}", "");
+            }
+        }
+        push_scope(c);
+        c.ast.nodes[a].r2 = -1;
+        for i in 0..binds.len {
+            let bt = if i < tys.len { tys[i] } else { ERR };
+            let info = declare(c, binds[i], bt, "bind", a);
+            c.vars[info].writable = writable(c, x.a);
+            if i == 0 { c.ast.nodes[a].r2 = info; }
+        }
+        block_body(c, ax.a);
+    }
+    var all = true;
+    for n in names { if not has_s(seen, n) { all = false; } }
+    if has_default or all { c.ast.nodes[s].cflags = c.ast.nodes[s].cflags | C_EXHAUSTIVE; }
+    else {
+        var missing = list(str);
+        for n in names { if not has_s(seen, n) { missing.push(n); } }
+        err(c, "E0601", s, f"match on {uname} does not cover {join(missing, ", ")}; add those arms or '_ => {{ }}'", "");
+    }
+}
+
+fn s_return(mut c: C, s: i64) {
+    if c.par_stack.len > 0 { err(c, "E0523", s, "'return' cannot leave a 'par for' body", ""); }
+    let sg = sig_of(c, c.cur);
+    let ret = sg.ret;
+    let e = c.ast.nodes[s].a;
+    if e < 0 {
+        if ret >= 0 { err(c, "E0202", s, f"fn {sg.name} must return a {tstr(c, ret)}", ""); }
+        return;
+    }
+    let t = check(c, e, ret);
+    if ret < 0 {
+        err(c, "E0202", s, f"fn {sg.name} has no return type, so 'return' takes no value", "");
+    } else if not same(t, ret) {
+        err(c, "E0202", e, f"fn {sg.name} returns {tstr(c, ret)} but this value is {tstr(c, t)}" + cast_hint(c, ret, t), cast_fix(c, e, ret, t));
+    }
+    if c.arena_depth > 0 and carries_slice(c, t) { err(c, "E0420", s, "a slice cannot be returned from inside an arena block", ""); }
+}
+
+fn loop_exit(mut c: C, s: i64, word: str) {
+    if c.loop_depth == 0 { err(c, "E0101", s, f"'{word}' outside a loop", ""); }
+    else if c.par_stack.len > 0 and c.loop_depth == c.par_base { err(c, "E0523", s, f"'{word}' cannot leave a 'par for' body", ""); }
+}

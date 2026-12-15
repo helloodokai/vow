@@ -1,0 +1,1092 @@
+// Expression lowering to C (vowc/cgen_expr.py). Every piece is built in the same order as the Python
+// compiler builds it, so temporaries and types are numbered the same and the C is byte-identical.
+import "lex";
+import "ast";
+import "types";
+import "stdlib";
+import "check";
+import "check_expr";
+import "cgen";
+
+pub fn c_str(s: str) -> str {
+    var out = list(str);
+    var run_start = 0;
+    for i in 0..s.len {
+        let ch = s[i];
+        if ch >= 32u8 and ch < 127u8 and ch != 63u8 and ch != 34u8 and ch != 92u8 { continue; }
+        if i > run_start { out.push(s[run_start..i]); }
+        if ch == 34u8 or ch == 92u8 {
+            out.push("\\" + byte_str(ch));
+        } else {
+            let v = ch as i64;
+            out.push(f"\\{v / 64}{(v / 8) % 8}{v % 8}");
+        }
+        run_start = i + 1;
+    }
+    if run_start == 0 { return s; }
+    if run_start < s.len { out.push(s[run_start..s.len]); }
+    return join(out, "");
+}
+
+pub fn n_file(g: G, n: i64) -> str { return g.c.ast.files[g.c.ast.nodes[n].file]; }
+
+pub fn loc(g: G, e: i64) -> str { return f"\"{c_str(n_file(g, e))}\", {g.c.ast.nodes[e].line}"; }
+
+fn ty_of(g: G, e: i64) -> i64 { return g.c.ast.nodes[e].ty; }
+
+pub fn pl(mut g: G, t: i64) -> i64 { return plain(g.c.tt, t); }
+
+pub fn tmp(mut g: G) -> str {
+    g.tmpn += 1;
+    return f"t_{g.tmpn}";
+}
+
+// the effects the function being generated may use: its uses clause, or for main the policy
+fn fn_uses(g: G) -> List[str] {
+    var out = list(str);
+    if g.fnode < 0 { return out; }
+    let s = g.c.sigs[g.c.ast.nodes[g.fnode].sig];
+    if s.has_policy { return s.policy; }
+    for u in l2(g.c, g.fnode) { out.push(g.c.ast.nodes[u].s); }
+    return out;
+}
+
+fn net_hosts(g: G) -> str {
+    var found = list(str);
+    for u in fn_uses(g) {
+        if u == "Net" { return ""; }
+        if starts_with(u, "Net(") {
+            for h in u[4..u.len - 1].split(",") { found.push(h); }
+        }
+    }
+    return join(found, ",");
+}
+
+fn first_letters(modes: List[str]) -> str {
+    var xs = list(str);
+    for m in modes { xs.push(m); }
+    xs.sort();
+    var out = "";
+    for m in xs { out = out + m[0..1]; }
+    return out;
+}
+
+fn strip_dq(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b and s[a] == '"' { a += 1; }
+    while b > a and s[b - 1] == '"' { b -= 1; }
+    return s[a..b];
+}
+
+fn db_scope(g: G) -> str {
+    var entries = list(str);
+    var named = false;
+    var writes = false;
+    for u in fn_uses(g) {
+        if eff_base(u) != "Db" { continue; }
+        let sp = scope_parts(u);
+        named = named or sp.scopes.len > 0;
+        writes = writes or has_s(sp.modes, "write");
+        let m = first_letters(sp.modes);
+        var ts = list(str);
+        for t in sp.scopes { ts.push(t); }
+        ts.sort();
+        for t in ts { entries.push(f"{m}:{strip_dq(t)}"); }
+        if ts.len == 0 { entries.push(f"{m}:*"); }
+    }
+    if named or not writes { return join(entries, ","); }
+    return "";
+}
+
+fn c_esc(s: str) -> str { return s.replace("\\", "\\\\").replace("\"", "\\\""); }
+
+fn fs_scopes(g: G, eff: List[str]) -> str {
+    var need = list(str);
+    for x in eff {
+        if starts_with(x, "Fs") and need.len == 0 { need = scope_parts(x.replace("*", "")).modes; }
+    }
+    var found = list(str);
+    for u in fn_uses(g) {
+        if not starts_with(u, "Fs") { continue; }
+        let sp = scope_parts(u);
+        var ok = true;
+        for m in need { if not has_s(sp.modes, m) { ok = false; } }
+        if not ok { continue; }
+        if sp.scopes.len == 0 { return ""; }
+        var ss = list(str);
+        for s in sp.scopes { ss.push(s); }
+        ss.sort();
+        for s in ss {
+            if s == "args" { found.push("*args"); } else { found.push(strip_dq(s)); }
+        }
+    }
+    var esc = list(str);
+    for s in found { esc.push(c_esc(s)); }
+    return join(esc, "\\n");
+}
+
+// ----- variable access
+pub fn is_split(g: G, v: i64) -> bool { return g.c.vars[v].split or g.split_over.has(v); }
+
+pub fn whole(mut g: G, v: i64) -> str {
+    let info = g.c.vars[v];
+    if tk(g.c.tt, info.ty) == K_SLICE and is_split(g, v) {
+        let et = cty(g, elem_of(g.c.tt, info.ty));
+        return f"(({cty(g, info.ty)}){{({et} *){info.cname}_ptr, {info.cname}_len}})";
+    }
+    if info.by_ptr { return f"(*{info.cname})"; }
+    return info.cname;
+}
+
+pub fn simple(g: G, e: i64) -> bool {
+    let x = g.c.ast.nodes[e];
+    if x.k == N_NAME { return true; }
+    if x.k == N_FIELD { return simple(g, x.a); }
+    if x.k == N_INDEX {
+        let ik = g.c.ast.nodes[x.b].k;
+        return simple(g, x.a) and (ik == N_NAME or ik == N_INT);
+    }
+    return false;
+}
+
+pub fn ptr_len(mut g: G, e: i64) -> List[str] {
+    let x = g.c.ast.nodes[e];
+    if x.k == N_NAME and x.vr >= 0 and (x.cflags & (C_RESULT | C_CONST | C_FNREF)) == 0 and is_split(g, x.vr) {
+        let cn = g.c.vars[x.vr].cname;
+        return list_of([f"{cn}_ptr", f"{cn}_len"]);
+    }
+    let s = gen(g, e);
+    return list_of([f"{s}.ptr", f"{s}.len"]);
+}
+
+// with_slice: [open, ptr, len]; the caller builds its body from ptr and len, then close(open, body)
+pub fn ws(mut g: G, e: i64) -> List[str] {
+    if simple(g, e) {
+        let pl2 = ptr_len(g, e);
+        return list_of(["", pl2[0], pl2[1]]);
+    }
+    let t = tmp(g);
+    let ct = cty(g, ty_of(g, e));
+    let v = gen(g, e);
+    return list_of([f"({{ {ct} {t} = {v}; ", t + ".ptr", t + ".len"]);
+}
+
+pub fn ws_close(open: str, body: str) -> str {
+    if open == "" { return body; }
+    return open + body + "; })";
+}
+
+// ----- the entry point
+pub fn gen(mut g: G, e: i64) -> str {
+    let k = g.c.ast.nodes[e].k;
+    if k == N_INT { return g_int(g, e); }
+    if k == N_FLOAT { return g_float(g, e); }
+    if k == N_STR {
+        let s = g.c.ast.nodes[e].s;
+        return f"((VS_u8){{(uint8_t *)\"{c_str(s)}\", {s.len}}})";
+    }
+    if k == N_BOOL {
+        if g.c.ast.nodes[e].iv != 0u64 { return "true"; }
+        return "false";
+    }
+    if k == N_NAME { return g_name(g, e); }
+    if k == N_UNARY { return g_unary(g, e); }
+    if k == N_FSTRING { return g_fstring(g, e); }
+    if k == N_BINARY { return g_binary(g, e); }
+    if k == N_IFE {
+        let x = g.c.ast.nodes[e];
+        let a = gen(g, x.a);
+        let b = gen(g, x.b);
+        let cc = gen(g, x.c);
+        return f"({a} ? {b} : {cc})";
+    }
+    if k == N_CAST { return g_cast(g, e); }
+    if k == N_INDEX { return g_index(g, e); }
+    if k == N_SLICE { return g_slice(g, e); }
+    if k == N_FIELD { return g_field(g, e); }
+    if k == N_STRUCTLIT { return g_structlit(g, e); }
+    if k == N_ARRAYLIT {
+        let ct = cty(g, ty_of(g, e));
+        var xs = list(str);
+        for x in l1(g.c, e) { xs.push(gen(g, x)); }
+        return f"(({ct}){{{{{join(xs, ", ")}}}}})";
+    }
+    if k == N_ARRAYREP { return g_arrayrep(g, e); }
+    if k == N_CALL { return g_call(g, e); }
+    panic(f"cgen: no expression kind {k}");
+    return "";
+}
+
+// ----- leaves
+fn g_int(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let t = g.c.tt.tys[x.ty].name;
+    let v = x.iv;
+    if t == "i64" {
+        if v < 9223372036854775808u64 { return f"INT64_C({v})"; }
+        return "INT64_MIN";
+    }
+    if t == "u64" { return f"UINT64_C({v})"; }
+    if t == "i32" {
+        if v < 2147483648u64 { return f"((int32_t){v})"; }
+        return "INT32_MIN";
+    }
+    if t == "u32" { return f"((uint32_t){v}u)"; }
+    if t == "u8" { return f"((uint8_t){v})"; }
+    let r = float_repr(f"{v}");
+    if t == "f32" { return r + "f"; }
+    return r;
+}
+
+fn g_float(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    var r = float_repr(x.num);
+    if r == "inf" { r = "INFINITY"; }
+    if g.c.tt.tys[x.ty].name == "f32" and r[0] >= '0' and r[0] <= '9' { return r + "f"; }
+    return r;
+}
+
+fn g_name(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    if (x.cflags & C_FNREF) != 0 { return thunk(g, x.sig); }
+    if (x.cflags & C_RESULT) != 0 { return g.result; }
+    if (x.cflags & C_CONST) != 0 { return f"v_{x.s}"; }
+    return whole(g, x.vr);
+}
+
+// ----- operators
+pub fn arith(mut g: G, op: str, a: str, b: str, t: i64, e: i64) -> str {
+    let ct = cty(g, t);
+    if is_float_t(g.c.tt, t) { return f"({a} {op} {b})"; }
+    if op == "/" { return f"VOW_DIV({a}, {b}, {loc(g, e)})"; }
+    if op == "%" { return f"VOW_REM({a}, {b}, {loc(g, e)})"; }
+    if op == "<<" or op == ">>" { return f"(({ct})({a} {op} ({b} & {width_of(g.c.tt.tys[t].name) - 1})))"; }
+    if op == "&" or op == "|" or op == "^" { return f"(({ct})({a} {op} {b}))"; }
+    if g.debug and not g.in_const {
+        var m = "VOW_ADD";
+        if op == "-" { m = "VOW_SUBI"; }
+        if op == "*" { m = "VOW_MUL"; }
+        return f"{m}(({ct})({a}), ({ct})({b}), {loc(g, e)})";
+    }
+    return f"(({ct})({a} {op} {b}))";
+}
+
+fn width_of(n: str) -> i64 {
+    if n == "i32" or n == "u32" { return 32; }
+    if n == "u8" { return 8; }
+    return 64;
+}
+
+fn g_unary(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let a = gen(g, x.a);
+    if x.s == "not" { return f"(!{a})"; }
+    if is_float_t(g.c.tt, x.ty) { return f"(-{a})"; }
+    if x.s == "-" and g.c.ast.nodes[x.a].k == N_INT and (a == "INT64_MIN" or a == "INT32_MIN") { return a; }
+    return f"(({cty(g, x.ty)})({x.s}{a}))";
+}
+
+fn g_fstring(mut g: G, e: i64) -> str {
+    let quote = g.log_quote;
+    g.log_quote = false;
+    let b = tmp(g);
+    var out = list(str);
+    out.push(f"VowSB {b} = vow_sb_new();");
+    for p in l1(g.c, e) {
+        let px = g.c.ast.nodes[p];
+        if px.k == N_FPART {
+            out.push(f"vow_sb_add(&{b}, (const uint8_t *)\"{c_str(px.s)}\", {px.s.len});");
+            continue;
+        }
+        let digits = if (px.flags & F_HASDIGITS) != 0 { px.iv as i64 } else { -1 };
+        let xt = ty_of(g, px.a);
+        if px.x1 < 0 {
+            let v = gen(g, px.a);
+            out.push(sb_add(g, b, xt, v, digits, quote));
+            continue;
+        }
+        var align = px.s2;
+        if align == "" {
+            if is_num_t(g.c.tt, pl(g, xt)) { align = ">"; } else { align = "<"; }
+        }
+        let start = tmp(g);
+        out.push(f"int64_t {start} = {b}.len;");
+        let v = gen(g, px.a);
+        out.push(sb_add(g, b, xt, v, digits, quote));
+        let fill = if px.s.len > 0 { px.s[0] as i64 } else { 32 };
+        out.push(f"vow_sb_pad(&{b}, {start}, {px.x1}, {fill}, '{align}');");
+    }
+    out.push(f"vow_sb_finish(&{b}, arena, {loc(g, e)});");
+    return "({ " + join(out, " ") + " })";
+}
+
+pub fn sb_add(mut g: G, b: str, t0: i64, v: str, digits: i64, quote: bool) -> str {
+    let t = pl(g, t0);
+    if t == STR {
+        if quote { return f"vow_sb_logq(&{b}, {v});"; }
+        return f"vow_sb_str(&{b}, {v});";
+    }
+    if t == BOOL { return f"vow_sb_bool(&{b}, {v});"; }
+    if is_float_t(g.c.tt, t) { return f"vow_sb_f64(&{b}, (double)({v}), {digits});"; }
+    if is_signed_t(g.c.tt, t) { return f"vow_sb_i64(&{b}, (int64_t)({v}));"; }
+    return f"vow_sb_u64(&{b}, (uint64_t)({v}));";
+}
+
+fn is_cmp_op(op: str) -> bool { return op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">="; }
+
+fn g_binary(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let op = x.s;
+    if op == "and" or op == "or" {
+        let a = gen(g, x.a);
+        let b = gen(g, x.b);
+        let cop = if op == "and" { "&&" } else { "||" };
+        return f"({a} {cop} {b})";
+    }
+    if (x.cflags & C_DEEPEQ) != 0 {
+        let ta = tmp(g);
+        let tb = tmp(g);
+        let lt = ty_of(g, x.a);
+        let st = cty(g, lt);
+        let a = gen(g, x.a);
+        let b = gen(g, x.b);
+        let r = f"({{ {st} {ta} = {a}; {st} {tb} = {b}; {equal(g, lt, ta, tb)}; }})";
+        if op == "==" { return r; }
+        return f"(!{r})";
+    }
+    if (x.cflags & C_CONCAT) != 0 {
+        let a = gen(g, x.a);
+        let b = gen(g, x.b);
+        return f"vow_concat(arena, {a}, {b}, {loc(g, e)})";
+    }
+    if (x.cflags & C_STRCMP) != 0 {
+        let a = gen(g, x.a);
+        let b = gen(g, x.b);
+        return f"(vow_compare({a}, {b}, \"\", 0) {op} 0)";
+    }
+    let a = gen(g, x.a);
+    let b = gen(g, x.b);
+    if is_cmp_op(op) { return f"({a} {op} {b})"; }
+    return arith(g, copy_str(op), a, b, x.ty, e);
+}
+
+pub fn equal(mut g: G, t0: i64, a: str, b: str) -> str {
+    let t = pl(g, t0);
+    if is_num_t(g.c.tt, t) or t == BOOL { return f"({a} == {b})"; }
+    let x = ty_at(g.c.tt, t);
+    if x.k == K_STRUCT {
+        let fnames = fnames_of(g.c, t);
+        let ftys = inst_ftys(g.c, t);
+        var fs = list(str);
+        for i in 0..fnames.len { fs.push(equal(g, ftys[i], f"{a}.{fnames[i]}", f"{b}.{fnames[i]}")); }
+        if fs.len == 0 { fs.push("true"); }
+        return "(" + join(fs, " && ") + ")";
+    }
+    if x.k == K_UNION {
+        let ui = g.c.umap.get(x.name);
+        let vnames = g.c.unions[ui].vnames;
+        var body = "true";
+        var idx = vnames.len - 1;
+        while idx >= 0 {
+            let tys = vtys(g.c, ui, idx);
+            if tys.len > 0 {
+                var fs = list(str);
+                let vn = vnames[idx];
+                for i in 0..tys.len { fs.push(equal(g, tys[i], f"{a}.u.{vn}.f{i}", f"{b}.u.{vn}.f{i}")); }
+                body = f"({a}.tag == {idx} ? ({join(fs, " && ")}) : {body})";
+            }
+            idx -= 1;
+        }
+        return f"({a}.tag == {b}.tag && {body})";
+    }
+    var pa = f"{a}.ptr";
+    var na = f"{a}.len";
+    var pb = f"{b}.ptr";
+    var nb = f"{b}.len";
+    if x.k == K_ARRAY {
+        pa = f"{a}.e";
+        na = f"{x.n}";
+        pb = f"{b}.e";
+        nb = f"{x.n}";
+    } else if x.k == K_LIST {
+        pa = f"{a}->ptr";
+        na = f"{a}->len";
+        pb = f"{b}->ptr";
+        nb = f"{b}->len";
+    }
+    let et = cty(g, x.a);
+    if is_num_t(g.c.tt, x.a) or x.a == BOOL { return f"vow_slice_eq({pa}, {na}, {pb}, {nb}, sizeof({et}))"; }
+    let i = tmp(g);
+    let ok = tmp(g);
+    let xa = tmp(g);
+    let xb = tmp(g);
+    return f"({{ bool {ok} = {na} == {nb}; const {et} *{xa} = (const {et} *){pa}, *{xb} = (const {et} *){pb}; " +
+        f"for (int64_t {i} = 0; {ok} && {i} < {na}; {i}++) {ok} = {equal(g, x.a, f"{xa}[{i}]", f"{xb}[{i}]")}; {ok}; }})";
+}
+
+fn g_cast(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    if (x.cflags & C_RELABEL) != 0 { return gen(g, x.a); }
+    if (x.cflags & C_BYTESTR) != 0 {
+        let v = gen(g, x.a);
+        return f"vow_byte_str(arena, {v}, {loc(g, e)})";
+    }
+    let ct = cty(g, x.ty);
+    let v = gen(g, x.a);
+    return f"(({ct})({v}))";
+}
+
+// ----- places
+fn g_index(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let bt = ty_of(g, x.a);
+    var idx = gen(g, x.b);
+    if ty_of(g, x.b) != I64 { idx = f"(int64_t)({idx})"; }
+    let safe = (x.cflags & C_SAFE) != 0;
+    let k = tk(g.c.tt, bt);
+    if k == K_LIST {
+        let t = tmp(g);
+        let et = cty(g, elem_of(g.c.tt, bt));
+        let b = gen(g, x.a);
+        return f"(*({{ VowList *{t} = {b}; &(({et} *){t}->ptr)[vow_bi({idx}, {t}->len, {loc(g, e)})]; }}))";
+    }
+    if k == K_ARRAY {
+        let i = if safe { idx } else { f"vow_bi({idx}, {g.c.tt.tys[bt].n}, {loc(g, e)})" };
+        let b = gen(g, x.a);
+        return f"{b}.e[{i}]";
+    }
+    if simple(g, x.a) {
+        let p = ptr_len(g, x.a);
+        let i = if safe { idx } else { f"vow_bi({idx}, {p[1]}, {loc(g, e)})" };
+        return f"{p[0]}[{i}]";
+    }
+    let t = tmp(g);
+    let i = if safe { idx } else { f"vow_bi({idx}, {t}.len, {loc(g, e)})" };
+    let ct = cty(g, bt);
+    let b = gen(g, x.a);
+    return f"(*({{ {ct} {t} = {b}; &{t}.ptr[{i}]; }}))";
+}
+
+fn g_slice(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let st = cty(g, x.ty);
+    let et = cty(g, elem_of(g.c.tt, x.ty));
+    let lo = gen(g, x.b);
+    let hi = gen(g, x.c);
+    let lc = loc(g, e);
+    let bt = ty_of(g, x.a);
+    if tk(g.c.tt, bt) == K_ARRAY {
+        let n = g.c.tt.tys[bt].n;
+        let lx = g.c.ast.nodes[x.b];
+        let hx = g.c.ast.nodes[x.c];
+        if lx.k == N_INT and hx.k == N_INT and lx.iv <= hx.iv and hx.iv <= n as u64 {
+            let b = gen(g, x.a);
+            return f"(({st}){{ ({et} *){b}.e + {lx.iv}, {hx.iv - lx.iv} }})";
+        }
+        let b = gen(g, x.a);
+        return f"VOW_SUB({st}, ({et} *){b}.e, {n}, {lo}, {hi}, {lc})";
+    }
+    let w = ws(g, x.a);
+    return ws_close(w[0], f"VOW_SUB({st}, ({et} *){w[1]}, {w[2]}, {lo}, {hi}, {lc})");
+}
+
+fn g_field(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    if (x.cflags & C_VARIANT) != 0 { return f"((U_{g.c.tt.tys[x.ty].name}){{.tag = {x.r1}}})"; }
+    let bt = ty_of(g, x.a);
+    let k = tk(g.c.tt, bt);
+    if k == K_LIST or k == K_MAP {
+        let b = gen(g, x.a);
+        return f"(({b})->len)";
+    }
+    if k == K_ARRAY { return f"INT64_C({g.c.tt.tys[bt].n})"; }
+    if k == K_SLICE {
+        if simple(g, x.a) { return ptr_len(g, x.a)[1]; }
+        let b = gen(g, x.a);
+        return f"({b}).len";
+    }
+    let b = gen(g, x.a);
+    return f"{b}.{x.s}";
+}
+
+fn g_structlit(mut g: G, e: i64) -> str {
+    var fs = list(str);
+    for fi in l1(g.c, e) {
+        let fname = g.c.ast.nodes[fi].s;
+        let v = gen(g, g.c.ast.nodes[fi].a);
+        fs.push(f".{fname} = {v}");
+    }
+    let t = g.c.ast.nodes[e].r1;
+    let ct = cty(g, t);
+    let lit = f"(({ct}){{{join(fs, ", ")}}})";
+    if not has_inv(g, t) { return lit; }
+    let v = tmp(g);
+    return f"({{ {ct} {v} = {lit}; {inv_check(g, t, v, n_file(g, e), g.c.ast.nodes[e].line)} {v}; }})";
+}
+
+fn g_arrayrep(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let ct = cty(g, x.ty);
+    let el = g.c.ast.nodes[x.a];
+    if (el.k == N_INT and el.iv == 0u64) or (el.k == N_FLOAT and parse_f64(el.num, 1.0) == 0.0) { return f"(({ct}){{0}})"; }
+    let t = tmp(g);
+    let v = tmp(g);
+    let k = tmp(g);
+    let et = cty(g, elem_of(g.c.tt, x.ty));
+    let ev = gen(g, x.a);
+    return f"({{ {ct} {t}; {et} {v} = {ev}; for (int64_t {k} = 0; {k} < {x.iv}; {k}++) {t}.e[{k}] = {v}; {t}; }})";
+}
+
+// ----- calls
+fn g_call(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    if x.ck == CK_OLD { return g.olds.get(e); }
+    if x.ck == CK_VARIANT {
+        let u = g.c.tt.tys[x.ty].name;
+        let vname = g.c.unions[g.c.umap.get(u)].vnames[x.r1];
+        if x.n1 == 0 { return f"((U_{u}){{.tag = {x.r1}}})"; }
+        var xs = list(str);
+        for a in l1(g.c, e) { xs.push(gen(g, a)); }
+        return f"((U_{u}){{.tag = {x.r1}, .u.{vname} = {{{join(xs, ", ")}}}}})";
+    }
+    if x.ck == CK_BUILTIN { return g_builtin(g, e); }
+    if x.ck == CK_FNVAL {
+        let f = gen(g, x.r2);
+        var xs = list(str);
+        xs.push("arena");
+        for a in l1(g.c, e) { xs.push(gen(g, a)); }
+        return f"({f})({join(xs, ", ")})";
+    }
+    let sg = g.c.sigs[x.sig];
+    var parts = list(str);
+    var pre = list(str);
+    if has_s(sg.effs, "Alloc") { parts.push("arena"); }
+    let args = l1(g.c, e);
+    var i = 0;
+    while i < args.len and i < sg.ptys.len {
+        let a = args[i];
+        let pt = sg.ptys[i];
+        if tk(g.c.tt, pt) == K_SLICE {
+            if simple(g, a) {
+                for p in ptr_len(g, a) { parts.push(p); }
+            } else {
+                let t = tmp(g);
+                let ct = cty(g, pt);
+                let v = gen(g, a);
+                pre.push(f"{ct} {t} = {v};");
+                parts.push(t + ".ptr");
+                parts.push(t + ".len");
+            }
+        } else if sg.pmuts[i] {
+            parts.push("&" + gen(g, a));
+        } else {
+            parts.push(gen(g, a));
+        }
+        i += 1;
+    }
+    let name = if sg.cname != "" { sg.cname } else { "v_" + sg.name };
+    let call = f"{name}({join(parts, ", ")})";
+    if pre.len > 0 { return f"({{ {join(pre, " ")} {call}; }})"; }
+    return call;
+}
+
+fn map_key(mut g: G, kt: i64, expr: str) -> List[str] {
+    let t = tmp(g);
+    if pl(g, kt) == STR { return list_of([t, f"VS_u8 {t} = {expr};"]); }
+    return list_of([t, f"int64_t {t} = (int64_t)({expr});"]);
+}
+
+fn g_map_builtin(mut g: G, e: i64, n: str, a: List[i64], lc: str) -> str {
+    let mt = ty_of(g, a[0]);
+    let m = tmp(g);
+    let vt = cty(g, g.c.tt.tys[mt].b);
+    let h = f"VowMap *{m} = {gen(g, a[0])};";
+    if n == "clear" { return f"({{ {h} vow_map_clear({m}); }})"; }
+    if n == "keys" { return f"({{ {h} vow_map_keys(arena, {m}, {lc}); }})"; }
+    if n == "values" { return f"({{ {h} vow_map_values(arena, {m}, {lc}); }})"; }
+    let kv = gen(g, a[1]);
+    let kk = map_key(g, g.c.tt.tys[mt].a, kv);
+    let k = kk[0];
+    let kd = kk[1];
+    if n == "set" {
+        let v = tmp(g);
+        let vv = gen(g, a[2]);
+        return f"({{ {h} {kd} {vt} {v} = {vv}; *({vt} *)vow_map_slot({m}, &{k}) = {v}; }})";
+    }
+    if n == "get" { return f"({{ {h} {kd} *({vt} *)vow_map_get({m}, &{k}, {lc}); }})"; }
+    if n == "get_or" {
+        let v = tmp(g);
+        let i = tmp(g);
+        let vv = gen(g, a[2]);
+        return f"({{ {h} {kd} {vt} {v} = {vv}; int64_t {i} = vow_map_find({m}, &{k}); " +
+            f"{i} < 0 ? {v} : *({vt} *)VOW_MAP_VAL({m}, {i}); }})";
+    }
+    if n == "has" { return f"({{ {h} {kd} vow_map_find({m}, &{k}) >= 0; }})"; }
+    return f"({{ {h} {kd} vow_map_remove({m}, &{k}); }})";
+}
+
+// a function as a value: a small C function every function value is called through
+pub fn thunk(mut g: G, s: i64) -> str {
+    let sg = g.c.sigs[s];
+    let name = f"vt_{sg.name}";
+    if g.hmap.has(name) { return name; }
+    let slot = reserve_helper(g, name);
+    var ps = list(str);
+    ps.push("VowArena *arena");
+    var args = list(str);
+    if has_s(sg.effs, "Alloc") { args.push("arena"); }
+    for i in 0..sg.ptys.len {
+        let t = sg.ptys[i];
+        ps.push(f"{cty(g, t)} a{i}");
+        if tk(g.c.tt, t) == K_SLICE {
+            args.push(f"a{i}.ptr");
+            args.push(f"a{i}.len");
+        } else {
+            args.push(f"a{i}");
+        }
+    }
+    let ret = if sg.ret >= 0 { cty(g, sg.ret) } else { "void" };
+    let cn = if sg.cname != "" { sg.cname } else { "v_" + sg.name };
+    let rw = if sg.ret >= 0 { "return " } else { "" };
+    g.hbodies[slot] = f"static {ret} {name}({join(ps, ", ")}) {{ (void)arena; {rw}{cn}({join(args, ", ")}); }}";
+    return name;
+}
+
+fn reserve_helper(mut g: G, name: str) -> i64 {
+    g.hnames.push(name);
+    g.hbodies.push("");
+    g.hmap.set(name, g.hnames.len - 1);
+    return g.hnames.len - 1;
+}
+
+fn sort_by_helper(mut g: G, elem: i64, ft: i64) -> str {
+    let et = cty(g, elem);
+    let vf = cty(g, ft);
+    let name = f"vsort_{gmangle(g, elem)}_{vf}";
+    if g.hmap.has(name) { return name; }
+    let slot = reserve_helper(g, name);
+    g.hbodies[slot] = f"static void {name}(VowArena *arena, {et} *p, int64_t n, {vf} less) {{
+    if (n < 2) return;
+    {et} *tmp = ({et} *)malloc((size_t)n * sizeof({et}));
+    if (!tmp) vow_panic(\"out of memory in sort_by\", __FILE__, __LINE__);
+    for (int64_t w = 1; w < n; w *= 2) {{
+        for (int64_t lo = 0; lo < n; lo += 2 * w) {{
+            int64_t mid = lo + w < n ? lo + w : n, hi = lo + 2 * w < n ? lo + 2 * w : n, i = lo, j = mid, k = lo;
+            while (i < mid && j < hi) tmp[k++] = less(arena, p[j], p[i]) ? p[j++] : p[i++];
+            while (i < mid) tmp[k++] = p[i++];
+            while (j < hi) tmp[k++] = p[j++];
+        }}
+        memcpy(p, tmp, (size_t)n * sizeof({et}));
+    }}
+    free(tmp);
+}}";
+    return name;
+}
+
+fn g_fn_method(mut g: G, e: i64, n: str, a: List[i64], lc: str) -> str {
+    let l = tmp(g);
+    let f = tmp(g);
+    let i = tmp(g);
+    let x = tmp(g);
+    let lt = ty_of(g, a[0]);
+    let ft = ty_of(g, a[1]);
+    let el = elem_of(g.c.tt, lt);
+    let et = cty(g, el);
+    let lv = gen(g, a[0]);
+    let fct = cty(g, ft);
+    let fv = gen(g, a[1]);
+    let h = f"VowList *{l} = {lv}; {fct} {f} = {fv};";
+    let each = f"for (int64_t {i} = 0; {i} < {l}->len; {i}++) {{ {et} {x} = (({et} *){l}->ptr)[{i}]; ";
+    if n == "sort_by" {
+        let sh = sort_by_helper(g, el, ft);
+        return f"({{ {h} {sh}(arena, ({et} *){l}->ptr, {l}->len, {f}); }})";
+    }
+    if n == "any" or n == "all" {
+        let r = tmp(g);
+        let hit = if n == "any" { "true" } else { "false" };
+        let miss = if n == "any" { "false" } else { "true" };
+        let test = if n == "any" { f"{f}(arena, {x})" } else { f"!{f}(arena, {x})" };
+        return f"({{ {h} bool {r} = {miss}; {each}if ({test}) {{ {r} = {hit}; break; }} }} {r}; }})";
+    }
+    let o = tmp(g);
+    let ot = cty(g, elem_of(g.c.tt, ty_of(g, e)));
+    let v = if n == "filter" { x } else { f"{f}(arena, {x})" };
+    let add = f"{{ {ot} y_ = {v}; vow_list_reserve({o}, {o}->len + 1, sizeof({ot})); (({ot} *){o}->ptr)[{o}->len++] = y_; }}";
+    let body = if n == "filter" { f"if ({f}(arena, {x})) {add}" } else { add };
+    return f"({{ {h} VowList *{o} = vow_list_new(arena, {lc}); {each}{body} }} {o}; }})";
+}
+
+fn g_list_builtin(mut g: G, e: i64, n: str, a: List[i64], lc: str) -> str {
+    if n == "sort_by" or n == "filter" or n == "any" or n == "all" or (n == "map" and a.len == 2) { return g_fn_method(g, e, n, a, lc); }
+    if n == "map" {
+        let mt = ty_of(g, e);
+        let kind = if pl(g, g.c.tt.tys[mt].a) == STR { 1 } else { 0 };
+        return f"vow_map_new(arena, {kind}, sizeof({cty(g, g.c.tt.tys[mt].b)}), {lc})";
+    }
+    if a.len > 0 and tk(g.c.tt, ty_of(g, a[0])) == K_MAP { return g_map_builtin(g, e, n, a, lc); }
+    if n == "list" { return f"vow_list_new(arena, {lc})"; }
+    if n == "list_of" {
+        let at = ty_of(g, a[0]);
+        let et = cty(g, elem_of(g.c.tt, at));
+        if tk(g.c.tt, at) == K_ARRAY {
+            let t = tmp(g);
+            let ct = cty(g, at);
+            let v = gen(g, a[0]);
+            return f"({{ {ct} {t} = {v}; vow_list_from(arena, {t}.e, {g.c.tt.tys[at].n}, sizeof({et}), {lc}); }})";
+        }
+        let w = ws(g, a[0]);
+        return ws_close(w[0], f"vow_list_from(arena, {w[1]}, {w[2]}, sizeof({et}), {lc})");
+    }
+    if n == "sort" {
+        let t = ty_of(g, a[0]);
+        let el = elem_of(g.c.tt, t);
+        let fname = "vow_sort_" + (if pl(g, el) == STR { "str" } else { g.c.tt.tys[el].name });
+        if tk(g.c.tt, t) == K_SLICE {
+            let w = ws(g, a[0]);
+            return ws_close(w[0], f"{fname}({w[1]}, {w[2]})");
+        }
+        let l = tmp(g);
+        let v = gen(g, a[0]);
+        return f"({{ VowList *{l} = {v}; {fname}({l}->ptr, {l}->len); }})";
+    }
+    let l = tmp(g);
+    let et = cty(g, elem_of(g.c.tt, ty_of(g, a[0])));
+    let h = f"VowList *{l} = {gen(g, a[0])};";
+    let p = f"(({et} *){l}->ptr)";
+    if n == "push" {
+        let v = tmp(g);
+        let vv = gen(g, a[1]);
+        return f"({{ {h} {et} {v} = {vv}; vow_list_reserve({l}, {l}->len + 1, sizeof({et})); " + f"{p}[{l}->len++] = {v}; }})";
+    }
+    if n == "pop" { return f"({{ {h} vow_list_nonempty({l}, \"pop\", {lc}); {p}[--{l}->len]; }})"; }
+    if n == "last" { return f"({{ {h} vow_list_nonempty({l}, \"last\", {lc}); {p}[{l}->len - 1]; }})"; }
+    if n == "clear" { return f"({{ {h} {l}->len = 0; }})"; }
+    if n == "insert" {
+        let i = tmp(g);
+        let v = tmp(g);
+        let iv = gen(g, a[1]);
+        let vv = gen(g, a[2]);
+        return f"({{ {h} int64_t {i} = {iv}; {et} {v} = {vv}; " + f"vow_list_open({l}, {i}, sizeof({et}), {lc}); {p}[{i}] = {v}; }})";
+    }
+    if n == "remove_at" {
+        let i = tmp(g);
+        let v = tmp(g);
+        let iv = gen(g, a[1]);
+        return f"({{ {h} int64_t {i} = vow_bi({iv}, {l}->len, {lc}); {et} {v} = {p}[{i}]; " + f"vow_list_close({l}, {i}, sizeof({et})); {v}; }})";
+    }
+    if n == "to_slice" {
+        let st = cty(g, ty_of(g, e));
+        return f"({{ {h} {st} s_ = {{({et} *)vow_arena_alloc(arena, {l}->len, sizeof({et}), {lc}), {l}->len}}; " +
+            f"if ({l}->len) memcpy(s_.ptr, {l}->ptr, (size_t){l}->len * sizeof({et})); s_; }})";
+    }
+    let w = ws(g, a[1]);
+    return f"({{ {h} " + ws_close(w[0], f"vow_list_append({l}, {w[1]}, {w[2]}, sizeof({et}))") + "; })";
+}
+
+// ----- to_json / from_json: one C helper per type, made on first use
+fn jlit(s: str) -> str {
+    var n = s.len;
+    for i in 0..s.len { if s[i] == '\\' { n -= 1; } }
+    return f"vow_sb_add(sb, (const uint8_t *)\"{s}\", {n});";
+}
+
+fn json_enc(mut g: G, t: i64) -> str {
+    let name = "vow_enc_" + gmangle(g, t);
+    if g.jmap.has(name) { return name; }
+    let ct = cty(g, t);
+    g.jmap.set(name, 1);
+    g.jprotos.push(f"static void {name}(VowSB *sb, VowArena *arena, {ct} v);");
+    let p = pl(g, t);
+    let k = tk(g.c.tt, t);
+    var body = "";
+    if p == STR {
+        body = "vow_sb_str(sb, vow_json_quote(arena, v, \"json\", 0));";
+    } else if k == K_STRUCT {
+        let fnames = fnames_of(g.c, t);
+        let ftys = inst_ftys(g.c, t);
+        var parts = list(str);
+        for i in 0..fnames.len {
+            let comma = if i > 0 { "," } else { "" };
+            parts.push(jlit(comma + "\\\"" + fnames[i] + "\\\":"));
+            parts.push(f"{json_enc(g, ftys[i])}(sb, arena, v.{fnames[i]});");
+        }
+        body = jlit("{") + " " + join(parts, " ") + " " + jlit("}");
+    } else if k == K_LIST or k == K_SLICE {
+        let el = elem_of(g.c.tt, t);
+        let ec = cty(g, el);
+        let ptr = if k == K_LIST { "v->ptr" } else { "v.ptr" };
+        let n = if k == K_LIST { "v->len" } else { "v.len" };
+        let open = jlit("[") + f" for (int64_t i = 0; i < {n}; i++) {{ if (i) " + jlit(",");
+        body = open + f" {json_enc(g, el)}(sb, arena, (({ec} *){ptr})[i]); }} " + jlit("]");
+    } else {
+        body = sb_add(g, "(*sb)", t, "v", -1, false);
+    }
+    g.jdefs.push(f"static void {name}(VowSB *sb, VowArena *arena, {ct} v) {{ (void)arena; {body} }}");
+    return name;
+}
+
+fn json_zero(mut g: G, t: i64) -> str {
+    let k = tk(g.c.tt, t);
+    if k == K_STRUCT {
+        let fnames = fnames_of(g.c, t);
+        let ftys = inst_ftys(g.c, t);
+        var any_list = false;
+        for ft in ftys { if tk(g.c.tt, ft) == K_LIST { any_list = true; } }
+        let ct = cty(g, t);
+        if not any_list { return f"(({ct}){{0}})"; }
+        var xs = list(str);
+        for i in 0..fnames.len { xs.push(f".{fnames[i]} = {json_zero(g, ftys[i])}"); }
+        return f"(({ct}){{" + join(xs, ", ") + "})";
+    }
+    if k == K_LIST { return "vow_list_new(arena, \"json\", 0)"; }
+    let ct = cty(g, t);
+    if k == K_SLICE or pl(g, t) == STR { return f"(({ct}){{0}})"; }
+    return f"(({ct})0)";
+}
+
+fn jpath(s: str) -> str { return f"((VS_u8){{(uint8_t *)\"{s}\", {s.len}}})"; }
+
+fn json_dec(mut g: G, t: i64) -> str {
+    let name = "vow_dec_" + gmangle(g, t);
+    if g.jmap.has(name) { return name; }
+    let ct = cty(g, t);
+    g.jmap.set(name, 1);
+    g.jprotos.push(f"static {ct} {name}(VowArena *arena, VS_u8 j, {ct} d);");
+    let p = pl(g, t);
+    let k = tk(g.c.tt, t);
+    var body = "";
+    if p == STR {
+        body = f"return vow_json_str(arena, j, {jpath("")}, d, \"json\", 0);";
+    } else if p == BOOL {
+        body = f"return vow_json_bool(j, {jpath("")}, d, \"json\", 0);";
+    } else if is_float_t(g.c.tt, p) {
+        body = f"return ({ct})vow_json_f64(j, {jpath("")}, (double)d, \"json\", 0);";
+    } else if is_num_t(g.c.tt, p) {
+        body = f"return ({ct})vow_json_i64(j, {jpath("")}, (int64_t)d, \"json\", 0);";
+    } else if k == K_STRUCT {
+        let fnames = fnames_of(g.c, t);
+        let ftys = inst_ftys(g.c, t);
+        var fs = list(str);
+        for i in 0..fnames.len {
+            let fname = fnames[i];
+            fs.push(f"r.{fname} = {json_dec(g, ftys[i])}(arena, vow_json_raw(j, {jpath(fname)}, \"json\", 0), d.{fname});");
+        }
+        body = f"if (j.len == 0) return d; {ct} r = d; {join(fs, " ")} return r;";
+    } else {
+        let el = elem_of(g.c.tt, t);
+        let ec = cty(g, el);
+        let f1 = f"int64_t n = vow_json_len(j, {jpath("")}, \"json\", 0); " +
+            f"{ec} *e = ({ec} *)vow_arena_alloc(arena, n, sizeof({ec}), \"json\", 0); ";
+        let dn = json_dec(g, el);
+        let z = json_zero(g, el);
+        let fill = f1 + f"for (int64_t i = 0; i < n; i++) {{ char k[24]; int kl = snprintf(k, sizeof k, \"%lld\", (long long)i); " +
+            f"e[i] = {dn}(arena, vow_json_raw(j, (VS_u8){{(uint8_t *)k, kl}}, \"json\", 0), {z}); }}";
+        let done = if k == K_LIST { f"return vow_list_from(arena, e, n, sizeof({ec}), \"json\", 0);" } else { f"return ({ct}){{e, n}};" };
+        body = f"if (j.len == 0 || j.ptr[0] != '[') return d; {fill} {done}";
+    }
+    g.jdefs.push(f"static {ct} {name}(VowArena *arena, VS_u8 j, {ct} d) {{ (void)arena; {body} }}");
+    return name;
+}
+
+fn is_net_fn(n: str) -> bool {
+    return n == "http_request" or n == "http_get" or n == "http_post" or n == "http_send" or n == "http_all" or n == "http_get_all"
+        or n == "tcp_listen" or n == "tcp_connect" or n == "http_listen" or n == "ws_connect" or n == "mcp_connect";
+}
+
+fn is_timed_fn(n: str) -> bool {
+    return n == "http_request" or n == "http_get" or n == "http_post" or n == "http_send" or n == "http_all" or n == "http_get_all"
+        or n == "ask" or n == "ask_system" or n == "try_ask_system";
+}
+
+fn limit_of(g: G, word: str) -> i64 {
+    if g.fnode < 0 { return 0; }
+    let fx = g.c.ast.nodes[g.fnode].c;
+    if fx < 0 { return 0; }
+    for lm in l3(g.c, fx) { if g.c.ast.nodes[lm].s == word { return g.c.ast.nodes[lm].iv as i64; } }
+    return 0;
+}
+
+fn has_limits(g: G) -> bool {
+    if g.fnode < 0 { return false; }
+    let fx = g.c.ast.nodes[g.fnode].c;
+    return fx >= 0 and g.c.ast.nodes[fx].n3 > 0;
+}
+
+fn g_builtin(mut g: G, e: i64) -> str {
+    let x = g.c.ast.nodes[e];
+    let n = x.s3;
+    let a = l1(g.c, e);
+    let lc = loc(g, e);
+    if n == "to_json" {
+        let sb = tmp(g);
+        let v = tmp(g);
+        let at = ty_of(g, a[0]);
+        let ct = cty(g, at);
+        let av = gen(g, a[0]);
+        let enc = json_enc(g, at);
+        return f"({{ {ct} {v} = {av}; VowSB {sb} = vow_sb_new(); " + f"{enc}(&{sb}, arena, {v}); vow_sb_finish(&{sb}, arena, {lc}); }})";
+    }
+    if n == "from_json" {
+        let r = tmp(g);
+        let dt = ty_of(g, a[1]);
+        let dn = json_dec(g, dt);
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        let dec = f"{dn}(arena, {a0}, {a1})";
+        if has_inv(g, dt) {
+            return f"({{ {cty(g, dt)} {r} = {dec}; {inv_check(g, dt, r, n_file(g, e), x.line)} {r}; }})";
+        }
+        return dec;
+    }
+    if is_list_fn(n) { return g_list_builtin(g, e, copy_str(n), a, lc); }
+    if n == "make" {
+        let et = cty(g, elem_of(g.c.tt, x.ty));
+        let st = cty(g, x.ty);
+        let t = tmp(g);
+        let v = gen(g, a[0]);
+        return f"({{ int64_t {t} = {v}; " + f"({st}){{({et} *)vow_arena_alloc(arena, {t}, sizeof({et}), {lc}), {t}}}; }})";
+    }
+    if n == "copy" {
+        let d = ws(g, a[0]);
+        let s = ws(g, a[1]);
+        let inner = ws_close(s[0], f"memmove({d[1]}, {s[1]}, (size_t)({d[2]} < {s[2]} ? {d[2]} : {s[2]}) * sizeof(*{d[1]}))");
+        return ws_close(d[0], inner);
+    }
+    if n == "fill" {
+        let v = tmp(g);
+        let k = tmp(g);
+        let et = cty(g, elem_of(g.c.tt, ty_of(g, a[0])));
+        let w = ws(g, a[0]);
+        let vv = gen(g, a[1]);
+        return ws_close(w[0], f"({{ {et} {v} = {vv}; " + f"for (int64_t {k} = 0; {k} < {w[2]}; {k}++) {w[1]}[{k}] = {v}; }})");
+    }
+    if n == "print" or n == "println" {
+        let nl = "vow_out_bytes((const uint8_t *)\"\\n\", 1)";
+        if a.len == 0 { return nl; }
+        let ax = g.c.ast.nodes[a[0]];
+        let t = pl(g, ax.ty);
+        var s = "";
+        if t == STR {
+            if ax.k == N_STR {
+                s = f"vow_out_bytes((const uint8_t *)\"{c_str(ax.s)}\", {ax.s.len})";
+            } else {
+                let w = ws(g, a[0]);
+                s = ws_close(w[0], f"vow_out_bytes({w[1]}, {w[2]})");
+            }
+        } else if t == BOOL {
+            s = f"vow_out_bool({gen(g, a[0])})";
+        } else if is_signed_t(g.c.tt, t) {
+            s = f"vow_out_i64((int64_t)({gen(g, a[0])}))";
+        } else {
+            s = f"vow_out_u64((uint64_t)({gen(g, a[0])}))";
+        }
+        if n == "println" { return f"({{ {s}; {nl}; }})"; }
+        return s;
+    }
+    if n == "print_f64" {
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        return f"vow_out_f64({a0}, {a1})";
+    }
+    if n == "write_bytes" {
+        let w = ws(g, a[0]);
+        return ws_close(w[0], f"vow_out_bytes({w[1]}, {w[2]})");
+    }
+    if n == "eprintln" {
+        let w = ws(g, a[0]);
+        return ws_close(w[0], f"({{ vow_flush(); fprintf(stderr, \"%.*s\\n\", (int)({w[2]}), (const char *)({w[1]})); }})");
+    }
+    if n == "panic" {
+        let w = ws(g, a[0]);
+        return ws_close(w[0], f"vow_panic_s({w[1]}, {w[2]}, {lc})");
+    }
+    if n == "arg_count" { return "vow_arg_count()"; }
+    if n == "arg_i64" { return f"vow_arg_i64({gen(g, a[0])}, {lc})"; }
+    if n == "now_ns" { return "vow_now_ns()"; }
+    if n == "rand_u64" { return "vow_rand_u64()"; }
+    if n == "rand_seed" { return f"vow_rand_seed({gen(g, a[0])})"; }
+    if is_math1(n) {
+        var xs = list(str);
+        for y in a { xs.push(gen(g, y)); }
+        return f"{n}({join(xs, ", ")})";
+    }
+    if n == "pow_f64" {
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        return f"pow({a0}, {a1})";
+    }
+    if n == "fma" {
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        let a2 = gen(g, a[2]);
+        return f"fma({a0}, {a1}, {a2})";
+    }
+    if n == "wrap_add" or n == "wrap_sub" or n == "wrap_mul" {
+        let ct = cty(g, x.ty);
+        var ut = "uint8_t";
+        if ct == "int64_t" or ct == "uint64_t" { ut = "uint64_t"; } else if ct == "int32_t" or ct == "uint32_t" { ut = "uint32_t"; }
+        var op = "+";
+        if n == "wrap_sub" { op = "-"; }
+        if n == "wrap_mul" { op = "*"; }
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        return f"(({ct})(({ut})({a0}) {op} ({ut})({a1})))";
+    }
+    if n == "min" or n == "max" {
+        let ct = cty(g, x.ty);
+        let p = tmp(g);
+        let q = tmp(g);
+        let a0 = gen(g, a[0]);
+        let a1 = gen(g, a[1]);
+        let op = if n == "min" { "<" } else { ">" };
+        return f"({{ {ct} {p} = {a0}, {q} = {a1}; {p} {op} {q} ? {p} : {q}; }})";
+    }
+    if n == "abs" {
+        if is_float_t(g.c.tt, x.ty) {
+            let fname = if x.ty == F32 { "fabsf" } else { "fabs" };
+            return f"{fname}({gen(g, a[0])})";
+        }
+        let ct = cty(g, x.ty);
+        let p = tmp(g);
+        let a0 = gen(g, a[0]);
+        return f"({{ {ct} {p} = {a0}; {p} < 0 ? ({ct})(-{p}) : {p}; }})";
+    }
+    let sf = g.c.stdl[g.c.stdm.get(n)];
+    if (n == "log_debug" or n == "log_info" or n == "log_warn" or n == "log_error") and g.c.ast.nodes[a[0]].k == N_FSTRING {
+        g.log_quote = true;
+        let v = gen(g, a[0]);
+        g.log_quote = false;
+        return f"{sf.cfn}({v}, {lc})";
+    }
+    let raw = sf.effs;
+    let alloc = has_s(raw, "Alloc");
+    var args = list(str);
+    if alloc { args.push("arena"); }
+    for y in a { args.push(gen(g, y)); }
+    if is_net_fn(n) { args.push(f"\"{net_hosts(g)}\""); }
+    if has_limits(g) and is_timed_fn(n) {
+        let t = limit_of(g, "timeout");
+        let r = limit_of(g, "retries");
+        let v = tmp(g);
+        let ot = tmp(g);
+        let orr = tmp(g);
+        args.push(lc);
+        let rt = cty(g, type_text(g.c, copy_str(sf.ret)));
+        return f"({{ long {ot} = vow_net_timeout, {orr} = vow_net_retries; vow_net_timeout = {t}; vow_net_retries = {r}; " +
+            f"{rt} {v} = {sf.cfn}({join(args, ", ")}); vow_net_timeout = {ot}; vow_net_retries = {orr}; {v}; }})";
+    }
+    if n == "db_exec" or n == "db_query" { args.push(f"\"{db_scope(g)}\""); }
+    args.push(lc);
+    var any_fs = false;
+    for y in raw { if starts_with(y, "Fs") { any_fs = true; } }
+    let scopes = if any_fs { fs_scopes(g, raw) } else { "" };
+    if scopes != "" {
+        let p = tmp(g);
+        let i = if alloc { 1 } else { 0 };
+        let first = args[i];
+        args[i] = p;
+        return f"({{ VS_u8 {p} = {first}; vow_fs_check({p}, \"{scopes}\", {lc}); {sf.cfn}({join(args, ", ")}); }})";
+    }
+    return f"{sf.cfn}({join(args, ", ")})";
+}

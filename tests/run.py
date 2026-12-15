@@ -1005,5 +1005,15 @@ finally:
         _srv.kill()
     shutil.rmtree(_tmp, ignore_errors=True)
 
+# the Vow compiler written in Vow (selfhost/): same diagnostics, same C, same output as vowc
+r = subprocess.run([sys.executable, str(ROOT / "tools/selfhost_gen.py"), "--check"], capture_output=True, text=True)
+result(r.returncode == 0, "selfhost/stdlib.vow is current (python3 tools/selfhost_gen.py)", r.stdout + r.stderr)
+r = subprocess.run([sys.executable, "-u", str(ROOT / "tools/selfhost_check.py")], capture_output=True, text=True, timeout=900)
+for _line in r.stdout.splitlines():
+    if _line.startswith(("PASS", "FAIL")):
+        result(_line.startswith("PASS"), _line[4:].strip())
+if r.returncode and "FAIL" not in r.stdout:
+    result(False, "selfhost check", (r.stdout + r.stderr)[-500:])
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
