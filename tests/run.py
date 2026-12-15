@@ -321,8 +321,8 @@ def _ai_checks():
     srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
     base = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_", "VOW_EMBED"))}
     base.update(VOW_EMBED_URL=f"http://127.0.0.1:{port}/v1/embeddings", VOW_EMBED_MODEL="openai:e")
-    want = ("{p}:hello\nAda 36\ntool_use {n}\nend_turn {last}\n{p}:What is this?\n1.00 0.00\n"
-            "error: model: model call failed with HTTP 500: the model is down\n[{p}:stream me]\ncalls 10\n")
+    want = ("{p}:hello\nAda 36\ntool_use {n}\nend_turn {last}\n{p}:What is this?\n1.00 0.00\ntry_embed 0 3\n"
+            "error: model: model call failed with HTTP 500: the model is down\n[{p}:stream me]\ncalls 11\n")
     try:
         time.sleep(0.5)
         claude = dict(base, ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/messages")

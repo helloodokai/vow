@@ -443,13 +443,15 @@ One-shot calls:
 ```
 let answer = ask_system("Be brief.", question);              // text; stops the program if the call fails
 let safe = try_ask_system("Be brief.", question, "");         // "" instead of stopping: use in servers and loops
-let person = ask_json("", f"Who wrote {book}?", "name: str, born: i64?, genre: fiction|poetry|other");
+let person = ask_json("", f"Who wrote {book}?", "name: str, born: i64? 'year', genre: fiction|poetry|other");
 println(json_str(person, "name", "?"));                      // always a JSON object in that shape
-let seen = ask_image("What is in this photo?", "cat.jpg");   // vision; also uses Fs(read)
+let seen = ask_image("What is in this photo?", "cat.jpg");   // vision: VOW_MODEL must see images; also uses Fs(read)
 ```
 
 A shape is the fields of a JSON object: `str`, `i64`, `f64`, `bool`, `[T]` (a list), `{fields}` (an object),
-`a|b|c` (one of these words). A `?` after a type means it may be null. `json_schema(shape)` shows the schema.
+`a|b|c` (one of these words). A `?` after a type means it may be null. A note in single quotes after a type
+tells the model what goes there: `lang: str 'two-letter ISO code', urgency: i64 '1 (low) to 5 (urgent)'`.
+`json_schema(shape)` shows the schema. Still check values in code (clamp a number, test a word) before using them.
 
 Conversations and tools. A conversation is JSON text you keep in a `var`: store it in a database, log it,
 replay it. `chat_turn` returns a `ModelTurn`; `t.chat` is the conversation with the reply added.
@@ -474,7 +476,11 @@ println(t.text);
 ```
 
 - `t.stop` is `end_turn`, `tool_use`, `max_tokens`, `refusal` or `error`. Use `list(str)` for no tools.
-- `chat_add_image(c, "photo.png", "What is this?")` adds a picture for a vision model.
+- `chat_add_image(c, "photo.png", "What is this?")` adds a picture for a vision model. To use a vision model for
+  one call while VOW_MODEL is a text model: `var v = chat_model(chat_new(""), "ollama:qwen2.5vl:3b");
+  v = chat_add_image(v, path, "Describe it."); let t = chat_turn(v, list(str));`
+- In servers and batch loops use the forms that don't stop the program: `try_ask_system`, `try_ask_json`
+  (a default when it fails), `chat_turn` (check `t.stop == "error"`), and `try_embed` (an empty vector).
 - Stream a reply as it is written (pipe it to `sse_event` or `ws_send`):
   `let s = chat_stream(c); var piece = chat_stream_next(s); while piece != "" { print(piece); piece = chat_stream_next(s); }`
   Keep the whole text and `chat_add(c, "assistant", whole)` to continue the conversation.
@@ -482,7 +488,7 @@ println(t.text);
   `kind == "model"` (`ev.id` is the stream, `ev.body` the text) and then `kind == "model_end"` (`ev.body` is ""
   or the error), so one loop keeps serving everyone. Remember which request each stream answers (a map from
   stream to request id). See `examples/ai_chat`.
-- Embeddings for search: `let v = embed(text);` then `cosine(v, w)` (1.0 means the same meaning). Store a
+- Embeddings for search: `let v = embed(text);` (stops the program on failure; `try_embed` gives `.len == 0`) then `cosine(v, w)` (1.0 means the same meaning). Store a
   vector as text with `vec_json(v)` and read it back with `json_vec(text, "")`. `VOW_EMBED_MODEL` picks the
   model (`ollama:nomic-embed-text` locally, default OpenAI's `text-embedding-3-small`; Claude has none).
 - `model_usage()` gives `calls`, `tokens_in` and `tokens_out` so far: log it to watch cost.
@@ -491,7 +497,8 @@ println(t.text);
 - `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` adds JSON fields to each request,
   e.g. `{"reasoning_effort":"none"}` (OpenAI-compatible) or `{"output_config":{"effort":"low"}}` (Claude).
 - Tests: `VOW_MODEL_CASSETTE=answers.cassette` replays recorded answers with no network or key. Record once with
-  `VOW_MODEL_MODE=record` and a model (a local Ollama model is free). `example` clauses stay pure: test the
+  `VOW_MODEL_MODE=record` and a model (a local Ollama model is free). A call with no recorded answer fails like
+  a model that is down, so an empty cassette file tests your error handling. `example` clauses stay pure: test the
   helpers that build prompts and read replies, and the whole program with a cassette.
 
 ## Servers (Linux or Mac)

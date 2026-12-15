@@ -2,6 +2,7 @@
 fn main() uses Io {
     println(json_schema("name: str, age: i64?, mood: happy|sad, tags: [str], home: {city: str}"));
     println(json_schema(""));
+    println(json_schema("lang: str 'two-letter code', n: i64? 'how many'"));
     println(tool("lookup", "Find a book", "isbn: str"));
     var c = chat_new("Be kind.");
     c = chat_add(c, "user", "hi");

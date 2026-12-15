@@ -457,7 +457,8 @@ static VS_u8 vow_ai_unfence(VS_u8 s) {          /* small models like to wrap JSO
     }
     return s;
 }
-static VS_u8 vow_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW_LOCP) {
+/* a JSON object in the shape; on failure "" and *why says what went wrong (a bad shape still stops: it is a bug) */
+static VS_u8 vow_ask_json_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 *why, VOW_LOCP) {
     size_t sn; char *sc = vow_ai_schema_c(shape, &sn, vf_, vl_);
     VS_u8 schema = ai_copy(a, sc, sn, vf_, vl_); free(sc);
     VS_u8 err = { (uint8_t *)"", 0 }, out = { (uint8_t *)"", 0 };
@@ -468,38 +469,57 @@ static VS_u8 vow_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW
         if (attempt) vmb_str(&p, "\nYour last reply was not valid JSON. Reply with the JSON object alone.");
         vmb_json(&b, (const uint8_t *)p.p, (int64_t)p.n); vmb_str(&b, "}"); free(p.p);
         VS_u8 r = vow_ai_one(a, sys, b.p, b.n, schema, attempt ? 'K' : 'j', &err, vf_, vl_); free(b.p);
-        if (err.len) vow_panic_s(err.ptr, err.len, vf_, vl_);
+        if (err.len) { *why = err; return (VS_u8){ (uint8_t *)"", 0 }; }
         out = vow_ai_unfence(r);
-        if (out.len && out.ptr[0] == '{' && vow_json_valid(out, vf_, vl_)) return out;
+        if (out.len && out.ptr[0] == '{' && vow_json_valid(out, vf_, vl_)) { *why = (VS_u8){ (uint8_t *)"", 0 }; return out; }
     }
-    char msg[400]; snprintf(msg, sizeof msg, "ask_json: the model did not reply with JSON twice; it said: %.*s", (int)(out.len > 200 ? 200 : out.len), (const char *)out.ptr);
-    vow_panic(msg, vf_, vl_);
-    return out;
+    char msg[400]; int mn = snprintf(msg, sizeof msg, "ask_json: the model did not reply with JSON twice; it said: %.*s", (int)(out.len > 200 ? 200 : out.len), (const char *)out.ptr);
+    *why = ai_copy(a, msg, (size_t)mn, vf_, vl_);
+    return (VS_u8){ (uint8_t *)"", 0 };
+}
+static VS_u8 vow_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW_LOCP) {
+    VS_u8 why; VS_u8 r = vow_ask_json_core(a, sys, prompt, shape, &why, vf_, vl_);
+    if (why.len) vow_panic_s(why.ptr, why.len, vf_, vl_);
+    return r;
+}
+static VS_u8 vow_try_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 dflt, VOW_LOCP) {
+    VS_u8 why; VS_u8 r = vow_ask_json_core(a, sys, prompt, shape, &why, vf_, vl_);
+    return why.len ? dflt : r;
 }
 
 /* ---- embeddings and vectors ---- */
-static VS_f64 vow_embed(VowArena *a, VS_u8 text, VOW_LOCP) {
+/* a vector for text; on failure an empty vector and *err says why */
+static VS_f64 vow_embed_core(VowArena *a, VS_u8 text, VS_u8 *err, VOW_LOCP) {
+    VS_f64 none = { NULL, 0 }; *err = (VS_u8){ (uint8_t *)"", 0 };
     uint64_t h = 1469598103934665603ULL;           /* like a conversation's key, the text alone: replay needs no settings */
     h = vow_fnv((const uint8_t *)"e", 1, h); h = vow_fnv(text.ptr, text.len, h);
     char key[20]; snprintf(key, sizeof key, "%016llx", (unsigned long long)h);
     int mode = vow_ai_mode();
     if (mode == 1) {
         char *got = vow_ai_cas_get(key);
-        if (!got) vow_panic("embed: no recorded vector for this text in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record)", vf_, vl_);
+        if (!got) { *err = vow_lit("embed: no recorded vector for this text in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record)"); return none; }
         VS_u8 g = ai_copy(a, got, strlen(got), vf_, vl_); free(got); return ai_vec_parse(a, g, vf_, vl_);
     }
     VowAiCfg c; const char *ce = vow_ai_cfg(&c, (VS_u8){ (uint8_t *)"", 0 }, true);
-    if (ce) vow_panic(ce, vf_, vl_);
+    if (ce) { *err = ai_copy(a, ce, strlen(ce), vf_, vl_); return none; }
     VowMB b = {0}; vmb_str(&b, "{\"model\":"); vmb_json(&b, (const uint8_t *)c.model, (int64_t)strlen(c.model));
     vmb_str(&b, ",\"input\":"); vmb_q(&b, text); vmb_str(&b, "}");
     S_HttpResponse hr = vow_ai_post(a, &c, b.p, b.n, vf_, vl_); free(b.p);
     VS_u8 arr;
     if (hr.status >= 300 || !ai_raw(hr.body, "data.0.embedding", &arr) || arr.ptr[0] != '[') {
-        VS_u8 e = vow_ai_fail(a, "embed", hr, vf_, vl_); vow_panic_s(e.ptr, e.len, vf_, vl_);
+        *err = vow_ai_fail(a, "embed", hr, vf_, vl_); return none;
     }
     vow_ai_usage(vow_json_i64(hr.body, ai_cs("usage.prompt_tokens"), 0, vf_, vl_), 0);
     if (mode == 2) vow_ai_cas_put(key, arr.ptr, arr.len);
     return ai_vec_parse(a, arr, vf_, vl_);
+}
+static VS_f64 vow_embed(VowArena *a, VS_u8 text, VOW_LOCP) {
+    VS_u8 err; VS_f64 v = vow_embed_core(a, text, &err, vf_, vl_);
+    if (err.len) vow_panic_s(err.ptr, err.len, vf_, vl_);
+    return v;
+}
+static VS_f64 vow_try_embed(VowArena *a, VS_u8 text, VOW_LOCP) {   /* empty instead of stopping */
+    VS_u8 err; return vow_embed_core(a, text, &err, vf_, vl_);
 }
 static S_ModelUsage vow_model_usage(VOW_LOCP) {
     (void)vf_; (void)vl_;

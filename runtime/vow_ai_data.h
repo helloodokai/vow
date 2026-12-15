@@ -16,7 +16,7 @@ static void vmb_raw(VowMB *b, VS_u8 s) { vmb_put(b, s.ptr, (size_t)s.len); }
 static void vmb_q(VowMB *b, VS_u8 s) { vmb_json(b, s.ptr, s.len); }
 static bool ai_prefix(const char *s, const char *p) { return s && !strncmp(s, p, strlen(p)); }
 
-/* ---- shapes: "name: str, age: i64, tags: [str], mood: happy|sad, note: str?" -> JSON Schema ---- */
+/* ---- shapes: "name: str, age: i64, tags: [str], mood: happy|sad, note: str?, lang: str 'ISO code'" -> JSON Schema ---- */
 typedef struct { const char *p, *e; const char *err; } VowShp;
 static void shp_ws(VowShp *s) { while (s->p < s->e && (*s->p == ' ' || *s->p == '\t' || *s->p == '\n' || *s->p == '\r')) s->p++; }
 static size_t shp_word(VowShp *s) {
@@ -67,11 +67,21 @@ static void shp_fields(VowShp *s, VowMB *o, char close) {
         VowMB t = {0}; vmb_put(&t, "", 0); shp_type(s, &t); shp_ws(s);
         if (s->err) { free(t.p); break; }
         bool opt = s->p < s->e && *s->p == '?'; if (opt) { s->p++; shp_ws(s); }
+        const char *d = NULL; size_t dn = 0;                  /* 'what the value means', for the model */
+        if (s->p < s->e && (*s->p == '\'' || *s->p == '"')) {
+            char q = *s->p++; d = s->p;
+            while (s->p < s->e && *s->p != q) s->p++;
+            if (s->p >= s->e) { s->err = "a description needs its closing quote"; free(t.p); break; }
+            dn = (size_t)(s->p - d); s->p++; shp_ws(s);
+        }
         if (count++) { vmb_put(&props, ",", 1); vmb_put(&req, ",", 1); }
         vmb_json(&props, (const uint8_t *)name, (int64_t)n); vmb_put(&props, ":", 1);
-        if (opt) { vmb_str(&props, "{\"anyOf\":["); vmb_put(&props, t.p, t.n); vmb_str(&props, ",{\"type\":\"null\"}]}"); }
-        else vmb_put(&props, t.p, t.n);
-        free(t.p);
+        VowMB f = {0}; vmb_put(&f, "", 0);
+        if (opt) { vmb_str(&f, "{\"anyOf\":["); vmb_put(&f, t.p, t.n); vmb_str(&f, ",{\"type\":\"null\"}]}"); }
+        else vmb_put(&f, t.p, t.n);
+        if (d) { vmb_str(&props, "{\"description\":"); vmb_json(&props, (const uint8_t *)d, (int64_t)dn); vmb_put(&props, ",", 1); vmb_put(&props, f.p + 1, f.n - 1); }
+        else vmb_put(&props, f.p, f.n);
+        free(f.p); free(t.p);
         vmb_json(&req, (const uint8_t *)name, (int64_t)n);   /* every field is required; optional ones may be null (strict mode wants this) */
         if (s->p < s->e && *s->p == ',') { s->p++; continue; }
         shp_ws(s);

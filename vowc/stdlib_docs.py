@@ -299,9 +299,11 @@ GROUPS = [
         ("ask(prompt)", "stops the program if the call fails", ""),
         ("ask_system(system, prompt)", "", ""),
         ("try_ask_system(system, prompt, default)", "the default if the call fails; use it in servers and loops", ""),
-        ("ask_json(system, prompt, shape)", "a JSON object in the shape, e.g. \"name: str, age: i64\"; asks again once "
-         "if the reply is not JSON, then stops", ""),
-        ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB); needs a vision model", ""),
+        ("ask_json(system, prompt, shape)", "a JSON object in the shape, e.g. \"name: str, age: i64, lang: str 'two-letter code'\" "
+         "(a quoted note after a type tells the model what goes there); asks again once if the reply is not JSON, then stops", ""),
+        ("try_ask_json(system, prompt, shape, default)", "like ask_json, but the default if the call fails; use it in servers and loops", ""),
+        ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must "
+         "see images; for another model in one call use chat_model, chat_add_image and chat_turn", ""),
         ("chat_new(system)", "a new conversation", 'json_len(chat_new("Be brief."), "messages") == 0'),
         ("chat_add(chat, role, text)", "role is \"user\" or \"assistant\"",
          'json_str(chat_add(chat_new(""), "user", "hi"), "messages.0.content.0.text", "") == "hi"'),
@@ -316,11 +318,12 @@ GROUPS = [
         ("tool(name, description, shape)", "a tool the model may call; its input has the shape",
          'json_str(tool("weather", "Current weather", "city: str"), "input_schema.properties.city.type", "") == "string"'),
         ("json_schema(shape)", "the JSON Schema for a shape: str, i64, f64, bool, [T], {fields}, a|b|c (one of these words); "
-         "a ? after a type allows null", 'json_str(json_schema("mood: happy|sad"), "properties.mood.enum.1", "") == "sad"'),
+         "a ? after a type allows null; a note in single quotes after it becomes the field's description", 'json_str(json_schema("mood: happy|sad"), "properties.mood.enum.1", "") == "sad"'),
         ("chat_stream(chat)", "start the reply as a stream; read it with chat_stream_next, or in a server let http_next "
          "deliver it as events \"model\" (ev.id the stream, ev.body the text) then \"model_end\" (ev.body any error)", ""),
         ("chat_stream_next(stream)", "the next piece of text, waiting for it; \"\" when the reply is complete", ""),
-        ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text)", ""),
+        ("embed(text)", "a vector for similarity search (VOW_EMBED_MODEL, e.g. ollama:nomic-embed-text); stops the program if the call fails", ""),
+        ("try_embed(text)", "like embed, but an empty vector (.len == 0) if the call fails; use it in servers", ""),
         ("cosine(a, b)", "similarity of two vectors, -1 to 1", "cosine(json_vec(\"[1, 0]\", \"\"), json_vec(\"[2, 0]\", \"\")) == 1.0"),
         ("vec_json(v)", "a vector as JSON text, to store in a database", 'vec_json(json_vec("[1, 2.5]", "")) == "[1,2.5]"'),
         ("json_vec(json, path)", "a JSON list of numbers as a vector", 'json_vec("{\\"v\\": [1, 2]}", "v").len == 2'),

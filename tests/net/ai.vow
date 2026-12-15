@@ -19,6 +19,7 @@ fn main() uses Io, Model, Fs(read) {
     t = chat_turn(c, list(str));
     println(t.text);
     println(f"{cosine(embed("a cat"), embed("a cat")):.2} {cosine(embed("a cat"), embed("a dog")):.2}");
+    println(f"try_embed {try_embed("fail me").len} {try_embed("a cat").len}");
     let bad = chat_turn(chat_model(chat_add(chat_new(""), "user", "hi"), "broken"), list(str));
     println(f"{bad.stop}: {bad.text}");
     let s = chat_stream(chat_add(chat_new(""), "user", "stream me"));

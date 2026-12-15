@@ -24,7 +24,7 @@ class H(BaseHTTPRequestHandler):
             f.write(json.dumps({"path": self.path, "version": self.headers.get("anthropic-version"),
                                 "key": bool(self.headers.get("x-api-key") or self.headers.get("Authorization")),
                                 "body": body}) + "\n")
-        if body.get("model") == "broken":
+        if body.get("model") == "broken" or body.get("input") == "fail me":
             return self.reply(500, {"error": {"message": "the model is down"}})
         if self.path.endswith("/embeddings"):
             v = [1.0, 0.0, 0.5] if "cat" in body["input"] else [0.0, 1.0, 0.0]
