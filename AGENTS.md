@@ -269,10 +269,12 @@ let srv = tcp_listen(8080); let c = tcp_accept(srv); let req = sock_read(c); soc
 
 Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")` (`uses Env`), `exit(code)`.
 
-## Database (SQLite, built in, Mac and Linux)
+## Database (SQLite built in; Postgres through the same functions)
 
 ```
 let db = db_open("app.db");                      // Db; ":memory:" for a scratch database
+let pg = db_open(env("DATABASE_URL", ""));       // postgres://user:pass@host:5432/name works the same way
+if pg < 0 { eprintln(db_error(-1)); exit(1); }   // db_error(-1): why db_open failed
 db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)", list(str));
 db_exec(db, "INSERT INTO todo(title) VALUES (?)", list_of([title]));   // always bind with ?
 let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]));
@@ -282,6 +284,10 @@ db_last_id(db); db_changes(db); db_close(db);
 ```
 
 Never build SQL with f-strings from user input; pass values in the list and use `?`.
+A function with only `uses Db(read)` cannot write: the database refuses it.
+Postgres needs libpq at run time (`brew install libpq`, `apt install libpq5`); a remote host always uses TLS
+with certificate checks unless the URL says `sslmode=...`. Use `INSERT ... RETURNING id` with `db_query`
+to get new ids. `Db(read, "orders")`-style table lists are checked for SQLite only. See `examples/pg_todo`.
 
 ## AI model calls (the Model effect)
 

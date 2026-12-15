@@ -1152,8 +1152,27 @@ static inline VS_u8 vow_json_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
 #define VOW_DB_MAX 256
 static sqlite3 *vow_dbs[VOW_DB_MAX];
 static char vow_db_errs[VOW_DB_MAX][512];
+static void *vow_pgs[VOW_DB_MAX];            /* a slot holds SQLite or Postgres, never both */
+static char vow_db_open_err[512];           /* why the last db_open returned -1 */
+typedef struct { char *p; size_t n, cap; } VowDbBuf;
+static void vow_dbb(VowDbBuf *b, const char *s, size_t n) {
+    if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2 + 256; b->p = (char *)realloc(b->p, b->cap); }
+    memcpy(b->p + b->n, s, n); b->n += n;
+}
+static void vow_dbb_q(VowDbBuf *b, const unsigned char *s, size_t n) {
+    vow_dbb(b, "\"", 1);
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = s[i]; char e[8];
+        if (c == '"') vow_dbb(b, "\\\"", 2); else if (c == '\\') vow_dbb(b, "\\\\", 2);
+        else if (c == '\n') vow_dbb(b, "\\n", 2); else if (c == '\r') vow_dbb(b, "\\r", 2); else if (c == '\t') vow_dbb(b, "\\t", 2);
+        else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); vow_dbb(b, e, 6); }
+        else vow_dbb(b, (const char *)&c, 1);
+    }
+    vow_dbb(b, "\"", 1);
+}
+#include "vow_pg.h"
 static inline sqlite3 *vow_db_get(int64_t h, VOW_LOCP) {
-    if (h <= 0 || h >= VOW_DB_MAX || !vow_dbs[h]) vow_panic("invalid database handle (did db_open fail?)", vf_, vl_);
+    if (h <= 0 || h >= VOW_DB_MAX || (!vow_dbs[h] && !vow_pgs[h])) vow_panic("invalid database handle (did db_open fail? db_error(-1) says why)", vf_, vl_);
     return vow_dbs[h];
 }
 /* Db tables: while a statement runs, vow_db_scope is the calling function's "rw:orders,r:*" list
@@ -1199,17 +1218,27 @@ static int vow_db_auth(void *u, int action, const char *a1, const char *a2, cons
     return SQLITE_DENY;
 }
 static inline int64_t vow_db_open(VS_u8 path, VOW_LOCP) {
-    char p[4096]; vow_cpath(path, p, sizeof p, vf_, vl_);
-    for (int i = 1; i < VOW_DB_MAX; i++) if (!vow_dbs[i]) {
-        if (sqlite3_open(p, &vow_dbs[i]) != SQLITE_OK) { sqlite3_close(vow_dbs[i]); vow_dbs[i] = NULL; return -1; }
+    vow_db_open_err[0] = 0;
+    for (int i = 1; i < VOW_DB_MAX; i++) if (!vow_dbs[i] && !vow_pgs[i]) {
+        if (vow_pg_url(path)) return vow_pg_open(path, i);
+        char p[4096]; vow_cpath(path, p, sizeof p, vf_, vl_);
+        if (sqlite3_open(p, &vow_dbs[i]) != SQLITE_OK) {
+            snprintf(vow_db_open_err, sizeof vow_db_open_err, "%s", vow_dbs[i] ? sqlite3_errmsg(vow_dbs[i]) : "out of memory");
+            sqlite3_close(vow_dbs[i]); vow_dbs[i] = NULL; return -1;
+        }
         sqlite3_busy_timeout(vow_dbs[i], 5000);
         sqlite3_set_authorizer(vow_dbs[i], vow_db_auth, NULL);
         vow_db_errs[i][0] = 0;
         return i;
     }
+    snprintf(vow_db_open_err, sizeof vow_db_open_err, "too many open databases (%d)", VOW_DB_MAX - 1);
     return -1;
 }
-static inline void vow_db_close(int64_t h, VOW_LOCP) { sqlite3_close(vow_db_get(h, vf_, vl_)); vow_dbs[h] = NULL; }
+static inline void vow_db_close(int64_t h, VOW_LOCP) {
+    vow_db_get(h, vf_, vl_);
+    if (vow_pgs[h]) { vow_pq.finish(vow_pgs[h]); vow_pgs[h] = NULL; return; }
+    sqlite3_close(vow_dbs[h]); vow_dbs[h] = NULL;
+}
 static inline void vow_db_seterr(int64_t h, const char *m) { snprintf(vow_db_errs[h], 512, "%s", m); }
 static sqlite3_stmt *vow_db_prep(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP) {
     sqlite3 *d = vow_db_get(h, vf_, vl_); sqlite3_stmt *st = NULL; const char *tail = NULL;
@@ -1231,6 +1260,8 @@ static sqlite3_stmt *vow_db_prep(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP
 }
 static inline bool vow_db_exec_(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP);
 static inline bool vow_db_exec(int64_t h, VS_u8 sql, VowList *params, const char *scope, VOW_LOCP) {
+    vow_db_get(h, vf_, vl_);
+    if (vow_pgs[h]) return vow_pg_exec(h, sql, params, scope, vf_, vl_);
     vow_db_scope = scope; vow_db_scope_f = vf_; vow_db_scope_l = vl_;
     bool r = vow_db_exec_(h, sql, params, vf_, vl_); vow_db_scope = NULL; return r;
 }
@@ -1247,25 +1278,11 @@ static inline bool vow_db_exec_(int64_t h, VS_u8 sql, VowList *params, VOW_LOCP)
     if (rc != SQLITE_DONE) { vow_db_seterr(h, sqlite3_errmsg(d)); sqlite3_finalize(st); return false; }
     sqlite3_finalize(st); return true;
 }
-typedef struct { char *p; size_t n, cap; } VowDbBuf;
-static void vow_dbb(VowDbBuf *b, const char *s, size_t n) {
-    if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2 + 256; b->p = (char *)realloc(b->p, b->cap); }
-    memcpy(b->p + b->n, s, n); b->n += n;
-}
-static void vow_dbb_q(VowDbBuf *b, const unsigned char *s, size_t n) {
-    vow_dbb(b, "\"", 1);
-    for (size_t i = 0; i < n; i++) {
-        unsigned char c = s[i]; char e[8];
-        if (c == '"') vow_dbb(b, "\\\"", 2); else if (c == '\\') vow_dbb(b, "\\\\", 2);
-        else if (c == '\n') vow_dbb(b, "\\n", 2); else if (c == '\r') vow_dbb(b, "\\r", 2); else if (c == '\t') vow_dbb(b, "\\t", 2);
-        else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); vow_dbb(b, e, 6); }
-        else vow_dbb(b, (const char *)&c, 1);
-    }
-    vow_dbb(b, "\"", 1);
-}
 /* rows as a JSON array of objects: [{"id":1,"title":"x"}, ...]; "" on error (see db_error) */
 static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *params, VOW_LOCP);
 static inline VS_u8 vow_db_query(VowArena *a, int64_t h, VS_u8 sql, VowList *params, const char *scope, VOW_LOCP) {
+    vow_db_get(h, vf_, vl_);
+    if (vow_pgs[h]) return vow_pg_query(a, h, sql, params, scope, vf_, vl_);
     vow_db_scope = scope; vow_db_scope_f = vf_; vow_db_scope_l = vl_;
     VS_u8 r = vow_db_query_(a, h, sql, params, vf_, vl_); vow_db_scope = NULL; return r;
 }
@@ -1281,7 +1298,10 @@ static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *pa
             if (c) vow_dbb(&b, ",", 1);
             const char *nm = sqlite3_column_name(st, c); vow_dbb_q(&b, (const unsigned char *)nm, strlen(nm)); vow_dbb(&b, ":", 1);
             char num[64]; int t = sqlite3_column_type(st, c);
-            if (t == SQLITE_INTEGER) { snprintf(num, sizeof num, "%lld", (long long)sqlite3_column_int64(st, c)); vow_dbb(&b, num, strlen(num)); }
+            const char *dt = sqlite3_column_decltype(st, c);
+            if (t == SQLITE_INTEGER && dt && (strcasecmp(dt, "BOOLEAN") == 0 || strcasecmp(dt, "BOOL") == 0))
+                vow_dbb(&b, sqlite3_column_int64(st, c) ? "true" : "false", sqlite3_column_int64(st, c) ? 4 : 5);   /* as Postgres gives it */
+            else if (t == SQLITE_INTEGER) { snprintf(num, sizeof num, "%lld", (long long)sqlite3_column_int64(st, c)); vow_dbb(&b, num, strlen(num)); }
             else if (t == SQLITE_FLOAT) { snprintf(num, sizeof num, "%.17g", sqlite3_column_double(st, c)); vow_dbb(&b, num, strlen(num)); }
             else if (t == SQLITE_NULL) vow_dbb(&b, "null", 4);
             else vow_dbb_q(&b, sqlite3_column_text(st, c), (size_t)sqlite3_column_bytes(st, c));
@@ -1294,11 +1314,16 @@ static inline VS_u8 vow_db_query_(VowArena *a, int64_t h, VS_u8 sql, VowList *pa
     return r;
 }
 static inline VS_u8 vow_db_error(VowArena *a, int64_t h, VOW_LOCP) {
-    vow_db_get(h, vf_, vl_); size_t n = strlen(vow_db_errs[h]);
-    VS_u8 r = vow_str_new(a, (int64_t)n, vf_, vl_); memcpy(r.ptr, vow_db_errs[h], n); return r;
+    const char *m = h <= 0 ? vow_db_open_err : (vow_db_get(h, vf_, vl_), vow_db_errs[h]);   /* db_error(-1): why db_open failed */
+    size_t n = strlen(m);
+    VS_u8 r = vow_str_new(a, (int64_t)n, vf_, vl_); memcpy(r.ptr, m, n); return r;
 }
-static inline int64_t vow_db_last_id(int64_t h, VOW_LOCP) { return sqlite3_last_insert_rowid(vow_db_get(h, vf_, vl_)); }
-static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) { return sqlite3_changes(vow_db_get(h, vf_, vl_)); }
+static inline int64_t vow_db_last_id(int64_t h, VOW_LOCP) {
+    vow_db_get(h, vf_, vl_); return vow_pgs[h] ? vow_pg_last_id(h) : sqlite3_last_insert_rowid(vow_dbs[h]);
+}
+static inline int64_t vow_db_changes(int64_t h, VOW_LOCP) {
+    vow_db_get(h, vf_, vl_); return vow_pgs[h] ? vow_pg_changes[h] : sqlite3_changes(vow_dbs[h]);
+}
 #endif
 
 

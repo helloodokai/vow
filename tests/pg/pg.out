@@ -1,0 +1,8 @@
+bad password: -1 true
+last id 1 changes 1
+[{"id":1,"title":"it's a 'test' ?","done":false,"price":9.50,"meta":{"tags": ["a"]}},{"id":2,"title":"literal ? mark","done":false,"price":null,"meta":null},{"id":3,"title":"q?","done":false,"price":null,"meta":null}]
+a
+error: relation "nope" does not exist
+count mismatch: true SQL has 2 ? placeholders but 1 params were given
+read-only refused: [] [{"n":3}]
+remote without TLS: -1 true

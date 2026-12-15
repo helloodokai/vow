@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import json
+import glob, json
 import os
 import shutil
 import subprocess
@@ -290,6 +290,37 @@ for _name in sorted(os.listdir(_repdir)) if os.path.isdir(_repdir) else []:
         _r = subprocess.run(VOWC + ["test", _name], cwd=_repdir, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)))
         _want = open(os.path.join(_repdir, _name[:-4] + ".out")).read()
         result(_r.stdout == _want, f"vowc test report {_name}", _r.stdout + _r.stderr)
+
+# Postgres: a scratch server on a Unix socket and port 54330, when initdb is installed (libpq is loaded at run time)
+def _pg_bin():
+    found = shutil.which("initdb")
+    if found:
+        return Path(found).parent
+    for pat in ("/usr/lib/postgresql/*/bin", "/opt/homebrew/opt/postgresql@*/bin", "/usr/local/opt/postgresql@*/bin"):
+        hits = sorted(glob.glob(pat))
+        if hits:
+            return Path(hits[-1])
+    return None
+_pgb = _pg_bin()
+if not _pgb or os.name == "nt":
+    print("SKIP  Postgres (needs initdb)")
+else:
+    _pgd = tempfile.mkdtemp()
+    _pgenv = dict(os.environ, LC_ALL="C")
+    _pw = os.path.join(_pgd, "pw"); Path(_pw).write_text("testpw\n")
+    subprocess.run([str(_pgb / "initdb"), "-D", os.path.join(_pgd, "data"), "-U", "vow", "--auth=scram-sha-256",
+                    f"--pwfile={_pw}"], capture_output=True, env=_pgenv)
+    st = subprocess.run([str(_pgb / "pg_ctl"), "-D", os.path.join(_pgd, "data"), "-w", "-l", os.path.join(_pgd, "log"),
+                         "-o", f"-p 54330 -k {_pgd} -c listen_addresses=localhost", "start"], capture_output=True, env=_pgenv)
+    try:
+        r = subprocess.run(VOWC + ["run", str(ROOT / "tests/pg/pg.vow")], capture_output=True, text=True,
+                           env=dict(os.environ, VOW_PG_URL="postgres://vow:testpw@localhost:54330/postgres"))
+        want = (ROOT / "tests/pg/pg.out").read_text()
+        result(st.returncode == 0 and r.stdout == want, "Postgres through the db functions",
+               (r.stdout + r.stderr)[-600:] if st.returncode == 0 else st.stderr[-300:])
+    finally:
+        subprocess.run([str(_pgb / "pg_ctl"), "-D", os.path.join(_pgd, "data"), "-m", "immediate", "stop"],
+                       capture_output=True, env=_pgenv)
 
 # The web target: programs built with --web run under node with the same output as natively,
 # and effects a page cannot have are compile errors. Needs node and wasm-ld.

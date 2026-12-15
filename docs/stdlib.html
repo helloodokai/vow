@@ -181,13 +181,13 @@
       <tr><td class="code">from_json(s: str, default: T) -&gt; T</td><td>pure</td><td>the default&#x27;s type; anything missing keeps the default&#x27;s value<br><span class="ex">from_json(&quot;7&quot;, 0) == 7</span></td></tr>
   </table>
   <h3 class="sub">Database</h3>
-  <p>SQLite. Values are always bound with ?, never built into the SQL with f-strings. db_query returns a JSON array of row objects.</p>
+  <p>SQLite for a file, Postgres for a postgres:// URL; the same functions for both. Values are always bound with ?, never built into the SQL with f-strings. db_query returns a JSON array of row objects. Db(read) alone makes the database refuse writes. Postgres: libpq is loaded at run time, a remote host gets TLS with certificate checks unless the URL sets sslmode, and Db tables are SQLite only.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr><td class="code">db_open(path: str) -&gt; i64</td><td>Db</td><td>&quot;:memory:&quot; for a scratch database</td></tr>
-      <tr><td class="code">db_exec(db: i64, sql: str, params: List[str]) -&gt; bool</td><td>Db(write)</td><td>false on error; db_error says why</td></tr>
-      <tr><td class="code">db_query(db: i64, sql: str, params: List[str]) -&gt; str</td><td>Db(read)</td><td>rows as JSON: json_str(rows, &quot;0.title&quot;, &quot;&quot;)</td></tr>
-      <tr><td class="code">db_error(db: i64) -&gt; str</td><td>Db</td><td></td></tr>
-      <tr><td class="code">db_last_id(db: i64) -&gt; i64</td><td>Db</td><td></td></tr>
+      <tr><td class="code">db_open(path: str) -&gt; i64</td><td>Db</td><td>a file, &quot;:memory:&quot;, or postgres://user:pass@host:5432/name; -1 if it fails</td></tr>
+      <tr><td class="code">db_exec(db: i64, sql: str, params: List[str]) -&gt; bool</td><td>Db(write)</td><td>false on error; db_error says why. With no params, several statements may run</td></tr>
+      <tr><td class="code">db_query(db: i64, sql: str, params: List[str]) -&gt; str</td><td>Db(read)</td><td>rows as JSON: json_str(rows, &quot;0.title&quot;, &quot;&quot;); numbers, booleans and json columns as JSON values</td></tr>
+      <tr><td class="code">db_error(db: i64) -&gt; str</td><td>Db</td><td>why the last call failed; db_error(-1) says why db_open failed</td></tr>
+      <tr><td class="code">db_last_id(db: i64) -&gt; i64</td><td>Db</td><td>the id the last INSERT made (Postgres: lastval(); or use RETURNING id)</td></tr>
       <tr><td class="code">db_changes(db: i64) -&gt; i64</td><td>Db</td><td>rows changed by the last db_exec</td></tr>
       <tr><td class="code">db_close(db: i64)</td><td>Db</td><td></td></tr>
   </table>

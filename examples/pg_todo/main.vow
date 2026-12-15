@@ -1,0 +1,83 @@
+// A todo CLI on Postgres (or SQLite: the same code). The connection comes from the environment.
+//   DATABASE_URL=postgres://me:secret@localhost:5432/app vowc run main.vow -- add "buy milk"
+//   DATABASE_URL=todo.db vowc run main.vow -- list
+//   vowc run main.vow -- done 1
+
+fn schema() -> str
+  example schema().starts_with("CREATE TABLE IF NOT EXISTS todo")
+{
+    return "CREATE TABLE IF NOT EXISTS todo(id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT false)";
+}
+
+fn sqlite_schema() -> str
+  example sqlite_schema().contains("INTEGER PRIMARY KEY")
+{
+    return "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT NOT NULL, done BOOLEAN NOT NULL DEFAULT false)";
+}
+
+fn is_postgres(url: str) -> bool
+  example is_postgres("postgres://u:p@db.example.com/app")
+  example not is_postgres("todo.db")
+{
+    return url.starts_with("postgres://") or url.starts_with("postgresql://");
+}
+
+fn line(id: i64, title: str, done: bool) -> str
+  example line(3, "buy milk", true) == "3 [x] buy milk"
+  example line(4, "post letter", false) == "4 [ ] post letter"
+{
+    if done {
+        return f"{id} [x] {title}";
+    }
+    return f"{id} [ ] {title}";
+}
+
+fn open_db(url: str) -> i64 uses Io, Db {
+    let db = db_open(url);
+    if db < 0 {
+        eprintln(f"cannot open the database: {db_error(-1)}");
+        exit(1);
+    }
+    var ok = false;
+    if is_postgres(url) {
+        ok = db_exec(db, schema(), list(str));
+    } else {
+        ok = db_exec(db, sqlite_schema(), list(str));
+    }
+    if not ok {
+        eprintln(db_error(db));
+        exit(1);
+    }
+    return db;
+}
+
+fn add(db: i64, title: str) -> i64 uses Db {
+    let rows = db_query(db, "INSERT INTO todo(title) VALUES (?) RETURNING id", list_of([title]));
+    return json_i64(rows, "0.id", -1);
+}
+
+fn show(db: i64) uses Io, Db(read) {
+    let rows = db_query(db, "SELECT id, title, done FROM todo ORDER BY id", list(str));
+    for i in 0..json_len(rows, "") {
+        println(line(json_i64(rows, f"{i}.id", 0), json_str(rows, f"{i}.title", ""), json_bool(rows, f"{i}.done", false)));
+    }
+}
+
+fn main() uses Io, Env, Db {
+    let url = env("DATABASE_URL", "todo.db");
+    if arg_count() < 2 {
+        eprintln("usage: main.vow -- add TITLE | done ID | list");
+        exit(2);
+    }
+    let db = open_db(url);
+    let cmd = arg(1);
+    if cmd == "add" and arg_count() > 2 {
+        println(f"added {add(db, arg(2))}");
+    } else if cmd == "done" and arg_count() > 2 {
+        db_exec(db, "UPDATE todo SET done = true WHERE id = ?", list_of([arg(2)]));
+        println(f"{db_changes(db)} done");
+    } else {
+        show(db);
+    }
+    db_close(db);
+}
