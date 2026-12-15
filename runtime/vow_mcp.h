@@ -168,7 +168,7 @@ static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowM
     } else {
         jmp_buf jb;
         vow_guard = &jb;
-        if (setjmp(jb) == 0) {
+        if (VOW_SETJMP(jb) == 0) {
             out = call(a, name, args);
             vow_guard = NULL;
         } else {

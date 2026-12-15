@@ -20,6 +20,15 @@
 #include <sys/wait.h>
 #endif
 #include <setjmp.h>
+#if defined(_WIN32) && defined(__GNUC__)
+/* MinGW's longjmp unwinds the stack through Windows exception handling, which can crash on the way out of a
+   failed tool call; GCC's builtins just restore the saved registers, which is all a guard needs. */
+#define VOW_SETJMP(b) __builtin_setjmp((void **)(b))
+#define VOW_LONGJMP(b) __builtin_longjmp((void **)(b), 1)
+#else
+#define VOW_SETJMP(b) setjmp(b)
+#define VOW_LONGJMP(b) longjmp(b, 1)
+#endif
 #ifdef __APPLE__
 #include <dispatch/dispatch.h>
 #else
@@ -107,7 +116,7 @@ __attribute__((noreturn, cold)) static void vow_trap(const char *msg) {
     if (vow_guard) {
         snprintf(vow_guard_msg, sizeof vow_guard_msg, "%s", msg);
         jmp_buf *g = vow_guard; vow_guard = NULL;
-        longjmp(*g, 1);
+        VOW_LONGJMP(*g);
     }
 #endif
     vow_flush();
