@@ -115,7 +115,12 @@ fn area(s: Shape) -> f64 {
         Empty => { return 0.0; }
     }
 }
+
+let c = Shape.Circle(2.0);      // build a union value with Union.Variant(...)
+let e = Shape.Empty;            // no parentheses when the variant carries nothing
 ```
+
+`match` patterns use the bare variant name (`Circle(r)`); everywhere else write `Shape.Circle(...)`.
 
 A struct can state rules it always keeps. Debug builds check them when a value is built, passed in,
 returned, or changed through `mut`; inside a function a rule may be broken for a moment:
@@ -202,7 +207,11 @@ real_path("node_modules/x");                     // absolute, symlinks followed;
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 ```
 
-HTTP client (in-process, TLS checked, gzip decoded; failures are values, not crashes):
+HTTP client (in-process, TLS checked, gzip decoded; failures are values, not crashes).
+`http_request` returns `HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str }`:
+`ok` is true only for a 2xx status; when no response came at all, `status` is 0 and `error` says why.
+`uses Net("api.x.com")` allows that host on any port, http or https; the function header's
+`timeout N` and `retries N` apply to every request inside it.
 
 ```
 let r = http_request("GET", "https://api.example.com/x", list_of([f"Authorization: Bearer {token}"]), "");

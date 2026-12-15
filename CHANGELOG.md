@@ -15,6 +15,10 @@
 - API reference from one source: every library function has named parameters, a note and, for pure
   functions, an example that the test suite runs. `vowc doc WORD` shows them; `docs/stdlib.html` is
   generated from the same table.
+- `vowc fix` only applies a rename when it is near-certain: a bare union variant becomes `Union.Variant`, and a
+  name is never renamed to an unrelated library function (an eval saw `Status(...)` turned into `run_status`).
+- `vowc doc WORD` matches function names before notes. The guide shows how to build a union value and what
+  `HttpResponse` holds.
 - `examples/github_repo`: calling a real API with a token, one allowed host, errors as values.
 
 ## v0.11
