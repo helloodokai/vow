@@ -14,7 +14,7 @@ around the page in `ui/`, which calls the program's `pub fn`s as async JavaScrip
   app's Info.plist says why. Frames go to the page as GPU-made JPEGs, each drawn once, by `vowCamera.preview`.
   `vowc review` says "uses the camera"; a web build is told to build an app instead.
 - `vowc run main.vow --app` opens the window and reads `ui/` where it is, so Cmd-R shows a page edit.
-  `vowc new NAME --app` starts one. Debug builds have the Web Inspector and `VOW_APP_PROBE`, which runs
+  `vowc new NAME --app` starts one. An `icon.png` next to the program becomes the app's icon. Debug builds have the Web Inspector and `VOW_APP_PROBE`, which runs
   JavaScript in the page and prints the result, so tests and agents can check an app with no one clicking.
 - New errors: E0590 (a function the page cannot call), E0591 (no `ui/index.html`).
 - `examples/camera_app`: a live camera preview with a mirror switch and a status bar Vow writes.

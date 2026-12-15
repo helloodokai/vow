@@ -774,6 +774,8 @@ returns the result (str as text, structs and lists as objects, no result as unde
 a broken `requires` or a wrong argument type rejects that one promise and the app goes on.
 Parameters and results follow the MCP tool rules (no `mut`, JSON-able types); `main` is not needed.
 The page reaches only its own files: no network, no disk, no devices. Put that work in Vow.
+An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To install a built app,
+copy it to /Applications (or ~/Applications); it is signed for this Mac only.
 
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,

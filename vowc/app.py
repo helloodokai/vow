@@ -95,6 +95,25 @@ def _uses_camera(ck):
     return any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
 
 
+def _icns(png, out):
+    """icon.png (square, 1024 pixels is best) as the .icns every size of Finder and the Dock asks for."""
+    with tempfile.TemporaryDirectory() as td:
+        sets = Path(td) / "AppIcon.iconset"
+        sets.mkdir()
+        for px in (16, 32, 128, 256, 512):
+            for scale, name in ((1, f"icon_{px}x{px}.png"), (2, f"icon_{px}x{px}@2x.png")):
+                r = subprocess.run(["sips", "-s", "format", "png", "-z", str(px * scale), str(px * scale), str(png),
+                                    "--out", str(sets / name)], capture_output=True, text=True)
+                if r.returncode:
+                    _err(f"icon.png could not be read as an image: {r.stderr.strip()[-200:]}")
+                    return False
+        r = subprocess.run(["iconutil", "-c", "icns", str(sets), "-o", str(out)], capture_output=True, text=True)
+        if r.returncode:
+            _err(f"could not make the app icon from icon.png: {r.stderr.strip()[-200:]}")
+            return False
+    return True
+
+
 def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
     from .driver import compile_c
     name, shown = ck.mcp["name"], ck.mcp["app"]["title"]
@@ -109,11 +128,16 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
     res.mkdir()
     if copy_ui:
         shutil.copytree(Path(entry).resolve().parent / "ui", res / "ui")
+    icon = Path(entry).resolve().parent / "icon.png"
+    if icon.is_file() and not _icns(icon, res / "AppIcon.icns"):
+        return False
     info = {"CFBundleName": shown, "CFBundleDisplayName": shown, "CFBundleExecutable": shown,
             "CFBundleIdentifier": "dev.vow.app." + "".join(c if c.isalnum() else "-" for c in name),
             "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
             "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
             "NSSupportsAutomaticGraphicsSwitching": True}
+    if (res / "AppIcon.icns").is_file():
+        info["CFBundleIconFile"] = "AppIcon"
     if _uses_camera(ck):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
     with open(bundle / "Contents" / "Info.plist", "wb") as fh:

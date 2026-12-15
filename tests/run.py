@@ -587,8 +587,9 @@ def _app_checks():
     exe = app / "Contents/MacOS" / info.get("CFBundleExecutable", "?")
     sign = subprocess.run(["codesign", "--verify", str(app)], capture_output=True, text=True)
     result(exe.is_file() and (app / "Contents/Resources/ui/index.html").is_file() and info["CFBundleName"] == "Camera App"
-           and "NSCameraUsageDescription" in info and sign.returncode == 0,
-           "app: the bundle has the program, the page, a camera prompt text and a signature", json.dumps(info) + sign.stderr)
+           and "NSCameraUsageDescription" in info and sign.returncode == 0
+           and info.get("CFBundleIconFile") == "AppIcon" and (app / "Contents/Resources/AppIcon.icns").is_file(),
+           "app: the bundle has the program, the page, its icon, a camera prompt text and a signature", json.dumps(info) + sign.stderr)
     probe = """
       const f = await vow.describe(1920, 1080, 60);
       const why = p => p.then(() => "ran", e => String(e.message || e));
