@@ -168,6 +168,8 @@ class ExprGen:
         return f"(vow_mut == {len(self.mutants)})"
 
     def g_Name(self, e):
+        if getattr(e, "fnref", None):
+            return self.thunk(e.fnref)
         if getattr(e, "is_result", False):
             return self.result_name
         if getattr(e, "const", False):
@@ -393,6 +395,8 @@ class ExprGen:
             return f"((U_{u}){{.tag = {k}, .u.{vname} = {{{', '.join(self.g(a) for a in e.args)}}}}})"
         if e.kind == "builtin":
             return self.builtin(e)
+        if e.kind == "fnval":
+            return f"({self.g(e.callee)})({', '.join(['arena'] + [self.g(a) for a in e.args])})"
         sig = e.sig
         parts, pre = [], []
         if "Alloc" in sig.uses:
@@ -446,7 +450,69 @@ class ExprGen:
             return f"({{ {h} {kd} vow_map_remove({M}, &{k}); }})"
         raise NotImplementedError(n)
 
+    def thunk(self, sig):
+        """A function as a value: a small C function with the shape every function value has (arena first,
+        whole values), which calls the real one. Only functions that are used as values get one."""
+        name = f"vt_{sig.name}"
+        if name not in self.fn_helpers:
+            self.fn_helpers[name] = None            # reserve the name first: the types below may add helpers
+            ps, args = ["VowArena *arena"], []
+            if "Alloc" in sig.uses:
+                args.append("arena")
+            for i, (_, t, _) in enumerate(sig.params):
+                ps.append(f"{self.cty(t)} a{i}")
+                args.extend([f"a{i}.ptr", f"a{i}.len"] if isinstance(t, SliceT) else [f"a{i}"])
+            ret = self.cty(sig.ret) if sig.ret else "void"
+            call = f"{getattr(sig, 'cname', None) or 'v_' + sig.name}({', '.join(args)})"
+            self.fn_helpers[name] = (f"static {ret} {name}({', '.join(ps)}) {{ (void)arena; "
+                                     f"{'return ' if sig.ret else ''}{call}; }}")
+        return name
+
+    def sort_by_helper(self, elem, ft):
+        """A stable merge sort for one element type and one function type (the function says a < b)."""
+        et, vf = self.cty(elem), self.cty(ft)
+        name = f"vsort_{self.mangle(elem)}_{vf}"
+        if name in self.fn_helpers:
+            return name
+        self.fn_helpers[name] = f"""static void {name}(VowArena *arena, {et} *p, int64_t n, {vf} less) {{
+    if (n < 2) return;
+    {et} *tmp = ({et} *)malloc((size_t)n * sizeof({et}));
+    if (!tmp) vow_panic("out of memory in sort_by", __FILE__, __LINE__);
+    for (int64_t w = 1; w < n; w *= 2) {{
+        for (int64_t lo = 0; lo < n; lo += 2 * w) {{
+            int64_t mid = lo + w < n ? lo + w : n, hi = lo + 2 * w < n ? lo + 2 * w : n, i = lo, j = mid, k = lo;
+            while (i < mid && j < hi) tmp[k++] = less(arena, p[j], p[i]) ? p[j++] : p[i++];
+            while (i < mid) tmp[k++] = p[i++];
+            while (j < hi) tmp[k++] = p[j++];
+        }}
+        memcpy(p, tmp, (size_t)n * sizeof({et}));
+    }}
+    free(tmp);
+}}"""
+        return name
+
+    def fn_method(self, e, n, a, loc):
+        L, F, i, x = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+        lt, ft = a[0].ty, a[1].ty
+        et = self.cty(lt.elem)
+        h = f"VowList *{L} = {self.g(a[0])}; {self.cty(ft)} {F} = {self.g(a[1])};"
+        each = f"for (int64_t {i} = 0; {i} < {L}->len; {i}++) {{ {et} {x} = (({et} *){L}->ptr)[{i}]; "
+        if n == "sort_by":
+            return f"({{ {h} {self.sort_by_helper(lt.elem, ft)}(arena, ({et} *){L}->ptr, {L}->len, {F}); }})"
+        if n in ("any", "all"):
+            r = self.tmp()
+            hit, miss = ("true", "false") if n == "any" else ("false", "true")
+            test = f"{F}(arena, {x})" if n == "any" else f"!{F}(arena, {x})"
+            return f"({{ {h} bool {r} = {miss}; {each}if ({test}) {{ {r} = {hit}; break; }} }} {r}; }})"
+        o = self.tmp()
+        ot = self.cty(e.ty.elem)
+        add = lambda v: f"{{ {ot} y_ = {v}; vow_list_reserve({o}, {o}->len + 1, sizeof({ot})); (({ot} *){o}->ptr)[{o}->len++] = y_; }}"
+        body = f"if ({F}(arena, {x})) {add(x)}" if n == "filter" else add(f"{F}(arena, {x})")
+        return f"({{ {h} VowList *{o} = vow_list_new(arena, {loc}); {each}{body} }} {o}; }})"
+
     def list_builtin(self, e, n, a, loc):
+        if n in ("sort_by", "filter", "any", "all") or (n == "map" and len(a) == 2):
+            return self.fn_method(e, n, a, loc)
         if n == "map":
             mt = e.ty
             kind = 1 if plain(mt.key) == STR else 0

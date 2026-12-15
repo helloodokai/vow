@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.21
+
+Functions as values, with no closures, so every guarantee holds.
+
+- `fn(T, U) -> R uses E` is a type. A named function is a value of its type and can be passed, returned, kept in
+  a struct, a list or a map, and called later. `type Check = fn(str) -> bool;` names one.
+- Effects are part of the type. A function fits only if it does no more than the type allows, and calling a value
+  needs the caller to declare the type's effects, so headers and review cards stay complete.
+- Lists: `sort_by` (stable), `filter`, `map`, `any` and `all` take a function. Each call has its effects.
+- Kept out on purpose: lambdas and closures (no headers, captured memory), library and generic functions as
+  values, `mut` parameters in function types. Function values have no zero value, so `make` cannot hold them;
+  any function value may allocate, so contracts and `par for` cannot call one.
+- `examples/wordcount` ranks with `sort_by` instead of sorting packed "count|word" strings.
+
 ## v0.20
 
 MCP (Model Context Protocol), both ways: a Vow file becomes a tool server for Claude Code, Claude Desktop or any

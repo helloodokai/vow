@@ -133,6 +133,19 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite</pre
   <p>Structs may contain themselves through <code>List</code>, <code>Map</code> or a slice, because the handle is a pointer. By value is rejected with a clear error.</p>
 </section>
 
+<section>
+  <div class="eyebrow">Function values</div>
+  <h2 class="section-title">Pass a function, keep its header.</h2>
+<pre class="vow"><span class="codelabel">sort.vow</span>fn cheaper(a: Item, b: Item) -> bool { return a.pence < b.pence; }
+fn pricey(it: Item) -> bool { return it.pence > 100; }
+
+items.sort_by(cheaper);
+let big = items.filter(pricey);
+
+struct Route { path: str, handle: fn(str) -> str uses Db(read), }</pre>
+  <p>A named function is a value of its type. The type carries the effects, so a function fits only if it does no more than the type allows, and calling one needs the caller to declare them: every header still tells the whole truth. There are no lambdas and no closures, so every function value has a name, examples and a review card, and nothing is captured that could outlive its memory.</p>
+</section>
+
 <section id="effects">
   <div class="eyebrow">Effects</div>
   <h2 class="section-title">Permissions in the signature.</h2>

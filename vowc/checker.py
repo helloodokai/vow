@@ -33,6 +33,7 @@ class Checker(ExprMixin):
         self.items, self.d, self.web = items, diags, web
         self.structs, self.unions, self.fns, self.consts = {}, {}, {}, {}
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
+        self.named_fn = {}              # type Handler = fn(str) -> str uses Db;  name -> its declaration
         self.named = {}                 # type UserId = i64;  name -> its type, i64 with the name attached
         self.scenario_decls = []        # top-level `example "title" { ... }`: checked like fns, never callable
         self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
@@ -76,6 +77,9 @@ class Checker(ExprMixin):
         """type UserId = i64; gives a distinct type with i64's values and operations. Mixing it with
         i64 or another named type is an error until converted with 'as'."""
         n = d.tyx
+        if isinstance(n, A.TFn):
+            self.named_fn[d.name] = d          # resolved on first use, once the structs it may name are known
+            return
         if not (isinstance(n, A.TName) and (n.name in PRIMS or n.name == "str") and n.name != "ptr"):
             self.d.err("E0202", d, f"type {d.name} must be built on a number type, bool or str, "
                                    f"such as type {d.name} = i64; (use a struct to group values)")
@@ -225,6 +229,8 @@ class Checker(ExprMixin):
                 return StructT(tyx.name, tuple(args))
             self.d.err("E0201", tyx, f"type '{tyx.name}' is not available")
             return ERR
+        if isinstance(tyx, A.TFn):
+            return self.fn_type(tyx)
         if isinstance(tyx, A.TSlice):
             return SliceT(self.resolve(tyx.elem))
         if isinstance(tyx, A.TArray):
@@ -241,6 +247,17 @@ class Checker(ExprMixin):
         if n in self.named:
             self._vis(n, tyx)
             return self.named[n]
+        if n in self.named_fn:
+            self._vis(n, tyx)
+            d = self.named_fn[n]
+            if getattr(d, "busy", False):
+                self.d.err("E0202", d, f"type {n} refers to itself")
+                return ERR
+            if getattr(d, "fn_ty", None) is None:
+                d.busy = True
+                d.fn_ty = self.resolve(d.tyx)
+                d.busy = False
+            return d.fn_ty
         if n in self.structs:
             self._vis(n, tyx)
             if n in self.struct_tparams:
@@ -250,7 +267,7 @@ class Checker(ExprMixin):
         if n in self.unions:
             self._vis(n, tyx)
             return UnionT(n)
-        s = suggest(n, list(PRIMS) + ["str"] + list(self.named) + list(self.structs) + list(self.unions))
+        s = suggest(n, list(PRIMS) + ["str"] + list(self.named) + list(self.named_fn) + list(self.structs) + list(self.unions))
         self.d.err("E0201", tyx, f"unknown type '{n}'",
                    {"kind": "rename", "line": tyx.line, "col": tyx.col, "old": n, "new": s} if s else None)
         return ERR
@@ -314,20 +331,7 @@ class Checker(ExprMixin):
         ret = self.resolve(f.ret) if f.ret else None
         uses = set()
         for eff, tok in f.uses:
-            base = eff_base(eff)
-            if base not in EFFECTS:
-                s = suggest(base, EFFECTS)
-                self.d.err("E0201", tok, f"unknown effect '{base}'; the effects are {', '.join(EFFECTS)}",
-                           {"kind": "rename", "line": tok.line, "col": tok.col, "old": base, "new": s} if s else None)
-            else:
-                a = eff_args(eff)
-                if base == "Fs" and a is not None and not all(x in ("read", "write", "args") or x.startswith('"') for x in a):
-                    self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line) '
-                               'and "folder" scopes')
-                elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
-                    self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
-                elif a is not None and base not in ("Fs", "Db", "Net"):
-                    self.d.err("E0504", tok, f"effect {base} takes no arguments")
+            self.check_effect(eff, tok)
             uses.add(eff)
         for k, (n, tok) in getattr(f, "limits", {}).items():
             top = 3600 if k == "timeout" else 10
@@ -368,6 +372,49 @@ class Checker(ExprMixin):
             f.sig.generic = True
             f.sig.tparams = tps
             self.tvars = {}
+
+    def check_effect(self, eff, tok):
+        base = eff_base(eff)
+        if base not in EFFECTS:
+            s = suggest(base, EFFECTS)
+            self.d.err("E0201", tok, f"unknown effect '{base}'; the effects are {', '.join(EFFECTS)}",
+                       {"kind": "rename", "line": tok.line, "col": tok.col, "old": base, "new": s} if s else None)
+            return
+        a = eff_args(eff)
+        if base == "Fs" and a is not None and not all(x in ("read", "write", "args") or x.startswith('"') for x in a):
+            self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line) '
+                       'and "folder" scopes')
+        elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
+            self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
+        elif a is not None and base not in ("Fs", "Db", "Net"):
+            self.d.err("E0504", tok, f"effect {base} takes no arguments")
+
+    def fn_type(self, tyx):
+        """fn(T, U) -> R uses E: the effects are part of the type, so a call through a value is checked
+        like a direct call. Alloc is left out: any function value may allocate."""
+        params = tuple(self.resolve(p) for p in tyx.params)
+        ret = self.resolve(tyx.ret) if tyx.ret else None
+        uses = set()
+        for eff, tok in tyx.uses:
+            self.check_effect(eff, tok)
+            if eff != "Alloc":
+                uses.add(eff)
+        return FnT(params, ret, frozenset(uses))
+
+    def has_fn(self, t, seen=()):
+        """Does a value of type t hold a function? Such values must always be built from real functions,
+        so they cannot be made zero-filled (make)."""
+        if isinstance(t, FnT):
+            return True
+        if isinstance(t, (SliceT, ArrayT, ListT)):
+            return self.has_fn(t.elem, seen)
+        if isinstance(t, MapT):
+            return self.has_fn(t.val, seen)
+        if isinstance(t, StructT) and t not in seen and t.name in self.structs and self.structs[t.name] is not None:
+            return any(self.has_fn(ft, seen + (t,)) for _, ft in self.inst_fields(t))
+        if isinstance(t, UnionT) and self.unions.get(t.name):
+            return any(self.has_fn(x, seen + (t,)) for _, tys in self.unions[t.name] for x in tys)
+        return False
 
     # ---------- scopes
     def lookup(self, name):

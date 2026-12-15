@@ -12,10 +12,11 @@ BUILTIN_EFFECTS = {"to_json": {"Alloc"}, "from_json": {"Alloc"}, "make": {"Alloc
                    "eprintln": {"Io"}, "write_bytes": {"Io"}, "arg_count": {"Io"}, "arg_i64": {"Io"},
                    "now_ns": {"Clock"}, "rand_u64": {"Rand"}, "rand_seed": {"Rand"}}
 from .stdlib import STD
+FN_METHODS = ("sort_by", "filter", "any", "all", "map")      # list methods that take a function value
 LIST_FNS = {"list", "push", "pop", "last", "clear", "insert", "remove_at", "to_slice", "extend", "sort", "list_of",
-            "map", "set", "get", "get_or", "has", "remove", "keys", "values"}
+            "sort_by", "filter", "any", "all", "map", "set", "get", "get_or", "has", "remove", "keys", "values"}
 BUILTINS |= LIST_FNS
-for _n in ("list", "push", "insert", "to_slice", "extend", "list_of", "map", "set", "keys", "values"):
+for _n in ("list", "push", "insert", "to_slice", "extend", "list_of", "map", "filter", "set", "keys", "values"):
     BUILTIN_EFFECTS[_n] = {"Alloc"}
 BUILTINS |= set(STD)
 for _n, (_ps, _r, _eff, _c) in STD.items():
@@ -48,6 +49,8 @@ def _safe_fix(old, new):
 class ExprMixin:
     def check(self, e, exp=None):
         t = getattr(self, "e_" + type(e).__name__)(e, exp)
+        if isinstance(t, FnT) and isinstance(exp, FnT) and t != exp and fits(t, exp):
+            t = exp             # a function that does less fits a type that allows more
         e.ty = t
         return t
 
@@ -113,8 +116,11 @@ class ExprMixin:
         if e.id in self.unions:
             self._vis(e.id, e)
             return TypeRef(UnionT(e.id))
-        if e.id in self.fns or e.id in BUILTINS:
-            self.d.err("E0204", e, f"'{e.id}' is a function; call it with ()")
+        if e.id in self.fns:
+            return self.fn_value(e, self.fns[e.id], exp)
+        if e.id in BUILTINS:
+            self.d.err("E0204", e, f"'{e.id}' is a library function, which cannot be passed as a value; "
+                                   f"call it with (), or pass your own fn that calls it")
             return ERR
         owner = self.variant_owner(e.id)
         if owner:
@@ -127,6 +133,52 @@ class ExprMixin:
         self.d.err("E0201", e, f"unknown name '{e.id}'" + (f"; did you mean '{s}'?" if s else ""),
                    {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": s} if _safe_fix(e.id, s) else None)
         return ERR
+
+    def field_path(self, b):
+        """A variable or a chain of its fields (r, r.routes0): safe to type twice, as method calls on it are."""
+        while isinstance(b, A.Field):
+            b = b.base
+        return isinstance(b, A.Name) and self.lookup(b.id) is not None
+
+    def fn_value(self, e, sig, exp):
+        """A named function used as a value. There are no closures: the value is the function itself, so it
+        holds nothing that could escape an arena, and its header (effects, contracts, examples) still applies."""
+        self._vis(e.id, e)
+        why = ("main is the program's entry point" if sig.name == "main" else
+               "a generic function has no single type; write a non-generic fn that calls it" if getattr(sig, "generic", False) else
+               "it is a C function; wrap it in a Vow fn" if getattr(sig.decl, "extern", None) else
+               "a function with mut parameters changes its arguments in place" if any(m for _, _, m in sig.params) else None)
+        if why:
+            self.d.err("E0204", e, f"{sig.name} cannot be used as a value: {why}")
+            return ERR
+        e.fnref = sig
+        return FnT(tuple(pt for _, pt, _ in sig.params), sig.ret, frozenset(sig.uses - {"Alloc"}))
+
+    def value_call(self, e, callee, ft, label):
+        """A call through a function value: checked against its type, whose effects the caller must declare.
+        Any function value may allocate, so contracts and par for bodies cannot call one."""
+        e.kind, e.fnty, e.callee = "fnval", ft, callee
+        if len(e.args) != len(ft.params):
+            self.d.err("E0203", e, f"{label} takes {len(ft.params)} argument(s), not {len(e.args)}")
+        for i, a in enumerate(e.args):
+            if i >= len(ft.params):
+                self.check(a)
+                continue
+            pt = ft.params[i]
+            at = self.check(a, pt)
+            if not same(at, pt):
+                self.d.err("E0202", a, f"argument {i + 1} of {label} is {pt}, not {at}" + self.cast_hint(pt, at),
+                           fix=self.cast_fix(a, pt, at))
+        if self.ctx in ("requires", "ensures", "invariant"):
+            self.d.err("E0530", e, f"contracts cannot call {label}: any function value may allocate, and contracts are pure")
+        elif self.par_stack:
+            self.d.err("E0520", e, f"'par for' cannot call {label}: any function value may allocate; "
+                                   f"call a named function, or run the loop without par")
+        else:
+            self.use_effects(ft.uses | {"Alloc"}, e, label)
+            return ft.ret or VOID
+        self.use_effects(ft.uses, e, label)
+        return ft.ret or VOID
 
     def variant_owner(self, name):
         """The one union that has a variant called name, if exactly one does."""
@@ -218,6 +270,10 @@ class ExprMixin:
             return f"; {got} and {want} are different types, so convert on purpose with 'x as {want}'"
         if is_num(want) and is_num(got):
             return f"; convert one side with 'as', e.g. 'x as {want}'"
+        if isinstance(want, FnT) and isinstance(got, FnT) and (want.params, want.ret) == (got.params, got.ret):
+            extra = sorted(u for u in got.uses if not satisfies(u, want.uses))
+            return (f"; this function uses {', '.join(extra)}, which the type does not allow: add it to the type "
+                    f"(and to the caller's header), or pass a function without it")
         return ""
 
     def e_IfE(self, e, exp):
@@ -414,6 +470,11 @@ class ExprMixin:
     # ---------- calls
     def e_Call(self, e, exp):
         f = e.fn
+        if isinstance(f, A.Field) and self.field_path(f.base):
+            bt = self.check(f.base)
+            ft = dict(self.inst_fields(bt)).get(f.name) if isinstance(bt, StructT) else None
+            if isinstance(ft, FnT):                     # r.handle(x): a struct field that holds a function
+                return self.value_call(e, f, ft, f"{bt}.{f.name}")
         if isinstance(f, A.Field):
             if (isinstance(f.base, A.Name) and self.lookup(f.base.id) is None
                     and f.base.id in getattr(self, "module_aliases", {})):
@@ -449,12 +510,21 @@ class ExprMixin:
                     self.check(a)
                 return ERR
         if not isinstance(f, A.Name):
-            self.d.err("E0204", e, "only named functions can be called")
+            ft = self.check(f)
+            if isinstance(ft, FnT):                     # handlers.get("x")(arg)
+                return self.value_call(e, f, ft, "this function value")
+            if ft != ERR:
+                self.d.err("E0204", e, f"only functions can be called, and this is {ft}")
             return ERR
         name = f.id
         if name == "old" and name not in self.fns and self.lookup(name) is None:
             return self.old(e)
-        if self.lookup(name) is not None:
+        info = self.lookup(name)
+        if info is not None:
+            if isinstance(info.ty, FnT):
+                f.var = info
+                f.ty = info.ty
+                return self.value_call(e, f, info.ty, name)
             self.d.err("E0204", f, f"'{name}' is a variable, not a function")
             return ERR
         if name in self.fns:
@@ -609,7 +679,44 @@ class ExprMixin:
             return None
         return t
 
+    def fn_method(self, e, name, args, lt):
+        """xs.sort_by(less), xs.filter(keep), xs.any(test), xs.all(test), xs.map(f). The call has the effects
+        of the function passed in, so a reviewer sees them in the caller's header like any other call."""
+        el = lt.elem
+        if len(args) != 2:
+            self.d.err("E0203", e, f"{name} takes one function")
+            for a in args[1:]:
+                self.check(a)
+            return ERR
+        ft = self.check(args[1])
+        shape = {"sort_by": f"fn({el}, {el}) -> bool, true when the first comes before the second",
+                 "map": f"fn({el}) -> R, giving a List[R]"}.get(name, f"fn({el}) -> bool")
+        if ft == ERR:
+            return ERR
+        ok = (isinstance(ft, FnT) and ft.params == ((el, el) if name == "sort_by" else (el,))
+              and (ft.ret is not None if name == "map" else ft.ret == BOOL))
+        if not ok:
+            self.d.err("E0202", args[1], f"{name} on {lt} takes a function {shape}; this is {ft}")
+            return ERR
+        self.use_effects(ft.uses | {"Alloc"}, e, name)
+        if name == "sort_by":
+            self.mut_handle(args[0], name)
+            return VOID
+        if name == "map":
+            return ListT(ft.ret)
+        return ListT(el) if name == "filter" else BOOL
+
     def list_builtin(self, e, name, args, want):
+        if name in FN_METHODS and args and not (name == "map" and e.type_arg is not None):
+            lt = self.check(args[0])
+            if isinstance(lt, ListT):
+                return self.fn_method(e, name, args, lt)
+            if lt != ERR:
+                self.d.err("E0202", args[0], f"{name} works on a List, not {lt}" +
+                           ("; for a slice, list_of(xs) copies it into one" if isinstance(lt, SliceT) else ""))
+            for a in args[1:]:
+                self.check(a)
+            return ERR
         if name == "list":
             if e.type_arg is None or len(e.type_arg) != 1:
                 self.d.err("E0203", e, "list needs an element type: list(i64)")
@@ -720,6 +827,9 @@ class ExprMixin:
                 return ERR
             t = self.resolve(e.type_arg[0])
             want([I64], None)
+            if self.has_fn(t):
+                self.d.err("E0202", e, f"make fills a slice with zeros, and {t} holds a function, which has no zero; "
+                                       f"build a list with push instead")
             return SliceT(t)
         if name in ("copy", "fill"):
             if len(args) != 2:
