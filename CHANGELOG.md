@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.12
+
+A native HTTP client, and an API reference for the whole library.
 
 - HTTP client, in-process: `http_request(method, url, headers, body)` returns an `HttpResponse`
   (`status`, `ok`, `body`, `headers`, `error`). TLS certificates are checked, connections are reused, gzip is
