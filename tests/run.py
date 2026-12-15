@@ -552,9 +552,9 @@ def _app_checks():
     cam = ROOT / "examples/camera_app/main.vow"
     c = subprocess.run(VOWC + ["check", str(cam), "--app"], capture_output=True, text=True)
     result(c.returncode == 0 and c.stderr.strip() == "", "app: the camera example checks as an app", c.stderr[-400:])
-    con = ROOT / "examples/constellation/main.vow"
+    con = ROOT / "examples/prism/main.vow"
     c = subprocess.run(VOWC + ["check", str(con), "--app"], capture_output=True, text=True)
-    result(c.returncode == 0 and c.stderr.strip() == "", "app: the constellation example checks as an app", c.stderr[-400:])
+    result(c.returncode == 0 and c.stderr.strip() == "", "app: the prism example checks as an app", c.stderr[-400:])
 
     def check(src, *flags, ui=True):
         d = tempfile.mkdtemp(dir=tmp)

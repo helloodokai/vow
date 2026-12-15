@@ -9,7 +9,7 @@
   --line-2: rgba(17, 17, 19, .16);
   --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 28px rgba(0, 0, 0, .08);
   /* the one colour: shown only where the model is working */
-  --ai: conic-gradient(from var(--spin), #ff9f0a, #ff375f, #bf5af2, #0a84ff, #64d2ff, #ff9f0a);
+  --ai: conic-gradient(from var(--spin), #ff9f0a, #ff375f, #bf5af2, #0a84ff, #64d2ff, #ffd60a, #ff9f0a);
   --top: var(--vow-titlebar, 0px);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --serif: ui-serif, "New York", Georgia, serif;

@@ -1,9 +1,9 @@
-# constellation
+# Prism
 
-A quiet page of ideas that a local model grows as you touch it. Type one thought and related
+One thought in, many ways of seeing it out. A quiet page of ideas that a local model grows as you touch it. Type one thought and related
 ideas settle around it. Drag one idea onto another and the model combines them into a new one.
-Drag the lens over any idea and the model sees it through other eyes (a child, the year 2100, its opposite, a poet, a skeptic, deep
-time, or your own); click the lens to keep what it saw. Nothing to chat with: you move
+Drag the lens over any idea and the model sees it through other eyes (a child, the year 2100,
+its opposite, a poet, a skeptic, deep time, or your own); click the lens to keep what it saw. Nothing to chat with: you move
 things and the model answers in place.
 
 ```

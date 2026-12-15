@@ -1,4 +1,4 @@
-// Constellation: think by moving ideas around. A local model grows, links and fuses them.
+// Prism: one thought in, many ways of seeing it out. A local model grows, combines and rereads ideas.
 // vowc run main.vow --app     (start a local model first: see README.md)
 // The page in ui/ draws the sky, the dragging and the lens; every model call goes through these functions.
 
