@@ -1,0 +1,2 @@
+// calls a model: the deploy offers Claude, OpenAI or a local model
+fn main() uses Io, Model { println(try_ask_system("Be brief.", "hi", "")); }

@@ -23,6 +23,8 @@ streaming. The `Model` effect still marks every function that calls a model.
   so tests of AI programs run with no network.
 - Claude calls use API version 2026-10-21 and default to `claude-opus-5-5`, with server-side fallbacks on
   models that support them. The old reply parsing read only the first text block; now all text is joined.
+- `vowc deploy` of a program that calls models writes `VOW_MODEL`, `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` into
+  `secrets.env.example`, so a server can use Claude, OpenAI or a local Ollama model with no key.
 - Examples: `examples/ai_agent` (tools over SQLite), `examples/ai_search` (embeddings and RAG),
   `examples/ai_chat` (streaming chat page). Each ships a cassette and runs with no key.
 

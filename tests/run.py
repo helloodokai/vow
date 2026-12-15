@@ -436,6 +436,11 @@ if subprocess.run(VOWC + ["build", str(ROOT / "tests/deploy/listen_host.vow"), "
            _r1.stdout + _r2.stdout + _r1.stderr + _r2.stderr)
 else:
     result(False, "VOW_LISTEN_HOST narrows where a server listens", "build failed")
+_d5, _o5, r = _deploy("systemd", "model.vow")
+_se5 = _read(_o5, "secrets.env.example")
+result(r.returncode == 0 and all(f"\n{k}=\n" in _se5 for k in ("VOW_MODEL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"))
+       and "ollama:" in _se5 and "RestrictAddressFamilies=AF_INET" in _read(_o5, "t.service"),
+       "deploy: a model program can use Claude, OpenAI or a local model", r.stdout + r.stderr[-300:] + _se5)
 _d, _o, r = _deploy("container", "job.vow")
 _df = _read(_o, "Dockerfile")
 _rt = _df.split("FROM debian:bookworm-slim\n")[-1]     # the image that runs: only what the program needs
