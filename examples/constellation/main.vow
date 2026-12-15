@@ -1,0 +1,141 @@
+// Constellation: think by moving ideas around. A local model grows, links and fuses them.
+// vowc run main.vow --app     (start a local model first: see README.md)
+// The page in ui/ draws the sky and handles the dragging; every model call goes through these functions.
+
+// One idea on the map: its name and a short note on why it is there.
+struct Star { name: str, note: str, }
+
+const MAX_NAME: i64 = 32;
+
+// The concepts that orbit a new thought, near ones and surprising far ones. Empty if the model is not there.
+pub fn seed(thought: str) -> List[Star] uses Model
+  requires thought.trim().len > 0
+{
+    let ask = f"Give 7 concepts that orbit the idea \"{thought.trim()}\". Mix close ones with surprising far ones: an object, a feeling, a field of study, a person or place, a fact.";
+    let reply = try_ask_json(system(), ask, star_shape(), "{}");
+    return stars_from(reply, list_of([thought]), 7);
+}
+
+// More ideas growing out of one star, none already on the map.
+pub fn grow(name: str, root: str, taken: List[str]) -> List[Star] uses Model
+  requires name.trim().len > 0
+{
+    let ask = f"A map of ideas grew from \"{root}\" and already holds: {join(taken, ", ")}. Give 4 new concepts that grow out of \"{name}\", none of them already on the map.";
+    let reply = try_ask_json(system(), ask, star_shape(), "{}");
+    return stars_from(reply, taken, 4);
+}
+
+// The idea born when two stars collide: unexpected but true. A star with no name if the model is not there.
+pub fn fuse(a: str, b: str) -> Star uses Model
+  requires a.trim().len > 0 and b.trim().len > 0
+{
+    let ask = f"Two ideas collide: \"{a}\" and \"{b}\". Name the one concept born from both, unexpected but true. Not a mix of the two words.";
+    let reply = try_ask_json(system(), ask, "name: str 'one to three words', note: str 'why it joins them, under 14 words'", "{}");
+    return star_of(json_str(reply, "name", ""), json_str(reply, "note", ""));
+}
+
+// Which model draws the sky, for the corner of the window.
+pub fn model_name() -> str uses Env {
+    return short_model(env("VOW_MODEL", ""));
+}
+
+fn system() -> str {
+    return "You are a mind-mapping engine. You answer with short, vivid concept names, never sentences, and notes a curious person would enjoy.";
+}
+
+fn star_shape() -> str {
+    return "stars: [{name: str 'one to three words', note: str 'why it belongs, under 10 words'}]";
+}
+
+// The stars in a model's reply, cleaned, without repeats or anything already taken, at most `most`.
+fn stars_from(reply: str, taken: List[str], most: i64) -> List[Star]
+  requires most >= 0
+  ensures result.len <= most
+  example stars_from("{\"stars\": [{\"name\": \"Moon\", \"note\": \"pulls\"}]}", list(str), 5)[0].name == "Moon"
+  example stars_from("{\"stars\": [{\"name\": \"moon\"}, {\"name\": \"Moon.\"}, {\"name\": \"Sea\"}]}", list(str), 5).len == 2
+  example stars_from("{\"stars\": [{\"name\": \"Tide\"}, {\"name\": \"Sea\"}]}", list_of(["tide"]), 5).len == 1
+  example stars_from("{\"stars\": [{\"name\": \"A\"}, {\"name\": \"B\"}, {\"name\": \"C\"}]}", list(str), 2).len == 2
+  example stars_from("not json", list(str), 5).len == 0
+{
+    var seen = map(str, bool);
+    for t in taken { seen.set(to_lower(clean_name(t)), true); }
+    var out = list(Star);
+    let n = json_len(reply, "stars");
+    var i = 0;
+    while i < n and out.len < most {
+        let s = star_of(json_str(reply, f"stars.{i}.name", ""), json_str(reply, f"stars.{i}.note", ""));
+        let key = to_lower(s.name);
+        if s.name != "" and not seen.has(key) {
+            seen.set(key, true);
+            out.push(s);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// A star from a name and note as a model wrote them.
+fn star_of(name: str, note: str) -> Star
+  example star_of(" \"Moon\". ", " pulls the sea ") == Star { name: "Moon", note: "pulls the sea", }
+{
+    return Star { name: clean_name(name), note: note.trim(), };
+}
+
+// A name without quotes, stray full stops or extra space, and never longer than MAX_NAME.
+fn clean_name(raw: str) -> str
+  ensures result.len <= MAX_NAME
+  example clean_name("  \"Moon gravity\". ") == "Moon gravity"
+  example clean_name("'jazz'") == "jazz"
+  example clean_name("Tide") == "Tide"
+  example clean_name("") == ""
+  example clean_name("A very long concept name that keeps on going") == "A very long concept name that"
+  example clean_name("abc efghijklmnopqrstuvwxyz012345") == "abc efghijklmnopqrstuvwxyz012345"
+  example clean_name("a bcdefghijklmnopqrstuvwxyz0123456789") == "a"
+  example clean_name(".") == ""
+{
+    var s = raw.trim();
+    while s.len > 0 and is_trim_mark(s[0]) { s = s[1..s.len]; }
+    while s.len > 0 and is_trim_mark(s[s.len - 1]) { s = s[0..s.len - 1]; }
+    if s.len <= MAX_NAME { return s; }
+    let cut = s[0..MAX_NAME];
+    let space = last_space(cut);
+    if space > 0 { return cut[0..space]; }
+    return cut;
+}
+
+fn is_trim_mark(c: u8) -> bool
+  example is_trim_mark("\""[0])
+  example is_trim_mark("a"[0]) == false
+{
+    return c == "\""[0] or c == "'"[0] or c == "."[0] or c == " "[0] or c == "*"[0] or c == "`"[0];
+}
+
+// Where the last space is, or -1.
+fn last_space(s: str) -> i64
+  example last_space("a b c") == 3
+  example last_space("abc") == -1
+  example last_space(" ab") == 0
+  example last_space("ab ") == 2
+{
+    var i = s.len - 1;
+    while i >= 0 {
+        if s[i] == " "[0] { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+// A model setting as a short label: "ollama:gemma4:12b-mlx" is "gemma4 12b-mlx".
+fn short_model(m: str) -> str
+  example short_model("ollama:gemma4:12b-mlx") == "gemma4 12b-mlx"
+  example short_model("mlx-community/gemma-3-4b-it-4bit") == "gemma-3-4b-it-4bit"
+  example short_model("") == "no model set"
+  example short_model("/gemma") == "gemma"
+{
+    if m == "" { return "no model set"; }
+    var s = m;
+    if s.starts_with("ollama:") { s = s[7..s.len]; }
+    let slash = s.find("/");
+    if slash >= 0 { s = s[slash + 1..s.len]; }
+    return s.replace(":", " ");
+}
