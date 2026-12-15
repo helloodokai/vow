@@ -253,6 +253,27 @@ def _site_checks():
 
 
 _site_checks()
+
+
+def _wrapper_checks():
+    """The vowc commands run Vow's own compiler from any folder, even one holding a folder called vowc."""
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "vowc").mkdir()
+    (tmp / "vowc" / "__init__.py").write_text("")
+    (tmp / "vowc" / "__main__.py").write_text("print('the wrong vowc'); raise SystemExit(3)\n")
+    (tmp / "ok.vow").write_text("fn main() uses Io { println(\"hi\"); }\n")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    if WINDOWS:
+        wrappers = {"vowc.cmd": ["cmd", "/c", str(ROOT / "vowc.cmd")], "bin\\vowc.cmd": ["cmd", "/c", str(ROOT / "bin" / "vowc.cmd")]}
+    else:
+        wrappers = {"vowc.sh": ["sh", str(ROOT / "vowc.sh")], "bin/vowc": ["sh", str(ROOT / "bin" / "vowc")]}
+    for name, cmd in wrappers.items():
+        r = subprocess.run(cmd + ["check", "ok.vow"], cwd=tmp, env=env, capture_output=True, text=True)
+        result(r.returncode == 0 and "wrong vowc" not in r.stdout, f"{name} runs Vow's compiler from a folder that has a vowc folder",
+               (r.stdout + r.stderr)[-300:])
+
+
+_wrapper_checks()
 r = subprocess.run(VOWC + ["review", str(ROOT / "examples/viewer/main.vow")], capture_output=True, text=True)
 result("main() | reads files; terminal input and output; network only to 127.0.0.1 |" in r.stdout, "vowc review main", r.stdout[-300:])
 
