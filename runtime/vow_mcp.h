@@ -779,4 +779,47 @@ static void vow_mcp_close(int64_t h, VOW_LOCP) {
     pthread_mutex_unlock(&vow_mcp_lock);
 }
 
+/* ---------- vowc build --app: the page calls pub functions through the same checks as MCP tools ----------
+   runtime/vow_app_mac.m owns the window and calls vow_app_dispatch for each vow.NAME(...) the page makes, one at a
+   time on its Vow thread. The result (or why it failed) comes back as malloc'd text the shell frees. */
+#ifdef VOW_APP
+int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
+static VowArena vow_app_arena;
+static VS_u8 vow_app_tools;
+static VowMcpCall vow_app_fn;
+static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call) {
+    vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call;
+    return vow_app_run(name);
+}
+bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen) {
+    VowArena *a = &vow_app_arena;
+    VowMark mark = vow_arena_mark(a);
+    VS_u8 nm = { (uint8_t *)name, (int64_t)nlen }, ar = { (uint8_t *)args, (int64_t)alen };
+    if (ar.len == 0) ar = ai_cs("{}");
+    VS_u8 tool = mcp_find_tool(vow_app_tools, nm), res = mj_none;
+    char why[700]; volatile bool ok = true;
+    if (tool.len == 0) { snprintf(why, sizeof why, "the app has no function %.*s", (int)(nlen > 120 ? 120 : nlen), name); ok = false; }
+    else if (!vow_json_valid(ar, "app", 0) || !mcp_valid(a, ar, mj_key(tool, "inputSchema"), "", why, sizeof why)) {
+        char t[700]; snprintf(t, sizeof t, "%.*s: %s", (int)nlen, name, why[0] ? why : "the arguments are not JSON");
+        snprintf(why, sizeof why, "%s", t); ok = false;
+    } else {
+        jmp_buf jb; vow_guard = &jb;
+        if (VOW_SETJMP(jb) == 0) { res = vow_app_fn(a, nm, ar); vow_guard = NULL; }
+        else {
+            const char *g = vow_guard_msg; vow_flush();
+            fprintf(stderr, "%.*s failed (the app goes on): %s\n", (int)nlen, name, g);
+            if (!strncmp(g, "panic: ", 7)) g += 7;
+            snprintf(why, sizeof why, "%s", g); ok = false;
+        }
+    }
+    vow_flush();
+    const char *src = ok ? (const char *)res.ptr : why; size_t n = ok ? (size_t)res.len : strlen(why);
+    *out = (char *)malloc(n + 1);
+    if (*out) { if (n) memcpy(*out, src, n); (*out)[n] = 0; }
+    *outlen = n;
+    vow_arena_reset(a, mark);
+    return ok;
+}
+#endif
+
 #endif

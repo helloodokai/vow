@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json, re, time
+import glob, json, platform, plistlib, re, time
 import os
 import shutil
 import subprocess
@@ -239,13 +239,16 @@ def _site_checks():
                 bad.append(f"{n} -> {href[0]}#{href[1]}")
     result(not bad, "docs links and anchors resolve", ", ".join(bad[:10]))
     tmp = Path(tempfile.mkdtemp())
+    (tmp / "ui").mkdir()
+    (tmp / "ui" / "index.html").write_text("<p>page</p>")       # for data-app samples
     failed = []
     for n in ("tutorial.html", "cookbook.html", "language.html"):
         for attrs, body in re.findall(r'<pre class="vow" (data-file="[^"]+"[^>]*)>(.*?)</pre>', pages[n], re.S):
             name = re.search(r'data-file="([^"]+)"', attrs).group(1)
             code = _H.unescape(re.sub(r'<span class="codelabel">.*?</span>', "", body))
             (tmp / name).write_text(code + "\n")
-            r = subprocess.run(VOWC + ["check", str(tmp / name)] + (["--mcp"] if "data-mcp" in attrs else []), capture_output=True, text=True)
+            mode = ["--mcp"] if "data-mcp" in attrs else ["--app"] if "data-app" in attrs else []
+            r = subprocess.run(VOWC + ["check", str(tmp / name)] + mode, capture_output=True, text=True)
             t = subprocess.run(VOWC + ["test", str(tmp / name)], capture_output=True, text=True)
             if r.returncode or r.stderr.strip() or t.returncode:
                 failed.append(f"{n} {name}: {r.stderr[:200]}{t.stdout[-200:]}")
@@ -541,6 +544,78 @@ def _mcp_checks():
 
 
 _mcp_checks()
+
+
+def _app_checks():
+    """vowc --app: a native window whose page calls the program's pub functions, and the Camera effect."""
+    tmp = tempfile.mkdtemp()
+    cam = ROOT / "examples/camera_app/main.vow"
+    c = subprocess.run(VOWC + ["check", str(cam), "--app"], capture_output=True, text=True)
+    result(c.returncode == 0 and c.stderr.strip() == "", "app: the camera example checks as an app", c.stderr[-400:])
+
+    def check(src, *flags, ui=True):
+        d = tempfile.mkdtemp(dir=tmp)
+        Path(d, "main.vow").write_text(src)
+        if ui:
+            Path(d, "ui").mkdir()
+            Path(d, "ui", "index.html").write_text("<p>hi</p>")
+        return subprocess.run(VOWC + ["check", str(Path(d, "main.vow"))] + list(flags), capture_output=True, text=True)
+    r = check("pub fn f() -> i64 { return 1; }\n", "--app", ui=False)
+    result(r.returncode != 0 and "E0591" in r.stderr and "ui" in r.stderr, "app: an app without ui/index.html is refused (E0591)", r.stderr[-300:])
+    r = check("fn f() -> i64 { return 1; }\nfn main() { }\n", "--app")
+    result(r.returncode != 0 and "E0590" in r.stderr, "app: an app needs pub functions for its page (E0590)", r.stderr[-300:])
+    r = check("pub fn f(mut xs: List[i64]) uses Alloc { xs.push(1); }\n", "--app")
+    result(r.returncode != 0 and "E0590" in r.stderr and "mut" in r.stderr, "app: a page cannot pass mut parameters (E0590)", r.stderr[-300:])
+    r = check("pub fn go() -> bool uses Camera { return camera_start(640, 480); }\nfn main() uses Camera { go(); }\n", "--web")
+    result(r.returncode != 0 and "--app" in r.stderr, "app: a web page cannot use the camera, and is told to build an app", r.stderr[-300:])
+
+    plain = Path(tmp, "plain.vow")
+    plain.write_text('fn main() uses Io, Camera {\n    println(f"{camera_start(640, 480)}");\n    camera_stop();\n    camera_start(0, 0);\n}\n')
+    r = subprocess.run(VOWC + ["run", str(plain)], capture_output=True, text=True)
+    result(r.stdout.strip() == "false" and r.returncode == 101 and "between 1x1" in r.stderr,
+           "app: outside an app camera_start says false, and a bad size stops the program", r.stdout + r.stderr[-300:])
+    rv = subprocess.run(VOWC + ["review", str(cam)], capture_output=True, text=True)
+    result("uses the camera" in rv.stdout, "app: review cards say a function uses the camera", rv.stdout[-400:])
+
+    if platform.system() != "Darwin":
+        return
+    app = Path(tmp, "Cam.app")
+    b = subprocess.run(VOWC + ["build", str(cam), "--app", "-o", str(app)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "app: the camera example builds as a .app", b.stderr[-800:])
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    exe = app / "Contents/MacOS" / info.get("CFBundleExecutable", "?")
+    sign = subprocess.run(["codesign", "--verify", str(app)], capture_output=True, text=True)
+    result(exe.is_file() and (app / "Contents/Resources/ui/index.html").is_file() and info["CFBundleName"] == "Camera App"
+           and "NSCameraUsageDescription" in info and sign.returncode == 0
+           and info.get("CFBundleIconFile") == "AppIcon" and (app / "Contents/Resources/AppIcon.icns").is_file(),
+           "app: the bundle has the program, the page, its icon, a camera prompt text and a signature", json.dumps(info) + sign.stderr)
+    probe = """
+      const f = await vow.describe(1920, 1080, 60);
+      const why = p => p.then(() => "ran", e => String(e.message || e));
+      return { f, contract: await why(vow.describe(-1, 0, 0)), schema: await why(vow.describe("x", 1, 1)),
+               nope: await why(webkit.messageHandlers.vow.postMessage({ name: "nope", args: "{}" })),
+               after: (await vow.describe(640, 480, 12)).label, stop: await vow.stop_camera(),
+               net: await fetch("https://example.com/").then(() => "reached", () => "blocked"),
+               up: await fetch("vow://app/../main.vow").then(r => r.status, () => "blocked"),
+               css: (await fetch("vow://app/style.css")).headers.get("Content-Type"),
+               frozen: Object.isFrozen(window.vow), cam: typeof vowCamera.preview };"""
+    p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=60)
+    try:
+        got = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        got = {}
+    result(got.get("f") == {"label": "1080p HD", "megapixels": 2.0736, "smooth": True} and got.get("after") == "640x480"
+           and got.get("stop") is None and got.get("frozen") is True and got.get("cam") == "function",
+           "app: the page calls pub functions and gets typed results back", p.stdout[-500:] + p.stderr[-300:])
+    result("needs width >= 0" in got.get("contract", "") and "should be a number" in got.get("schema", "")
+           and "no function nope" in got.get("nope", ""),
+           "app: a broken contract, a wrong type and an unknown function reject the promise; the app goes on", p.stdout[-500:])
+    result(got.get("net") == "blocked" and got.get("up") in (403, 404) and got.get("css") == "text/css",
+           "app: the page reaches only its own files: no network, nothing outside ui/", p.stdout[-500:])
+
+
+_app_checks()
 
 # structured logging: JSON when piped, text on request; injected newlines and quotes stay inside one line
 for _fmt in ("json", "text"):

@@ -120,19 +120,19 @@ def tool_entry(ck, f):
     return entry
 
 
-def problems(ck, tools):
-    """(fn, message) for each tool MCP cannot serve as written."""
+def problems(ck, tools, what="MCP tool"):
+    """(fn, message) for each tool MCP (or an app's page) cannot call as written."""
     out = []
     for f in tools:
         for n, t, mut in f.sig.params:
             if mut:
-                out.append((f, f"MCP tool {f.name}: parameter '{n}' is mut; a tool's arguments come from the client, "
+                out.append((f, f"{what} {f.name}: parameter '{n}' is mut; its arguments come from the caller, "
                                "so take them as plain values and return the result"))
             elif schema(ck, t) is None:
-                out.append((f, f"MCP tool {f.name}: parameter '{n}' is {t}; tools take str, numbers, bool, "
+                out.append((f, f"{what} {f.name}: parameter '{n}' is {t}; it can take str, numbers, bool, "
                                "structs of those and List[...] of those"))
         if f.sig.ret is not None and ck.not_jsonable(f.sig.ret):
-            out.append((f, f"MCP tool {f.name} returns {f.sig.ret}, which has no JSON form; return str, a number, "
+            out.append((f, f"{what} {f.name} returns {f.sig.ret}, which has no JSON form; return str, a number, "
                            "bool, a struct or a List"))
     return out
 

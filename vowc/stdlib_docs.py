@@ -351,6 +351,16 @@ GROUPS = [
          "structured result as JSON (\"\" if none)", ""),
         ("mcp_close(server)", "stop a server mcp_start began (it gets 2 seconds to finish), or forget an HTTP one", ""),
     ]),
+    ("Apps and devices", "vowc build main.vow --app makes a desktop app (macOS for now): a native window around the "
+                         "page in ui/ next to the program. The page calls every pub fn of main.vow as an async function, "
+                         "vow.name(args) in JavaScript, with the arguments checked against the types and requires lines; "
+                         "a panic rejects that one call and the app goes on. The page itself reaches nothing: no network, "
+                         "no files, no devices. Devices are effects, so a reviewer sees which functions touch them.", [
+        ("camera_start(width, height)", "opens the camera at about this size (it picks the nearest it has); true once it is "
+         "on. The first time, macOS asks the person and frames start when they say yes. false if they said no, there is no "
+         "camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
+        ("camera_stop()", "closes the camera; the light goes off", ""),
+    ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
         ("cstr(s)", "NUL-terminated copy", ""),

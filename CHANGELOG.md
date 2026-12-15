@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.24
+
+Desktop apps. `vowc build main.vow --app` makes a native macOS app: a real window, menus and full screen
+around the page in `ui/`, which calls the program's `pub fn`s as async JavaScript functions.
+
+- The page and Vow talk through the same checks as MCP tools: arguments against the types, `requires` on
+  every call. A panic rejects that one promise; the app goes on. Calls run one at a time on their own thread,
+  so the window never waits, and each call's memory is freed when it returns.
+- The page is locked down: served on the app's own `vow://` scheme with a policy that allows nothing else.
+  No network, no files outside `ui/`, no storage that outlives the run; links open in the browser.
+- The Camera effect: `camera_start(width, height)` and `camera_stop()`. macOS asks the person first, and the
+  app's Info.plist says why. Frames go to the page as GPU-made JPEGs, each drawn once, by `vowCamera.preview`.
+  `vowc review` says "uses the camera"; a web build is told to build an app instead.
+- `vowc run main.vow --app` opens the window and reads `ui/` where it is, so Cmd-R shows a page edit.
+  `vowc new NAME --app` starts one. An `icon.png` next to the program becomes the app's icon. Debug builds have the Web Inspector and `VOW_APP_PROBE`, which runs
+  JavaScript in the page and prints the result, so tests and agents can check an app with no one clicking.
+- New errors: E0590 (a function the page cannot call), E0591 (no `ui/index.html`).
+- `examples/camera_app`: a live camera preview with a mirror switch and a status bar Vow writes.
+- design/app-shell.md: the plan for Windows (WebView2) and Linux (WebKitGTK), more devices, and fully native
+  front ends.
+
 ## v0.23.1
 
 - `vowc` runs its own compiler from any folder. Before, `vowc.sh`, `bin/vowc` and the Windows `vowc.cmd` files

@@ -56,6 +56,9 @@ STD = {
     "today_utc":    ([], STR, A | {"Clock"}, "vow_today_utc"),
     "now_utc":      ([], STR, A | {"Clock"}, "vow_now_utc"),
     "sleep_ms":     ([I64], None, {"Clock"}, "vow_sleep_ms"),
+    # devices: only an app (vowc build --app) has a camera; its frames go straight to the page as vow://app/_vow/camera
+    "camera_start": ([I64, I64], BOOL, {"Camera"}, "vow_camera_start"),
+    "camera_stop":  ([], None, {"Camera"}, "vow_camera_stop"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),

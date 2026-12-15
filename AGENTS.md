@@ -28,7 +28,7 @@ Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp, Camera`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -760,11 +760,28 @@ Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
 
-## Making a Mac app
+## Desktop apps (vowc --app, macOS for now)
 
-For a GUI, the simplest robust route is a local web app: a Vow HTTP server (`http_listen`)
-serving HTML, opened with `run("open http://127.0.0.1:PORT")`. See `examples/todo_web`.
-The same program runs unchanged as a server on Linux.
+```
+vowc new NAME --app              # main.vow and its page in ui/index.html
+vowc run main.vow --app          # opens the window; Cmd-R reloads the page after a ui/ edit
+vowc build main.vow --app        # "Name.app": a signed bundle; --release turns off the Web Inspector
+```
+
+A native window (menus, full screen, dark mode) around the page in `ui/`. Every `pub fn` of
+main.vow is an async function on `vow` in the page's JavaScript: `await vow.describe(1280, 720, 30)`
+returns the result (str as text, structs and lists as objects, no result as undefined); a panic,
+a broken `requires` or a wrong argument type rejects that one promise and the app goes on.
+Parameters and results follow the MCP tool rules (no `mut`, JSON-able types); `main` is not needed.
+The page reaches only its own files: no network, no disk, no devices. Put that work in Vow.
+An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To install a built app,
+copy it to /Applications (or ~/Applications); it is signed for this Mac only.
+
+Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
+the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,
+which returns a stop function. Test the Vow side with `example` clauses; check the page with no one
+clicking by running a debug build with `VOW_APP_PROBE='return await vow.describe(1, 2, 3)'`: it runs
+that JavaScript once the page loads, prints the result as JSON and quits. See `examples/camera_app`.
 
 ## Examples to copy
 
@@ -772,5 +789,6 @@ The same program runs unchanged as a server on Linux.
 receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
 room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
-(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`).
+(`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and a desktop app with a live
+camera preview (`camera_app`).
 `tests/ok/*.vow` show every feature with expected output.

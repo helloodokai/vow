@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Camera App</title>
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div class="stage">
+    <canvas id="view" aria-label="Camera preview"></canvas>
+    <div class="empty" id="empty">
+      <div class="glyph" aria-hidden="true"></div>
+      <p id="message">The camera is off.</p>
+    </div>
+  </div>
+  <div class="bar" role="toolbar" aria-label="Camera">
+    <button id="toggle" class="primary">Start camera</button>
+    <label class="switch"><input type="checkbox" id="mirror" checked><span>Mirror</span></label>
+    <span class="status" id="status" aria-live="polite">Off</span>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

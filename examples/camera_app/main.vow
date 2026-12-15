@@ -1,0 +1,28 @@
+// A camera app: a native window, a live preview, and Vow doing the thinking.
+// vowc run main.vow --app     (or: vowc build main.vow --app, then open "Camera App.app")
+// The page in ui/ can call these pub functions and nothing else: no network, no files, no camera of its own.
+
+struct Feed { label: str, megapixels: f64, smooth: bool, }
+
+// Opens the camera at 1280x720. macOS asks the person the first time; false if they said no.
+pub fn start_camera() -> bool uses Camera {
+    return camera_start(1280, 720);
+}
+
+// Closes the camera.
+pub fn stop_camera() uses Camera {
+    camera_stop();
+}
+
+// Says what a feed of this size and speed is, for the status bar.
+pub fn describe(width: i64, height: i64, fps: i64) -> Feed
+  requires width >= 0 and height >= 0 and fps >= 0
+  example describe(1280, 720, 30).label == "720p HD"
+  example describe(1920, 1080, 60).smooth
+  example describe(640, 480, 12).smooth == false
+{
+    var label = f"{width}x{height}";
+    if height >= 2160 { label = "4K"; } else if height >= 1080 { label = "1080p HD"; } else if height >= 720 { label = "720p HD"; }
+    let mp = ((width * height) as f64) / 1000000.0;
+    return Feed { label: label, megapixels: mp, smooth: fps >= 24, };
+}
