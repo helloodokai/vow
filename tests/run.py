@@ -33,6 +33,13 @@ WINDOWS = os.name == "nt"
 passed = failed = 0
 
 
+def wait_port(port, seconds=20):
+    """True once something accepts connections on 127.0.0.1:port; slow CI machines can take seconds to start Python."""
+    import socket
+    for _ in range(int(seconds * 10)):
+        try: socket.create_connection(("127.0.0.1", port), timeout=0.2).close(); return True
+        except OSError: time.sleep(0.1)
+    return False
 def result(ok, name, detail=""):
     global passed, failed
     passed += ok
@@ -332,7 +339,7 @@ def _ai_checks():
     want = ("{p}:hello\nAda 36\ntool_use {n}\nend_turn {last}\n{p}:What is this?\n1.00 0.00\ntry_embed 0 3\n"
             "error: model: model call failed with HTTP 500: the model is down\n[{p}:stream me]\ncalls 11\n")
     try:
-        time.sleep(0.5)
+        wait_port(port)
         claude = dict(base, ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/messages")
         r = subprocess.run([exe, png], capture_output=True, text=True, env=claude)
         result(r.stdout == want.format(p="anth", n=2, last="anth:"), "ai: Claude format: text, JSON, parallel tools, vision, embeddings, stream", r.stdout + r.stderr[-300:])
@@ -465,10 +472,7 @@ if os.name != "nt":
     _b1 = subprocess.run(VOWC + ["build", os.path.join(_d, "main.vow"), "-o", os.path.join(_lam, "handler")], capture_output=True, text=True)
     _b2 = subprocess.run(VOWC + ["build", os.path.join(_o, "bootstrap.vow"), "-o", os.path.join(_lam, "bootstrap")], capture_output=True, text=True)
     _fake = subprocess.Popen([sys.executable, str(ROOT / "tests/deploy/fake_lambda.py")], stdout=subprocess.PIPE, text=True)
-    import socket
-    for _ in range(100):                                  # the Runtime API is up before Lambda starts the bootstrap
-        try: socket.create_connection(("127.0.0.1", 9001), timeout=0.2).close(); break
-        except OSError: time.sleep(0.1)
+    wait_port(9001)                                       # the Runtime API is up before Lambda starts the bootstrap
     _boot = subprocess.Popen([os.path.join(_lam, "bootstrap")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              env=dict(os.environ, AWS_LAMBDA_RUNTIME_API="127.0.0.1:9001", LAMBDA_TASK_ROOT=_lam))
     try: _got = json.loads(_fake.communicate(timeout=30)[0])
