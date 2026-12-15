@@ -975,112 +975,36 @@ static bool vow_host_allowed(const char *host, size_t hl, const char *path, size
     }
     return false;
 }
-static void vow_check_host(const char *url, size_t ulen, const char *hosts, const char *vf_, int vl_) {
-    if (!hosts || !*hosts) return;
+/* why url is not allowed by the allow-list, or NULL if it is */
+static const char *vow_host_problem(const char *url, size_t ulen, const char *hosts) {
     const char *p = url;
     while (p < url + ulen && *p == ' ') p++;
     if ((size_t)(url + ulen - p) > 7 && strncmp(p, "http://", 7) == 0) p += 7;
     else if ((size_t)(url + ulen - p) > 8 && strncmp(p, "https://", 8) == 0) p += 8;
-    else vow_panic("URL must start with http:// or https://", vf_, vl_);
+    else return "URL must start with http:// or https://";
+    if (!hosts || !*hosts) return NULL;
     const char *e = p;
-    while (e < url + ulen && *e && *e != '/' && *e != ':' && *e != '?' && *e != '\\') e++;
+    while (e < url + ulen && *e && *e != '/' && *e != ':' && *e != '?' && *e != '\\' && *e != '#') e++;
     size_t hl = (size_t)(e - p);
     char host[256];
-    if (hl == 0 || hl >= sizeof host) vow_panic("URL has no host", vf_, vl_);
+    if (hl == 0 || hl >= sizeof host) return "URL has no host";
     memcpy(host, p, hl); host[hl] = 0;
+    if (memchr(host, '@', hl)) return "URL may not carry a user name or password";
     const char *path = e;
     while (path < url + ulen && *path == ':') { path++; while (path < url + ulen && *path >= '0' && *path <= '9') path++; }
     size_t pl = (size_t)(url + ulen - path);
     if (pl == 0) { path = "/"; pl = 1; }
     if (*path != '/') { path = "/"; pl = 1; }
     for (size_t i = 0; i + 2 < pl; i++)
-        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.') vow_panic("URL path may not contain /..", vf_, vl_);
-    if (!vow_host_allowed(host, hl, path, pl, hosts))
-        vow_panic("URL not permitted by this function's uses Net(...) allow-list", vf_, vl_);
+        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.') return "URL path may not contain /..";
+    if (!vow_host_allowed(host, hl, path, pl, hosts)) return "URL not permitted by this function's uses Net(...) allow-list";
+    return NULL;
+}
+static void vow_check_host(const char *url, size_t ulen, const char *hosts, const char *vf_, int vl_) {
+    const char *why = vow_host_problem(url, ulen, hosts);
+    if (why) vow_panic(why, vf_, vl_);
 }
 
-/* a private temporary file for curl to read (vow_post_ is the prefix the sandbox lets it use) */
-static int vow_mktemp(char *path, size_t n, const char *tag) {
-#ifdef _WIN32
-    static int seq;
-    char t[MAX_PATH]; GetTempPathA(sizeof t, t);
-    for (int i = 0; i < 100; i++) {
-        snprintf(path, n, "%svow_post_%s%lu_%d", t, tag, (unsigned long)GetCurrentProcessId(), ++seq);
-        int fd = _open(path, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY, _S_IREAD | _S_IWRITE);
-        if (fd >= 0) return fd;
-    }
-    return -1;
-#else
-    snprintf(path, n, "/tmp/vow_post_%sXXXXXX", tag);
-    return mkstemp(path);
-#endif
-}
-/* "@path", quoted for the shell: curl reads the file at path */
-static VS_u8 vow_at_file(VowArena *a, const char *path, VOW_LOCP) {
-    size_t n = strlen(path); VS_u8 s = vow_str_new(a, (int64_t)n + 1, vf_, vl_);
-    s.ptr[0] = '@'; memcpy(s.ptr + 1, path, n);
-    return vow_shell_quote(a, s, vf_, vl_);
-}
-static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_LOCP) {
-    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
-    VS_u8 q = vow_shell_quote(a, url, vf_, vl_);
-    /* retries: curl repeats a read after a timeout, a refused connection or a 408/429/5xx; a post never repeats */
-    char pre[96]; int pn = vow_net_retries > 0
-        ? snprintf(pre, sizeof pre, "curl -sSL --max-time %ld --retry %ld --retry-connrefused ", vow_net_timeout > 0 ? vow_net_timeout : 30L, vow_net_retries)
-        : snprintf(pre, sizeof pre, "curl -sSL --max-time %ld ", vow_net_timeout > 0 ? vow_net_timeout : 30L);
-    return vow_run(a, vow_concat(a, (VS_u8){ (uint8_t *)pre, pn }, q, vf_, vl_), vf_, vl_);
-}
-static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, const char *hosts, VOW_LOCP) {
-    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
-    char tmpl[PATH_MAX]; int fd = vow_mktemp(tmpl, sizeof tmpl, "");
-    if (fd < 0) vow_panic("http_post: cannot make a temporary file", vf_, vl_);
-    if (body.len) { ssize_t w = write(fd, body.ptr, (size_t)body.len); (void)w; } close(fd);
-    char hdr[300]; int hn = snprintf(hdr, sizeof hdr, "Content-Type: %.*s", (int)ctype.len, (const char *)ctype.ptr);
-    VS_u8 hs = { (uint8_t *)hdr, hn };
-    char *cmd = (char *)malloc(64 + (size_t)url.len * 4 + 1200 + 2 * PATH_MAX);
-    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_shell_quote(a, hs, vf_, vl_), qb = vow_at_file(a, tmpl, vf_, vl_);
-    int n = sprintf(cmd, "curl -sSL --max-time %ld -X POST -H %.*s --data-binary %.*s %.*s",
-        vow_net_timeout > 0 ? vow_net_timeout : 30L, (int)qh.len, (const char *)qh.ptr, (int)qb.len, (const char *)qb.ptr,
-        (int)qu.len, (const char *)qu.ptr);
-    VS_u8 c = { (uint8_t *)cmd, n };
-    VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
-}
-
-/* http_send: any method, with headers. Headers and body go through private temp files, so a key in a
-   header never appears on a command line where other programs on the machine could see it. */
-static VS_u8 vow_http_send(VowArena *a, VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
-    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
-    char m[16];
-    if (method.len < 1 || method.len >= (int64_t)sizeof m) vow_panic("http_send: method must be GET, POST, PUT, PATCH or DELETE", vf_, vl_);
-    for (int64_t i = 0; i < method.len; i++) {
-        if (method.ptr[i] < 'A' || method.ptr[i] > 'Z') vow_panic("http_send: method must be GET, POST, PUT, PATCH or DELETE", vf_, vl_);
-        m[i] = (char)method.ptr[i];
-    }
-    m[method.len] = 0;
-    char ht[PATH_MAX], bt[PATH_MAX];
-    int hf = vow_mktemp(ht, sizeof ht, "h"), bf = vow_mktemp(bt, sizeof bt, "b");
-    if (hf < 0 || bf < 0) vow_panic("http_send: cannot make a temporary file", vf_, vl_);
-    for (int64_t i = 0; i < headers->len; i++) {
-        VS_u8 h = ((VS_u8 *)headers->ptr)[i];
-        for (int64_t k = 0; k < h.len; k++)
-            if (h.ptr[k] == '\n' || h.ptr[k] == '\r') vow_panic("http_send: a header may not contain a line break", vf_, vl_);
-        ssize_t w = write(hf, h.ptr, (size_t)h.len); w = write(hf, "\n", 1); (void)w;
-    }
-    if (body.len) { ssize_t w = write(bf, body.ptr, (size_t)body.len); (void)w; }
-    close(hf); close(bf);
-    bool get = strcmp(m, "GET") == 0;
-    long t = vow_net_timeout > 0 ? vow_net_timeout : 30L;
-    VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_at_file(a, ht, vf_, vl_), qb = vow_at_file(a, bt, vf_, vl_);
-    size_t cap = 256 + (size_t)(qu.len + qh.len + qb.len);
-    char *cmd = (char *)malloc(cap);
-    int n = snprintf(cmd, cap, "curl -sSL --max-time %ld%s%.0ld -X %s -H %.*s%s%.*s %.*s", t,
-        get && vow_net_retries > 0 ? " --retry-connrefused --retry " : "", get && vow_net_retries > 0 ? vow_net_retries : 0L,
-        m, (int)qh.len, (const char *)qh.ptr, body.len ? " --data-binary " : "", body.len ? (int)qb.len : 0, (const char *)qb.ptr,
-        (int)qu.len, (const char *)qu.ptr);
-    VS_u8 r = vow_run(a, (VS_u8){ (uint8_t *)cmd, n }, vf_, vl_);
-    free(cmd); remove(ht); remove(bt);
-    return r;
-}
 
 #endif
 
@@ -1403,6 +1327,7 @@ static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
     }
     vmb_put(b, "\"", 1);
 }
+#include "vow_http.h"
 static uint64_t vow_fnv(const uint8_t *p, int64_t n, uint64_t h) {
     for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h;
 }
@@ -1463,28 +1388,25 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
         if (sys.len) { vmb_str(&body, "{\"role\":\"system\",\"content\":"); vmb_json(&body, sys.ptr, sys.len); vmb_str(&body, "},"); }
     }
     vmb_str(&body, "{\"role\":\"user\",\"content\":"); vmb_json(&body, prompt.ptr, prompt.len); vmb_str(&body, "}]}");
-    char bt[PATH_MAX], ht[PATH_MAX];
-    int bf = vow_mktemp(bt, sizeof bt, "ask"), hf = vow_mktemp(ht, sizeof ht, "hdr");
-    if (bf < 0 || hf < 0) { free(body.p); *err = vow_lit("ask: cannot make a temporary file"); return (VS_u8){ (uint8_t *)"", 0 }; }
-    { ssize_t w = write(bf, body.p, body.n); (void)w; } close(bf); free(body.p);
-    { char hb[700]; int hn = anth
-        ? snprintf(hb, sizeof hb, "x-api-key: %s\nanthropic-version: 2023-06-01\ncontent-type: application/json\n", ak)
-        : snprintf(hb, sizeof hb, "Authorization: Bearer %s\ncontent-type: application/json\n", ok);
-      ssize_t w = write(hf, hb, (size_t)hn); (void)w; } close(hf);
+    /* the key goes in a header in this process's memory: never on a command line or in a file */
+    char k1[600], k2[64]; int n1 = anth ? snprintf(k1, sizeof k1, "x-api-key: %s", ak) : snprintf(k1, sizeof k1, "Authorization: Bearer %s", ok);
+    int n2 = snprintf(k2, sizeof k2, anth ? "anthropic-version: 2023-06-01" : "Accept: application/json");
+    if (n1 >= (int)sizeof k1 || memchr(k1, '\n', (size_t)n1) || memchr(k1, '\r', (size_t)n1)) { free(body.p); *err = vow_lit("ask: the API key is not valid"); return (VS_u8){ (uint8_t *)"", 0 }; }
+    VS_u8 hs[3] = { { (uint8_t *)k1, n1 }, { (uint8_t *)k2, n2 }, vow_lit("Content-Type: application/json") };
+    VowList hl; memset(&hl, 0, sizeof hl); hl.ptr = (uint8_t *)hs; hl.len = 3;
     const char *u = getenv("VOW_MODEL_URL");
     const char *url = u && *u ? u : anth ? "https://api.anthropic.com/v1/messages" : "https://api.openai.com/v1/chat/completions";
-    VS_u8 qu = vow_shell_quote(a, (VS_u8){ (uint8_t *)url, (int64_t)strlen(url) }, vf_, vl_);
-    VS_u8 qh = vow_at_file(a, ht, vf_, vl_), qb = vow_at_file(a, bt, vf_, vl_);
-    char cmd[1400 + 4 * PATH_MAX]; int cn = snprintf(cmd, sizeof cmd, "curl -sS --max-time %ld -H %.*s --data-binary %.*s %.*s", timeout,
-        (int)qh.len, (const char *)qh.ptr, (int)qb.len, (const char *)qb.ptr, (int)qu.len, (const char *)qu.ptr);
-    VS_u8 resp = vow_run(a, (VS_u8){ (uint8_t *)cmd, cn }, vf_, vl_);
-    remove(bt); remove(ht);
+    long saved = vow_net_timeout; vow_net_timeout = timeout;
+    S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), (VS_u8){ (uint8_t *)url, (int64_t)strlen(url) }, &hl,
+                                    (VS_u8){ (uint8_t *)body.p, (int64_t)body.n }, "", vf_, vl_);
+    vow_net_timeout = saved; free(body.p);
+    VS_u8 resp = hr.body;
     VS_u8 none = { (uint8_t *)"", 0 };
     VS_u8 path = anth ? (VS_u8){ (uint8_t *)"content.0.text", 14 } : (VS_u8){ (uint8_t *)"choices.0.message.content", 25 };
     VS_u8 ans = vow_json_str(a, resp, path, none, vf_, vl_);
     if (ans.len == 0) {
         VS_u8 e2 = vow_json_str(a, resp, (VS_u8){ (uint8_t *)"error.message", 13 }, resp, vf_, vl_);
-        if (resp.len == 0) e2 = vow_lit("no response (timed out or could not connect; see VOW_MODEL_TIMEOUT)");
+        if (resp.len == 0) e2 = hr.error.len ? hr.error : vow_lit("no response (see VOW_MODEL_TIMEOUT)");
         char msg[400]; int mn = snprintf(msg, sizeof msg, "ask: model call failed: %.*s", (int)(e2.len > 300 ? 300 : e2.len), (const char *)e2.ptr);
         uint8_t *mp = (uint8_t *)vow_arena_alloc(a, mn, 1, vf_, vl_); memcpy(mp, msg, (size_t)mn);
         *err = (VS_u8){ mp, mn };

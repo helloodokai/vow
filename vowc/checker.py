@@ -99,11 +99,19 @@ class Checker(ExprMixin):
                 continue
             {A.Struct: self.struct_decls, A.Union: self.union_decls,
              A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
+        from .stdlib import STRUCTS
+        for name, fields in STRUCTS.items():
+            self.structs[name] = list(fields)
         for s in self.struct_decls:
+            if s.name in STRUCTS:
+                self.d.err("E0206", s, f"{s.name} is a library type; give your struct another name")
+                continue
             self.structs[s.name] = None
         for u in self.union_decls:
             self.unions[u.name] = None
         for s in self.struct_decls:
+            if s.name in STRUCTS:
+                continue
             self._cfile = s.file
             tps = getattr(s, "tparams", None)
             if tps:

@@ -30,6 +30,20 @@ def _sugg(n, opts):
     return m[0] if m else None
 
 
+def _safe_fix(old, new):
+    """Only near-certain renames become automatic fixes: a typo, not a different word that happens to
+    share letters (Status -> run_status). Anything else is a hint in the message, never applied by vowc fix."""
+    if not new:
+        return False
+    if old.lower() == new.lower():
+        return True
+    if old[:1].isupper() != new[:1].isupper():      # a type or variant name is never a function
+        return False
+    if new in old or old in new:                     # str_split -> split, len -> length
+        return True
+    return difflib.SequenceMatcher(None, old.lower(), new.lower()).ratio() >= 0.8 and abs(len(old) - len(new)) <= 2
+
+
 class ExprMixin:
     def check(self, e, exp=None):
         t = getattr(self, "e_" + type(e).__name__)(e, exp)
@@ -101,11 +115,22 @@ class ExprMixin:
         if e.id in self.fns or e.id in BUILTINS:
             self.d.err("E0204", e, f"'{e.id}' is a function; call it with ()")
             return ERR
+        owner = self.variant_owner(e.id)
+        if owner:
+            new = f"{owner}.{e.id}"
+            self.d.err("E0201", e, f"'{e.id}' is a variant of union {owner}: write {new}",
+                       {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": new})
+            return ERR
         opts = [n for s in self.scopes for n in s] + list(self.consts)
         s = _sugg(e.id, opts)
         self.d.err("E0201", e, f"unknown name '{e.id}'" + (f"; did you mean '{s}'?" if s else ""),
-                   {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": s} if s else None)
+                   {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": s} if _safe_fix(e.id, s) else None)
         return ERR
+
+    def variant_owner(self, name):
+        """The one union that has a variant called name, if exactly one does."""
+        owners = [u for u, vs in self.unions.items() if vs and any(v == name for v, _ in vs)]
+        return owners[0] if len(owners) == 1 else None
 
     def e_Unary(self, e, exp):
         if e.op == "not":
@@ -425,9 +450,17 @@ class ExprMixin:
             return self.user_call(e, self.fns[name])
         if name in BUILTINS:
             return self.builtin(e, name, exp)
+        owner = self.variant_owner(name)
+        if owner:
+            new = f"{owner}.{name}"
+            self.d.err("E0201", f, f"'{name}' is a variant of union {owner}: write {new}(...)",
+                       {"kind": "rename", "line": f.line, "col": f.col, "old": name, "new": new})
+            for a in e.args:
+                self.check(a)
+            return ERR
         s = _sugg(name, list(self.fns) + list(BUILTINS))
         self.d.err("E0201", f, f"unknown function '{name}'" + (f"; did you mean '{s}'?" if s else ""),
-                   {"kind": "rename", "line": f.line, "col": f.col, "old": name, "new": s} if s else None)
+                   {"kind": "rename", "line": f.line, "col": f.col, "old": name, "new": s} if _safe_fix(name, s) else None)
         for a in e.args:
             self.check(a)
         return ERR

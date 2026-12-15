@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.12
+
+A native HTTP client, and an API reference for the whole library.
+
+- HTTP client, in-process: `http_request(method, url, headers, body)` returns an `HttpResponse`
+  (`status`, `ok`, `body`, `headers`, `error`). TLS certificates are checked, connections are reused, gzip is
+  decoded, and a failure is a value (`status` 0 and `error`) rather than a crash. libcurl is loaded at run time
+  on Mac and Linux (no headers needed to build); Windows uses WinHTTP. `http_get`, `http_post`, `http_send` and
+  model calls use it too, so no program runs `curl` any more.
+- Security: redirects are now checked against `uses Net(...)` on every hop (before, `curl -L` followed them
+  anywhere), a redirect to another host or from https to http drops your headers, and only http and https
+  URLs are accepted even with plain `Net` (before, `file://` reached curl). Model API keys no longer touch a
+  temporary file, and the macOS sandbox for `Net` no longer allows running `/bin/sh` or `curl`.
+- Library types: `HttpResponse` is declared for every program.
+- API reference from one source: every library function has named parameters, a note and, for pure
+  functions, an example that the test suite runs. `vowc doc WORD` shows them; `docs/stdlib.html` is
+  generated from the same table.
+- `vowc fix` only applies a rename when it is near-certain: a bare union variant becomes `Union.Variant`, and a
+  name is never renamed to an unrelated library function (an eval saw `Status(...)` turned into `run_status`).
+- `vowc doc WORD` matches function names before notes. The guide shows how to build a union value and what
+  `HttpResponse` holds.
+- `examples/github_repo`: calling a real API with a token, one allowed host, errors as values.
+
 ## v0.11
 
 Windows support, and the bugs that testing on a second C compiler turned up.

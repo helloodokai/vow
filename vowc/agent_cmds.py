@@ -12,10 +12,16 @@ def doc(filter_word=None, html=False):
         print(doc_html(GROUPS, entries()))
         return 0
     shown = 0
-    for group, sig, eff, note, ex, _name in entries():
+    rows = entries()
+    if filter_word:
+        # names first: `vowc doc env` is env, not every note that mentions an environment
+        def head(sig):
+            return sig.split("(")[0].split(" ")[-1].lstrip(".")
+        by_name = [r for r in rows if head(r[1]).startswith(filter_word) or f" {filter_word}" in r[1].split("(")[0]
+                   or any(p.strip().split("(")[0].split(".")[-1].startswith(filter_word) for p in r[1].split(" / "))]
+        rows = by_name or [r for r in rows if filter_word in f"{r[1]} {r[3]}" or filter_word in r[0].lower()]
+    for group, sig, eff, note, ex, _name in rows:
         line = f"{sig:58} uses {eff or '-':12} {note}".rstrip()
-        if filter_word and filter_word not in line and filter_word not in group.lower():
-            continue
         print(line)
         if ex and filter_word:
             print(f"    e.g. {ex}")

@@ -13,24 +13,24 @@ Two Vow programs in `tools/` help you explain your work to a human:
 - `vowc run examples/viewer/main.vow -- yourfolder` serves the folder's Vow code on http://127.0.0.1:8095, highlighted, with each function's review card beside it.
 
 ```
-vow check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
-vow fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
-vow test main.vow         # runs every `example` clause
-vow run main.vow -- args  # build and run (debug: overflow and bounds checks on)
-vow build main.vow -o app --release
-vow doc [word]            # every library function with its exact signature and effects
-vow new NAME              # start a project folder
+vowc check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
+vowc fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
+vowc test main.vow         # runs every `example` clause
+vowc run main.vow -- args  # build and run (debug: overflow and bounds checks on)
+vowc build main.vow -o app --release
+vowc doc [word]           # every library function with its exact signature and effects
+vowc new NAME              # start a project folder
 ```
 
-Always: write, `vow check`, `vow fix` when errors carry a fix, repeat, then `vow test`.
-Never guess a library function: run `vow doc word` first.
+Always: write, `vowc check`, `vowc fix` when errors carry a fix, repeat, then `vowc test`.
+Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
 1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
-   `Net("api.stripe.com")` (only that host; the runtime refuses other hosts in http_get/http_post).
+   `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
    Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
@@ -60,8 +60,8 @@ Never guess a library function: run `vow doc word` first.
 - An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.
 - Passing an expression to a `mut` parameter -> store it in a `var` first.
 - `f"{{"` is one literal `{`; quotes and `\"` are fine inside f-strings; strings may span lines.
-- A chained comparison like `0 < x < 10` -> Vow does not chain; `vow fix` rewrites it to `0 < x and x < 10`.
-- An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vow fix` appends `.0`.
+- A chained comparison like `0 < x < 10` -> Vow does not chain; `vowc fix` rewrites it to `0 < x and x < 10`.
+- An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vowc fix` appends `.0`.
 
 ## Generics (v0.9)
 
@@ -115,7 +115,12 @@ fn area(s: Shape) -> f64 {
         Empty => { return 0.0; }
     }
 }
+
+let c = Shape.Circle(2.0);      // build a union value with Union.Variant(...)
+let e = Shape.Empty;            // no parentheses when the variant carries nothing
 ```
+
+`match` patterns use the bare variant name (`Circle(r)`); everywhere else write `Shape.Circle(...)`.
 
 A struct can state rules it always keeps. Debug builds check them when a value is built, passed in,
 returned, or changed through `mut`; inside a function a rule may be broken for a moment:
@@ -142,13 +147,13 @@ fn total(items: List[Item]) -> i64
 ```
 
 Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
-Write at least one `example` per non-trivial function; `vow test` runs them.
+Write at least one `example` per non-trivial function; `vowc test` runs them.
 
-`vow test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
+`vowc test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
 `requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
 contract is missing a `requires`, sometimes the body is wrong.
 
-`vow test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
+`vowc test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
 `+` to `-`, a number off by one, a dropped `not`) and reruns the tests for each. Every change that
 still passes is printed as `missed`: behaviour no example pins down. Add an example at that boundary.
 `vowc review FILES --strength` puts the count on each review card.
@@ -158,7 +163,7 @@ Examples may compare structs, arrays, lists and slices (made of numbers, bools a
 `ensures xs.len == old(xs.len) + 1` on a function that takes `mut xs`.
 
 For anything with steps (functions that change a `mut` value, or several functions used
-together) write a scenario at the top level. `check` works only inside one; `vow test` runs it:
+together) write a scenario at the top level. `check` works only inside one; `vowc test` runs it:
 
 ```
 example "deposits and withdrawals" {
@@ -200,8 +205,22 @@ let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
 real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
-let body = http_get("https://api.example.com/x"); // Net (uses curl)
-let r = http_send("PATCH", url, list_of([f"Authorization: Bearer {token}"]), body);  // any method, headers kept off the command line
+```
+
+HTTP client (in-process, TLS checked, gzip decoded; failures are values, not crashes).
+`http_request` returns `HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str }`:
+`ok` is true only for a 2xx status; when no response came at all, `status` is 0 and `error` says why.
+`uses Net("api.x.com")` allows that host on any port, http or https; the function header's
+`timeout N` and `retries N` apply to every request inside it.
+
+```
+let r = http_request("GET", "https://api.example.com/x", list_of([f"Authorization: Bearer {token}"]), "");
+if not r.ok { eprintln(f"failed: {r.status} {r.error}"); }   // status 0 + error when no response came
+let n = json_i64(r.body, "count", 0);                      // r.body, r.status, r.headers
+let etag = http_header(r.headers, "etag");                 // any response header, name ignores case
+let posted = http_request("POST", url, list_of(["Content-Type: application/json"]), to_json(order));
+let body = http_get(url);                                  // just the body, when the status does not matter
+```
 
 HTTP server (the fiddly parts are done for you):
 
@@ -382,7 +401,7 @@ assume "orders" stops table "cards";    // a person vouches for this; shown on t
 
 ## Speed
 
-- `vow build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
+- `vowc build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
   (`uses Par`); each iteration may only write to `out[i]`-style places it owns.
 - Prefer slices (`make(f64, n)`) for numeric hot loops, lists/maps for general data.
 

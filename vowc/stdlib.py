@@ -6,7 +6,14 @@ passed as their struct value (VS_u8 for str). Functions that use Alloc get the a
 Adding a library function = one line here, one C function in runtime/vow_std.h, and an entry
 in vowc/stdlib_docs.py (the test suite fails until it has one; examples there are run).
 """
-from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT
+from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT
+
+# Library structs: declared for every program, so library functions can return them.
+# The C runtime uses them by these names (S_HttpResponse), so fields here are its contract.
+STRUCTS = {
+    "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR)],
+}
+HTTP_RESPONSE = StructT("HttpResponse")
 
 A = {"Alloc"}
 STD = {
@@ -61,6 +68,7 @@ STD = {
     "sock_read":    ([I64], STR, A | {"Net*"}, "vow_sock_read"),
     "sock_write":   ([I64, STR], BOOL, {"Net*"}, "vow_sock_write"),
     "sock_close":   ([I64], None, {"Net*"}, "vow_sock_close"),
+    "http_request": ([STR, STR, ListT(STR), STR], HTTP_RESPONSE, A | {"Net*"}, "vow_http_request"),
     "http_get":     ([STR], STR, A | {"Net*"}, "vow_http_get"),
     "http_post":    ([STR, STR, STR], STR, A | {"Net*"}, "vow_http_post"),
     "http_send":    ([STR, STR, ListT(STR), STR], STR, A | {"Net*"}, "vow_http_send"),

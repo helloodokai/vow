@@ -101,10 +101,22 @@ GROUPS = [
         ("shell_quote(s)", "quotes text for one shell argument; always use it for values in run()", ""),
         ("env(name, default)", "an environment variable", ""),
     ]),
-    ("Network", "Net(\"host\") limits a function to named hosts; the runtime refuses any other.", [
-        ("http_get(url)", "the response body", ""),
-        ("http_post(url, content_type, body)", "the response body; never retried", ""),
-        ("http_send(method, url, headers, body)", "any method; headers are \"Name: value\" texts", ""),
+    ("HTTP client", "Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. "
+                    "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "
+                    "and a redirect to another host never carries your headers. A failure is a value, not a crash: "
+                    "check r.ok, or r.error for why there was no response.", [
+        B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, }", "",
+          "status is 0 and error says why when no response came; ok means a 2xx status; read a header with http_header(r.headers, name)"),
+        ("http_request(method, url, headers, body)", "any method; headers are \"Name: value\" texts; body \"\" for none. "
+         "GET and HEAD are retried when the function says retries N", ""),
+        B("fn f() -> T uses Net(\"host\") timeout N retries N { ... }", "",
+          "header clauses: every request in the function gives up after N seconds (default 30) and GET/HEAD are "
+          "retried N times after a timeout, refused connection, 408, 429 or 5xx"),
+        ("http_get(url)", "just the body, whatever the status; a failure is reported on stderr", ""),
+        ("http_post(url, content_type, body)", "just the body; never retried", ""),
+        ("http_send(method, url, headers, body)", "just the body; http_request also gives the status", ""),
+    ]),
+    ("Sockets", "Raw TCP. Sockets are i64 handles; -1 means failure.", [
         ("tcp_listen(port)", "a listening socket, or -1", ""),
         ("tcp_accept(sock)", "the next connection", ""),
         ("tcp_connect(host, port)", "a socket, or -1", ""),

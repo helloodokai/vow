@@ -1,0 +1,5 @@
+// Plain Net: any host, but a cross-host redirect must not carry the caller's headers.
+fn main() uses Io, Alloc, Net {
+    let r = http_request("GET", "http://127.0.0.1:8798/redirect-localhost", list_of(["Authorization: Bearer secret"]), "");
+    println(f"followed to localhost: {r.status} auth=[{json_str(r.body, "auth", "")}]");
+}

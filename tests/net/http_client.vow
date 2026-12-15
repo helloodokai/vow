@@ -1,0 +1,32 @@
+// The HTTP client against a local test server (tests/run.py starts it on port 8798).
+
+
+fn get(path: str) -> HttpResponse uses Net("127.0.0.1"), Alloc {
+    return http_request("GET", f"http://127.0.0.1:8798{path}", list(str), "");
+}
+
+fn post_json(path: str, doc: str) -> HttpResponse uses Net("127.0.0.1"), Alloc {
+    return http_request("POST", f"http://127.0.0.1:8798{path}", list_of(["Content-Type: application/json", "Authorization: Bearer secret"]), doc);
+}
+
+fn main() uses Io, Alloc, Net("127.0.0.1") {
+    let ok = get("/hello");
+    println(f"hello: {ok.status} {ok.ok} {ok.body} type={http_header(ok.headers, "content-type")}");
+    let missing = get("/missing");
+    println(f"missing: {missing.status} {missing.ok} error=[{missing.error}]");
+    let echo = post_json("/echo", "{\"n\": 7}");
+    println(f"echo: {echo.status} {json_i64(echo.body, "body.n", 0)} auth={json_str(echo.body, "auth", "")} method={json_str(echo.body, "method", "")}");
+    let put = http_request("PUT", "http://127.0.0.1:8798/echo", list(str), "x");
+    println(f"put: {json_str(put.body, "method", "")}");
+    let moved = get("/redirect-here");
+    println(f"redirect same host: {moved.status} {moved.body}");
+    let away = post_json("/redirect-away", "{}");
+    println(f"redirect to another host: {away.status} {away.ok} refused={contains(away.error, "allow-list")}");
+    let see = post_json("/see-other", "{\"n\": 1}");
+    println(f"303 after post: {json_str(see.body, "method", "")} body={json_str(see.body, "raw", "")}");
+    let gz = get("/gzip");
+    println(f"gzip: {gz.body}");
+    let down = http_request("GET", "http://127.0.0.1:1/", list(str), "");
+    println(f"no server: {down.status} {down.ok} {down.error.len > 0}");
+    println(f"old form: {http_get("http://127.0.0.1:8798/hello")}");
+}
