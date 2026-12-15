@@ -92,6 +92,8 @@ def report(d, pretty):
 
 
 def c_compiler():
+    if platform.system() == "Windows":     # MinGW-w64 gcc: clang on Windows usually expects Visual Studio's headers
+        return os.environ.get("VOW_CC") or shutil.which("gcc") or "gcc"
     return os.environ.get("VOW_CC") or shutil.which("clang") or shutil.which("cc") or "gcc"
 
 
