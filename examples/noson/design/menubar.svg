@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="44" height="36" viewBox="0 0 44 36">
-  <!-- the icon's mark in one colour, for the menu bar (shown at 22x18 points) -->
-  <g fill="none" stroke="#000" stroke-width="3" stroke-linecap="round">
-    <circle cx="22" cy="18" r="7"/>
-    <path d="M 11.4 9.8 A 11.8 11.8 0 0 0 11.4 26.2"/><path d="M 32.6 9.8 A 11.8 11.8 0 0 1 32.6 26.2"/>
-  </g>
-  <circle cx="22" cy="18" r="2.6" fill="#000"/>
+  <!-- the icon's speaker in one colour, for the menu bar (shown at 22x18 points); the cones are cut out -->
+  <defs><mask id="cut"><rect width="44" height="36" fill="#fff"/>
+    <circle cx="22" cy="10" r="3.4" fill="#000"/><circle cx="22" cy="10" r="1.3" fill="#fff"/>
+    <circle cx="22" cy="23" r="7.2" fill="#000"/><circle cx="22" cy="23" r="5.4" fill="#fff"/><circle cx="22" cy="23" r="2.4" fill="#000"/>
+  </mask></defs>
+  <rect x="11.5" y="1.5" width="21" height="33" rx="5" fill="#000" mask="url(#cut)"/>
 </svg>
