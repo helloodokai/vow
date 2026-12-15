@@ -13,6 +13,19 @@ os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
 os.environ.pop("VOW_MODEL_MODE", None)
 os.environ["PYTHONPATH"] = str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")
 VOWC = [sys.executable, "-m", "vowc"]
+
+_run = subprocess.run
+def _timed_run(*a, **k):
+    """subprocess.run with a time limit: a hung test fails with TIMEOUT instead of stalling the suite."""
+    k.setdefault("timeout", 180)
+    try:
+        return _run(*a, **k)
+    except subprocess.TimeoutExpired as e:
+        text = k.get("text")
+        out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) and text else (e.stdout or ("" if text else b""))
+        print(f"TIMEOUT after {k['timeout']}s: {' '.join(map(str, e.cmd))[-200:]}", flush=True)
+        return subprocess.CompletedProcess(e.cmd, 124, out, "TIMEOUT" if text else b"TIMEOUT")
+subprocess.run = _timed_run
 WINDOWS = os.name == "nt"
 passed = failed = 0
 
