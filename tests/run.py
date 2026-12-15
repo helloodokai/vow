@@ -75,6 +75,41 @@ result(r.returncode == 0 and "missed gaps.vow:18  `>=` became `>`" in r.stdout
 r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
 result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
 
+# timeout and retries, against a slow and a flaky server on this machine
+import http.server, threading
+class _Limits(http.server.BaseHTTPRequestHandler):
+    hits = 0
+    def do_GET(self):
+        if self.path == "/slow":
+            import time; time.sleep(3)
+        if self.path == "/flaky":
+            _Limits.hits += 1
+            if _Limits.hits < 3:
+                self.send_response(503); self.end_headers(); return
+        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+    def log_message(self, *a): pass
+_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8799), _Limits)
+threading.Thread(target=_srv.serve_forever, daemon=True).start()
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/limits.vow")], capture_output=True, text=True, timeout=60)
+result(r.returncode == 0 and "slow gave up: true in 1s" in r.stdout and "flaky: ok" in r.stdout,
+       "timeout and retries", r.stdout + r.stderr[-300:])
+_srv.shutdown()
+r = subprocess.run(VOWC + ["review", str(ROOT / "tests/net/limits.vow")], capture_output=True, text=True)
+result("gives up after 5s; retries reads 3 times" in r.stdout and "pure_one() -> i64 | pure |" in r.stdout,
+       "review shows timeouts and retries", r.stdout + r.stderr[-300:])
+
+# data rules across the map: without the assume line, card data could reach the model through orders
+_tmp = Path(tempfile.mkdtemp())
+shutil.copytree(ROOT / "examples/shop", _tmp / "shop")
+(_tmp / "shop/system.policy").write_text('never table "cards" -> Model;\n')
+r = subprocess.run(VOWC + ["map", "orders", "billing", "reports"], cwd=_tmp / "shop", capture_output=True, text=True)
+result(r.returncode == 1 and "BROKEN  never table cards -> Model: billing reads it, passes it to orders, passes it to reports"
+       in r.stdout and "[typed: NewOrder, Order; gives up after 5s]" in r.stdout, "vowc map data rules", r.stdout + r.stderr[-300:])
+(_tmp / "shop/system.policy").write_text('never table cards -> Model;\n')
+r = subprocess.run(VOWC + ["map", "orders", "billing"], cwd=_tmp / "shop", capture_output=True, text=True)
+result(r.returncode == 1 and "system.policy:1: rules look like" in r.stdout, "vowc map rejects a bad rule", r.stdout[-300:])
+shutil.rmtree(_tmp, ignore_errors=True)
+
 # agent commands
 r = subprocess.run(VOWC + ["doc", "json_str"], capture_output=True, text=True)
 result(r.returncode == 0 and "json_str(str, str, str) -> str" in r.stdout, "vowc doc", r.stdout[-200:])

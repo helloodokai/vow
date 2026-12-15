@@ -1,0 +1,5 @@
+// where data may go, across every service
+never table "cards" -> Model;
+never table "cards" -> host "api.example-analytics.com";
+// billing sends orders nothing but a GET; a person checked that and vouches for it here
+assume "orders" stops table "cards";

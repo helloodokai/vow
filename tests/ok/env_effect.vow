@@ -1,0 +1,4 @@
+// Env: reading an environment variable is its own effect; Proc still covers it for older code
+fn home() -> str uses Env { return env("VOW_TEST_UNSET_VARIABLE", "none"); }
+fn old_style() -> str uses Proc { return env("VOW_TEST_UNSET_VARIABLE", "still none"); }
+fn main() { println(home()); println(old_style()); }

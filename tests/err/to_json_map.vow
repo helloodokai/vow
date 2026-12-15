@@ -1,0 +1,2 @@
+// expect E0202
+fn main() { let m = map(str, i64); println(to_json(m)); }

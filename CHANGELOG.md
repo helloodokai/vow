@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Typed messages: `to_json(value)` and `from_json(text, default)` for numbers, bool, str, structs, lists and
+  slices of those. A service's `api.vow` holds the structs; `vowc map` marks each call typed or untyped.
+- `timeout N` and `retries N` in function headers: every network and model call in that function gives
+  up after N seconds; reads are repeated on timeouts, refused connections and 408/429/5xx. Shown on
+  review cards and the map, which also lists calls with no timeout.
+- `system.policy` data rules (`never table "cards" -> Model;`, `assume "orders" stops table "cards";`),
+  checked by `vowc map` along every call; a broken rule shows the path and exits 1.
+- `Env` effect for `env()`. Code that declared `Proc` for it still compiles unchanged.
+- examples/shop uses all of the above.
+
 - `vowc map SERVICE_DIRS... [-o map.html]`: what a system of services may do, from their vow.policy files.
   Lists who calls whom and who can touch each table, host, folder and the model, and draws it as a page.
   Services without a policy, or that don't compile against it, are flagged. Example: examples/shop.

@@ -19,6 +19,7 @@ SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
 # the ones the user drops on the page. Par runs on one core.
 WEB_HINTS = {
     "Proc": "a page cannot run other programs; keep this in the native build",
+    "Env": "a page has no environment variables; pass settings in another way",
     "Net": "a page cannot open sockets or wait on a request; fetch in the page's JavaScript and pass the data in as a file",
     "Db": "a page has no SQLite; read the data from a file the user drops on the page instead",
     "Model": "a page cannot wait on a model call; keep this in the native build",
@@ -318,6 +319,12 @@ class Checker(ExprMixin):
                 elif a is not None and base not in ("Fs", "Db", "Net"):
                     self.d.err("E0504", tok, f"effect {base} takes no arguments")
             uses.add(eff)
+        for k, (n, tok) in getattr(f, "limits", {}).items():
+            top = 3600 if k == "timeout" else 10
+            if not 1 <= n <= top and not (k == "retries" and n == 0):
+                self.d.err("E0505", tok, f"{k} must be between 1 and {top}" + (" (seconds)" if k == "timeout" else ""))
+            elif not any(eff_base(e) in ("Net", "Model") for e, _ in f.uses):
+                self.d.warn("W0505", tok, f"{k} applies to this function's own network and model calls, and {f.name} has none")
         if getattr(f, "extern", None):
             uses.add("Ffi")
             for name, t, mut in params:

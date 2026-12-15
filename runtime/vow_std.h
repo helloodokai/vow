@@ -543,6 +543,7 @@ static inline VowList *vow_map_values(VowArena *a, VowMap *m, VOW_LOCP) {
 #include <unistd.h>
 #include <limits.h>
 #endif
+static long vow_net_timeout = 0, vow_net_retries = 0;   /* set around calls by a function's timeout/retries */
 static int vow_last_status_v = 0;
 /* set in a test scenario's process: paths must stay inside its own folder */
 static bool vow_sandboxed;
@@ -866,8 +867,11 @@ static void vow_check_host(const char *url, size_t ulen, const char *hosts, cons
 static inline VS_u8 vow_http_get(VowArena *a, VS_u8 url, const char *hosts, VOW_LOCP) {
     vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
     VS_u8 q = vow_shell_quote(a, url, vf_, vl_);
-    VS_u8 pre = { (uint8_t *)"curl -sSL --max-time 30 ", 24 };
-    return vow_run(a, vow_concat(a, pre, q, vf_, vl_), vf_, vl_);
+    /* retries: curl repeats a read after a timeout, a refused connection or a 408/429/5xx; a post never repeats */
+    char pre[96]; int pn = vow_net_retries > 0
+        ? snprintf(pre, sizeof pre, "curl -sSL --max-time %ld --retry %ld --retry-connrefused ", vow_net_timeout > 0 ? vow_net_timeout : 30L, vow_net_retries)
+        : snprintf(pre, sizeof pre, "curl -sSL --max-time %ld ", vow_net_timeout > 0 ? vow_net_timeout : 30L);
+    return vow_run(a, vow_concat(a, (VS_u8){ (uint8_t *)pre, pn }, q, vf_, vl_), vf_, vl_);
 }
 static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 body, const char *hosts, VOW_LOCP) {
     vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
@@ -877,8 +881,8 @@ static inline VS_u8 vow_http_post(VowArena *a, VS_u8 url, VS_u8 ctype, VS_u8 bod
     VS_u8 hs = { (uint8_t *)hdr, hn };
     char *cmd = (char *)malloc(64 + (size_t)url.len * 4 + 1200);
     VS_u8 qu = vow_shell_quote(a, url, vf_, vl_), qh = vow_shell_quote(a, hs, vf_, vl_);
-    int n = sprintf(cmd, "curl -sSL --max-time 30 -X POST -H %.*s --data-binary @%s %.*s",
-        (int)qh.len, (const char *)qh.ptr, tmpl, (int)qu.len, (const char *)qu.ptr);
+    int n = sprintf(cmd, "curl -sSL --max-time %ld -X POST -H %.*s --data-binary @%s %.*s",
+        vow_net_timeout > 0 ? vow_net_timeout : 30L, (int)qh.len, (const char *)qh.ptr, tmpl, (int)qu.len, (const char *)qu.ptr);
     VS_u8 c = { (uint8_t *)cmd, n };
     VS_u8 r = vow_run(a, c, vf_, vl_); free(cmd); remove(tmpl); return r;
 }
@@ -1245,7 +1249,7 @@ static VS_u8 vow_ask_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 *err, VOW_
     while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
     while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
     if (xn && (extra[0] != '{' || extra[xn - 1] != '}')) vow_panic("ask: VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
-    long timeout = tos && *tos ? strtol(tos, NULL, 10) : 120;
+    long timeout = vow_net_timeout > 0 ? vow_net_timeout : tos && *tos ? strtol(tos, NULL, 10) : 120;
     if (timeout <= 0) timeout = 120;
     const char *m = model && *model ? model : anth ? "claude-sonnet-4-5" : "gpt-4o-mini";
     VowMB body = {0};

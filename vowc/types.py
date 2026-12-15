@@ -172,7 +172,7 @@ PRIMS = {p.name: p for p in (BOOL, I32, I64, U8, U32, U64, F32, F64, PTR)}
 INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
-EFFECTS = ("Io", "Fs", "Net", "Proc", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model")
+EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model")
 
 def eff_base(e):
     b = e.split("(", 1)[0]
@@ -240,6 +240,8 @@ def satisfies(required, declared):
         return scoped_satisfies(required, declared)
     if required in declared:
         return True
+    if eff_base(required) == "Env" and any(eff_base(d) == "Proc" for d in declared):
+        return True     # env() needed Proc before Env existed; Proc still covers it
     b = eff_base(required)
     if required == b + "*":
         return any(eff_base(d) == b for d in declared)

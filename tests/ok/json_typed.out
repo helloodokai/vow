@@ -1,0 +1,4 @@
+{"id":7,"paid":true,"rate":1.5,"lines":[{"item":"tea","pence":250},{"item":"cake","pence":300}],"tags":["a"],"note":"say \"hi\"\n"}
+7 true 1.5 2 cake 300 a true
+3 none 0
+[1,2,3]
