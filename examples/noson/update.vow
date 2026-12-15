@@ -1,0 +1,60 @@
+// Noson's own version, and whether a release on GitHub is newer. Pure.
+
+// The version of this build; the release workflow checks that the tag matches it.
+pub fn version() -> str uses Alloc { return "1.0.2"; }
+
+// GitHub's record of the latest release.
+pub fn releases_url() -> str uses Alloc { return "https://api.github.com/repos/helloodokai/noson/releases/latest"; }
+
+// The installer, which also updates.
+pub fn installer_url() -> str uses Alloc { return "https://raw.githubusercontent.com/helloodokai/noson/main/install.sh"; }
+
+// One part of a version, as a number; anything that is not a number counts as 0.
+fn part(parts: List[str], i: i64) -> i64
+  example part(list_of(["1", "2"]), 1) == 2
+  example part(list_of(["1"]), 2) == 0
+  example part(list_of(["x"]), 0) == 0
+{
+    if i >= parts.len { return 0; }
+    return parse_i64(parts[i].trim(), 0);
+}
+
+// "v1.2.3" and "1.2.3" are the same version; anything after a "-" (a pre-release) is dropped.
+fn numbers(version: str) -> List[str] uses Alloc
+  example numbers("v1.2.3").len == 3
+  example numbers("1.4.0-beta")[2] == "0"
+{
+    var v = version.trim();
+    if v.starts_with("v") { v = v[1..v.len]; }
+    let dash = v.find("-");
+    if dash >= 0 { v = v[0..dash]; }
+    return v.split(".");
+}
+
+// Whether `latest` is a later version than `current`.
+pub fn is_newer(current: str, latest: str) -> bool uses Alloc
+  example is_newer("1.0.0", "v1.0.1")
+  example is_newer("1.9.0", "1.10.0")
+  example is_newer("1.0.0", "2.0")
+  example not is_newer("1.0.0", "v1.0.0")
+  example not is_newer("1.2.0", "1.1.9")
+  example not is_newer("1.0.0", "")
+{
+    let a = numbers(current);
+    let b = numbers(latest);
+    for i in 0..3 {
+        let x = part(a, i);
+        let y = part(b, i);
+        if y != x { return y > x; }
+    }
+    return false;
+}
+
+// The tag of the latest release, from GitHub's answer; "" when there is none.
+pub fn release_tag(answer: str) -> str uses Alloc
+  example release_tag("{\"tag_name\": \"v1.2.0\", \"name\": \"Noson v1.2.0\"}") == "v1.2.0"
+  example release_tag("{\"message\": \"Not Found\"}") == ""
+  example release_tag("") == ""
+{
+    return json_str(answer, "tag_name", "");
+}

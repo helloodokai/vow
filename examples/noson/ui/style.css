@@ -156,6 +156,18 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 [data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .35s; }
 .top button:last-child::after { left: auto; right: 0; transform: translateY(-3px); }
 .top button:last-child:hover::after, .top button:last-child:focus-visible::after { transform: none; }
+/* one place to close every screen: an x at the top right, where the top bar's icons are */
+.close { position: fixed; top: 12px; right: 18px; z-index: 30; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+         opacity: .7; background: rgba(var(--on), .08); transition: opacity .2s, background .2s; }
+.close:hover, .close:focus-visible { opacity: 1; background: rgba(var(--on), .16); }
+.close svg.icon { width: 17px; height: 17px; }
+.close::after { left: auto !important; right: 0; transform: translateY(-3px) !important; }
+.close:hover::after, .close:focus-visible::after { transform: none !important; }
+.library-head { padding-right: 46px; }
+/* an icon in a pill, with its tooltip above (the footer sits at the bottom) */
+.icon-pill { position: relative; display: grid; place-items: center; width: 34px; padding: 0; }
+.icon-pill svg.icon { width: 16px; height: 16px; }
+.icon-pill::after { top: auto !important; bottom: calc(100% + 8px); }
 
 /* save what is playing: a quiet outline that fills with the accent once kept */
 .pills { display: flex; gap: 8px; margin-top: 12px; }

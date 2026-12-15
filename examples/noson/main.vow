@@ -15,6 +15,7 @@ import "heard";
 import "notes";
 import "pictures";
 import "playlist";
+import "update";
 
 pub struct RoomView { id: str, name: str, host: str, volume: i64, muted: bool, }
 pub struct GroupView {
@@ -615,6 +616,31 @@ pub fn open_link(url: str) -> bool uses Env, Proc
 {
     if env("OS", "") == "Windows_NT" { run(f"start \"\" \"{url}\""); }
     else { run(f"open {shell_quote(url)} 2>/dev/null || xdg-open {shell_quote(url)}"); }
+    return last_status() == 0;
+}
+
+// --- updates and support ---
+
+// This build's version, for Settings.
+pub fn current_version() -> str uses Alloc { return version(); }
+
+pub struct Update { current: str, latest: str, newer: bool, error: str, }
+
+// The latest release on GitHub, and whether it is newer than this build.
+pub fn check_update() -> Update uses Net("api.github.com") timeout 10 {
+    let ua = list_of([f"User-Agent: noson/{version()} (https://github.com/helloodokai/noson)", "Accept: application/vnd.github+json"]);
+    let r = http_request("GET", releases_url(), ua, "");
+    let tag = release_tag(r.body);
+    if not r.ok or tag == "" { return Update { current: version(), latest: "", newer: false, error: "Could not reach GitHub", }; }
+    return Update { current: version(), latest: tag, newer: is_newer(version(), tag), error: "", };
+}
+
+// Runs the install line in the background, as its own process: it fetches the latest release and puts it in
+// place of this one, keeping everything saved. On a Mac it quits Noson and opens the new one.
+pub fn install_update() -> bool uses Env, Proc {
+    if env("OS", "") == "Windows_NT" { return false; }
+    let line = f"curl -fsSL {installer_url()} | sh";
+    run(f"nohup sh -c {shell_quote(line)} >/dev/null 2>&1 &");
     return last_status() == 0;
 }
 

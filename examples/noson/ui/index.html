@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="vow-window" content="titlebar=hidden; min=360x640">
-<meta name="vow-menubar" content="icon=menubar.png; template=no; page=menubar.html; size=320x330">
+<meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x330">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,6 +19,8 @@
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.53 2.3a.53.53 0 0 1 .95 0l2.31 4.68a2.12 2.12 0 0 0 1.6 1.16l5.16.76a.53.53 0 0 1 .3.9l-3.74 3.64a2.12 2.12 0 0 0-.61 1.88l.88 5.14a.53.53 0 0 1-.77.56l-4.62-2.43a2.12 2.12 0 0 0-1.97 0L6.4 21.01a.53.53 0 0 1-.77-.56l.88-5.14a2.12 2.12 0 0 0-.61-1.88L2.16 9.8a.53.53 0 0 1 .29-.9l5.17-.76a2.12 2.12 0 0 0 1.6-1.16z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
 </svg>
 
@@ -80,7 +82,7 @@
   <div class="library-head">
     <h2>Favourites</h2>
     <span id="library-target"></span>
-    <button id="library-close">Done</button>
+    <button class="close" id="library-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="tiles" id="tiles"></div>
 </div>
@@ -91,7 +93,7 @@
     <span id="saved-count"></span>
     <button id="export-csv">Export CSV</button>
     <button id="export-txt">Export text</button>
-    <button id="saved-close">Done</button>
+    <button class="close" id="saved-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <p class="exported" id="exported" hidden></p>
   <div class="days" id="days"></div>
@@ -102,7 +104,7 @@
     <h2>Heard</h2>
     <span id="heard-count"></span>
     <input type="search" id="heard-find" placeholder="Find a song, artist or album" data-vow-nodrag>
-    <button id="heard-close">Done</button>
+    <button class="close" id="heard-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="days" id="heard-days"></div>
 </div>
@@ -114,7 +116,7 @@
     <button id="playlist-again">New list</button>
     <button id="playlist-csv">Export CSV</button>
     <button id="playlist-txt">Export text</button>
-    <button id="playlist-close">Done</button>
+    <button class="close" id="playlist-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <p class="writer" id="playlist-writer" hidden></p>
   <p class="exported" id="playlist-said" hidden></p>
@@ -123,6 +125,7 @@
 </div>
 
 <div class="reading" id="notes" data-vow-drag hidden>
+  <button class="close" id="notes-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   <div class="backdrop" id="notes-backdrop" aria-hidden="true"></div>
   <figure class="plate" id="plate">
     <div class="photo" id="photo-a"></div>
@@ -141,8 +144,7 @@
       <span class="status" id="notes-status"></span>
       <button class="pill" id="notes-follow" hidden>Back to now playing</button>
       <button class="pill" id="notes-pause">Pause</button>
-      <button class="pill" id="notes-more" hidden>Tell me more</button>
-      <button class="pill" id="notes-close">Done</button>
+      <button class="pill icon-pill" id="notes-more" aria-label="Tell me more" data-tip="Tell me more" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg></button>
     </footer>
   </article>
 </div>
@@ -151,7 +153,7 @@
   <div class="library-head">
     <h2>Settings</h2>
     <span></span>
-    <button id="settings-close">Done</button>
+    <button class="close" id="settings-close" aria-label="Close" data-tip="Close (Esc)"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <section class="group-set">
     <h3>Notes on what is playing</h3>
@@ -190,6 +192,12 @@
     <div class="row"><span>Notes kept <i id="n-notes"></i></span><button class="clear" data-clear="notes">Clear</button></div>
     <div class="row"><span>Pictures kept <i id="n-pictures"></i></span><button class="clear" data-clear="pictures">Clear</button></div>
     <div class="row"><span>All of it, and the key</span><button class="clear" data-clear="all">Clear everything</button></div>
+  </section>
+  <section class="group-set">
+    <h3>Noson</h3>
+    <div class="row"><span>Version <i id="version"></i></span><button class="clear" id="update-check">Check for updates</button></div>
+    <p class="say small" id="update-said" hidden></p>
+    <div class="row"><span>Noson is free. If you enjoy it, you can help keep it going.</span><span><button class="clear" id="sponsor">Sponsor</button> <button class="clear" id="kofi">Ko-fi</button></span></div>
   </section>
 </div>
 

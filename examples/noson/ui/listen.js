@@ -291,7 +291,35 @@ async function openSettings() {
   for (const w of ["saved", "heard", "notes", "pictures"]) $(`n-${w}`).textContent = k[w];
   $("ai-address").value = s.address || "";
   showProvider(s.provider);
+  $("version").textContent = await vow.current_version();
 }
+
+// ---------- updates and support ----------
+
+const SPONSOR = "https://github.com/sponsors/helloodokai", KOFI = "https://ko-fi.com/helloodokai";
+
+function updateSaid(text) { $("update-said").hidden = !text; $("update-said").textContent = text; }
+
+$("update-check").onclick = async () => {
+  const b = $("update-check");
+  if (b.dataset.latest) {   // second press: install it
+    b.disabled = true;
+    updateSaid(await vow.install_update()
+      ? "Updating in the background. On a Mac, Noson closes and opens again when it's done; elsewhere, start Noson again in a minute."
+      : "Could not start the update. Run the install line from the website instead.");
+    return;
+  }
+  b.disabled = true; updateSaid("Checking…");
+  const u = await vow.check_update().catch(() => ({ error: "Could not reach GitHub" }));
+  b.disabled = false;
+  if (u.error) { updateSaid(u.error); return; }
+  if (!u.newer) { updateSaid(`You have the latest version (${u.current}).`); return; }
+  b.dataset.latest = u.latest; b.textContent = `Update to ${u.latest}`;
+  updateSaid(`Noson ${u.latest} is out. Your saved songs, notes and settings stay as they are.`);
+};
+
+$("sponsor").onclick = () => vow.open_link(SPONSOR);
+$("kofi").onclick = () => vow.open_link(KOFI);
 
 function say(text) { $("ai-said").hidden = !text; $("ai-said").textContent = text; }
 
