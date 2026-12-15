@@ -27,7 +27,7 @@
 <main>
 
 <section class="hero">
-  <div class="eyebrow">Vow v0.10 &middot; compiles to C &middot; macOS and Linux</div>
+  <div class="eyebrow">Vow v0.10 &middot; compiles to C &middot; macOS, Linux and Windows</div>
   <h1>A language agents <em>write</em>.<br>A header humans <em>trust</em>.</h1>
   <div class="startbanner"><a href="./start.html">New here? <strong>Start here</strong>: the whole idea in plain words, in five minutes.</a></div>
   <p class="lead">Vow is a small compiled language for AI agents to write and people to review. Every function header states what it may touch and what it promises. The compiler checks both. The agent writes the body.</p>
@@ -133,6 +133,13 @@ $ vowc run main.vow -- you</pre>
 $ sh install.sh
 $ vowc new myapi --server</pre>
       <p>The <code>--server</code> scaffold is a JSON web service with SQLite, a <code>Dockerfile</code> and a systemd unit in <code>deploy/</code>.</p>
+    </div>
+    <div>
+      <h3 class="sub">On Windows</h3>
+<pre class="sh"><span class="codelabel">MSYS2 UCRT64</span>$ pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
+<span class="codelabel">PowerShell</span>&gt; powershell -ExecutionPolicy Bypass -File install.ps1
+&gt; vowc new myapp</pre>
+      <p>Needs Python 3 and gcc from <a href="https://www.msys2.org">MSYS2</a>. Programs build to standalone <code>.exe</code> files. The OS sandbox from <code>vow.policy</code> is macOS only for now.</p>
     </div>
   </div>
   <div class="howbar"><b>Point an agent at it.</b> <code>vowc new</code> writes an <code>AGENTS.md</code> that teaches any coding agent the language rules, the check/fix loop and where every library function lives (<code>vowc doc</code>). Then just ask for the tool you want.</div>

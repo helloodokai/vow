@@ -1,0 +1,21 @@
+// files, folders and other programs, written to run the same on macOS, Linux and Windows
+fn main() uses Io, Fs, Proc, Alloc {
+    let dir = "vow_files_portable";
+    println(make_dir(f"{dir}/a/b"));
+    println(is_dir(f"{dir}/a"));
+    write_file(f"{dir}/notes.txt", "one\n");
+    append_file(f"{dir}/notes.txt", "two\n");
+    println(lines(trim(read_file(f"{dir}/notes.txt"))).len);
+    println(file_size(f"{dir}/notes.txt"));
+    println(try_read_file(f"{dir}/missing.txt", "(none)"));
+    println(join(list_dir(dir), ","));
+    println(remove_dir(f"{dir}/a"));
+    println(remove_file(f"{dir}/notes.txt"));
+    println(remove_dir(f"{dir}/a/b"));
+    println(remove_dir(f"{dir}/a"));
+    println(remove_dir(dir));
+    println(is_dir(dir));
+    println(trim(run("echo hello")));
+    println(last_status());
+    println(run_status("exit 3"));
+}

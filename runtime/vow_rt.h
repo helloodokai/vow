@@ -14,7 +14,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include "vow_win.h"
+#else
 #include <sys/wait.h>
+#endif
 #ifdef __APPLE__
 #include <dispatch/dispatch.h>
 #else

@@ -30,7 +30,7 @@ class ExprGen:
         return getattr(self, "g_" + type(e).__name__)(e)
 
     def loc(self, e):
-        return f'"{getattr(e, "file", "?")}", {getattr(e, "line", 0)}'
+        return f'"{c_str(str(getattr(e, "file", "?")).encode())}", {getattr(e, "line", 0)}'
 
     def fn_uses(self):
         """Effects the function being generated may use: its uses clause, or for main the policy."""
@@ -331,6 +331,9 @@ class ExprGen:
         lo, hi, loc = self.g(e.lo), self.g(e.hi), self.loc(e)
         bt = e.base.ty
         if isinstance(bt, ArrayT):
+            if isinstance(e.lo, A.Int) and isinstance(e.hi, A.Int) and 0 <= e.lo.val <= e.hi.val <= bt.n:
+                # no block around the base: an array literal must outlive the slice made from it
+                return f"(({st}){{ ({et} *){self.g(e.base)}.e + {e.lo.val}, {e.hi.val - e.lo.val} }})"
             return f"VOW_SUB({st}, ({et} *){self.g(e.base)}.e, {bt.n}, {lo}, {hi}, {loc})"
         return self.with_slice(e.base, lambda p, l: f"VOW_SUB({st}, ({et} *){p}, {l}, {lo}, {hi}, {loc})")
 

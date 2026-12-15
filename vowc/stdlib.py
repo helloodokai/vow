@@ -25,6 +25,7 @@ STD = {
     "is_dir":       ([STR], BOOL, {"Fs(read)"}, "vow_is_dir"),
     "file_size":    ([STR], I64, {"Fs(read)"}, "vow_file_size"),
     "remove_file":  ([STR], BOOL, {"Fs(write)"}, "vow_remove_file"),
+    "remove_dir":   ([STR], BOOL, {"Fs(write)"}, "vow_remove_dir"),
     "make_dir":     ([STR], BOOL, {"Fs(write)"}, "vow_make_dir"),
     "list_dir":     ([STR], ListT(STR), A | {"Fs(read)"}, "vow_list_dir"),
     "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),   # symlinks followed, absolute; "" if missing

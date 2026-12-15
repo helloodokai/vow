@@ -367,11 +367,13 @@ def old_permissions(files, ref):
         return None
     root = Path(root.stdout.strip())
     with tempfile.TemporaryDirectory() as tmp:
-        arch = subprocess.run(f"git -C {shlex_quote(str(root))} archive {shlex_quote(ref)} | tar -x -C {shlex_quote(tmp)}",
-                              shell=True, capture_output=True, text=True)
+        import io, tarfile
+        arch = subprocess.run(["git", "-C", str(root), "archive", "--format=tar", ref], capture_output=True)
         if arch.returncode:
-            print(f"vowc review --base: cannot read {ref}: {arch.stderr.strip()}", file=sys.stderr)
+            print(f"vowc review --base: cannot read {ref}: {arch.stderr.decode(errors='replace').strip()}", file=sys.stderr)
             return None
+        with tarfile.open(fileobj=io.BytesIO(arch.stdout)) as tf:   # no shell, no tar: the same on Windows
+            tf.extractall(tmp, filter="data") if hasattr(tarfile, "data_filter") else tf.extractall(tmp)
         old = [str(Path(tmp) / Path(f).resolve().relative_to(root)) for f in files]
         if not Path(old[0]).exists():
             return {}
@@ -381,11 +383,6 @@ def old_permissions(files, ref):
             print(f"vowc review --base: the program at {ref} does not compile", file=sys.stderr)
             return None
         return permissions(ck)
-
-
-def shlex_quote(s):
-    import shlex
-    return shlex.quote(s)
 
 
 def permission_diff(old, new):

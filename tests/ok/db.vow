@@ -1,6 +1,6 @@
 // SQLite: schema, safe parameters, JSON rows, errors
 fn main() uses Io, Alloc, Db, Fs {
-    let path = "/tmp/vow_test_db.sqlite";
+    let path = "vow_test_db.sqlite";
     let _ = remove_file(path);
     let db = db_open(path);
     if db < 0 { println("open failed"); return; }

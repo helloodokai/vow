@@ -1,4 +1,4 @@
-// files, folders, running other programs, environment
+// files, folders, running other programs, environment (uses the POSIX shell: not run on Windows)
 fn main() uses Io, Fs, Proc, Alloc {
     let dir = "/tmp/vow_system_test";
     run_status(f"rm -rf {dir}");

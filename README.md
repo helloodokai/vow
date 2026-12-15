@@ -17,7 +17,7 @@ fn total(prices: []i64) -> i64
 }
 ```
 
-Vow compiles to a native program through C. It runs on Macs and Linux servers, and the same
+Vow compiles to a native program through C. It runs on Macs, Windows and Linux servers, and the same
 program runs in a browser as WebAssembly.
 
 ## Install
@@ -26,6 +26,11 @@ On a Mac: unzip `vow-mac.zip`, open Terminal in the `vow` folder and run `./inst
 
 On Linux: install a C compiler, Python 3 and SQLite headers
 (`sudo apt install build-essential python3 libsqlite3-dev`), then run `sh install.sh`.
+
+On Windows: install Python 3 and MSYS2 (msys2.org), then in the MSYS2 UCRT64 shell run
+`pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3`. In PowerShell, in the `vow`
+folder, run `powershell -ExecutionPolicy Bypass -File install.ps1`. Programs build to standalone
+`.exe` files. The macOS sandbox from `vow.policy` is not on Windows yet; the compile-time checks are.
 
 ## Your first program
 

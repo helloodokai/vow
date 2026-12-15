@@ -173,7 +173,7 @@ def fix_files(files, front_end, pretty=False, dry=False, rounds=8):
         front_end(files, d)
         by_file = {}
         for x in d.items:
-            if not (x.fix and x.file and Path(x.file).exists()):
+            if not (isinstance(x.fix, dict) and x.file and Path(x.file).exists()):   # a text fix is advice, not an edit
                 continue
             tgt = x.fix.get("file", x.file) if x.fix.get("kind") in ("insert_text", "rename", "change_binding") else x.file
             if not Path(tgt).exists():

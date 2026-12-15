@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Windows: programs build with MinGW-w64 gcc to standalone `.exe` files. `install.ps1` puts `vowc` on
+  PATH. Tests run each example in its own process there too. Not yet on Windows: the OS sandbox from
+  `vow.policy` (the compile-time checks still apply).
+- CI runs the whole suite on macOS, Linux and Windows.
+- `remove_dir(path)` removes an empty folder.
+- `vowc fix` rewrites `&&`, `||` and `!x` to `and`, `or` and `not x`, and no longer crashes on errors
+  whose fix is advice rather than an edit.
+- Errors inside f-string braces point at the right line and column.
+- Source paths with backslashes no longer break the generated C; `vowc review --base` needs no shell.
+- Fixed: an array literal passed where a slice is expected could be read after its storage ended
+  (worked with clang by luck, gave wrong values with gcc).
+
 ## v0.10
 
 Running code you didn't read: a policy the OS enforces, permission diffs, tests that report their own

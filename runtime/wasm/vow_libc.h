@@ -278,6 +278,7 @@ static int stat(const char *path, struct stat *st) {
 }
 static int mkdir(const char *path, int mode) { (void)mode; int r = vow_js_fs_mkdir(path); if (r) errno = r; return r ? -1 : 0; }
 static int remove(const char *path) { return vow_js_fs_remove(path) == 0 ? 0 : -1; }
+static int rmdir(const char *path) { return remove(path); }
 static char *realpath(const char *path, char *out) {
     int n = vow_js_fs_real(path);
     if (n < 0 || n >= PATH_MAX) return NULL;
