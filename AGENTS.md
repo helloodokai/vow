@@ -19,6 +19,7 @@ vowc test main.vow         # runs every `example` clause
 vowc run main.vow -- args  # build and run (debug: overflow and bounds checks on)
 vowc build main.vow -o app --release
 vowc doc [word]           # every library function with its exact signature and effects
+vowc doc E0501            # what an error code means and how to fix it
 vowc new NAME              # start a project folder
 ```
 

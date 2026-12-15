@@ -1,32 +1,57 @@
-<!DOCTYPE html>
-<html lang="en-GB">
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vow tools: check, fix, test, review</title>
-<meta name="description" content="The vowc tools: JSON diagnostics with machine-applicable fixes, examples as tests, and one-line review cards.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools · Vow</title>
+<meta name="description" content="Everything vowc does: check, fix, test, run, build, review, doc, manifest, map, deploy and more.">
+<meta property="og:title" content="Tools · Vow">
+<meta property="og:description" content="Everything vowc does: check, fix, test, run, build, review, doc, manifest, map, deploy and more.">
+<meta name="theme-color" content="#0b0c0b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css">
-<link rel="stylesheet" href="syntax.css">
 </head>
-<body>
-<nav class="top"><div class="nav-in">
-  <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
-  <div class="navlinks">
-    <a href="./start.html">Start here</a>
-    <a href="./why-agents.html">Why agents</a>
-    <a href="./language.html">Language</a>
-    <a href="./trust.html">Trust</a>
-    <a href="./tooling.html" aria-current="page">Tools</a>
-    <a href="./stdlib.html">Library</a>
-    <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="install.html">Install</a><a href="tutorial.html">Tutorial</a><a href="language.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
   </div>
-</div></nav>
-<main>
-
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html" aria-current="page">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
 <section class="hero">
   <div class="eyebrow">The tools</div>
   <h1>A compiler an agent<br>can hold a conversation with.</h1>
@@ -35,7 +60,7 @@
 
 <section>
   <div class="eyebrow">The loop</div>
-  <h2 class="section-title">Write, check, fix, test.</h2>
+  <h2 class="section-title" id="write-check-fix-test">Write, check, fix, test.</h2>
 <pre class="sh"><span class="codelabel">The loop every Vow agent runs</span>$ vowc check main.vow     # milliseconds; JSON lines on stderr, most carry a fix
 $ vowc fix main.vow       # apply the suggested fixes, then re-check
 $ vowc test main.vow      # run every example and scenario
@@ -46,7 +71,7 @@ $ vowc build main.vow -o app --release</pre>
 
 <section>
   <div class="eyebrow">Commands</div>
-  <h2 class="section-title">Everything vowc does.</h2>
+  <h2 class="section-title" id="everything-vowc-does">Everything vowc does.</h2>
   <table class="dtable">
     <tr><th>Command</th><th>What it does</th></tr>
     <tr><td class="code">vowc new NAME</td><td>Scaffold a project: <code>main.vow</code> plus an <code>AGENTS.md</code> that teaches agents the language and the loop</td></tr>
@@ -73,7 +98,7 @@ $ vowc build main.vow -o app --release</pre>
 
 <section>
   <div class="eyebrow">Diagnostics</div>
-  <h2 class="section-title">Errors as data.</h2>
+  <h2 class="section-title" id="errors-as-data">Errors as data.</h2>
   <p>This is a real diagnostic from compiling a function that declares <code>Fs(read)</code> but writes a file:</p>
 <pre class="plain"><span class="codelabel">vowc check main.vow</span>{"severity": "error", "code": "E0501", "file": "main.vow", "line": 2, "col": 15, "msg": "fn save calls write_file, which uses Fs(write), but save does not declare Fs(write)", "fix": {"kind": "add_clause", "fn": "save", "text": "uses Fs(write)"}}</pre>
   <p>Every line carries the code, the position and a plain message. The <code>fix</code> object is machine-applicable: <code>add_clause</code> adds a missing <code>uses</code> clause, <code>insert_text</code> patches a line, <code>rename</code> fixes a typo or a wrong field name. An agent does not parse prose; it applies the fix and re-checks.</p>
@@ -81,7 +106,7 @@ $ vowc build main.vow -o app --release</pre>
 
 <section>
   <div class="eyebrow">Autofix</div>
-  <h2 class="section-title">The compiler repairs its own findings.</h2>
+  <h2 class="section-title" id="the-compiler-repairs-its-own-findings">The compiler repairs its own findings.</h2>
   <div class="ba-grid">
     <div class="ba before">
       <div class="balabel">Before</div>
@@ -103,7 +128,7 @@ fixed main.vow:3: inserted 'and x '</pre>
 
 <section>
   <div class="eyebrow">Tests</div>
-  <h2 class="section-title">A failing test says what it got.</h2>
+  <h2 class="section-title" id="a-failing-test-says-what-it-got">A failing test says what it got.</h2>
 <pre class="plain"><span class="codelabel">vowc test bank.vow</span>PASS bank.vow:16  fee(1000) == 10
 FAIL bank.vow:17  fee(50) == 1  (got 0)
 PASS bank.vow:22  "deposits add up"
@@ -113,7 +138,7 @@ PASS bank.vow:22  "deposits add up"
 
 <section>
   <div class="eyebrow">Review cards</div>
-  <h2 class="section-title">What the human reads.</h2>
+  <h2 class="section-title" id="what-the-human-reads">What the human reads.</h2>
   <p>Real output from a project. One line per function: the signature, what it may do in plain English, and its contract counts. <code>main</code> shows what it actually does, since the entry point may use any effect.</p>
 <pre class="plain"><span class="codelabel">vowc review main.vow</span>epoch_of(d) -> i64 | pure | 2 examples | main.vow:4
 weekday_of(d) -> i64 | pure | 2 examples | main.vow:11
@@ -126,7 +151,7 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
 
 <section>
   <div class="eyebrow">For tool builders</div>
-  <h2 class="section-title">Manifest: headers as JSON.</h2>
+  <h2 class="section-title" id="manifest-headers-as-json">Manifest: headers as JSON.</h2>
   <p><code>vowc manifest</code> emits each function's header as structured data, so review dashboards, diff tools and CI checks can consume Vow without parsing source:</p>
 <pre class="plain"><span class="codelabel">vowc manifest main.vow</span>[
   {
@@ -143,7 +168,7 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
 
 <section>
   <div class="eyebrow">Exit codes</div>
-  <h2 class="section-title">For scripts and CI.</h2>
+  <h2 class="section-title" id="for-scripts-and-ci">For scripts and CI.</h2>
   <table class="dtable">
     <tr><th>Code</th><th>Meaning</th></tr>
     <tr><td class="code">0</td><td>Clean check, or the program ran successfully</td></tr>
@@ -159,16 +184,20 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
   </div>
 </section>
 
-  <h2 class="section-title">Written in Vow itself: the highlighter and the explainer.</h2>
+  <h2 class="section-title" id="written-in-vow-itself-the-highlighter-and-the-explainer">Written in Vow itself: the highlighter and the explainer.</h2>
   <p>Two tools in the repository are not part of the compiler. They are ordinary Vow programs, and they show what the language can build on its own, with no ecosystem to help.</p>
   <pre class="code">vowc run tools/highlight.vow -- path/to/file.vow   <span class="c"># emits colourised HTML</span>
 vowc run tools/explain.vow -- path/to/file.vow    <span class="c"># plain-English header cards</span></pre>
   <p>The <strong>explainer</strong> reads any Vow file and prints, for every function, what it may do, what it must be given, what it promises, and how many examples prove it. It is the same card a human reviewer would read, produced by a short Vow program that scans the headers directly. The <strong>highlighter</strong> renders Vow source as colourised HTML; the code samples on the <a href="./start.html">start page</a> were produced by it. Both run with <code>vowc run</code> and no installation beyond the compiler you already have.</p>
-
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="stdlib.html"><span>Previous</span>Library</a><a class="next" href="errors.html"><span>Next</span>Error codes</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/tooling.html">Edit this page on GitHub</a>
 </main>
-<footer><div class="foot-in">
-  <span class="wordmark">V<span class="ring"></span>w</span>
-  <span class="fine">Vow is an <a href="https://odok.ai">Odokai</a> project &middot; <a href="https://github.com/helloodokai/vow">Source on GitHub</a> &middot; <a href="https://github.com/helloodokai/vow/releases">Releases</a></span>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>
