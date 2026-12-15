@@ -1,0 +1,4 @@
+fn main() uses Io, Alloc {
+    let n = 4;
+    println(f"in range: {n >= 0 and n <= 6}");
+}

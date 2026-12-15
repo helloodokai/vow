@@ -634,9 +634,12 @@ class Parser:
                     self.d.err("E0101", t, "empty {} in f-string; write {{ for a literal brace")
                     i = j
                     continue
-                sub_toks = lex(inner, t.file, self.d)
-                for st in sub_toks:
+                from .diag import Diags
+                sub_d = Diags()
+                sub_toks = lex(inner, t.file, sub_d)
+                for st in sub_toks + sub_d.items:     # positions in the file, not in the {} text
                     st.line, st.col = t.line, t.col + 2 + i + st.col
+                self.d.items += sub_d.items
                 sp = Parser(sub_toks, inner, self.d)
                 try:
                     ex = sp.expr()
