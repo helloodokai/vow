@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.25
+
+Desktop apps on Windows and Linux. `vowc build main.vow --app` now makes the same app on all three systems,
+each with its own window and engine, and the same page and Vow code unchanged.
+
+- Windows: a Win32 window around WebView2 (the Edge engine in Windows 10 and 11), found without Microsoft's
+  loader DLL, so the app is one `.exe`. Dark title bar to match the system, per-monitor DPI. The page lives at
+  an address that can never resolve, and every request it makes is answered inside the app: its files, camera
+  frames, and 403 for anything else. Its data folder is removed when it quits. Camera: Media Foundation.
+- Linux: a GTK window around WebKitGTK (`libwebkit2gtk-4.1-dev` to build), the page on `vow://` as on the Mac,
+  in a store that is gone when it quits. Camera: Video4Linux, Motion JPEG straight from the camera (with the
+  standard tables put back for cameras that leave them out) or raw frames as BMP.
+- On both the page is embedded in the program; `vowc run --app` reads `ui/` in place so Ctrl-R shows edits.
+  `icon.png` is the window icon. Page calls run one at a time on their own thread, as on the Mac.
+- `vow.js` speaks both engines; `vowCamera.preview` and page fetches use paths, not a scheme.
+- The app tests (calls, typed results, rejections, the page reaching nothing) run on all three in CI, Linux
+  under a virtual display. WebView2.h comes from Microsoft's SDK (BSD licence, `runtime/win/`).
+
 ## v0.24
 
 Desktop apps. `vowc build main.vow --app` makes a native macOS app: a real window, menus and full screen

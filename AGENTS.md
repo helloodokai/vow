@@ -760,13 +760,18 @@ Mcp and Ffi cannot exist in a page; `par for` runs on one core. Your own `index.
 `(await Vow.load("app.wasm")).run({args, files})`, which returns `{code, stdout, stderr, files}`.
 Needs `wasm-ld` once (Mac: `brew install lld`).
 
-## Desktop apps (vowc --app, macOS for now)
+## Desktop apps (vowc --app: macOS, Windows, Linux)
 
 ```
 vowc new NAME --app              # main.vow and its page in ui/index.html
 vowc run main.vow --app          # opens the window; Cmd-R reloads the page after a ui/ edit
-vowc build main.vow --app        # "Name.app": a signed bundle; --release turns off the Web Inspector
+vowc build main.vow --app        # Mac: "Name.app", signed. Windows: "Name.exe". Linux: one executable.
+                                 # --release turns off the inspector (and the console on Windows)
 ```
+
+Each system's own window and engine: AppKit with WebKit on the Mac, Win32 with WebView2 (Edge, part of
+Windows 10 and 11) on Windows, GTK with WebKitGTK on Linux (build needs `libwebkit2gtk-4.1-dev`). On
+Windows and Linux the page is inside the program, so one file is the whole app.
 
 A native window (menus, full screen, dark mode) around the page in `ui/`. Every `pub fn` of
 main.vow is an async function on `vow` in the page's JavaScript: `await vow.describe(1280, 720, 30)`
@@ -775,7 +780,9 @@ a broken `requires` or a wrong argument type rejects that one promise and the ap
 Parameters and results follow the MCP tool rules (no `mut`, JSON-able types); `main` is not needed.
 The page reaches only its own files: no network, no disk, no devices. Put that work in Vow.
 An `icon.png` next to main.vow (square, 1024 pixels) becomes the app's icon. To install a built app,
-copy it to /Applications (or ~/Applications); it is signed for this Mac only.
+copy it to /Applications (or ~/Applications); it is signed for this Mac only. The camera works on all three
+(AVFoundation, Media Foundation, Video4Linux); on Linux the person needs to be in the `video` group.
+Page URLs: use relative paths (`fetch("data.json")`), since the page's origin differs by system.
 
 Devices are effects. `camera_start(width, height) -> bool uses Camera` opens the camera (macOS asks
 the person the first time); the page draws it with `vowCamera.preview(canvas, {mirror, onFps})`,
