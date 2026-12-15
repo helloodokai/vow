@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.22
+
+A new docs site, built to help people use Vow.
+
+- Every page shares one layout: a sidebar, an "on this page" list, previous and next links, light and dark
+  themes, copy buttons on code, and search (press `/`) over pages, every library function and every error code.
+- New pages: Install (macOS, Linux, Windows), a tutorial that builds a real program, a cookbook of complete
+  programs, an error code reference, and Help and FAQ. The tests check that every tutorial and cookbook program
+  compiles and passes its examples, and that every link and anchor resolves.
+- `vowc doc E0501` explains any error or warning code, from the same list as the website.
+- `tools/site_pages.py` builds the pages (it replaces `tools/gen_stdlib_html.py`).
+
 ## v0.21
 
 Functions as values, with no closures, so every guarantee holds.
@@ -13,6 +25,7 @@ Functions as values, with no closures, so every guarantee holds.
   values, `mut` parameters in function types. Function values have no zero value, so `make` cannot hold them;
   any function value may allocate, so contracts and `par for` cannot call one.
 - `examples/wordcount` ranks with `sort_by` instead of sorting packed "count|word" strings.
+- Windows: a tool call that fails no longer crashes an MCP server.
 
 ## v0.20
 

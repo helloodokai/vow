@@ -1,31 +1,57 @@
-<!DOCTYPE html>
-<html lang="en-GB">
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The Vow language, end to end</title>
-<meta name="description" content="Vow language tour: types, effects, contracts, generics, recursive types, modules, model calls and C interop.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The language · Vow</title>
+<meta name="description" content="Every part of Vow: types, effects, contracts, scenarios, generics, function values, modules, files, HTTP, JSON, SQLite, AI models, MCP and C.">
+<meta property="og:title" content="The language · Vow">
+<meta property="og:description" content="Every part of Vow: types, effects, contracts, scenarios, generics, function values, modules, files, HTTP, JSON, SQLite, AI models, MCP and C.">
+<meta name="theme-color" content="#0b0c0b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css">
 </head>
-<body>
-<nav class="top"><div class="nav-in">
-  <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
-  <div class="navlinks">
-    <a href="./start.html">Start here</a>
-    <a href="./why-agents.html">Why agents</a>
-    <a href="./language.html" aria-current="page">Language</a>
-    <a href="./trust.html">Trust</a>
-    <a href="./tooling.html">Tools</a>
-    <a href="./stdlib.html">Library</a>
-    <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="install.html">Install</a><a href="tutorial.html">Tutorial</a><a href="language.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
   </div>
-</div></nav>
-<main>
-
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html" aria-current="page">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
 <section class="hero">
   <div class="eyebrow">The language</div>
   <h1>Small enough to learn<br>from one page.</h1>
@@ -34,7 +60,7 @@
 
 <section>
   <div class="eyebrow">Functions</div>
-  <h2 class="section-title">The header is the contract.</h2>
+  <h2 class="section-title" id="the-header-is-the-contract">The header is the contract.</h2>
 <pre class="vow"><span class="codelabel">clip.vow</span>fn clip(x: i64, lo: i64, hi: i64) -> i64
   requires lo <= hi
   ensures result >= lo and result <= hi
@@ -49,7 +75,7 @@
 
 <section>
   <div class="eyebrow">Tests</div>
-  <h2 class="section-title">Tests with steps.</h2>
+  <h2 class="section-title" id="tests-with-steps">Tests with steps.</h2>
 <pre class="vow"><span class="codelabel">bank.vow</span>fn deposit(mut a: Account, pence: i64)
   requires pence > 0
   ensures a.balance == old(a.balance) + pence
@@ -68,7 +94,7 @@ example "deposits add up" {
 
 <section>
   <div class="eyebrow">Invariants</div>
-  <h2 class="section-title">Rules a struct always keeps.</h2>
+  <h2 class="section-title" id="rules-a-struct-always-keeps">Rules a struct always keeps.</h2>
 <pre class="vow"><span class="codelabel">range.vow</span>struct Range { lo: i64, hi: i64, }
   invariant lo &lt;= hi</pre>
   <p>Debug builds check every invariant when a value is built, passed into a function, returned, or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and says where: <code>invariant #1 of struct Range (range.vow:2), checked at range.vow:9</code>. Release builds skip the checks.</p>
@@ -76,7 +102,7 @@ example "deposits add up" {
 
 <section>
   <div class="eyebrow">Values and control flow</div>
-  <h2 class="section-title">One way to write anything.</h2>
+  <h2 class="section-title" id="one-way-to-write-anything">One way to write anything.</h2>
 <pre class="vow"><span class="codelabel">flow.vow</span>let n = 10;                 // immutable
 var count = 0;              // mutable
 while count < n { count += 1; }   // no ++; use += 1
@@ -96,7 +122,7 @@ fn area(s: Shape) -> f64 {
 
 <section>
   <div class="eyebrow">Types</div>
-  <h2 class="section-title">Familiar shapes, no nulls.</h2>
+  <h2 class="section-title" id="familiar-shapes-no-nulls">Familiar shapes, no nulls.</h2>
   <table class="dtable">
     <tr><th>Type</th><th>What it is</th></tr>
     <tr><td class="code">bool i32 i64 u8 u32 u64 f32 f64</td><td>Primitives. Integer literals are <code>i64</code>, floats <code>f64</code>, suffixes like <code>5i32</code> for the rest.</td></tr>
@@ -113,7 +139,7 @@ fn area(s: Shape) -> f64 {
 
 <section>
   <div class="eyebrow">Generics and recursion</div>
-  <h2 class="section-title">Templates that check out per use.</h2>
+  <h2 class="section-title" id="templates-that-check-out-per-use">Templates that check out per use.</h2>
 <pre class="vow"><span class="codelabel">generics.vow</span>fn first&lt;T&gt;(xs: List[T], def: T) -> T {
     var i = 0;
     while i &lt; xs.len {
@@ -135,7 +161,7 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite</pre
 
 <section>
   <div class="eyebrow">Function values</div>
-  <h2 class="section-title">Pass a function, keep its header.</h2>
+  <h2 class="section-title" id="pass-a-function-keep-its-header">Pass a function, keep its header.</h2>
 <pre class="vow"><span class="codelabel">sort.vow</span>fn cheaper(a: Item, b: Item) -> bool { return a.pence < b.pence; }
 fn pricey(it: Item) -> bool { return it.pence > 100; }
 
@@ -148,7 +174,7 @@ struct Route { path: str, handle: fn(str) -> str uses Db(read), }</pre>
 
 <section id="effects">
   <div class="eyebrow">Effects</div>
-  <h2 class="section-title">Permissions in the signature.</h2>
+  <h2 class="section-title" id="permissions-in-the-signature">Permissions in the signature.</h2>
   <p class="section-sub">Every function lists what it may touch. Callers must declare everything their callees use, so effects flow up to <code>main</code>. Declaring an effect you never use is a warning.</p>
   <table class="dtable">
     <tr><th>Effect</th><th>Means</th><th>Fine-grained forms</th></tr>
@@ -170,7 +196,7 @@ struct Route { path: str, handle: fn(str) -> str uses Db(read), }</pre>
 
 <section id="failure">
   <div class="eyebrow">Failure</div>
-  <h2 class="section-title">How it fails is in the header too.</h2>
+  <h2 class="section-title" id="how-it-fails-is-in-the-header-too">How it fails is in the header too.</h2>
 <pre class="vow"><span class="codelabel">orders.vow</span>fn new_orders() -> List[Order] uses Net("orders.internal/v1/orders") timeout 5 retries 2 {
     return from_json(http_get("http://orders.internal/v1/orders"), no_orders());
 }</pre>
@@ -179,7 +205,7 @@ struct Route { path: str, handle: fn(str) -> str uses Db(read), }</pre>
 
 <section>
   <div class="eyebrow">Text, lists, maps</div>
-  <h2 class="section-title">The daily data work.</h2>
+  <h2 class="section-title" id="the-daily-data-work">The daily data work.</h2>
 <pre class="vow"><span class="codelabel">data.vow</span>let s = f"{name} owes {pence / 100}.{pence % 100}";   // f-strings
 s.trim(); s.contains("x"); s.split(","); s.lines(); s.words();
 s.replace(a, b); s.to_upper(); s.find(x); s.starts_with(x);
@@ -192,7 +218,7 @@ for k in m { println(f"{k}={m.get(k)}"); }        // insertion order</pre>
 
 <section>
   <div class="eyebrow">Files, network, services</div>
-  <h2 class="section-title">The plumbing is done for you.</h2>
+  <h2 class="section-title" id="the-plumbing-is-done-for-you">The plumbing is done for you.</h2>
 <pre class="vow"><span class="codelabel">service.vow</span>let text = read_file("in.txt");                  // stops with a clear message if missing
 let maybe = try_read_file("x.txt", "");          // default instead
 let out = run(f"ls {shell_quote(path)}");        // run a program, get stdout
@@ -210,7 +236,7 @@ sock_close(fd); sock_close(sock);</pre>
 
 <section>
   <div class="eyebrow">JSON and SQLite</div>
-  <h2 class="section-title">Data in, data out.</h2>
+  <h2 class="section-title" id="data-in-data-out">Data in, data out.</h2>
 <pre class="vow"><span class="codelabel">store.vow</span>let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON safely
 
@@ -228,7 +254,7 @@ let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]
 
 <section>
   <div class="eyebrow">AI models</div>
-  <h2 class="section-title">AI in the header, not hidden in the body.</h2>
+  <h2 class="section-title" id="ai-in-the-header-not-hidden-in-the-body">AI in the header, not hidden in the body.</h2>
 <pre class="vow"><span class="codelabel">classify.vow</span>fn classify(email: str) -> str uses Model {
     return ask_system("Reply with one word: billing, bug or other.", email).trim();
 }</pre>
@@ -249,7 +275,7 @@ while t.stop == "tool_use" {
 
 <section>
   <div class="eyebrow">MCP</div>
-  <h2 class="section-title">Your functions become an agent's tools.</h2>
+  <h2 class="section-title" id="your-functions-become-an-agent-s-tools">Your functions become an agent's tools.</h2>
 <pre class="vow"><span class="codelabel">notes.vow</span>// Finds notes whose title or text contains the given text.
 pub fn find_notes(text: str) -> List[Note] uses Db(read), Env, Alloc { ... }
 
@@ -268,7 +294,7 @@ let r = mcp_call(fs, call.name, call.input);    // r.ok, r.text, r.data</pre>
 
 <section>
   <div class="eyebrow">Dates, C interop, modules</div>
-  <h2 class="section-title">The rest of the toolbox.</h2>
+  <h2 class="section-title" id="the-rest-of-the-toolbox">The rest of the toolbox.</h2>
 <pre class="vow"><span class="codelabel">misc.vow</span>let t = today_utc();               // "2026-12-14" (Clock)
 let now = now_utc();               // "2026-12-14 09:05:31"
 let s = date_add_days(t, 30);      // "2027-01-13"
@@ -287,7 +313,7 @@ fn main() uses Io {
 
 <section>
   <div class="eyebrow">Safety model</div>
-  <h2 class="section-title">What the compiler refuses.</h2>
+  <h2 class="section-title" id="what-the-compiler-refuses">What the compiler refuses.</h2>
   <table class="dtable">
     <tr><th>Rule</th><th>What happens instead</th></tr>
     <tr><td class="nm">No null</td><td>Unions, <code>has</code>/<code>get_or</code>, <code>try_</code> functions with defaults</td></tr>
@@ -307,11 +333,15 @@ fn main() uses Io {
     <a class="btn sec" href="./tooling.html">See the tools</a>
   </div>
 </section>
-
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="tutorial.html"><span>Previous</span>Tutorial</a><a class="next" href="cookbook.html"><span>Next</span>Cookbook</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/language.html">Edit this page on GitHub</a>
 </main>
-<footer><div class="foot-in">
-  <span class="wordmark">V<span class="ring"></span>w</span>
-  <span class="fine">Vow is an <a href="https://odok.ai">Odokai</a> project &middot; <a href="https://github.com/helloodokai/vow">Source on GitHub</a> &middot; <a href="https://github.com/helloodokai/vow/releases">Releases</a></span>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>

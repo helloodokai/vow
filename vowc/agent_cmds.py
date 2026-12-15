@@ -11,6 +11,14 @@ def doc(filter_word=None, html=False):
     if html:
         print(doc_html(GROUPS, entries()))
         return 0
+    if filter_word and len(filter_word) == 5 and filter_word[0] in "EWew" and filter_word[1:].isdigit():
+        from .errors_docs import explain
+        text = explain(filter_word)
+        if text is None:
+            print(f"no diagnostic {filter_word.upper()}; the list is at https://helloodokai.github.io/vow/errors.html")
+            return 1
+        print(text)
+        return 0
     shown = 0
     rows = entries()
     if filter_word:
@@ -32,10 +40,15 @@ def doc(filter_word=None, html=False):
     return 0
 
 
+def doc_anchor(sig):
+    """The id of a library entry's row in docs/stdlib.html: its first name, e.g. fn-sort_by for 'xs.sort_by(less)'."""
+    return "fn-" + sig.split("(")[0].split(" ")[-1].split(".")[-1].split("[")[0]
+
+
 def doc_html(groups, rows):
     """The body of docs/stdlib.html: one table per group, from the same entries vowc doc prints."""
     import html as H
-    out = []
+    out, ids = [], set()
     for title, intro, _items in groups:
         out.append(f'  <h3 class="sub">{H.escape(title)}</h3>')
         if intro:
@@ -45,7 +58,10 @@ def doc_html(groups, rows):
             if g != title:
                 continue
             ex_html = f'<br><span class="ex">{H.escape(ex)}</span>' if ex else ""
-            out.append(f'      <tr><td class="code">{H.escape(sig)}</td><td>{H.escape(eff) or "pure"}</td>'
+            anchor = doc_anchor(sig)
+            rid = f' id="{anchor}"' if anchor not in ids else ""
+            ids.add(anchor)
+            out.append(f'      <tr{rid}><td class="code">{H.escape(sig)}</td><td>{H.escape(eff) or "pure"}</td>'
                        f"<td>{H.escape(note)}{ex_html}</td></tr>")
         out.append("  </table>")
     return "\n".join(out)

@@ -30,7 +30,7 @@ USAGE = """usage:
   vowc review   FILES... [--strength]   one card per function: what it may do, in plain English
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
-  vowc doc [WORD]          every library function, optionally filtered
+  vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
   vowc new NAME [--web]    start a project folder with main.vow and AGENTS.md
   vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
                            files to run it as a service, a scheduled job, a container or a Lambda function,

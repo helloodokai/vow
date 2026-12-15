@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json, time
+import glob, json, re, time
 import os
 import shutil
 import subprocess
@@ -218,8 +218,41 @@ _ex = Path(tempfile.mkdtemp()) / "doc_examples.vow"
 _ex.write_text(example_program())
 r = subprocess.run(VOWC + ["run", str(_ex)], capture_output=True, text=True)
 result(r.returncode == 0 and r.stdout.strip() == "ok", "every documented example holds", r.stdout[-500:] + r.stderr[-300:])
-r = subprocess.run([sys.executable, str(ROOT / "tools/gen_stdlib_html.py"), "--check"])
-result(r.returncode == 0, "docs/stdlib.html matches vowc/stdlib_docs.py (run tools/gen_stdlib_html.py)")
+r = subprocess.run([sys.executable, str(ROOT / "tools/site_pages.py"), "--check"], capture_output=True, text=True)
+result(r.returncode == 0, "docs/ pages are up to date (run tools/site_pages.py)", r.stdout)
+
+
+def _site_checks():
+    import html as _H
+    from vowc.errors_docs import BY_CODE
+    raised = set(re.findall(r'"([EW]\d{4})"', "".join(p.read_text() for p in (ROOT / "vowc").glob("*.py") if p.name != "errors_docs.py")))
+    result(raised <= set(BY_CODE), "every diagnostic is in vowc/errors_docs.py", ", ".join(sorted(raised - set(BY_CODE))))
+    r = subprocess.run(VOWC + ["doc", "E0501"], capture_output=True, text=True)
+    result(r.returncode == 0 and "Effect not declared" in r.stdout and "uses Io" in r.stdout, "vowc doc E0501 explains the code", r.stdout)
+    pages = {p.name: p.read_text() for p in (ROOT / "docs").glob("*.html")}
+    ids = {n: set(re.findall(r'\sid="([^"]+)"', t)) for n, t in pages.items()}
+    bad = []
+    for n, t in pages.items():
+        for href in re.findall(r'href="([^"#:]*)(?:#([^"]*))?"', t):
+            target = href[0].removeprefix("./") or n
+            if target.endswith(".html") and (target not in pages or (href[1] and href[1] not in ids[target])):
+                bad.append(f"{n} -> {href[0]}#{href[1]}")
+    result(not bad, "docs links and anchors resolve", ", ".join(bad[:10]))
+    tmp = Path(tempfile.mkdtemp())
+    failed = []
+    for n in ("tutorial.html", "cookbook.html"):
+        for attrs, body in re.findall(r'<pre class="vow" (data-file="[^"]+"[^>]*)>(.*?)</pre>', pages[n], re.S):
+            name = re.search(r'data-file="([^"]+)"', attrs).group(1)
+            code = _H.unescape(re.sub(r'<span class="codelabel">.*?</span>', "", body))
+            (tmp / name).write_text(code + "\n")
+            r = subprocess.run(VOWC + ["check", str(tmp / name)] + (["--mcp"] if "data-mcp" in attrs else []), capture_output=True, text=True)
+            t = subprocess.run(VOWC + ["test", str(tmp / name)], capture_output=True, text=True)
+            if r.returncode or r.stderr.strip() or t.returncode:
+                failed.append(f"{n} {name}: {r.stderr[:200]}{t.stdout[-200:]}")
+    result(not failed, "every program in the tutorial and cookbook checks and passes its examples", "; ".join(failed))
+
+
+_site_checks()
 r = subprocess.run(VOWC + ["review", str(ROOT / "examples/viewer/main.vow")], capture_output=True, text=True)
 result("main() | reads files; terminal input and output; network only to 127.0.0.1 |" in r.stdout, "vowc review main", r.stdout[-300:])
 
