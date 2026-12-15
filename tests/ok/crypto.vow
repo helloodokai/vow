@@ -1,0 +1,21 @@
+// hashing, signing, encoding and OS randomness; the same answers natively and in a page
+fn main() uses Io, Alloc, Rand {
+    println(sha256(""));
+    println(sha256("abc"));
+    println(hmac_sha256("key", "The quick brown fox jumps over the lazy dog"));
+    let long_key = "k".repeat(100);
+    println(hmac_sha256(long_key, "message"));
+    println(base64_encode("hello?>"));
+    println(base64url_encode("hello?>"));
+    println(base64_decode("aGVsbG8/Pg=="));
+    println(base64_decode("aGVsbG8_Pg"));
+    println(f"[{base64_decode("a")}] [{base64_decode("**")}] [{base64_decode("")}]");
+    println(url_encode("a b&c=d/é"));
+    println(url_decode("a+b%26c%3Dd%2F%C3%A9%zz"));
+    println(f"{hex_encode("hi")} {hex_decode("6869")} [{hex_decode("6g")}] [{hex_decode("686")}]");
+    println(f"{secure_equal("abc", "abc")} {secure_equal("abc", "abd")} {secure_equal("ab", "abc")}");
+    let t = random_token(16);
+    println(f"{t.len} {t != random_token(16)} {hex_decode(t).len}");
+    let u = uuid();
+    println(f"{u.len} {u[14] == 52u8} {u[8] == 45u8}");
+}

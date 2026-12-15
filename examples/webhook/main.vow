@@ -1,0 +1,50 @@
+// A webhook receiver that only trusts signed requests.
+// The sender signs the body with a shared secret: X-Hub-Signature-256: sha256=<hex HMAC>
+// (GitHub's format; Stripe and Slack differ only in what they sign).
+//   WEBHOOK_SECRET=s3cret vowc run main.vow
+//   curl -H "X-Hub-Signature-256: sha256=$(printf '{"action":"opened"}' | openssl dgst -sha256 -hmac s3cret -r | cut -d' ' -f1)" \
+//        -d '{"action":"opened"}' http://127.0.0.1:8090/hook
+
+fn expected_signature(secret: str, body: str) -> str uses Alloc
+  example expected_signature("s3cret", "{}") == f"sha256={hmac_sha256("s3cret", "{}")}"
+{
+    return f"sha256={hmac_sha256(secret, body)}";
+}
+
+fn signature_ok(secret: str, body: str, header: str) -> bool uses Alloc
+  example signature_ok("s3cret", "{}", expected_signature("s3cret", "{}"))
+  example not signature_ok("s3cret", "{}", expected_signature("other", "{}"))
+  example not signature_ok("s3cret", "{}", "")
+  example not signature_ok("", "{}", expected_signature("", "{}"))
+{
+    if secret == "" or header == "" {
+        return false;
+    }
+    return secure_equal(expected_signature(secret, body), header);
+}
+
+fn main() uses Io, Alloc, Env, Net {
+    let secret = env("WEBHOOK_SECRET", "");
+    if secret == "" {
+        eprintln("set WEBHOOK_SECRET");
+        exit(2);
+    }
+    let sock = tcp_listen(8090);
+    println("listening on http://127.0.0.1:8090/hook");
+    while true {
+        arena {
+            let fd = tcp_accept(sock);
+            let req = http_read(fd);
+            let body = http_body(req);
+            if http_method(req) != "POST" or http_path(req) != "/hook" {
+                http_reply(fd, 404, "not found");
+            } else if not signature_ok(secret, body, http_header(req, "X-Hub-Signature-256")) {
+                http_reply(fd, 401, "bad signature");
+            } else {
+                println(f"event: {json_str(body, "action", "?")}");
+                http_reply_json(fd, 200, "{\"ok\":true}");
+            }
+            sock_close(fd);
+        }
+    }
+}

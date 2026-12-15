@@ -42,8 +42,8 @@ def compile_wasm(csrc, out, release, emit_c=None):
         print(json.dumps({"severity": "error", "code": "E0901", "msg": NO_LINKER}), file=sys.stderr)
         return False
     if emit_c:
-        Path(emit_c).write_text(csrc)
-    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as fh:
+        Path(emit_c).write_text(csrc, encoding="utf-8")
+    with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False, encoding="utf-8") as fh:
         fh.write(csrc)
         cpath = fh.name
     cc = shutil.which("clang", path=ld + os.pathsep + os.environ.get("PATH", "")) or c_compiler()   # gcc has no wasm32
@@ -84,13 +84,13 @@ def build(ck, csrc, entry, out_dir, release, args=(), emit_c=None):
         rest, _, where = c.rpartition(" | ")
         path, _, line = where.rpartition(":")
         cards.append(f"{rest} | {os.path.relpath(os.path.abspath(path), root)}:{line}")
-    (out / "review.txt").write_text("\n".join(cards) + "\n")
+    (out / "review.txt").write_text("\n".join(cards) + "\n", encoding="utf-8")
     own = Path(entry).resolve().parent / "index.html"
     if own.exists():
         shutil.copy(own, out / "index.html")
     else:
         cfg = json.dumps(page_config(ck, entry, list(args))).replace("</", "<\\/")
-        (out / "index.html").write_text((WASM / "index.html").read_text().replace("__VOW_CONFIG__", cfg))
+        (out / "index.html").write_text((WASM / "index.html").read_text(encoding="utf-8").replace("__VOW_CONFIG__", cfg))
     return True
 
 

@@ -105,6 +105,9 @@
         if (onOutput) onOutput(text, fd);
       },
       exit(code) { throw new Exit(code); },
+      random(p, n) {
+        for (let o = 0; o < n; o += 65536) crypto.getRandomValues(bytesAt(p + o, Math.min(65536, n - o)));
+      },
       now_ms: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
       time: () => Math.floor(Date.now() / 1000),
       fmt_f64(v, g, digits, p, cap) {
