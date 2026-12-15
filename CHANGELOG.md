@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `vowc map SERVICE_DIRS... [-o map.html]`: what a system of services may do, from their vow.policy files.
+  Lists who calls whom and who can touch each table, host, folder and the model, and draws it as a page.
+  Services without a policy, or that don't compile against it, are flagged. Example: examples/shop.
+- Fix: `db_last_id`, `db_changes` and `db_error` can be called from a function limited to some tables.
+
 - `vow test` tries 100 generated inputs on each pure function with an `ensures`, and shows the input that
   breaks it. A finding is a warning, so existing tests keep passing.
 - `vow test --strength`: deliberate small changes to function bodies, each rerun against the examples and

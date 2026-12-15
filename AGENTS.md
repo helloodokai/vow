@@ -344,6 +344,14 @@ changed in what the program may do since a git ref, policy lines included.
 The OS sandbox cannot see host names or tables: with Net the network is on (Vow checks hosts), and with
 Db the working folder is writable. Ui programs run without it. Linux runs without it for now.
 
+## vowc map (a system of services)
+
+`vowc map orders billing reports -o map.html` reads each service folder's vow.policy and prints who calls
+whom and who can touch what (tables, hosts, files, the model, unchecked C or programs), and draws it as
+a page. A service is called by its folder name: `Net("orders.internal/v1")` in billing is a call to
+`orders`. Each service is compiled against its policy first; one without a policy, or that doesn't fit
+its policy, is flagged and the command exits 1. See examples/shop.
+
 ## Speed
 
 - `vow build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores

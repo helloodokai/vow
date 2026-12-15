@@ -1,0 +1,15 @@
+// reports: a weekly summary of orders, written by a model, saved under reports/
+fn total(orders: str) -> i64 uses Alloc
+  example total("[{\"pence\":250},{\"pence\":100}]") == 350
+{
+    var t = 0;
+    for i in 0..json_len(orders, "") { t += json_i64(orders, f"{i}.pence", 0); }
+    return t;
+}
+
+fn main() {
+    let orders = http_get("http://orders.internal/v1/orders");
+    let summary = ask_system("Summarise these orders in three short lines.", orders);
+    make_dir("reports");
+    write_file("reports/weekly.txt", f"total {total(orders)} pence\n{summary}\n");
+}

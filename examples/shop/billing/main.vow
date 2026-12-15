@@ -1,0 +1,28 @@
+// billing: charges each new order through the card provider and records the payment
+fn amount_ok(pence: i64) -> bool
+  example amount_ok(250) == true
+  example amount_ok(0) == false
+  example amount_ok(1000001) == false
+{
+    return pence > 0 and pence <= 1000000;
+}
+
+fn charge(order_id: i64, pence: i64) -> str uses Net("api.stripe.com/v1/charges") {
+    return http_post("https://api.stripe.com/v1/charges", f"amount={pence}&currency=gbp&metadata[order]={order_id}",
+                     "application/x-www-form-urlencoded");
+}
+
+fn record(db: i64, order_id: i64, result: str) uses Db("payments") {
+    db_exec(db, "INSERT INTO payments(order_id, result) VALUES (?, ?)", list_of([f"{order_id}", result]));
+}
+
+fn main() {
+    let db = db_open("billing.db");
+    db_exec(db, "CREATE TABLE IF NOT EXISTS payments(order_id INTEGER, result TEXT)", list(str));
+    let orders = http_get("http://orders.internal/v1/orders");
+    for i in 0..json_len(orders, "") {
+        let id = json_i64(orders, f"{i}.id", 0);
+        let pence = json_i64(orders, f"{i}.pence", 0);
+        if amount_ok(pence) { record(db, id, charge(id, pence)); }
+    }
+}

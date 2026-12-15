@@ -1,0 +1,4 @@
+// reports may read orders, ask a model, and write under reports/
+allow Net("orders.internal/v1/orders");
+allow Model;
+allow Fs(write, "reports");

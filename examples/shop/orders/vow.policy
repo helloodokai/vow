@@ -1,0 +1,4 @@
+// orders may serve on this machine and keep the orders table, nothing else
+allow Io;
+allow Net("127.0.0.1");
+allow Db("orders");

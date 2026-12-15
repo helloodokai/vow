@@ -118,7 +118,7 @@ STD = {
     "db_close":    ([I64], None, {"Db*"}, "vow_db_close"),
     "db_exec":     ([I64, STR, ListT(STR)], BOOL, {"Db(write)"}, "vow_db_exec"),
     "db_query":    ([I64, STR, ListT(STR)], STR, A | {"Db(read)"}, "vow_db_query"),
-    "db_error":    ([I64], STR, A | {"Db"}, "vow_db_error"),
-    "db_last_id":  ([I64], I64, {"Db"}, "vow_db_last_id"),
-    "db_changes":  ([I64], I64, {"Db"}, "vow_db_changes"),
+    "db_error":    ([I64], STR, A | {"Db*"}, "vow_db_error"),
+    "db_last_id":  ([I64], I64, {"Db*"}, "vow_db_last_id"),
+    "db_changes":  ([I64], I64, {"Db*"}, "vow_db_changes"),
 }
