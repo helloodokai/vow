@@ -620,6 +620,9 @@ static int vow_child(VowOne one, int k, VowArena *arena, const char *dir) {
     SetEnvironmentVariableA("VOW_ONE", kb);
     SetEnvironmentVariableA("VOW_ONE_DIR", dir ? dir : "");
     STARTUPINFOA si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;     /* the child writes where this program writes */
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE); si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
     char *cmd = _strdup(GetCommandLineA());
     BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi);
     free(cmd);
