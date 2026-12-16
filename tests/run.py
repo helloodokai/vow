@@ -59,7 +59,7 @@ for mode in ([], ["--release"]):
             print(f"SKIP  ok/{f.name} (POSIX shell)")
             continue
         want = f.with_suffix(".out").read_text(encoding="utf-8")
-        r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True)
+        r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True, encoding="utf-8", errors="replace")
         result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
                r.stderr[-500:] or repr(r.stdout[:200]))
 
