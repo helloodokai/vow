@@ -778,7 +778,7 @@ def _control_checks():
         result(o == "waited true\n" and "you are using the computer" in e, "control: while the person moves the mouse, the program waits", o + e[-300:])
     if WINDOWS:
         pad = subprocess.Popen(["notepad.exe"])
-        time.sleep(3)
+        time.sleep(6)
         r = go("copy", "notepad", "hello from vow")
         result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true"),
                "control: on Windows Notepad is brought forward, typed into, and the text copied back out", r.stdout + r.stderr[-400:])

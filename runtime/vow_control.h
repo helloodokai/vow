@@ -308,6 +308,13 @@ static bool vow_ctl_window_focus(VS_u8 app, const char *apps, VOW_LOCP) {
         if (ws && !t) snprintf(why, sizeof why, "%s has no window on screen", nm);
         if (t) ok = vow_ctl_raise(t, why);
         free(ws);
+        if (ok) {                                   /* a window just brought forward takes a moment to take keys */
+#ifdef _WIN32
+            Sleep(300);
+#else
+            struct timespec st = { 0, 300 * 1000000L }; nanosleep(&st, NULL);
+#endif
+        }
         if (!ok) vow_ctl_say("window_focus", why);
         vow_ctl_end("window_focus", nm, ok);
     }
