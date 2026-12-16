@@ -1,0 +1,8 @@
+// Two modules, each with a scenario on line 4: both run (they once clashed as scenario_4, E0206).
+import "twin";
+
+example "doubles in main" {
+    check twice(2) == 4;
+}
+
+fn main() uses Io { println(f"{twice(3)}"); }

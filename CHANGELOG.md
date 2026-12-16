@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix: `VOW_MODEL_EXTRA` no longer breaks `chat_search` with OpenAI. The Responses API takes `reasoning_effort`
+  as `reasoning.effort`, so it is sent that way there; other fields go as given.
+- Fix: two modules with a scenario (`example "title" { ... }`) on the same line no longer clash with E0206;
+  `vowc test` runs both.
 - A program sandboxed by its policy (`--mcp`, or any build with a `vow.policy`) that uses `Secret` can now keep
   and read keys in the keychain: the sandbox lets it run `/usr/bin/security` (on Linux, `secret-tool`) and
   nothing else. Before, `set_secret` stopped such a program without a word.
