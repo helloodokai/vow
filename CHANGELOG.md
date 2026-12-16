@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased
+## v0.27
 
 Classification. A union whose variants carry nothing is the set of labels, and the compiler knows every answer:
 
@@ -26,7 +26,7 @@ fn follow(text: str) -> Follow uses Model
 - Review cards say `classifies into Follow`, `asks a model a yes-or-no question` or
   `has a model pick one of the options it is given` instead of `calls AI models`.
 
-## Unreleased
+Also in this release:
 
 - Fix: JSON text is always valid UTF-8. `json_quote`, model requests and `db_query` rows turn bytes that are not
   UTF-8 (a string sliced inside a character, Latin-1 text) into U+FFFD. Before, one such byte made a model
