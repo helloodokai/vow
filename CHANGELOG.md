@@ -1,6 +1,27 @@
 # Changelog
 
 
+## v0.33
+
+Running later, while the program is closed. A new effect, `Schedule`, with `(read)` or `(write)`. A program only
+ever schedules itself, with the arguments it gives, so the effect can't be used to plant some other command.
+
+```
+fn install(file: str) -> bool uses Schedule(write), Alloc {
+    return schedule_add("nightly", "daily 02:00", list_of(["copy", file]));
+}
+if scheduled_as() == "nightly" { ... }      // started by that schedule; "" by hand
+```
+
+- `schedule_add`, `schedule_remove`, `schedules` and `scheduled_as`. Times: "2026-12-24 09:00", "daily 09:00",
+  "weekly mon 09:00", "every 15m", "every 2h" and "login".
+- macOS uses a launchd agent, Linux a systemd user timer, Windows a Task Scheduler task. CI adds a real one on
+  each, has the system run it, and removes it.
+- `VOW_AUDIT` logs each change and `VOW_CONFIRM=1` asks first. A `vowc run` build is refused, since it's deleted
+  when it ends. iOS apps get E0594 and web pages E0550.
+- Example: `examples/nightly` keeps a dated copy of a file every night.
+
+
 ## v0.32
 
 A contract is a contract. `requires`, `ensures` and invariants are now checked in release builds too, and a

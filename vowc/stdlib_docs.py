@@ -391,6 +391,21 @@ GROUPS = [
          "setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
         ("camera_stop()", "closes the camera; the light goes off", ""),
     ]),
+    ("Running later", "A program can schedule itself to run while it is closed: at a time, every day or week, every "
+                "few minutes, or at login. It only ever schedules itself (its own file, with the arguments it gives), never "
+                "another command. Schedule(write) adds and removes, Schedule(read) lists. Each run starts the program with "
+                "those arguments, and scheduled_as() says which schedule started it. macOS uses a launchd agent (output in "
+                "~/Library/Logs/vow), Linux a systemd user timer, Windows a Task Scheduler task in its Vow folder. "
+                "VOW_AUDIT logs each change and VOW_CONFIRM=1 asks first. Build the program with vowc build first: a vowc run "
+                "build is deleted when it ends, so it is refused. iOS apps cannot (E0594).", [
+        ("schedule_add(name, when, args)", "runs this program with args at when: \"2026-12-24 09:00\" (once, local time), "
+         "\"daily 09:00\", \"weekly mon 09:00\", \"every 15m\", \"every 2h\" or \"login\"; name is a-z, 0-9 and -, and "
+         "adding the same name again replaces it. False, with why on stderr, if the system would not take it", ""),
+        ("schedule_remove(name)", "removes this program's schedule called name; false if there was none", ""),
+        ("schedules()", "this program's schedules as JSON: [{name, when, args}]", ""),
+        ("scheduled_as()", "the name of the schedule that started this run, \"\" when started by hand. A label, not proof: "
+         "anyone can start the program the same way", ""),
+    ]),
     ("Seeing the screen and controlling the computer", "Two effects a reviewer sees, each able to name the apps it may "
                 "touch: Screen(\"Notes\") sees only Notes' windows and buttons, Control(\"Notes\") types and clicks only while "
                 "Notes is in front; plain Screen and Control mean any app. The named apps are enforced on every call, not "

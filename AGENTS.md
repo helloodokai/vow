@@ -1001,6 +1001,24 @@ fn main() uses Ui, Model {
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
 
+## Running later (Schedule)
+
+```
+fn install(file: str) -> bool uses Schedule(write), Alloc {
+    return schedule_add("nightly", "daily 02:00", list_of(["copy", file]));   // runs: ./this-program copy FILE
+}
+let mine = schedules();            // Schedule(read): [{name, when, args}]
+let ok = schedule_remove("nightly");
+if scheduled_as() == "nightly" { ... }   // this run was started by that schedule ("" by hand)
+```
+
+- `when`: "2026-12-24 09:00" (once, local time), "daily 09:00", "weekly mon 09:00", "every 15m", "every 2h", "login".
+- A program only ever schedules itself, with the arguments it gives; it cannot schedule another command.
+- It runs while the program is closed: a launchd agent on macOS (output in `~/Library/Logs/vow`), a systemd user
+  timer on Linux, a Task Scheduler task on Windows. Build with `vowc build` first; a `vowc run` build is refused.
+- `VOW_AUDIT` logs each change; `VOW_CONFIRM=1` asks first. iOS apps cannot (E0594); use timers while open.
+  See `examples/nightly`.
+
 ## Seeing the screen and controlling the computer (Screen, Control)
 
 ```
@@ -1067,5 +1085,6 @@ embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted wit
 camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`), and a
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
-and reminders (`agenda`), and a helper that asks a model about what is on screen (`screen_helper`).
+and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
+while nothing else is (`nightly`).
 `tests/ok/*.vow` show every feature with expected output.
