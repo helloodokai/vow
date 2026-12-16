@@ -194,6 +194,15 @@ fn balance() -&gt; str uses Net(&quot;api.stripe.com&quot;), Secret, Alloc {
 fn main() uses Io, Net(&quot;api.stripe.com&quot;), Secret, Alloc {
     println(balance());
 }</pre>
+<h3 id="a-key-for-a-service-found-at-run-time">A key for a service found at run time</h3>
+<p>A program that learns its services as it runs can compute the name and host. That compiles with a warning (W0570), and the review card says the secret is named at run time. It is still a stand-in, sent only to the first host it is used with, and a raw key that turns up in a prompt reaches a model as its stand-in.</p>
+<pre class="vow">// The person types the key once; it goes to the keychain, then only to the host they gave it for.
+fn call(name: str, host: str, path: str) -&gt; str uses Net, Secret, Alloc {
+    let key = secret(name, host);      // W0570: chosen at run time
+    let r = http_request(&quot;GET&quot;, f&quot;https://{host}{path}&quot;, list_of([f&quot;Authorization: Bearer {key}&quot;]), &quot;&quot;);
+    if not r.ok { return f&quot;failed: {r.status} {r.error}&quot;; }
+    return r.body;
+}</pre>
 </section>
 <section>
 <h2 id="data">Data</h2>
