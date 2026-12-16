@@ -14,7 +14,7 @@ from .types import (BOOL, STR, INT_RANGE, ListT, SliceT, StructT, plain, is_num,
 
 GEN_FILE = "<mcp>"
 # effects that can change things outside the program, and ones that reach beyond it
-CHANGES = ("Fs", "Db", "Proc", "Ffi", "Net", "Mcp", "Ui", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts")
+CHANGES = ("Fs", "Db", "Proc", "Ffi", "Net", "Mcp", "Ui", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Control")
 OPEN = ("Net", "Model", "Proc", "Mcp")
 
 

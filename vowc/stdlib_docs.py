@@ -391,6 +391,32 @@ GROUPS = [
          "setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
         ("camera_stop()", "closes the camera; the light goes off", ""),
     ]),
+    ("Seeing the screen and controlling the computer", "Two effects a reviewer sees, each able to name the apps it may "
+                "touch: Screen(\"Notes\") sees only Notes' windows and buttons, Control(\"Notes\") types and clicks only while "
+                "Notes is in front; plain Screen and Control mean any app. The named apps are enforced on every call, not "
+                "just checked by the compiler. Built in: while the person uses the mouse or keyboard every action waits until "
+                "they stop for 1.5 s, and pressing Escape stops the program (exit 130). VOW_AUDIT logs every action (typed "
+                "text never, only its length); VOW_CONFIRM=1 asks before each. Coordinates are the screen's own (points on "
+                "macOS), and screen_shot with max_width 0 is that size, so a pixel in it is a place to click. macOS asks "
+                "the person once for Screen Recording and for Accessibility; Linux needs an X11 session (Wayland lets no "
+                "program control others); iOS refuses both (E0593).", [
+        ("screen_size()", "the main screen as JSON: {width, height}", ""),
+        ("screen_shot(app, max_width)", "a PNG of the whole screen (app \"\") or of app's front window, at most max_width wide "
+         "(0: the screen's own size); \"\" and why on stderr if it cannot. Pass it to try_ask_json_image to ask a model about it", ""),
+        ("windows()", "the windows on screen, front first: [{app, title, x, y, width, height, focused}]; with Screen(\"app\"), "
+         "only that app's", ""),
+        ("ui_find(app, text)", "the buttons, fields and other parts of app's front window whose name has text in it, any "
+         "case (\"\" for all named ones): [{role, name, x, y, width, height}]. macOS Accessibility, Windows UI Automation, "
+         "AT-SPI on Linux (GTK and Qt apps)", ""),
+        ("window_focus(app)", "brings app's front window forward; false if it has none or the system would not", ""),
+        ("mouse_click(x, y)", "moves the mouse there and clicks; with Control(\"app\"), only inside that app's window while "
+         "it is in front", ""),
+        ("type_text(text)", "types text into the app in front, as if on the keyboard (any language; \\n presses Enter)", ""),
+        ("press_keys(keys)", "presses a key or combination: \"enter\", \"tab\", \"escape\", \"mod+s\" (mod is cmd on "
+         "macOS, ctrl elsewhere), \"ctrl+shift+t\", \"f5\", \"left\". A key that does not exist stops the program", ""),
+        ("ui_press(app, name)", "presses the part of app's front window called name (any case), like a person clicking "
+         "it; false if there is none that can be pressed", ""),
+    ]),
     ("Calendar, reminders and contacts", "Effects a reviewer sees: Calendar, Reminders and Contacts, each with (read) or "
                 "(write). On macOS and iOS they are the system's own, and the system asks the person the first time; a program "
                 "that only adds events asks for add-only access and never sees the calendar. Everywhere, VOW_CALENDAR_DIR, "

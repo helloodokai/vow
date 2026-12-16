@@ -1,0 +1,5 @@
+// expect E0501 "Control"
+fn save() -> bool uses Screen("Notes") {
+    return press_keys("mod+s");
+}
+fn main() uses Screen, Control { let ok = save(); }

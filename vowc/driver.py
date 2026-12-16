@@ -220,6 +220,15 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
     cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross) + ["-lm"]
     if "vow_db_" in csrc:
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
+    if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)
+        cmd.append("-DVOW_CONTROL")
+        if "-DVOW_IOS" in extra:
+            pass
+        elif not cross and platform.system() == "Darwin":
+            cmd += [str(RUNTIME / "vow_control_mac.m"), "-fobjc-arc", "-framework", "AppKit", "-framework", "ApplicationServices",
+                    "-framework", "ScreenCaptureKit", "-framework", "CoreGraphics"]
+        elif not cross and platform.system() == "Windows":
+            cmd += ["-lole32", "-loleaut32", "-lgdi32"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)

@@ -67,6 +67,7 @@ fn clip(x: i64, lo: i64, hi: i64) -&gt; i64
   ensures x &lt; lo or x &gt; hi or result == x
   example clip(7, 0, 5) == 5
   example clip(-3, 0, 5) == 0
+  example clip(3, 0, 5) == 3
 {
     if x &lt; lo { return lo; }
     if x &gt; hi { return hi; }
@@ -146,7 +147,7 @@ fn main() uses Io {
     let big = if n &gt; 5 { &quot;big&quot; } else { &quot;small&quot; };   // if is also a value
     println(big);
 }</pre>
-<p>There is one way to write each thing: no <code>++</code>, no ternary (an <code>if</code> is a value instead), no chained comparisons, no operator overloading. A small diff is always a small change in behaviour.</p>
+<p>There is one way to write each thing: no <code>++</code>, no ternary (an <code>if</code> is a value instead), no chained comparisons, no operator overloading. Diffs stay small and easy to read, but one changed comparison or host name can still be the whole bug.</p>
 </section>
 <section>
 <h2 id="types">Types</h2>
@@ -305,7 +306,7 @@ fn main() uses Io, Fs, Net(&quot;api.frankfurter.app&quot;), Alloc {
     save(&quot;vat.txt&quot;, f&quot;{vat(1000)}\n{load(&quot;prices.txt&quot;)}&quot;);
     println(rate());
 }</pre>
-<p>Narrow forms are enforced, not just declared: a function with <code>Net("api.frankfurter.app")</code> that asks any other host is stopped at run time, and a <code>Db(read)</code> function cannot change anything. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> means unrestricted.</p>
+<p>Narrow forms are enforced, not just declared: a function with <code>Net("api.frankfurter.app")</code> that asks any other host is stopped at run time, and a <code>Db(read)</code> function cannot change anything. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> means unrestricted. A host shows where data can go, not what is sent.</p>
 </section>
 <section>
 <h2 id="timeouts">Timeouts and retries</h2>

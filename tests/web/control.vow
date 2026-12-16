@@ -1,0 +1,2 @@
+// expect E0550 "type_text uses Control"
+fn main() uses Io, Control { let ok = type_text("hi"); }

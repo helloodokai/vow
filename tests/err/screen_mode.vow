@@ -1,0 +1,3 @@
+// expect E0504 "Screen takes the names of apps"
+fn look() -> str uses Screen(read), Alloc { return windows(); }
+fn main() uses Screen, Alloc { let s = look(); }

@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json, platform, plistlib, re, time
+import glob, json, platform, plistlib, re, shlex, time
 import os
 import shutil
 import subprocess
@@ -776,6 +776,78 @@ def _pim_checks():
         result(r.stdout == "none [] []\n" and "set VOW_CALENDAR_DIR" in r.stderr and "set VOW_CONTACTS_DIR" in r.stderr,
                "pim: with no folder set the answer is empty and says which folder to set", r.stdout + r.stderr[-300:])
 alongside(_pim_checks)
+
+
+def _control_checks():
+    """Seeing the screen and controlling the computer. Everywhere: named apps are enforced at run time and bad keys
+    stop the program. Under X11 (Xvfb in CI): windows, screenshots, typing into an xterm, the Escape stop key and
+    waiting while the person uses the mouse. On Windows: Notepad, typed into, copied back out, and its File menu found
+    by name. On a Mac only with VOW_TEST_CONTROL=1, since macOS asks the person for each permission."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "ctl" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/control/ctl.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "control: the test program builds", b.stderr[-1500:])
+
+    def go(*args, **kw):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=60, cwd=tmp, **kw)
+    r = go("outside")
+    result(r.returncode == 101 and "Screen effect names only Notes" in r.stderr, "control: a function scoped to one app cannot see the whole screen", r.stderr[-300:])
+    r = go("badkey")
+    result(r.returncode == 101 and "is not a key" in r.stderr, "control: a key that does not exist stops the program", r.stderr[-300:])
+    if sys.platform == "darwin" and shutil.which("xcrun"):
+        d = Path(tempfile.mkdtemp())
+        (d / "ui").mkdir()
+        (d / "ui" / "index.html").write_text("<p>x</p>")
+        (d / "main.vow").write_text("pub fn size() -> str uses Screen, Alloc { return screen_size(); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
+                           capture_output=True, text=True)
+        result(r.returncode != 0 and "E0593" in r.stderr, "control: an iOS app cannot see or control the screen (E0593)", r.stderr[-300:])
+    x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
+    mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
+    if not (x11 or WINDOWS or mac):
+        print("SKIP  control: the screen (Linux needs a display; on a Mac set VOW_TEST_CONTROL=1)")
+        return
+    audit = os.path.join(tmp, "audit.jsonl")
+    r = go("scoped", env=dict(os.environ, VOW_AUDIT=audit))
+    lines = [json.loads(l) for l in open(audit, encoding="utf-8")] if os.path.exists(audit) else []
+    result(r.stdout == "scoped 0 false false false\n" and r.stderr.count("refused") == 3
+           and [l["outcome"] for l in lines if l["action"] != "windows"] == ["refused"] * 3,
+           "control: with Control(\"app\"), nothing is typed or clicked while another app is in front", r.stdout + r.stderr[-400:])
+    r = go("see")
+    result(r.stdout == "see true true true\n", "control: the screen's size, a PNG of it at that size, and a smaller one", r.stdout + r.stderr[-400:])
+    if x11 and shutil.which("xterm"):
+        out = os.path.join(tmp, "typed.txt")
+        xt = subprocess.Popen(["xterm", "-e", "sh", "-c", f"cat > {shlex.quote(out)}"])
+        time.sleep(2)
+        r = go("drive", "xterm", "hello, wörld")
+        try: xt.wait(10)
+        except subprocess.TimeoutExpired: xt.kill()
+        typed = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+        result(r.stdout == "window true true\nfocus true\ntype true\nkeys true true\n" and typed == "hello, wörld\n",
+               "control: under X11 a window is found, pictured, brought forward and typed into", r.stdout + r.stderr[-400:] + repr(typed))
+    if x11 and shutil.which("xdotool"):
+        p = subprocess.Popen([exe, "hold"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        time.sleep(1)
+        subprocess.run(["xdotool", "keydown", "Escape"]); time.sleep(0.3); subprocess.run(["xdotool", "keyup", "Escape"])
+        try: o, e = p.communicate(timeout=10)
+        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
+        result(p.returncode == 130 and "stopped: Escape" in e and "not stopped" not in o, "control: pressing Escape stops the program", o + e[-300:])
+        p = subprocess.Popen([exe, "yield"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        for i in range(16):
+            subprocess.run(["xdotool", "mousemove", str(100 + i * 10), "200"]); time.sleep(0.06)
+        o, e = p.communicate(timeout=20)
+        result(o == "waited true\n" and "you are using the computer" in e, "control: while the person moves the mouse, the program waits", o + e[-300:])
+    if WINDOWS:
+        pad = subprocess.Popen(["notepad.exe"])
+        time.sleep(6)
+        r = go("copy", "notepad", "hello from vow")
+        result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true true"),
+               "control: on Windows Notepad is brought forward, typed into, and the text copied back out", r.stdout + r.stderr[-400:])
+        r = go("find", "notepad", "File")
+        result(r.stdout == "found true true true\n", "control: on Windows a menu is found and pressed by name (UI Automation)", r.stdout + r.stderr[-400:])
+        subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
+alongside(_control_checks)
 
 
 def _desktop_checks():
