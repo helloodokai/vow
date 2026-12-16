@@ -1,0 +1,46 @@
+// agenda: the next seven days, and the reminders still to do.
+//
+//   vowc run main.vow                            the Mac's own Calendar and Reminders (it asks first)
+//   VOW_CALENDAR_DIR=~/.calendars vowc run ...   a folder of .ics files, on any system
+//   vowc run main.vow -- add "Dentist" "2026-12-19 09:30"
+//
+// It only reads, except for add. VOW_CONFIRM=1 asks before adding; VOW_AUDIT=audit.jsonl logs each read and change.
+
+// one line of the agenda: "Fri 18  09:00  Stand-up", or "all day" for a date alone
+fn line(weekday: i64, start: str, title: str) -> str uses Alloc
+  example line(5, "2026-12-18 09:00", "Stand-up") == "Fri 18  09:00    Stand-up"
+  example line(5, "2026-12-25", "Christmas") == "Fri 25  all day  Christmas"
+{
+    let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    if start.len == 10 {
+        return f"{days[weekday]} {start[8..10]}  all day  {title}";
+    }
+    return f"{days[weekday]} {start[8..10]}  {start[11..16]}    {title}";
+}
+
+fn show() uses Io, Alloc, Clock, Calendar(read), Reminders(read) {
+    let today = today_utc();
+    let evs = calendar_events(today, date_add_days(today, 7));
+    println(f"next seven days ({json_len(evs, "")} events, times in UTC)");
+    for i in 0..json_len(evs, "") {
+        let start = json_str(evs, f"{i}.start", "");
+        println("  " + line(date_weekday(start[0..10]), start, json_str(evs, f"{i}.title", "")));
+    }
+    let todo = reminders(false);
+    println(f"to do ({json_len(todo, "")})");
+    for i in 0..json_len(todo, "") {
+        let due = json_str(todo, f"{i}.due", "");
+        if due == "" { println(f"  {json_str(todo, f"{i}.title", "")}"); }
+        else { println(f"  {json_str(todo, f"{i}.title", "")}  (due {due})"); }
+    }
+}
+
+fn main() uses Io, Alloc, Clock, Calendar, Reminders(read) {
+    if arg_count() == 4 and arg(1) == "add" {
+        let id = calendar_add(arg(2), arg(3), arg(3), "");
+        if id == "" { exit(1); }
+        println("added");
+        return;
+    }
+    show();
+}

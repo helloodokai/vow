@@ -1,0 +1,30 @@
+// the system's own stores (iOS Simulator, macOS): add one of each, find it again, tick the reminder off
+pub fn check() -> str uses Calendar, Reminders, Contacts, Alloc {
+    let e = calendar_add("Vow check-up", "2027-01-05 09:30", "2027-01-05 10:00", "from the test");
+    let evs = calendar_events("2027-01-05", "2027-01-06");
+    var title = "";
+    var start = "";
+    for i in 0..json_len(evs, "") {
+        if json_str(evs, f"{i}.id", "") == e {
+            title = json_str(evs, f"{i}.title", "");
+            start = json_str(evs, f"{i}.start", "");
+        }
+    }
+    let r = reminder_add("Vow reminder", "2027-01-06", "");
+    let before = json_has_reminder(reminders(false), r);
+    let done = reminder_done(r);
+    let after = json_has_reminder(reminders(false), r);
+    let c = contact_add("Ada Lovelace", "ada@example.com", "");
+    let found = contacts_find("lovelace");
+    return f"event:{e != ""}/{title}/{start} reminder:{before}/{after}/{done} contact:{c != ""}/{json_str(found, "0.name", "")}/{json_str(found, "0.emails.0", "")}";
+}
+
+fn json_has_reminder(list: str, id: str) -> bool
+  example json_has_reminder("[{\"id\":\"a\"}]", "a") == true
+  example json_has_reminder("[]", "a") == false
+{
+    for i in 0..json_len(list, "") {
+        if json_str(list, f"{i}.id", "") == id { return true; }
+    }
+    return false;
+}

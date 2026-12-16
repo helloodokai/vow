@@ -1,0 +1,2 @@
+// expect E0550 "calendar_events uses Calendar"
+fn main() uses Io, Alloc, Calendar { println(calendar_events("2026-12-18", "2026-12-19")); }

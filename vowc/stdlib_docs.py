@@ -391,6 +391,29 @@ GROUPS = [
          "setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
         ("camera_stop()", "closes the camera; the light goes off", ""),
     ]),
+    ("Calendar, reminders and contacts", "Effects a reviewer sees: Calendar, Reminders and Contacts, each with (read) or "
+                "(write). On macOS and iOS they are the system's own, and the system asks the person the first time; a program "
+                "that only adds events asks for add-only access and never sees the calendar. Everywhere, VOW_CALENDAR_DIR, "
+                "VOW_REMINDERS_DIR (default: the calendar folder) and VOW_CONTACTS_DIR name folders of standard .ics and .vcf "
+                "files instead (what vdirsyncer, khal and khard keep, and what calendar exports give); each subfolder is a "
+                "calendar. Times are UTC like now_utc(), \"YYYY-MM-DD HH:MM\", or a date alone for all-day. Reads give a JSON "
+                "array (at most 2000 items; [] and why on stderr when nothing can be read). Every change goes through "
+                "VOW_CONFIRM and VOW_AUDIT, which never logs an email address, phone number or notes.", [
+        ("calendar_events(from, to)", "events that overlap from..to, soonest first: [{id, title, start, end, all_day, "
+         "location, notes, calendar, repeats}]. An all-day event's start and end are dates (end is its last day); a "
+         "repeating event is listed by its first time", ""),
+        ("calendar_add(title, start, end, notes)", "adds an event; both times, or both dates for all day (end is the last "
+         "day). The new id, or \"\" if declined or it could not", ""),
+        ("reminders(done)", "reminders, soonest due first: [{id, title, due, done, notes, list}]; done false leaves out "
+         "the ones already done. due is \"\", a date or a time", ""),
+        ("reminder_add(title, due, notes)", "adds a reminder; due \"\" for none, a date or a time. The new id, or \"\"", ""),
+        ("reminder_done(id)", "marks it done (in a file, its other lines are kept); false if declined or there is none "
+         "with that id", ""),
+        ("contacts_find(query)", "contacts whose name, email address, phone number or company has query in it, any case; "
+         "\"\" for all: [{id, name, emails, phones, org}]", ""),
+        ("contact_add(name, email, phone)", "adds a contact (the last word of name is the family name); email and phone "
+         "may be \"\". The new id, or \"\"", ""),
+    ]),
     ("Desktop", "The clipboard, notifications, and opening links, files and apps, on macOS, Windows, Linux and iOS. Each is an "
                 "effect a reviewer sees: Clipboard(read), Clipboard(write), Notify, Open. VOW_AUDIT=FILE logs every action as a "
                 "JSON line (clipboard text never, only its size); VOW_CONFIRM=1 asks on the terminal before each one that "

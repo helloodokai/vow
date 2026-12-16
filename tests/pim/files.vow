@@ -1,0 +1,51 @@
+// calendar, reminders and contacts in folders of .ics and .vcf files (VOW_CALENDAR_DIR, VOW_CONTACTS_DIR)
+fn titles(evs: str) -> str uses Alloc
+  example titles("[{\"title\":\"a\"},{\"title\":\"b\"}]") == "a,b"
+  example titles("[]") == ""
+{
+    var out = "";
+    for i in 0..json_len(evs, "") {
+        if i > 0 { out = out + ","; }
+        out = out + json_str(evs, f"{i}.title", "");
+    }
+    return out;
+}
+
+fn store() uses Io, Alloc, Calendar, Reminders, Contacts {
+    let week = calendar_events("2026-12-18", "2026-12-26");
+    println(titles(week));
+    println(f"{json_str(week, "0.start", "")} {json_str(week, "0.location", "")} {json_bool(week, "0.repeats", false)} {json_str(week, "1.calendar", "")}");
+    println(f"{json_str(week, "3.start", "")} {json_str(week, "3.end", "")} {json_bool(week, "3.all_day", false)} {json_str(week, "3.notes", "")}");
+    println(json_str(week, "2.start", ""));
+    println(titles(calendar_events("2026-12-18 13:00", "2026-12-18 14:30")));
+    println(f"{titles(reminders(false))} {titles(reminders(true))} {json_str(reminders(false), "0.due", "")}");
+    let ada = contacts_find("ADA");
+    println(f"{json_str(ada, "0.name", "")} {json_str(ada, "0.emails.0", "")} {json_str(ada, "0.phones.0", "")} {json_str(ada, "0.org", "")}");
+    println(f"{json_len(contacts_find(""), "")} {json_str(contacts_find("alan"), "0.name", "")}");
+    let lunch = calendar_add("Lunch; with, Bo", "2026-12-19 12:00", "2026-12-19 13:00", "line one\nline two");
+    let day = calendar_events("2026-12-19", "2026-12-20");
+    println(f"{json_str(day, "0.id", "") == lunch} {json_str(day, "0.title", "")} {json_str(day, "0.notes", "") == "line one\nline two"}");
+    let off = calendar_add("Holiday", "2026-12-28", "2026-12-29", "");
+    let hol = calendar_events("2026-12-28", "2026-12-31");
+    println(f"{json_str(hol, "0.start", "")} {json_str(hol, "0.end", "")} {json_bool(hol, "0.all_day", false)} {json_str(hol, "0.id", "") == off}");
+    let r = reminder_add("Call the bank", "2026-12-20 10:00", "");
+    println(f"{titles(reminders(false))} {reminder_done(r)} {reminder_done("t1")} {json_len(reminders(false), "")} {json_len(reminders(true), "")}");
+    println(reminder_done("nope"));
+    let c = contact_add("Grace Brewster Hopper", "grace@example.com", "");
+    println(f"{json_str(contacts_find("hopper"), "0.name", "")} {json_str(contacts_find("hopper"), "0.id", "") == c}");
+}
+
+fn gated() uses Io, Alloc, Calendar, Reminders, Contacts {
+    println(f"gated {calendar_add("x", "2026-12-19", "2026-12-19", "") == ""} {reminder_add("x", "", "") == ""} {reminder_done("t1")} {contact_add("x", "", "") == ""}");
+}
+
+fn main() uses Io, Alloc, Calendar, Reminders, Contacts {
+    let mode = arg(1);
+    if mode == "store" { store(); }
+    else if mode == "gated" { gated(); }
+    else if mode == "none" { println(f"none {calendar_events("2026-12-18", "2026-12-19")} {contacts_find("")}"); }
+    else if mode == "badtime" { let x = calendar_events("18/12/2026", "2026-12-19"); }
+    else if mode == "newline" { let x = calendar_add("a\nb", "2026-12-19", "2026-12-19", ""); }
+    else if mode == "mixed" { let x = calendar_add("a", "2026-12-19", "2026-12-19 10:00", ""); }
+    else if mode == "email" { let x = contact_add("a", "not-an-address", ""); }
+}

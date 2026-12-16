@@ -1,0 +1,3 @@
+// expect E0504 "Contacts takes read or write"
+fn people() -> str uses Contacts("work"), Alloc { return contacts_find(""); }
+fn main() uses Contacts, Alloc { let s = people(); }

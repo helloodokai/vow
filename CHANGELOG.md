@@ -1,6 +1,33 @@
 # Changelog
 
 
+## v0.30
+
+Calendar, reminders and contacts, with the same safety as everything else. Three new effects, each with
+`(read)` or `(write)`: `Calendar`, `Reminders` and `Contacts`. A function that only adds events says
+`Calendar(write)`, and a reviewer sees exactly that on its review card.
+
+```
+let week = calendar_events("2026-12-18", "2026-12-25");      // JSON: id, title, start, end, all_day, ...
+let id = calendar_add("Dentist", "2026-12-19 09:30", "2026-12-19 10:00", "");
+let todo = reminders(false);
+reminder_done(reminder_add("Call the bank", "2026-12-20", ""));
+let ada = contacts_find("ada");
+```
+
+- On macOS and iOS these are the system's own Calendar, Reminders and Contacts (EventKit and Contacts). The
+  system asks the person the first time, with words the build puts in the app's (or the program's own)
+  Info.plist. A program that adds events but never reads them asks for add-only access.
+- On every system, `VOW_CALENDAR_DIR`, `VOW_REMINDERS_DIR` and `VOW_CONTACTS_DIR` name folders of standard
+  `.ics` and `.vcf` files: what vdirsyncer, khal and khard keep, and what calendar apps export. On Linux this is
+  the way in; on Windows too for now (its own stores need a packaged app).
+- Every read and change goes through `VOW_AUDIT`, which never logs an email address, phone number or notes,
+  and every change through `VOW_CONFIRM`. Bad times, titles with line breaks and email addresses without `@`
+  stop the program with a clear message.
+- Web builds refuse the three effects (E0550). New example `examples/agenda`.
+- Tested on Linux, macOS and Windows with the same folders, and in the iOS Simulator against its own stores.
+
+
 ## v0.29
 
 Many slow things at once, in every kind of program. `ask_start`, `ask_json_start`, `decide_start`, `http_start`

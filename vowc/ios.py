@@ -75,7 +75,8 @@ def _icon(png, bundle, simulator):
             return plistlib.load(fh)
 
 
-def _info(ck, simulator, ident, sdk):
+def _info(ck, csrc, simulator, ident, sdk):
+    from .driver import pim_usage
     shown = ck.mcp["app"]["title"]
     info = {"CFBundleName": shown, "CFBundleDisplayName": shown, "CFBundleExecutable": shown,
             "CFBundleIdentifier": ident, "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "1.0",
@@ -95,6 +96,7 @@ def _info(ck, simulator, ident, sdk):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
     if _uses(ck, "Net"):
         info["NSLocalNetworkUsageDescription"] = f"{shown} talks to devices on your network."
+    info.update(pim_usage(csrc, shown))
     return info
 
 
@@ -202,7 +204,7 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
         return False
     shutil.rmtree(bundle / f"{shown}.dSYM", ignore_errors=True)    # debug symbols stay out of the app
     shutil.copytree(Path(entry).resolve().parent / "ui", bundle / "ui")
-    info = _info(ck, simulator, ident, sdk)
+    info = _info(ck, csrc, simulator, ident, sdk)
     icon = Path(entry).resolve().parent / "icon.png"
     if icon.is_file():
         keys = _icon(icon, bundle, simulator)

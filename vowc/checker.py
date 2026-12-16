@@ -14,6 +14,7 @@ def suggest(name, options):
 
 # what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
 SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
+RW_EFFECTS = ("Clipboard", "Calendar", "Reminders", "Contacts")     # take read or write, or neither for both
 MODEL_USES = {"decide": "asks a model a yes-or-no question", "choose": "has a model pick one of the options it is given"}
 
 # what a web page cannot do (vowc build --web), with what to do instead. Files work: they are
@@ -31,6 +32,9 @@ WEB_HINTS = {
     "Clipboard": "a page reaches the clipboard through the browser's own copy and paste; keep this in the native build",
     "Notify": "a page cannot show system notifications; keep this in the native build",
     "Open": "a page cannot open other apps; use a link in the page instead",
+    "Calendar": "a page cannot reach the calendar; keep this in the native build",
+    "Reminders": "a page cannot reach reminders; keep this in the native build",
+    "Contacts": "a page cannot reach contacts; keep this in the native build",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
@@ -396,9 +400,9 @@ class Checker(ExprMixin):
                        'and "folder" scopes')
         elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
             self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
-        elif base == "Clipboard" and a is not None and not all(x in ("read", "write") for x in a):
-            self.d.err("E0504", tok, "effect Clipboard takes read or write")
-        elif a is not None and base not in ("Fs", "Db", "Net", "Clipboard"):
+        elif base in RW_EFFECTS and a is not None and not all(x in ("read", "write") for x in a):
+            self.d.err("E0504", tok, f"effect {base} takes read or write")
+        elif a is not None and base not in ("Fs", "Db", "Net") + RW_EFFECTS:
             self.d.err("E0504", tok, f"effect {base} takes no arguments")
 
     def fn_type(self, tyx):
