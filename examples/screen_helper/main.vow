@@ -1,0 +1,39 @@
+// screen_helper: asks a model where something is on screen, then clicks it.
+//   vow run main.vow -- "the Save button"
+// It only sees and clicks inside TextEdit, and waits while you use the mouse or keyboard. Escape stops it.
+
+// a model's x or y on a picture w wide, turned into points in a window ww wide
+fn to_screen(v: i64, ww: i64, w: i64) -> i64
+  requires w > 0
+  example to_screen(100, 1440, 720) == 200
+  example to_screen(5, 1000, 1000) == 5
+{
+    return v * ww / w;
+}
+
+fn find_and_click(what: str) -> bool uses Io, Alloc, Model, Screen("TextEdit"), Control("TextEdit") {
+    if not window_focus("TextEdit") {
+        eprintln("open TextEdit first");
+        return false;
+    }
+    // first try the app's own list of buttons: no model needed
+    if ui_press("TextEdit", what) { return true; }
+    let ws = windows();
+    let ww = json_i64(ws, "0.width", 0);
+    let shot = screen_shot("TextEdit", 1024);
+    if shot.len < 24 or ww == 0 { return false; }
+    let w = (shot[16] as i64) * 16777216 + (shot[17] as i64) * 65536 + (shot[18] as i64) * 256 + (shot[19] as i64);
+    let found = try_ask_json_image("You find things in screenshots. x and y are pixels in the picture; -1 if it is not there.",
+                                   f"Where is {what}?", "{\"x\": 0, \"y\": 0}", shot, "{\"x\": -1, \"y\": -1}");
+    let x = json_i64(found, "x", -1);
+    let y = json_i64(found, "y", -1);
+    if x < 0 or y < 0 { eprintln(f"could not see {what}"); return false; }
+    let left = json_i64(ws, "0.x", 0);
+    let top = json_i64(ws, "0.y", 0);
+    return mouse_click(left + to_screen(x, ww, w), top + to_screen(y, ww, w));
+}
+
+fn main() uses Io, Alloc, Model, Screen("TextEdit"), Control("TextEdit") {
+    if arg_count() < 2 { eprintln("usage: screen_helper \"what to click\""); exit(2); }
+    if find_and_click(arg(1)) { println("clicked"); } else { exit(1); }
+}

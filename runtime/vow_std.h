@@ -1871,6 +1871,7 @@ static void vow_civil_text(int64_t secs, bool date_only, char out[24]) {
 #include "vow_mcp.h"
 #include "vow_desktop.h"
 #include "vow_pim.h"
+#include "vow_control.h"
 #endif
 
 /* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */

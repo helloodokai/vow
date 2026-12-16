@@ -1,6 +1,33 @@
 # Changelog
 
 
+## v0.31
+
+Seeing the screen and controlling the computer, so an agent can work in apps that have no API. Two new effects,
+each able to name the apps it may touch: `Screen("Notes")` sees only Notes, `Control("Notes")` types and clicks
+only while Notes is in front. The names are enforced at run time on every call, so a prompt cannot talk a
+program into another app.
+
+```
+fn save_note(text: str) -> bool uses Screen("Notes"), Control("Notes"), Alloc {
+    if not window_focus("Notes") { return false; }
+    let ok = type_text(text);
+    return ui_press("Notes", "Done") or press_keys("mod+s");
+}
+let shot = screen_shot("", 1280);        // a PNG, ready for try_ask_json_image
+```
+
+- `screen_size`, `screen_shot`, `windows` and `ui_find` (Screen); `window_focus`, `mouse_click`, `type_text`,
+  `press_keys` and `ui_press` (Control).
+- Built into every program: while the person uses the mouse or keyboard, actions wait until 1.5 s after they
+  stop, and pressing Escape stops the program (exit 130). `VOW_AUDIT` logs each action, never the typed text;
+  `VOW_CONFIRM=1` asks before each.
+- macOS (ScreenCaptureKit, CGEvent, Accessibility; asks the person once for each), Windows (GDI, SendInput,
+  UI Automation) and Linux on X11 (Xlib, XTest, AT-SPI, loaded at run time). Wayland says why it cannot;
+  an iOS app using either effect is E0593, and a web page E0550.
+- Example: `examples/screen_helper` asks a model where something is in TextEdit and clicks it.
+
+
 ## v0.30
 
 Calendar, reminders and contacts, with the same safety as everything else. Three new effects, each with

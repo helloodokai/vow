@@ -979,6 +979,35 @@ fn main() uses Ui, Model {
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
 
+## Seeing the screen and controlling the computer (Screen, Control)
+
+```
+fn save_note(text: str) -> bool uses Screen("Notes"), Control("Notes"), Alloc {
+    if not window_focus("Notes") { return false; }
+    let ok = type_text(text);
+    return ui_press("Notes", "Done") or press_keys("mod+s");
+}
+let shot = screen_shot("", 1280);                  // Screen: a PNG, at most 1280 wide; "" for the whole screen
+let answer = try_ask_json_image("Find the Save button.", "Where is it?", "{\"x\":0,\"y\":0}", shot, "{}");
+let ws = windows();                                // [{app, title, x, y, width, height, focused}]
+let parts = ui_find("Notes", "save");              // buttons and fields by name, with where they are
+mouse_click(640, 400);  press_keys("tab");  press_keys("ctrl+shift+t");
+```
+
+- `Screen("App")` sees only that app's windows and buttons; `Control("App")` types and clicks only while that
+  app is in front (and clicks only inside its window). Plain `Screen` and `Control` mean any app. The runtime
+  enforces the names on every call, so a prompt cannot talk the program into another app.
+- Built into every program: while the person uses the mouse or keyboard, actions wait until they stop for
+  1.5 s; pressing Escape stops the program (exit 130). `VOW_AUDIT` logs each action (never typed text);
+  `VOW_CONFIRM=1` asks before each one.
+- Coordinates are the screen's own (points on macOS). `screen_shot(app, 0)` is that size, so a pixel in it is
+  a place to click; with a smaller max_width, scale x and y up by screen width / image width.
+- `mod` in `press_keys` is cmd on macOS and ctrl elsewhere. Keys: letters, digits, enter, tab, space, escape,
+  backspace, delete, arrows, home, end, pageup, pagedown, f1-f12, punctuation.
+- macOS asks the person once for Screen Recording and once for Accessibility (for the program, or the app that
+  runs it such as Terminal). Windows needs nothing. Linux needs an X11 session; Wayland lets no program see or
+  control others. iOS apps cannot use either effect (E0593). See `examples/screen_helper`.
+
 ## Calendar, reminders and contacts (Calendar, Reminders, Contacts)
 
 ```
@@ -1016,5 +1045,5 @@ embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted wit
 camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`), and a
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
-and reminders (`agenda`).
+and reminders (`agenda`), and a helper that asks a model about what is on screen (`screen_helper`).
 `tests/ok/*.vow` show every feature with expected output.
