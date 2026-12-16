@@ -153,7 +153,12 @@ static int vow_ov_child(void) {
         bool dirty = false;
         while (pending(d)) { VowOvEvent e; next(d, &e); if (e.type == 12 /* Expose */) dirty = true; }
         struct pollfd p[2] = { { 0, POLLIN, 0 }, { fd(d), POLLIN, 0 } };
-        if (!dirty && poll(p, 2, 1000) < 0) continue;
+        int got = dirty ? 0 : poll(p, 2, 250);
+        if (got < 0) continue;
+        if (got == 0 && !dirty) {                               /* stay on top of windows raised since */
+            if (n) { raise(d, win); flush(d); }
+            continue;
+        }
         if (p[0].revents & (POLLIN | POLLHUP)) {
             char c; ssize_t r = read(0, &c, 1);
             if (r <= 0) return 0;                               /* the program has ended */

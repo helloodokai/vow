@@ -986,7 +986,7 @@ def _overlay_checks():
     def drive(title, text, select_all):
         """Do what a person would: wait for the dialog, type the path, press Return. Says what it saw."""
         if WINDOWS:
-            keys = ("^a" if select_all else "") + text.replace("{", "{{}").replace("+", "{+}") + "{ENTER}"
+            keys = ("^a" if select_all else "") + "".join("{" + c + "}" if c in "+^%~(){}[]" else c for c in text) + "{ENTER}"
             ps = (f"$w = New-Object -ComObject WScript.Shell; $ok = $false; for ($i = 0; $i -lt 120; $i++) {{ "
                   f"if ($w.AppActivate('{title}')) {{ $ok = $true; break }}; Start-Sleep -Milliseconds 250 }}; "
                   f"if (-not $ok) {{ 'no dialog'; exit }}; Start-Sleep -Milliseconds 800; $w.SendKeys('{keys}'); 'sent'")
