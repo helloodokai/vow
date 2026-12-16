@@ -35,7 +35,9 @@ fn drive(app: str, text: str) uses Io, Alloc, Screen, Control {
 fn copy(app: str, text: str) uses Io, Alloc, Clock, Control, Clipboard {
     println(f"focus {window_focus(app)} {type_text(text)} {press_keys("ctrl+a")} {press_keys("ctrl+c")}");
     sleep_ms(300);
-    println(f"copied {clipboard_read() == text}");
+    let got = clipboard_read();
+    println(f"copied {got == text}");
+    if got != text { eprintln(f"clipboard has {json_quote(got)}"); }
 }
 
 fn find(app: str, name: str) uses Io, Alloc, Screen, Control {

@@ -733,6 +733,14 @@ def _control_checks():
     result(r.returncode == 101 and "Screen effect names only Notes" in r.stderr, "control: a function scoped to one app cannot see the whole screen", r.stderr[-300:])
     r = go("badkey")
     result(r.returncode == 101 and "is not a key" in r.stderr, "control: a key that does not exist stops the program", r.stderr[-300:])
+    if sys.platform == "darwin" and shutil.which("xcrun"):
+        d = Path(tempfile.mkdtemp())
+        (d / "ui").mkdir()
+        (d / "ui" / "index.html").write_text("<p>x</p>")
+        (d / "main.vow").write_text("pub fn size() -> str uses Screen, Alloc { return screen_size(); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
+                           capture_output=True, text=True)
+        result(r.returncode != 0 and "E0593" in r.stderr, "control: an iOS app cannot see or control the screen (E0593)", r.stderr[-300:])
     x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
     mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
     if not (x11 or WINDOWS or mac):

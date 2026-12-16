@@ -36,7 +36,8 @@ static bool vow_ctl_key(int mods, const char *key, char *why);
 static int64_t vow_ctl_idle_ms(void);                                     /* since the last input, -1 if unknown */
 static bool vow_ctl_escape_down(void);
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why);
-static bool vow_ctl_press(const VowCtlWin *w, const char *name, char *why);
+/* 1 pressed; 2 found but it has no press action, so r is where to click; 0 not found or failed (why says) */
+static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why);
 
 /* ---------- the key names press_keys takes ---------- */
 static const char *const vow_ctl_keys[] = {
@@ -418,8 +419,10 @@ static bool vow_ctl_ui_press(VS_u8 app, VS_u8 name, const char *apps, VOW_LOCP) 
         int n; VowCtlWin *ws = vow_ctl_wins(&n, why);
         const VowCtlWin *t = ws ? vow_ctl_front_of(ws, n, nm) : NULL;
         if (ws && !t) snprintf(why, sizeof why, "%s has no window on screen", nm);
-        if (t) ok = vow_ctl_press(t, bt, why);
+        int r[4] = { 0, 0, 0, 0 }, got = t ? vow_ctl_press(t, bt, r, why) : 0;
         free(ws);
+        if (got == 2 && r[2] > 0 && r[3] > 0) got = vow_ctl_click_at(r[0] + r[2] / 2, r[1] + r[3] / 2, why) ? 1 : 0;   /* as a person would */
+        ok = got == 1;
         if (!ok) vow_ctl_say("ui_press", why);
         vow_ctl_end("ui_press", detail, ok);
     }
@@ -460,7 +463,7 @@ bool vow_mac_key(int mods, const char *key, char *why);
 int64_t vow_mac_idle_ms(void);
 bool vow_mac_escape_down(void);
 bool vow_mac_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why);
-bool vow_mac_press(const VowCtlWin *w, const char *name, char *why);
+int vow_mac_press(const VowCtlWin *w, const char *name, int r[4], char *why);
 /* the .m file builds its answers with these */
 void vow_mac_elem(VowMB *b, int *count, const char *role, const char *name, int x, int y, int w, int h) { vow_ctl_elem(b, count, role, name, x, y, w, h); }
 bool vow_mac_has(const char *name, const char *text) { return vow_ctl_has(name, text); }
@@ -474,7 +477,7 @@ static bool vow_ctl_key(int mods, const char *key, char *why) { return vow_mac_k
 static int64_t vow_ctl_idle_ms(void) { return vow_mac_idle_ms(); }
 static bool vow_ctl_escape_down(void) { return vow_mac_escape_down(); }
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why) { return vow_mac_find(w, text, json, count, why); }
-static bool vow_ctl_press(const VowCtlWin *w, const char *name, char *why) { return vow_mac_press(w, name, why); }
+static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why) { return vow_mac_press(w, name, r, why); }
 
 /* =============================== Windows =============================== */
 #elif defined(_WIN32)
@@ -660,24 +663,25 @@ static bool vow_ctl_find(const VowCtlWin *t, const char *text, VowMB *json, int 
     VowUiaFind f = { text, json, count };
     return vow_uia_walk(t, vow_uia_find_one, &f, why);
 }
-typedef struct { const char *name; int done; } VowUiaPress;
+typedef struct { const char *name; int done; int *r; } VowUiaPress;
 static bool vow_uia_press_one(IUIAutomationElement *e, const char *role, const char *name, RECT r, void *ctx) {
-    (void)role; (void)r; VowUiaPress *p = (VowUiaPress *)ctx;
+    (void)role; VowUiaPress *p = (VowUiaPress *)ctx;
     if (!vow_ctl_app_is(name, p->name)) return true;
     IUnknown *pat = NULL;
     if (SUCCEEDED(IUIAutomationElement_GetCurrentPattern(e, UIA_InvokePatternId, &pat)) && pat) {
         IUIAutomationInvokePattern *inv = (IUIAutomationInvokePattern *)pat;
-        p->done = SUCCEEDED(IUIAutomationInvokePattern_Invoke(inv)) ? 1 : 2;
+        p->done = SUCCEEDED(IUIAutomationInvokePattern_Invoke(inv)) ? 1 : 3;
         pat->lpVtbl->Release(pat);
         return false;
     }
-    return true;
+    if (!p->done) { p->done = 2; p->r[0] = r.left; p->r[1] = r.top; p->r[2] = r.right - r.left; p->r[3] = r.bottom - r.top; }
+    return true;                                    /* a later one with the same name may be pressable */
 }
-static bool vow_ctl_press(const VowCtlWin *t, const char *name, char *why) {
-    VowUiaPress p = { name, 0 };
-    if (!vow_uia_walk(t, vow_uia_press_one, &p, why)) return false;
-    if (p.done != 1) snprintf(why, 300, p.done ? "%s would not press it" : "nothing called that can be pressed in %s", t->app);
-    return p.done == 1;
+static int vow_ctl_press(const VowCtlWin *t, const char *name, int r[4], char *why) {
+    VowUiaPress p = { name, 0, r };
+    if (!vow_uia_walk(t, vow_uia_press_one, &p, why)) return 0;
+    if (p.done == 0 || p.done == 3) { snprintf(why, 300, p.done ? "%s would not press it" : "nothing called that in %s", t->app); return 0; }
+    return p.done;
 }
 
 /* =============================== Linux and other Unix: X11, loaded at run time =============================== */
@@ -835,7 +839,10 @@ static bool vow_ctl_click_at(int x, int y, char *why) {
     vx.motion(vx.dpy, -1, x, y, 0); vx.button(vx.dpy, 1, 1, 0); vx.button(vx.dpy, 1, 0, 0); vx.sync(vx.dpy, 0);
     return true;
 }
-/* one keysym: on its own key, with shift, or on a spare key mapped for the moment */
+/* one keysym: on its own key, with shift, or on a spare (unused) key mapped to it for the moment. The app reads a
+   key through the mapping in force when it handles it, so spares are used in turn and put back only at the end. */
+static int vow_x_spare[8], vow_x_spares = -1, vow_x_next;
+static void vow_x_nap(long ms) { struct timespec t = { 0, ms * 1000000L }; nanosleep(&t, NULL); }
 static bool vow_x_sym(VowXID ks) {
     void *d = vx.dpy;
     unsigned char kc = vx.kc(d, ks);
@@ -852,38 +859,49 @@ static bool vow_x_sym(VowXID ks) {
             return true;
         }
     }
-    static int spare = -1;
-    if (spare < 0) {
+    if (vow_x_spares < 0) {
+        vow_x_spares = 0;
         int lo = 8, hi = 255; vx.dispmin(d, &lo, &hi);
         VowXID *m = vx.getmap(d, (unsigned char)lo, hi - lo + 1, &per);
-        for (int k = hi - lo; m && k >= 0 && spare < 0; k--) {
+        for (int k = hi - lo; m && k >= 0 && vow_x_spares < 8; k--) {
             bool empty = true; for (int j = 0; j < per; j++) if (m[k * per + j]) empty = false;
-            if (empty) spare = lo + k;
+            if (empty) vow_x_spare[vow_x_spares++] = lo + k;
         }
         if (m) vx.xfree(m);
-        if (spare < 0) return false;
     }
+    if (!vow_x_spares) return false;
+    if (vow_x_next == vow_x_spares) { vx.sync(d, 0); vow_x_nap(60); vow_x_next = 0; }   /* every spare used: let the app catch up */
+    int spare = vow_x_spare[vow_x_next++];
     VowXID map[2] = { ks, ks };
     vx.setmap(d, spare, 2, map, 1); vx.sync(d, 0);
+    vow_x_nap(10);
     vx.key(d, (unsigned)spare, 1, 0); vx.key(d, (unsigned)spare, 0, 0); vx.sync(d, 0);
-    VowXID none[2] = { 0, 0 };
-    vx.setmap(d, spare, 2, none, 1); vx.sync(d, 0);
     return true;
+}
+static void vow_x_spares_back(void) {
+    if (vow_x_next == 0) return;
+    vx.sync(vx.dpy, 0); vow_x_nap(60);
+    VowXID none[2] = { 0, 0 };
+    for (int i = 0; i < vow_x_next; i++) vx.setmap(vx.dpy, vow_x_spare[i], 2, none, 1);
+    vx.sync(vx.dpy, 0);
+    vow_x_next = 0;
 }
 static bool vow_ctl_type_utf8(const char *s, char *why) {
     if (!vow_x_load()) { snprintf(why, 300, "%s", vx.why); return false; }
     const unsigned char *p = (const unsigned char *)s;
-    while (*p) {
+    bool ok = true;
+    while (*p && ok) {
         uint32_t c = *p++;
         int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
         c &= more == 3 ? 0x07 : more == 2 ? 0x0F : more == 1 ? 0x1F : 0x7F;
         while (more-- > 0 && (*p & 0xC0) == 0x80) c = (c << 6) | (*p++ & 0x3F);
-        VowXID ks = c == '\n' ? vx.sym("Return") : c == '\t' ? vx.sym("Tab") : (c >= 0x20 && c < 0x100) ? (VowXID)c : 0x01000000UL + c;
         if (c == '\r') continue;
-        if (!vow_x_sym(ks)) { snprintf(why, 300, "could not type U+%04X", (unsigned)c); return false; }
+        VowXID ks = c == '\n' ? vx.sym("Return") : c == '\t' ? vx.sym("Tab") : (c >= 0x20 && c < 0x100) ? (VowXID)c : 0x01000000UL + c;
+        if (!vow_x_sym(ks)) { snprintf(why, 300, "could not type U+%04X", (unsigned)c); ok = false; }
     }
+    vow_x_spares_back();
     vx.sync(vx.dpy, 0);
-    return true;
+    return ok;
 }
 static bool vow_ctl_key(int mods, const char *key, char *why) {
     if (!vow_x_load()) { snprintf(why, 300, "%s", vx.why); return false; }
@@ -1002,25 +1020,31 @@ static bool vow_ctl_find(const VowCtlWin *t, const char *text, VowMB *json, int 
     va.unref(app);
     return true;
 }
-typedef struct { const char *name; int done; } VowAtspiPress;
+typedef struct { const char *name; int done; int *r; } VowAtspiPress;
 static bool vow_atspi_press_one(void *acc, const char *role, const char *name, void *ctx) {
     (void)role; VowAtspiPress *p = (VowAtspiPress *)ctx;
     if (!vow_ctl_app_is(name, p->name)) return true;
     void *err = NULL, *act = va.action ? va.action(acc) : NULL;
-    if (!act) return true;
-    p->done = va.do_action(act, 0, &err) ? 1 : 2; vow_atspi_clear(&err);
-    va.unref(act);
-    return false;
+    if (act) {
+        p->done = va.do_action(act, 0, &err) ? 1 : 3; vow_atspi_clear(&err);
+        va.unref(act);
+        return false;
+    }
+    void *c = va.comp ? va.comp(acc) : NULL; VowAtspiRect *r = c ? va.extents(c, 0, &err) : NULL; vow_atspi_clear(&err);
+    if (r && !p->done) { p->done = 2; p->r[0] = r->x; p->r[1] = r->y; p->r[2] = r->width; p->r[3] = r->height; }
+    if (r) va.gfree(r);
+    if (c) va.unref(c);
+    return true;
 }
-static bool vow_ctl_press(const VowCtlWin *t, const char *name, char *why) {
-    if (!vow_atspi_load(why)) return false;
+static int vow_ctl_press(const VowCtlWin *t, const char *name, int r[4], char *why) {
+    if (!vow_atspi_load(why)) return 0;
     void *app = vow_atspi_app(t);
-    if (!app) { snprintf(why, 300, "%s does not publish its buttons (AT-SPI); GTK and Qt apps do", t->app); return false; }
-    VowAtspiPress p = { name, 0 }; int seen = 0;
+    if (!app) { snprintf(why, 300, "%s does not publish its buttons (AT-SPI); GTK and Qt apps do", t->app); return 0; }
+    VowAtspiPress p = { name, 0, r }; int seen = 0;
     vow_atspi_walk(app, 0, &seen, vow_atspi_press_one, &p);
     va.unref(app);
-    if (p.done != 1) snprintf(why, 300, p.done ? "%s would not press it" : "nothing called that can be pressed in %s", t->app);
-    return p.done == 1;
+    if (p.done == 0 || p.done == 3) { snprintf(why, 300, p.done ? "%s would not press it" : "nothing called that in %s", t->app); return 0; }
+    return p.done;
 }
 
 /* =============================== iOS: no app may see or control another =============================== */
@@ -1036,7 +1060,7 @@ static bool vow_ctl_key(int mods, const char *key, char *why) { (void)mods; (voi
 static int64_t vow_ctl_idle_ms(void) { return -1; }
 static bool vow_ctl_escape_down(void) { return false; }
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why) { (void)w; (void)text; (void)json; (void)count; return vow_ios_no(why); }
-static bool vow_ctl_press(const VowCtlWin *w, const char *name, char *why) { (void)w; (void)name; return vow_ios_no(why); }
+static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why) { (void)w; (void)name; (void)r; vow_ios_no(why); return 0; }
 #endif
 
 #endif

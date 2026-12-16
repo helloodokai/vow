@@ -255,8 +255,8 @@ bool vow_mac_find(const VowCtlWin *t, const char *text, VowMB *json, int *count,
         return true;
     }
 }
-bool vow_mac_press(const VowCtlWin *t, const char *name, char *why) {
-    if (!may_control(why)) return false;
+int vow_mac_press(const VowCtlWin *t, const char *name, int rect[4], char *why) {
+    if (!may_control(why)) return 0;
     @autoreleasepool {
         AXUIElementRef app = app_of(t); int seen = 0;
         NSString *want = [NSString stringWithUTF8String:name] ?: @"";
@@ -268,12 +268,16 @@ bool vow_mac_press(const VowCtlWin *t, const char *name, char *why) {
             if (AXUIElementCopyActionNames(e, &acts) == kAXErrorSuccess && acts) {
                 can = CFArrayContainsValue(acts, CFRangeMake(0, CFArrayGetCount(acts)), kAXPressAction); CFRelease(acts);
             }
-            if (!can) return true;
-            done = AXUIElementPerformAction(e, kAXPressAction) == kAXErrorSuccess ? 1 : 2;
+            if (!can) {                              /* no press action: where it is, so it can be clicked */
+                CGRect r = frame_of(e);
+                if (!done && r.size.width > 0) { done = 2; rect[0] = (int)r.origin.x; rect[1] = (int)r.origin.y; rect[2] = (int)r.size.width; rect[3] = (int)r.size.height; }
+                return true;
+            }
+            done = AXUIElementPerformAction(e, kAXPressAction) == kAXErrorSuccess ? 1 : 3;
             return false;
         });
         CFRelease(app);
-        if (done != 1) snprintf(why, 300, done ? "%s would not press it" : "nothing called that can be pressed in %s", t->app);
-        return done == 1;
+        if (done == 0 || done == 3) { snprintf(why, 300, done ? "%s would not press it" : "nothing called that in %s", t->app); return 0; }
+        return done;
     }
 }

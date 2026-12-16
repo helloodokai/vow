@@ -175,7 +175,7 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     sdk = _sdk(simulator)
     if not sdk:
         return False
-    if _uses(ck, "Screen") or _uses(ck, "Control"):
+    if "vow_ctl_" in csrc:                                  # main may name every effect, so look at what is called
         print(json.dumps({"severity": "error", "code": "E0593", "msg": "iOS lets no app see or control other apps, so an iOS app "
                           "cannot use Screen or Control", "fix": "keep those parts in the Mac, Windows or Linux build"}), file=sys.stderr)
         return False
