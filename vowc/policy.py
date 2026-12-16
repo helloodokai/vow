@@ -117,6 +117,12 @@ def sandbox_profile(effects):
                   SYSTEM_READ]
     if "Db" in bases:
         rules += ['(allow file-read* file-write* (subpath "@CWD@") (subpath "/private/var/tmp"))']
+    if "Secret" in bases:   # the keychain, through /usr/bin/security (run by popen: /bin/sh, which is /bin/bash) and no other program
+        rules += ["(allow process-fork)", '(allow process-exec (literal "/bin/sh") (literal "/bin/bash") (literal "/usr/bin/security"))',
+                  "(allow mach-lookup)", "(allow ipc-posix-shm*)", SYSTEM_READ,
+                  '(allow file-read* file-write* (regex #"/Library/Keychains(/|$)"))',
+                  '(allow file-read* (regex #"/Library/Preferences/"))',
+                  '(allow file-write-data (literal "/dev/null"))']
     return "".join(dict.fromkeys(rules))
 
 
@@ -154,4 +160,6 @@ def sandbox_spec(effects):
         lines.append("n")
     if "Db" in bases:
         lines.append("d")
+    if "Secret" in bases:   # the keychain helper (secret-tool on Linux) is a program of its own, over D-Bus
+        lines += ["p", "n"]
     return "\n".join(dict.fromkeys(lines))
