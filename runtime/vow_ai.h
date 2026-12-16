@@ -164,7 +164,7 @@ static VS_u8 vow_chat_add_image(VowArena *a, VS_u8 chat, VS_u8 path, VS_u8 text,
 }
 
 /* ---- request bodies ---- */
-static void vow_ai_extra(VowMB *b, VOW_LOCP) {
+static void vow_ai_extra(VowMB *b, bool resp, VOW_LOCP) {
     const char *extra = getenv("VOW_MODEL_EXTRA"); if (!extra) return;
     size_t xn = strlen(extra);
     while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
@@ -172,9 +172,23 @@ static void vow_ai_extra(VowMB *b, VOW_LOCP) {
     if (!xn) return;
     if (extra[0] != '{' || extra[xn - 1] != '}' || !vow_json_valid((VS_u8){ (uint8_t *)extra, (int64_t)xn }, vf_, vl_))
         vow_panic("VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
-    const char *in = extra + 1; size_t inn = xn - 2;
-    while (inn && (*in == ' ' || *in == '\n')) { in++; inn--; }
-    if (inn) { vmb_put(b, ",", 1); vmb_put(b, in, inn); }
+    if (!resp) {
+        const char *in = extra + 1; size_t inn = xn - 2;
+        while (inn && (*in == ' ' || *in == '\n')) { in++; inn--; }
+        if (inn) { vmb_put(b, ",", 1); vmb_put(b, in, inn); }
+        return;
+    }
+    /* the Responses API takes reasoning_effort as reasoning.effort; other fields pass through */
+    const uint8_t *p = vj_ws((const uint8_t *)extra + 1, (const uint8_t *)extra + xn), *e = (const uint8_t *)extra + xn - 1;
+    while (p < e) {
+        const uint8_t *ks = p, *ke = vj_str_end(p, e); p = vj_ws(ke, e) + 1;
+        const uint8_t *vs = vj_ws(p, e), *ve = vj_skip(vs, e);
+        vmb_put(b, ",", 1);
+        if (ke - ks == 18 && !memcmp(ks, "\"reasoning_effort\"", 18)) {
+            vmb_str(b, "\"reasoning\":{\"effort\":"); vmb_put(b, vs, (size_t)(ve - vs)); vmb_put(b, "}", 1);
+        } else vmb_put(b, ks, (size_t)(ve - ks));
+        p = vj_ws(ve, e); if (p < e && *p == ',') p = vj_ws(p + 1, e);
+    }
 }
 /* tool_result content: a string, or blocks whose text is joined */
 static void vow_ai_text_of(VowArena *a, VowMB *b, VS_u8 v, VOW_LOCP) {
@@ -245,7 +259,7 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
     VS_u8 sys = { (uint8_t *)"\"\"", 2 }, msgs; ai_raw(chat, "system", &sys); ai_raw(chat, "messages", &msgs);
     VowMB b = {0};
     vmb_str(&b, "{\"model\":"); vmb_json(&b, (const uint8_t *)c->model, (int64_t)strlen(c->model));
-    vow_ai_extra(&b, vf_, vl_);
+    vow_ai_extra(&b, c->resp, vf_, vl_);
     if (stream) vmb_str(&b, c->anth || c->resp ? ",\"stream\":true" : ",\"stream\":true,\"stream_options\":{\"include_usage\":true}");
     if (c->resp) {                                    /* OpenAI's Responses API: messages as plain text, web search on */
         if (sys.len > 2) { vmb_str(&b, ",\"instructions\":"); vmb_raw(&b, sys); }
@@ -292,7 +306,8 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
         if (schema.len) { vmb_str(&b, ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"answer\",\"strict\":true,\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
     }
     /* chat_think(chat, false): OpenAI's older models refuse the field, so there only gpt-5 models get it */
-    if (!c->anth && !vow_ai_thinks(chat) && (!strstr(c->url, "://api.openai.com/") || ai_prefix(c->model, "gpt-5")))
+    if (!c->anth && !vow_ai_thinks(chat) && (!strstr(c->url, "://api.openai.com/") || ai_prefix(c->model, "gpt-5"))
+        && !strstr(b.p, c->resp ? "\"reasoning\"" : "\"reasoning_effort\""))      /* VOW_MODEL_EXTRA set it already */
         vmb_str(&b, c->resp ? ",\"reasoning\":{\"effort\":\"none\"}" : ",\"reasoning_effort\":\"none\"");
     vmb_str(&b, "}");
     *bn = b.n; return b.p;

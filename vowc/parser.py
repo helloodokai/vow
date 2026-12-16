@@ -1,4 +1,6 @@
+import os
 import re
+import zlib
 from . import ast as A
 
 LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|",), 6: ("^",),
@@ -15,6 +17,12 @@ FMT_SPEC = re.compile(r"^(?:(.)?([<>^]))?(0)?(\d+)?(?:\.(\d+))?([dfs]?)$")
 
 class ParseError(Exception):
     pass
+
+
+def scenario_name(t):
+    """A scenario's C name, unique across modules: two files may each have one on the same line."""
+    stem = re.sub(r"\W", "_", os.path.splitext(os.path.basename(t.file))[0])
+    return f"scenario_{stem}_{zlib.crc32(t.file.encode()):08x}_{t.line}"
 
 
 class Parser:
@@ -148,7 +156,7 @@ class Parser:
             body = self.block()
         finally:
             self.in_scenario = False
-        return A.Fn(f"scenario_{t.line}", [], None, [("Alloc", t)], [], [], [], body, None, at=t, scenario=title)
+        return A.Fn(scenario_name(t), [], None, [("Alloc", t)], [], [], [], body, None, at=t, scenario=title)
 
     def _item(self, t):
         if self.at_scenario():

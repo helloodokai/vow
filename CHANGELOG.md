@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `VOW_MODEL_EXTRA` no longer breaks `chat_search` with OpenAI. The Responses API takes `reasoning_effort`
+  as `reasoning.effort`, so it is sent that way there; other fields go as given.
+- Fix: two modules with a scenario (`example "title" { ... }`) on the same line no longer clash with E0206;
+  `vowc test` runs both.
+
 ## v0.26
 
 iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app in the iOS Simulator, and

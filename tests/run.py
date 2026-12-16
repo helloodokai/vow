@@ -82,6 +82,11 @@ for f in sorted([*(ROOT / "examples").glob("*/main.vow"), *(ROOT / "apps").glob(
     r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
     result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
 
+# scenarios in two modules on the same line both run
+r = subprocess.run(VOWC + ["test", str(ROOT / "tests/scenarios/main.vow")], capture_output=True, text=True)
+result(r.returncode == 0 and '"doubles in main"' in r.stdout and '"doubles in twin"' in r.stdout and "2 of 2" in r.stdout,
+       "scenarios on the same line in two modules", r.stdout[-300:] + r.stderr[-300:])
+
 # vowc map: a system of services, from their policies
 _shop = ROOT / "examples/shop"
 _html = Path(tempfile.mkdtemp()) / "map.html"
@@ -472,6 +477,44 @@ def _ai_more_checks():
 
 
 _ai_more_checks()
+
+
+def _ai_extra_checks():
+    """VOW_MODEL_EXTRA in the request body: as given for chat completions; for the Responses API (chat_search with
+    OpenAI) reasoning_effort becomes reasoning.effort. Those calls only go to api.openai.com, so the body is built
+    by a small C main beside the runtime instead of sent."""
+    from vowc.driver import compile_c
+    tmp = tempfile.mkdtemp()
+    src, exe = Path(tmp) / "m.vow", os.path.join(tmp, "extra" + (".exe" if WINDOWS else ""))
+    src.write_text('fn main() uses Io, Model {\n    println(ask_system("", "hi"));\n}\n')
+    csrc = os.path.join(tmp, "m.c")
+    b = subprocess.run(VOWC + ["build", str(src), "-o", exe, "--emit-c", csrc], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: VOW_MODEL_EXTRA body test builds", b.stderr[-800:])
+    test_main = r"""
+#undef main
+int main(int argc, char **argv) {
+    VowArena a = vow_arena_new();
+    VowAiCfg c; memset(&c, 0, sizeof c); strcpy(c.model, "gpt-test"); strcpy(c.url, "https://api.openai.com/v1/responses");
+    c.resp = argc > 1;
+    VS_u8 chat = vow_lit("{\"model\":\"\",\"system\":\"\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}");
+    size_t n; char *body = vow_ai_body(&a, &c, chat, vow_lit(""), vow_lit(""), false, &n, "t", 1);
+    fwrite(body, 1, n, stdout); return 0;
+}
+"""
+    if not compile_c("#define main vow_program_main\n" + open(csrc).read() + test_main, exe):
+        return result(False, "ai: VOW_MODEL_EXTRA body test compiles", "")
+    env = dict(os.environ, VOW_MODEL_EXTRA='{"reasoning_effort": "low", "service_tier": "flex"}')
+    try:
+        chat, resp = (json.loads(subprocess.run([exe] + a, capture_output=True, text=True, env=env).stdout) for a in ([], ["resp"]))
+    except ValueError as e:
+        return result(False, "ai: VOW_MODEL_EXTRA bodies are JSON", str(e))
+    result(chat.get("reasoning_effort") == "low" and chat.get("service_tier") == "flex" and "reasoning" not in chat
+           and resp.get("reasoning") == {"effort": "low"} and resp.get("service_tier") == "flex" and "reasoning_effort" not in resp,
+           "ai: VOW_MODEL_EXTRA reasoning_effort goes as reasoning.effort to the Responses API", json.dumps([chat, resp])[:400])
+
+
+_ai_extra_checks()
 
 # the keychain: names are checked before anything is stored; a name nowhere is not a secret (only reads the keychain)
 _kc = Path(tempfile.mkdtemp()) / "kc.vow"
