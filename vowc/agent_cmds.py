@@ -322,7 +322,9 @@ def fs_in_english(e):
         frozenset(modes), "reads and writes files")
     if not scopes:
         return what
-    where = [{"args": "paths given on the command line", "picked": "files you pick"}.get(s, s) for s in sorted(scopes)]
+    if scopes == {"picked"}:
+        return what.removesuffix(" files") + " only files you pick"
+    where = [{"args": "paths given on the command line", "picked": "what you pick"}.get(s, s) for s in sorted(scopes)]
     return f"{what} only under {' or '.join(where)}"
 
 

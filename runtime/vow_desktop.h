@@ -117,6 +117,8 @@ static bool vow_dt_self(char exe[4096]) {
 #if defined(_WIN32)
     wchar_t w[4096]; DWORD n = GetModuleFileNameW(NULL, w, 4096);
     return n && n < 4096 && WideCharToMultiByte(CP_UTF8, 0, w, -1, exe, 4096, NULL, NULL);
+#elif defined(VOW_IOS)
+    return false;
 #elif defined(__APPLE__)
     char raw[4096]; uint32_t sz = sizeof raw;
     return _NSGetExecutablePath(raw, &sz) == 0 && realpath(raw, exe);

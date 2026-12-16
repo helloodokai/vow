@@ -984,33 +984,47 @@ def _overlay_checks():
     save_to = os.path.join(tmp, "saved.txt")
 
     def drive(title, text, select_all):
+        """Do what a person would: wait for the dialog, type the path, press Return. Says what it saw."""
         if WINDOWS:
-            keys = ("^a" if select_all else "") + text + "{ENTER}"
-            ps = (f"$w = New-Object -ComObject WScript.Shell; for ($i = 0; $i -lt 40; $i++) {{ if ($w.AppActivate('{title}')) {{ break }}; "
-                  f"Start-Sleep -Milliseconds 250 }}; Start-Sleep -Milliseconds 500; $w.SendKeys('{keys}')")
-            return subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
-        win = subprocess.run(["xdotool", "search", "--sync", "--name", title], capture_output=True, text=True, timeout=30).stdout.split()
-        if win:
-            subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], timeout=10)
-            time.sleep(1)
-            if select_all:
-                subprocess.run(["xdotool", "key", "ctrl+a"])
-            subprocess.run(["xdotool", "type", "--delay", "30", text])
-            time.sleep(0.5)
-            subprocess.run(["xdotool", "key", "Return"])
-        return None
+            keys = ("^a" if select_all else "") + text.replace("{", "{{}").replace("+", "{+}") + "{ENTER}"
+            ps = (f"$w = New-Object -ComObject WScript.Shell; $ok = $false; for ($i = 0; $i -lt 120; $i++) {{ "
+                  f"if ($w.AppActivate('{title}')) {{ $ok = $true; break }}; Start-Sleep -Milliseconds 250 }}; "
+                  f"if (-not $ok) {{ 'no dialog'; exit }}; Start-Sleep -Milliseconds 800; $w.SendKeys('{keys}'); 'sent'")
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=90)
+            return (r.stdout + r.stderr).strip()
+        try:
+            r = subprocess.run(["xdotool", "search", "--sync", "--name", title], capture_output=True, text=True, timeout=40)
+        except subprocess.TimeoutExpired:
+            return "no dialog"
+        win = r.stdout.split()
+        if not win:
+            return "no dialog " + r.stderr.strip()
+        time.sleep(1.5)
+        subprocess.run(["xdotool", "windowactivate", "--sync", win[0]], capture_output=True, timeout=10)
+        subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], capture_output=True, timeout=10)
+        if select_all:
+            subprocess.run(["xdotool", "key", "--window", win[0], "ctrl+a"])
+        subprocess.run(["xdotool", "type", "--delay", "40", text])
+        time.sleep(1)
+        subprocess.run(["xdotool", "key", "Return"])
+        return "sent to " + win[0]
+
+    def pick(mode, title, path, select_all):
+        env = dict(os.environ, GDK_DEBUG="no-portals", GTK_USE_PORTAL="0")   # zenity's own dialog, not the desktop portal
+        p = subprocess.Popen([exe, mode], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp, env=env)
+        saw = drive(title, path, select_all)
+        try:
+            o, e = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            o, e = p.communicate()
+        return o, e, saw
     if WINDOWS or shutil.which("zenity"):
-        p = subprocess.Popen([exe, "pick"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
-        drive("Choose a file", pick_in, False)
-        try: o, e = p.communicate(timeout=60)
-        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
-        result(o == "picked true\nread chosen\n", "pick: the person picks a file and Fs(read, picked) reads it", o + e[-400:])
-        p = subprocess.Popen([exe, "save"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
-        drive("Save it", save_to, True)
-        try: o, e = p.communicate(timeout=60)
-        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
+        o, e, saw = pick("pick", "Choose a file", pick_in, False)
+        result(o == "picked true\nread chosen\n", "pick: the person picks a file and Fs(read, picked) reads it", f"{o}{e[-400:]} [{saw}]")
+        o, e, saw = pick("save", "Save it", save_to, True)
         got = open(save_to, encoding="utf-8").read() if os.path.exists(save_to) else ""
-        result(o == "saved true\n" and got == "written\n", "pick: the person picks where to save and Fs(write, picked) writes it", o + e[-400:] + repr(got))
+        result(o == "saved true\n" and got == "written\n", "pick: the person picks where to save and Fs(write, picked) writes it", f"{o}{e[-400:]}{got!r} [{saw}]")
 alongside(_overlay_checks)
 
 

@@ -212,6 +212,9 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="E0594"><h3 id="e0594-runs-itself-later-which-ios-does-not-allow"><span class="code">E0594</span> Runs itself later, which iOS does not allow</h3>
 <p>With --target ios, the program uses Schedule. iOS decides on its own when an app may run in the background.</p><p><b>Fix.</b> Use timers (timer_after, timer_at) while the app is open, and keep schedule_add in the desktop build.</p>
 </div>
+<div class="err" id="E0595"><h3 id="e0595-draws-over-other-apps-which-ios-does-not-allow"><span class="code">E0595</span> Draws over other apps, which iOS does not allow</h3>
+<p>With --target ios, the program uses Overlay. iOS lets no app draw on top of other apps.</p><p><b>Fix.</b> Draw in the app&#x27;s own page instead, and keep overlay_box and overlay_text in the desktop build.</p>
+</div>
 <div class="err" id="E0601"><h3 id="e0601-match-does-not-cover-every-case"><span class="code">E0601</span> Match does not cover every case</h3>
 <p>A match on a union leaves variants out.</p><p><b>Fix.</b> Add the missing arms, or a final _ =&gt; { } arm.</p>
 </div>
