@@ -20,7 +20,7 @@ from .types import EFFECTS
 
 # effects that work through other apps (the window server, the clipboard, notifications, the launcher): a process
 # sandbox would cut them off, so a program using one runs without the OS sandbox; vow.policy still limits it
-DESKTOP = {"Ui", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Screen", "Control", "Schedule"}
+DESKTOP = {"Ui", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Screen", "Control", "Schedule", "Overlay", "Pick"}
 
 LINE = re.compile(r'^allow\s+(?:link\s+"([^"]+)"|([A-Za-z]+)\s*(?:\(([^)]*)\))?)\s*(?:in\s+"([^"]+)")?\s*;$')
 
@@ -111,6 +111,9 @@ def sandbox_profile(effects):
         if eff_base(e) != "Fs":
             continue
         modes, scopes = scope_parts(e)
+        if scopes and not scopes - {"picked"}:     # picked files need Pick, which runs without the OS sandbox
+            continue
+        scopes = scopes - {"picked"}
         for m in sorted(modes):
             op = "file-read*" if m == "read" else "file-write*"
             rules.append(f"(allow {op} {' '.join(where(s) for s in sorted(scopes))})" if scopes else f"(allow {op})")
@@ -154,6 +157,9 @@ def sandbox_spec(effects):
         if eff_base(e) != "Fs":
             continue
         modes, scopes = scope_parts(e)
+        if scopes and not scopes - {"picked"}:
+            continue
+        scopes = scopes - {"picked"}
         for m in sorted(modes):
             if not scopes:
                 lines.append(m[0].upper())

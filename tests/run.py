@@ -807,6 +807,10 @@ def _control_checks():
         r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
                            capture_output=True, text=True)
         result(r.returncode != 0 and "E0594" in r.stderr, "schedule: an iOS app cannot schedule itself (E0594)", r.stderr[-300:])
+        (d / "main.vow").write_text("pub fn show() -> bool uses Overlay { return overlay_clear(); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
+                           capture_output=True, text=True)
+        result(r.returncode != 0 and "E0595" in r.stderr, "overlay: an iOS app cannot draw over others (E0595)", r.stderr[-300:])
     x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
     mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
     if not (x11 or WINDOWS or mac):
@@ -914,6 +918,100 @@ def _schedule_checks():
            "schedule: login, every 15m and weekly schedules are added, listed and removed",
            r.stdout + r.stderr[-200:] + r2.stdout + r2.stderr[-200:] + r3.stdout + r3.stderr[-200:] + lst.stdout)
 alongside(_schedule_checks)
+
+
+def _png_pixels(path):
+    """Width, height and RGBA rows of a PNG written by screen_shot (8-bit RGBA, rows filtered with Sub)."""
+    import struct, zlib
+    data = open(path, "rb").read()
+    w, h = struct.unpack(">II", data[16:24])
+    at, idat = 8, b""
+    while at < len(data):
+        n = struct.unpack(">I", data[at:at + 4])[0]
+        if data[at + 4:at + 8] == b"IDAT":
+            idat += data[at + 8:at + 8 + n]
+        at += 12 + n
+    raw, rows, stride = zlib.decompress(idat), [], w * 4 + 1
+    for y in range(h):
+        line = bytearray(raw[y * stride + 1:(y + 1) * stride])
+        for i in range(4, len(line)):
+            line[i] = (line[i] + line[i - 4]) & 255
+        rows.append(line)
+    return w, h, rows
+
+
+def _overlay_checks():
+    """The overlay and the pickers. Everywhere: Fs(read, picked) reaches nothing until the person picks, and long
+    overlay text stops the program. Under X11 (Xvfb) and on Windows: a box and a note are drawn on top of the screen,
+    seen in a screenshot, and gone after overlay_clear; a file is picked and read, and a save is picked and written,
+    with the dialog driven as a person would (xdotool, or SendKeys). The Mac draws only in CI."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "ov" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/overlay/ov.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "overlay: the test program builds", b.stderr[-1500:])
+
+    def go(*args, **kw):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=120, cwd=tmp, **kw)
+    secret = os.path.join(tmp, "secret.txt")
+    open(secret, "w").write("no\n")
+    r = go("outside", secret)
+    result(r.returncode == 101 and "outside the declared Fs folders" in r.stderr, "pick: Fs(read, picked) reaches no file the person did not pick", r.stderr[-300:])
+    r = go("badtext")
+    result(r.returncode == 101 and "at most 200 bytes" in r.stderr, "overlay: text over 200 bytes stops the program", r.stderr[-300:])
+    if sys.platform == "darwin" and os.environ.get("CI"):
+        r = go("drawonly")
+        result(r.stdout == "draw true true true\n", "overlay: on macOS the overlay starts, draws and clears", r.stdout + r.stderr[-300:])
+    x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
+    if not (x11 or WINDOWS):
+        print("SKIP  overlay: drawing and dialogs (Linux needs a display, Windows a desktop)")
+        return
+    shot = os.path.join(tmp, "shot.png")
+    r = go("draw", shot)
+    seen = gone = False
+    if os.path.exists(shot) and os.path.exists(shot + ".clear.png"):
+        def red(rows, x, y):
+            p = rows[y][x * 4:x * 4 + 3]
+            return p[0] > 180 and p[1] < 90 and p[2] < 90
+        _, _, rows = _png_pixels(shot)
+        _, _, after = _png_pixels(shot + ".clear.png")
+        seen = red(rows, 100, 160) and red(rows, 339, 160) and red(rows, 200, 100)
+        gone = not red(after, 100, 160)
+    result(r.stdout == "draw true true\nclear true\n" and seen and gone,
+           "overlay: a box is drawn on top of the screen and overlay_clear takes it away", r.stdout + r.stderr[-400:] + f" seen={seen} gone={gone}")
+    pick_in = os.path.join(tmp, "in.txt")
+    open(pick_in, "w").write("chosen\n")
+    save_to = os.path.join(tmp, "saved.txt")
+
+    def drive(title, text, select_all):
+        if WINDOWS:
+            keys = ("^a" if select_all else "") + text + "{ENTER}"
+            ps = (f"$w = New-Object -ComObject WScript.Shell; for ($i = 0; $i -lt 40; $i++) {{ if ($w.AppActivate('{title}')) {{ break }}; "
+                  f"Start-Sleep -Milliseconds 250 }}; Start-Sleep -Milliseconds 500; $w.SendKeys('{keys}')")
+            return subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
+        win = subprocess.run(["xdotool", "search", "--sync", "--name", title], capture_output=True, text=True, timeout=30).stdout.split()
+        if win:
+            subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], timeout=10)
+            time.sleep(1)
+            if select_all:
+                subprocess.run(["xdotool", "key", "ctrl+a"])
+            subprocess.run(["xdotool", "type", "--delay", "30", text])
+            time.sleep(0.5)
+            subprocess.run(["xdotool", "key", "Return"])
+        return None
+    if WINDOWS or shutil.which("zenity"):
+        p = subprocess.Popen([exe, "pick"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        drive("Choose a file", pick_in, False)
+        try: o, e = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
+        result(o == "picked true\nread chosen\n", "pick: the person picks a file and Fs(read, picked) reads it", o + e[-400:])
+        p = subprocess.Popen([exe, "save"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        drive("Save it", save_to, True)
+        try: o, e = p.communicate(timeout=60)
+        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
+        got = open(save_to, encoding="utf-8").read() if os.path.exists(save_to) else ""
+        result(o == "saved true\n" and got == "written\n", "pick: the person picks where to save and Fs(write, picked) writes it", o + e[-400:] + repr(got))
+alongside(_overlay_checks)
 
 
 def _desktop_checks():

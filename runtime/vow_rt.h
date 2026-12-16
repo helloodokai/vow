@@ -252,8 +252,14 @@ static int64_t vow_arg_count(void) { return vow_argc; }  /* includes arg(0), the
    still the program's own first argument, and scheduled_as() says NAME. It is a label, not proof: anyone may pass it.
    A dated schedule ("2026-12-24 09:00") runs only on that day; macOS's launchd can only repeat it every year. */
 static char vow_sched_by[64];
+#if defined(VOW_OVERLAY) && !defined(VOW_WASM) && !defined(VOW_IOS)
+static int vow_ov_child(void);                                   /* runtime/vow_overlay.h: the overlay's own process */
+#endif
 static void vow_args_ready(void) {
     static const char tag[] = "--vow-scheduled=";
+#if defined(VOW_OVERLAY) && !defined(VOW_WASM) && !defined(VOW_IOS)
+    if (vow_argc == 2 && strcmp(vow_argv[1], "--vow-overlay") == 0) exit(vow_ov_child());
+#endif
     if (vow_argc < 2 || strncmp(vow_argv[1], tag, sizeof tag - 1) != 0) return;
     const char *m = vow_argv[1] + sizeof tag - 1, *bar = strchr(m, '|');
     size_t n = bar ? (size_t)(bar - m) : strlen(m);

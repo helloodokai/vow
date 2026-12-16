@@ -1,0 +1,2 @@
+// expect E0550 "overlay_clear uses Overlay"
+fn main() uses Io, Overlay { let ok = overlay_clear(); }

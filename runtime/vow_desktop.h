@@ -108,6 +108,25 @@ static bool vow_dt_has_nul(VS_u8 s) { return memchr(s.ptr, 0, (size_t)s.len) != 
 
 /* ---------- running a helper program: an argument list, never a shell ---------- */
 typedef struct { char *p; size_t n, cap; } VowDtBuf;
+#if defined(__APPLE__) && !defined(VOW_IOS)
+#include <mach-o/dyld.h>
+#endif
+/* this program's own file, as UTF-8 */
+static bool vow_dt_self(char exe[4096]) {
+    exe[0] = 0;
+#if defined(_WIN32)
+    wchar_t w[4096]; DWORD n = GetModuleFileNameW(NULL, w, 4096);
+    return n && n < 4096 && WideCharToMultiByte(CP_UTF8, 0, w, -1, exe, 4096, NULL, NULL);
+#elif defined(__APPLE__)
+    char raw[4096]; uint32_t sz = sizeof raw;
+    return _NSGetExecutablePath(raw, &sz) == 0 && realpath(raw, exe);
+#else
+    ssize_t n = readlink("/proc/self/exe", exe, 4095);
+    if (n <= 0) return false;
+    exe[n] = 0;
+    return true;
+#endif
+}
 #if !defined(_WIN32) && !defined(VOW_IOS)
 /* is a program on PATH? */
 static bool vow_dt_have(const char *name) {
