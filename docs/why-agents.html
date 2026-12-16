@@ -88,8 +88,8 @@
     <div class="step"><div class="n">4</div><h4>Test</h4><p><code>vowc test</code> runs every <code>example</code> clause. Then <code>vowc review</code> prints one card per function.</p></div>
   </div>
   <p>The reviewer reads the cards, not the bodies. Each card is one line: the signature, what the function may do in plain English, and its contract counts.</p>
-<pre class="plain"><span class="codelabel">vowc review main.vow</span>refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires, 2 ensures, 3 examples | main.vow:12
-dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
+<pre class="plain"><span class="codelabel">vowc review main.vow</span>refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires, 2 ensures, 3 examples | untestable: uses Net | main.vow:12
+dist2(a, b) -> f64 | pure | 1 ensures | tested: 100 calls (generated) | bound on purpose: ensures #1 | geometry.vow:4
 main() | reads the clock; reads the database; reads files; terminal input and output | main.vow:33</pre>
   <p>A reviewer who can read four cards can approve a program they never open. That is the point.</p>
 </section>

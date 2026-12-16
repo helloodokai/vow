@@ -59,7 +59,7 @@
   <p>This is a complete Vow function. It joins two names together. Everything above the brace is the <strong>header</strong>; everything below it is the <strong>body</strong>.</p>
   <pre class="code"><span class=k>fn</span> full_name(first: <span class=t>str</span>, last: <span class=t>str</span>) -> <span class=t>str</span> <span class=k>uses</span> <span class=t>Alloc</span>
     <span class=k>requires</span> first.len > <span class=n>0</span> and last.len > <span class=n>0</span>
-    <span class=k>ensures</span> result.len >= first.len + last.len
+    <span class=k>ensures at least</span> result.len >= first.len + last.len
     <span class=k>example</span> full_name(<span class=s>"Ada"</span>, <span class=s>"Lovelace"</span>) == <span class=s>"Ada Lovelace"</span>
 {
     <span class=k>return</span> concat(first, concat(<span class=s>" "</span>, last));
@@ -68,8 +68,8 @@
   <ul>
     <li><strong>The first line</strong> gives the function a name (<code>full_name</code>), says what goes in (two pieces of text) and what comes out (text). The <code>uses Alloc</code> at the end says it needs memory to build the answer in. That is all it is allowed to use.</li>
     <li><strong><code>requires</code></strong> says what must be true before anyone calls it. Here: no empty names. If someone tries anyway, the program stops with a clear error. It never carries on and hands back a half-made answer.</li>
-    <li><strong><code>ensures</code></strong> says what the function promises will be true afterwards. Here: the answer is at least as long as both names put together. The compiler turns this promise into a check it can run.</li>
-    <li><strong><code>example</code></strong> is proof. A worked case the compiler <em>actually runs</em>, on every build. If a change ever breaks it, the build fails and names the example.</li>
+    <li><strong><code>ensures</code></strong> says what the function promises will be true afterwards. Here: the answer is at least as long as both names put together. <code>at least</code> says this is only a floor, not the whole answer; the example pins the exact answer down. Without it, <code>vowc test</code> would fail, because a promise that only bounds the result lets a wrong body through. The compiler turns the promise into a check that runs in every build, and <code>vowc test</code> fails if no test ever reaches it.</li>
+    <li><strong><code>example</code></strong> is proof. A worked case <code>vowc test</code> <em>actually runs</em>. If a change ever breaks it, the test run fails and names the example.</li>
     <li><strong>The body in braces</strong> is the machine part. In real programs this is the part you never read. An agent wrote it. The header above is your guarantee about what it can and cannot do.</li>
   </ul>
 
@@ -97,7 +97,7 @@
 <span class=c>// A pure function: no permissions at all, just arithmetic on text.</span>
 <span class=k>fn</span> full_name(first: <span class=t>str</span>, last: <span class=t>str</span>) -> <span class=t>str</span> <span class=k>uses</span> <span class=t>Alloc</span>
     <span class=k>requires</span> first.len > <span class=n>0</span> and last.len > <span class=n>0</span>
-    <span class=k>ensures</span> result.len >= first.len + last.len
+    <span class=k>ensures at least</span> result.len >= first.len + last.len
     <span class=k>example</span> full_name(<span class=s>"Ada"</span>, <span class=s>"Lovelace"</span>) == <span class=s>"Ada Lovelace"</span>
 {
     <span class=k>return</span> concat(first, concat(<span class=s>" "</span>, last));

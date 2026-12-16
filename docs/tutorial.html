@@ -208,10 +208,10 @@ $ vowc run main.vow
 
 <li>
 <h2 id="read-the-review-card">Read the review card</h2>
-<p>This is what a reviewer reads instead of the bodies: one line per function, what it may do in plain English, and how much is pinned down by contracts and examples.</p>
+<p>This is what a reviewer reads instead of the bodies: one line per function, what it may do in plain English, how much is pinned down by contracts and examples, and whether the last <code>vowc test</code> reached each contract (<code>tested: 2 calls</code>). A contract no test reaches makes <code>vowc test</code> fail.</p>
 <pre class="plain"><span class="codelabel">vowc review main.vow</span>to_pence(amount) -> i64 | allocates; otherwise pure | 4 examples | main.vow:10
 parse_line(line) -> Parsed | allocates; otherwise pure | 1 examples | main.vow:30
-money(pence) -> str | allocates; otherwise pure | 1 requires, 2 examples | main.vow:41
+money(pence) -> str | allocates; otherwise pure | 1 requires, 2 examples | tested: 2 calls (examples) | main.vow:41
 bigger(a, b) -> bool | pure | 1 examples | main.vow:53
 add(log, amount, what) | writes, creates or deletes files; terminal input and output | main.vow:60
 report(log) | reads files; terminal input and output | main.vow:71

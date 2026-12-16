@@ -8,7 +8,7 @@ The agent writes the body. You read the header.
 ```
 fn total(prices: []i64) -> i64
   requires prices.len > 0
-  ensures result >= 0
+  ensures at least result >= 0
   example total([3, 4]) == 7
 {
     var t = 0;

@@ -28,8 +28,9 @@ USAGE = """usage:
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
-  vowc test     FILES... [--strength]
-  vowc review   FILES... [--strength]   one card per function: what it may do, in plain English
+  vowc test     FILES... [--strength]   fails on a contract no test reached; writes NAME.tested.json
+  vowc review   FILES... [--strength]   one card per function: what it may do, in plain English, and
+                                        whether tests reached its contracts
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
