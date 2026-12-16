@@ -1474,6 +1474,21 @@ static inline VowList *vow_json_keys(VowArena *a, VS_u8 j, VS_u8 path, VOW_LOCP)
     }
     return L;
 }
+/* JSON text must be UTF-8: a byte sequence that is not (a string cut inside a character, Latin-1 text)
+   becomes U+FFFD instead of making the whole document invalid. Returns the length of the valid
+   character at p, or 0. */
+static inline int vow_utf8_char(const uint8_t *p, int64_t left) {
+    uint8_t c = p[0]; int k; uint32_t v;
+    if (c < 0x80) return 1;
+    if (c >= 0xC2 && c <= 0xDF) { k = 2; v = c & 0x1F; }
+    else if (c >= 0xE0 && c <= 0xEF) { k = 3; v = c & 0x0F; }
+    else if (c >= 0xF0 && c <= 0xF4) { k = 4; v = c & 0x07; }
+    else return 0;
+    if (left < k) return 0;
+    for (int j = 1; j < k; j++) { if ((p[j] & 0xC0) != 0x80) return 0; v = (v << 6) | (p[j] & 0x3F); }
+    if ((k == 3 && v < 0x800) || (k == 4 && (v < 0x10000 || v > 0x10FFFF)) || (v >= 0xD800 && v <= 0xDFFF)) return 0;
+    return k;
+}
 static inline VS_u8 vow_json_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
     VS_u8 r = vow_str_new(a, s.len * 6 + 2, vf_, vl_); int64_t n = 0; r.ptr[n++] = '"';
     for (int64_t i = 0; i < s.len; i++) {
@@ -1483,7 +1498,10 @@ static inline VS_u8 vow_json_quote(VowArena *a, VS_u8 s, VOW_LOCP) {
         else if (c == '\t') { r.ptr[n++] = '\\'; r.ptr[n++] = 't'; }
         else if (c == '\r') { r.ptr[n++] = '\\'; r.ptr[n++] = 'r'; }
         else if (c < 0x20) n += sprintf((char *)r.ptr + n, "\\u%04x", c);
-        else r.ptr[n++] = c;
+        else if (c < 0x80) r.ptr[n++] = c;
+        else { int k = vow_utf8_char(s.ptr + i, s.len - i);
+               if (k) { memcpy(r.ptr + n, s.ptr + i, k); n += k; i += k - 1; }
+               else { memcpy(r.ptr + n, "\xEF\xBF\xBD", 3); n += 3; } }
     }
     r.ptr[n++] = '"'; r.len = n; return r;
 }
@@ -1509,7 +1527,9 @@ static void vow_dbb_q(VowDbBuf *b, const unsigned char *s, size_t n) {
         if (c == '"') vow_dbb(b, "\\\"", 2); else if (c == '\\') vow_dbb(b, "\\\\", 2);
         else if (c == '\n') vow_dbb(b, "\\n", 2); else if (c == '\r') vow_dbb(b, "\\r", 2); else if (c == '\t') vow_dbb(b, "\\t", 2);
         else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); vow_dbb(b, e, 6); }
-        else vow_dbb(b, (const char *)&c, 1);
+        else if (c < 0x80) vow_dbb(b, (const char *)&c, 1);
+        else { int k = vow_utf8_char(s + i, (int64_t)(n - i));
+               if (k) { vow_dbb(b, (const char *)s + i, k); i += k - 1; } else vow_dbb(b, "\xEF\xBF\xBD", 3); }
     }
     vow_dbb(b, "\"", 1);
 }
@@ -1699,7 +1719,9 @@ static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
         else if (c == '\n') vmb_put(b, "\\n", 2); else if (c == '\r') vmb_put(b, "\\r", 2);
         else if (c == '\t') vmb_put(b, "\\t", 2);
         else if (c < 0x20) { snprintf(e, sizeof e, "\\u%04x", c); vmb_put(b, e, 6); }
-        else vmb_put(b, &c, 1);
+        else if (c < 0x80) vmb_put(b, &c, 1);
+        else { int k = vow_utf8_char(s + i, n - i);
+               if (k) { vmb_put(b, s + i, k); i += k - 1; } else vmb_put(b, "\xEF\xBF\xBD", 3); }
     }
     vmb_put(b, "\"", 1);
 }

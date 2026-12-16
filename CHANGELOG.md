@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fix: JSON text is always valid UTF-8. `json_quote`, model requests and `db_query` rows turn bytes that are not
+  UTF-8 (a string sliced inside a character, Latin-1 text) into U+FFFD. Before, one such byte made a model
+  request fail as if the model had not answered.
 - Fix: `VOW_MODEL_EXTRA` no longer breaks `chat_search` with OpenAI. The Responses API takes `reasoning_effort`
   as `reasoning.effort`, so it is sent that way there; other fields go as given.
 - Fix: two modules with a scenario (`example "title" { ... }`) on the same line no longer clash with E0206;

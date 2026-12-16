@@ -203,7 +203,7 @@ GROUPS = [
         ("json_len(doc, path)", "items in an array or keys in an object; path \"\" is the whole document", 'json_len("[1, 2]", "") == 2'),
         ("json_keys(doc, path)", "", 'json_keys("{\\"a\\": 1, \\"b\\": 2}", "").len == 2'),
         ("json_raw(doc, path)", "the JSON text at path", 'json_raw("{\\"a\\": [1]}", "a") == "[1]"'),
-        ("json_quote(s)", "s as a JSON string, quotes included", 'json_quote("a\\"b") == "\\"a\\\\\\"b\\""'),
+        ("json_quote(s)", "s as a JSON string, quotes included; bytes that are not UTF-8 become U+FFFD", 'json_quote("a\\"b") == "\\"a\\\\\\"b\\""'),
         ("json_valid(s)", "", 'not json_valid("{")'),
         B("to_json(v) -> str", "Alloc", "numbers, bool, str, structs, and lists or slices of those, nested", 'to_json(list_of([1, 2])) == "[1,2]"'),
         B("from_json(s: str, default: T) -> T", "Alloc", "the default's type; anything missing keeps the default's value",
