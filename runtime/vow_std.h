@@ -1850,27 +1850,33 @@ static void vow_http_reply_html(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP
     vow_http_reply_as(fd, status, "text/html; charset=utf-8", body);
 }
 #endif
-#include "vow_serve.h"
-#ifndef VOW_WASM
-#include "vow_jobs.h"
-#include "vow_mcp.h"
-#include "vow_desktop.h"
-#endif
-
-/* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */
 static int64_t vow_days_from_civil(int64_t y, int64_t m, int64_t d) {   /* H. Hinnant's algorithm */
     y -= m <= 2;
     int64_t era = (y >= 0 ? y : y - 399) / 400, yoe = y - era * 400;
     int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
     return era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
 }
-static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
-    int64_t z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097;
+/* seconds since 1970 as "YYYY-MM-DD" (date_only) or "YYYY-MM-DD HH:MM" (H. Hinnant's civil_from_days) */
+static void vow_civil_text(int64_t secs, bool date_only, char out[24]) {
+    int64_t z = (secs >= 0 ? secs : secs - 86399) / 86400, s = secs - z * 86400;
+    z += 719468; int64_t era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097;
     int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    int64_t mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp + (mp < 10 ? 3 : -9);
-    char b[32];
-    int n = snprintf(b, sizeof b, "%04lld-%02lld-%02lld", (long long)(yoe + era * 400 + (m <= 2)), (long long)m, (long long)d);
-    VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, b, (size_t)n); return o;
+    int64_t mp = (5 * doy + 2) / 153, d = doy - (153 * mp + 2) / 5 + 1, m = mp + (mp < 10 ? 3 : -9), y = yoe + era * 400 + (m <= 2);
+    if (date_only) snprintf(out, 24, "%04lld-%02lld-%02lld", (long long)y, (long long)m, (long long)d);
+    else snprintf(out, 24, "%04lld-%02lld-%02lld %02lld:%02lld", (long long)y, (long long)m, (long long)d, (long long)(s / 3600), (long long)(s / 60 % 60));
+}
+#include "vow_serve.h"
+#ifndef VOW_WASM
+#include "vow_jobs.h"
+#include "vow_mcp.h"
+#include "vow_desktop.h"
+#include "vow_pim.h"
+#endif
+
+/* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */
+static VS_u8 vow_date_from_days(VowArena *a, int64_t days, VOW_LOCP) {
+    char b[24]; vow_civil_text(days * 86400, true, b);
+    int n = (int)strlen(b); VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, b, (size_t)n); return o;
 }
 /* ---------- devices: Camera. Only an app (vowc build --app, macOS for now) has one; elsewhere start says false ---------- */
 #if defined(VOW_APP)

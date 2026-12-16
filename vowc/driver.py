@@ -1,5 +1,6 @@
 """Command line: vowc check | build | run | test | manifest (spec section 13)."""
 import json
+import plistlib
 import os
 import platform
 import shutil
@@ -167,6 +168,47 @@ def cc_flags(release, unchecked, fast_math, cross=False):
     return f
 
 
+def pim_usage(csrc, shown):
+    """The words the system shows when the program first asks for the calendar, reminders or contacts
+    (macOS and iOS); empty when it uses none of them."""
+    keys = {}
+    if "vow_calendar_events(" in csrc:
+        keys["NSCalendarsFullAccessUsageDescription"] = keys["NSCalendarsUsageDescription"] = \
+            f"{shown} reads and adds events in your calendar."
+    elif "vow_calendar_add(" in csrc:
+        keys["NSCalendarsWriteOnlyAccessUsageDescription"] = keys["NSCalendarsUsageDescription"] = \
+            f"{shown} adds events to your calendar."
+    if "vow_reminders(" in csrc or "vow_reminder_" in csrc:
+        keys["NSRemindersFullAccessUsageDescription"] = keys["NSRemindersUsageDescription"] = \
+            f"{shown} uses your reminders."
+    if "vow_contact" in csrc:
+        keys["NSContactsUsageDescription"] = f"{shown} uses your contacts."
+    return keys
+
+
+def pim_apple(csrc, apple, app, out):
+    """Compiler arguments for the system's own calendar, reminders and contacts (runtime/vow_pim_apple.m), and a
+    folder to remove after: a command-line program carries its own Info.plist, which the system reads for the words
+    it shows (an app has its bundle's)."""
+    keys = pim_usage(csrc, Path(out).stem)
+    if not keys or not apple:
+        return [], None
+    args = [str(RUNTIME / "vow_pim_apple.m"), "-DVOW_PIM_APPLE", "-fobjc-arc",
+            "-framework", "Foundation", "-framework", "EventKit", "-framework", "Contacts"]
+    if "vow_calendar_add(" in csrc and "vow_calendar_events(" not in csrc:
+        args.append("-DVOW_CALENDAR_WRITE_ONLY")      # it only adds: the system gives it add-only access
+    tmpdir = None
+    if not app:
+        tmpdir = tempfile.mkdtemp(prefix="vow-plist-")
+        plist = Path(tmpdir) / "Info.plist"
+        keys.update({"CFBundleIdentifier": "dev.vow.cli." + "".join(c if c.isalnum() else "-" for c in Path(out).stem),
+                     "CFBundleName": Path(out).stem})
+        with open(plist, "wb") as fh:
+            plistlib.dump(keys, fh)
+        args += ["-Wl,-sectcreate,__TEXT,__info_plist," + str(plist)]
+    return args, tmpdir
+
+
 def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=(), cross=False):
     """cross: built for another system (a phone), so no flags for this machine's CPU or its libraries."""
     if emit_c:
@@ -180,6 +222,8 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)
+    pim, plist_dir = pim_apple(csrc, "-DVOW_IOS" in extra or (not cross and platform.system() == "Darwin"), "-DVOW_APP" in extra, out)
+    cmd += pim
     if cross:
         pass
     elif platform.system() == "Windows":
@@ -188,6 +232,8 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         cmd += ["-lpthread", "-ldl"]   # libcurl is loaded at run time, so building needs no curl headers
     r = subprocess.run(cmd, capture_output=True, text=True)
     os.unlink(cpath)
+    if plist_dir:
+        shutil.rmtree(plist_dir, ignore_errors=True)
     if r.returncode != 0:
         print(json.dumps({"severity": "error", "code": "E0900", "msg": "C compiler failed (a vowc bug)",
                           "detail": r.stderr[-4000:]}), file=sys.stderr)

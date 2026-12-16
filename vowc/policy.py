@@ -20,7 +20,7 @@ from .types import EFFECTS
 
 # effects that work through other apps (the window server, the clipboard, notifications, the launcher): a process
 # sandbox would cut them off, so a program using one runs without the OS sandbox; vow.policy still limits it
-DESKTOP = {"Ui", "Clipboard", "Notify", "Open"}
+DESKTOP = {"Ui", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts"}
 
 LINE = re.compile(r'^allow\s+(?:link\s+"([^"]+)"|([A-Za-z]+)\s*(?:\(([^)]*)\))?)\s*(?:in\s+"([^"]+)")?\s*;$')
 

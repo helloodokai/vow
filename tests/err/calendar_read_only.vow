@@ -1,0 +1,5 @@
+// expect E0501 "Calendar(write)"
+fn plan(title: str) -> str uses Calendar(read), Alloc {
+    return calendar_add(title, "2026-12-19 12:00", "2026-12-19 13:00", "");
+}
+fn main() uses Calendar, Alloc { let id = plan("lunch"); }

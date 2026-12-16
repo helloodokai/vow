@@ -979,6 +979,33 @@ fn main() uses Ui, Model {
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
 
+## Calendar, reminders and contacts (Calendar, Reminders, Contacts)
+
+```
+let week = calendar_events(today_utc(), date_add_days(today_utc(), 7));   // Calendar(read): JSON array
+let id = calendar_add("Dentist", "2026-12-19 09:30", "2026-12-19 10:00", "");  // Calendar(write): new id or ""
+let all_day = calendar_add("Holiday", "2026-12-28", "2026-12-29", "");    // dates alone: all day, end = last day
+let todo = reminders(false);                       // Reminders(read): not done yet, soonest due first
+let r = reminder_add("Call the bank", "2026-12-20", "");    // due "" for none, a date or a time
+reminder_done(r);                                  // Reminders(write)
+let ada = contacts_find("ada");                    // Contacts(read): name, email, phone or company, any case
+let c = contact_add("Ada Lovelace", "ada@example.com", "");   // Contacts(write)
+```
+
+- Each effect takes `(read)` or `(write)`; plain `Calendar` means both. Declare only what a function needs:
+  a function that only adds events says `Calendar(write)`, and the review card shows it.
+- Events are `{id, title, start, end, all_day, location, notes, calendar, repeats}`; reminders
+  `{id, title, due, done, notes, list}`; contacts `{id, name, emails, phones, org}`. Read them with `json_str`.
+- Times are UTC, written like `now_utc()`: `"YYYY-MM-DD HH:MM"`, or a date alone for all day. A bad time,
+  a title with a line break or an email without `@` stops the program with a clear message.
+- macOS and iOS: the system's own Calendar, Reminders and Contacts. The system asks the person the first
+  time; a program that only adds events (`calendar_add` and never `calendar_events`) asks for add-only access.
+- Any system: `VOW_CALENDAR_DIR`, `VOW_REMINDERS_DIR` (default: the calendar folder) and `VOW_CONTACTS_DIR`
+  name folders of `.ics` and `.vcf` files (vdirsyncer, khal and khard keep these; calendar apps export them).
+  Each subfolder is a calendar. With no folder on Windows or Linux, reads give `[]` and say which to set.
+- Every read and change is logged by `VOW_AUDIT` (counts and titles, never an email, phone number or notes);
+  `VOW_CONFIRM=1` asks before each change. See `examples/agenda`.
+
 ## Examples to copy
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
@@ -988,5 +1015,6 @@ embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted wit
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
 camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`), and a
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
-questions at once and fills in each answer as it arrives (`ask_app`).
+questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
+and reminders (`agenda`).
 `tests/ok/*.vow` show every feature with expected output.

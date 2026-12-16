@@ -666,6 +666,56 @@ def _jobs_checks():
 alongside(_jobs_checks)
 
 
+def _pim_checks():
+    """Calendar, reminders and contacts in folders of .ics and .vcf files, the same on every system: reading
+    (folded lines, escapes, all-day events, durations, a calendar per subfolder, vCard 3 and 4), adding, ticking off,
+    the VOW_CONFIRM and VOW_AUDIT gate, and the checks that stop a bad call."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "pim" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/pim/files.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "pim: the test program builds", b.stderr[-800:])
+    shutil.copytree(ROOT / "tests/pim/cal", os.path.join(tmp, "cal"))
+    shutil.copytree(ROOT / "tests/pim/cards", os.path.join(tmp, "cards"))
+    audit = os.path.join(tmp, "audit.jsonl")
+    folders = dict(VOW_CALENDAR_DIR=os.path.join(tmp, "cal"), VOW_CONTACTS_DIR=os.path.join(tmp, "cards"), TZ="UTC0")
+
+    def go(*args, env=None, **kw):
+        e = {k: v for k, v in os.environ.items() if k not in ("VOW_CALENDAR_DIR", "VOW_REMINDERS_DIR", "VOW_CONTACTS_DIR", "VOW_CONFIRM")}
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=60, cwd=tmp, env=dict(e, **(env or {})), **kw)
+    r = go("store", env=dict(folders, VOW_AUDIT=audit))
+    want = ["Stand-up, daily,Review,Floating,Christmas", "2026-12-18 09:00 Room 4 true work",
+            "2026-12-25 2026-12-25 true a long note that is folded across two lines", "2026-12-20 08:00", "Review",
+            "Buy milk Buy milk,Old thing 2026-12-17", "Ada Lovelace ada@example.com +44 20 7946 0000 Analytical", "2 Alan Turing",
+            "true Lunch; with, Bo true", "2026-12-28 2026-12-29 true true", "Buy milk,Call the bank true true 0 3", "false",
+            "Grace Brewster Hopper true"]
+    result(r.returncode == 0 and r.stdout.splitlines() == want and "reminder_done: no reminder has that id" in r.stderr,
+           "pim: events, reminders and contacts read from, added to and ticked off in folders of .ics and .vcf files", r.stdout + r.stderr[-400:])
+    lines = [json.loads(l) for l in open(audit, encoding="utf-8")] if os.path.exists(audit) else []
+    acts = [l["action"] for l in lines]
+    result({"calendar_add", "reminder_add", "reminder_done", "contact_add", "calendar_events", "contacts_find"} <= set(acts)
+           and not any("@example.com" in json.dumps(l) for l in lines),
+           "pim: VOW_AUDIT logs every read and change, and never an email address", json.dumps(lines)[:600])
+    with open(os.path.join(tmp, "cal", "home.ics"), encoding="utf-8") as fh:
+        ics = fh.read()
+    added = [f for f in os.listdir(os.path.join(tmp, "cal")) if f.endswith(".ics") and f != "home.ics"]
+    result("STATUS:COMPLETED" in ics and "UID:a3" in ics and len(added) == 3 and all(len(f) == 36 for f in added),
+           "pim: a reminder is ticked off in place, and each new item is its own file", ics[-300:] + str(added))
+    alone = dict(creationflags=0x00000008) if WINDOWS else dict(start_new_session=True)
+    g = go("gated", env=dict(folders, VOW_CONFIRM="1"), **alone)
+    result(g.stdout == "gated true true false true\n" and len(os.listdir(os.path.join(tmp, "cal"))) == 5,
+           "pim: with VOW_CONFIRM and no terminal nothing is added or changed", g.stdout + g.stderr[-300:])
+    for mode, words in (("badtime", "give times as"), ("newline", "the title has a line break"),
+                        ("mixed", "both start and end as dates"), ("email", "the email address has no @")):
+        r = go(mode, env=folders)
+        result(r.returncode == 101 and words in r.stderr, f"pim: {mode} is stopped with a clear message", r.stdout + r.stderr[-300:])
+    if sys.platform != "darwin":       # on a Mac, no folder means the system's own stores (tested on iOS)
+        r = go("none")
+        result(r.stdout == "none [] []\n" and "set VOW_CALENDAR_DIR" in r.stderr and "set VOW_CONTACTS_DIR" in r.stderr,
+               "pim: with no folder set the answer is empty and says which folder to set", r.stdout + r.stderr[-300:])
+alongside(_pim_checks)
+
+
 def _desktop_checks():
     """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
     queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps
@@ -1138,6 +1188,43 @@ def _ios_checks():
            and got.get("kc") == "true/true/true/false" and got.get("desk") == "true/true/false/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key, the clipboard round-trips, files and apps stay closed, and the page fits the phone", out)
     result(got.get("loop") == ["done", ["ready"]], "ios: with fn main, the loop answers a page call later and page_send reaches vow.on", out)
+    _ios_pim()
+
+
+def _ios_pim():
+    """The system's own Calendar, Reminders and Contacts on iOS, in the Simulator (its stores, not this Mac's);
+    access is granted up front with simctl, as a person would tap Allow."""
+    d = Path(tempfile.mkdtemp())
+    (d / "ui").mkdir()
+    (d / "ui" / "index.html").write_text("<p>pim</p>")
+    shutil.copy(ROOT / "tests/pim/apple.vow", d / "main.vow")
+    app = d / "Pim.app"
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios-simulator", "-o", str(app)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ios: calendar, reminders and contacts build for the Simulator", b.stderr[-1500:])
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    result(all(k in info for k in ("NSCalendarsFullAccessUsageDescription", "NSRemindersFullAccessUsageDescription", "NSContactsUsageDescription")),
+           "ios: an app using the calendar, reminders and contacts says why in its Info.plist", json.dumps(info)[:600])
+    booted = [x["udid"] for ds in json.loads(subprocess.run(["xcrun", "simctl", "list", "devices", "booted", "-j"],
+              capture_output=True, text=True).stdout or '{"devices":{}}')["devices"].values() for x in ds]
+    if not booted:
+        return result(False, "ios: a Simulator is booted for the calendar check", "none booted")
+    for svc in ("calendar", "reminders", "contacts"):
+        subprocess.run(["xcrun", "simctl", "privacy", booted[0], "grant", svc, info["CFBundleIdentifier"]], capture_output=True)
+    probe = "return await vow.check();"
+    env = {k: v for k, v in os.environ.items() if k not in ("VOW_CALENDAR_DIR", "VOW_REMINDERS_DIR", "VOW_CONTACTS_DIR")}
+    try:
+        p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(env, VOW_IOS_SIMULATOR=booted[0], VOW_APP_PROBE=probe),
+                           capture_output=True, text=True, timeout=900)
+        out = p.stdout + p.stderr[-800:]
+    except subprocess.TimeoutExpired as e:
+        p, out = None, f"timed out: {e.stdout!r} {e.stderr!r}"[-800:]
+    got = ""
+    for line in (p.stdout if p else "").splitlines():
+        if line.startswith('"'):
+            got = json.loads(line)
+    result(got == "event:true/Vow check-up/2027-01-05 09:30 reminder:true/false/true contact:true/Ada Lovelace/ada@example.com",
+           "ios: in the Simulator, events, reminders and contacts go into and come back out of the system's own stores", out)
 
 
 

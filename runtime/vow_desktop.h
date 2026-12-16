@@ -532,20 +532,28 @@ static int64_t vow_timer_after(int64_t ms, VOW_LOCP) {
     if (ms < 1 || ms > 86400000) vow_panic("timer_after: the time is 1 to 86400000 ms (a day)", vf_, vl_);
     return vow_timer_add(ms, false, "timer_after", vf_, vl_);
 }
+/* ---------- UTC times as text, as now_utc writes them: "YYYY-MM-DD HH:MM[:SS]", or a date alone ---------- */
+/* seconds since 1970 (UTC); *date_only says no time was given. false if it is not such a time */
+static bool vow_utc_parse(VS_u8 t, bool *date_only, int64_t *secs) {
+    char b[32]; int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0, used = 0;
+    if (t.len < 10 || t.len > 19) return false;
+    memcpy(b, t.ptr, (size_t)t.len); b[t.len] = 0;
+    bool ok = sscanf(b, "%4d-%2d-%2d %2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &se, &used) == 6 && used == (int)t.len;
+    if (!ok) { se = 0; used = 0; ok = sscanf(b, "%4d-%2d-%2d %2d:%2d%n", &y, &mo, &d, &h, &mi, &used) == 5 && used == (int)t.len; }
+    *date_only = false;
+    if (!ok) { h = mi = 0; used = 0; ok = sscanf(b, "%4d-%2d-%2d%n", &y, &mo, &d, &used) == 3 && used == 10 && t.len == 10; *date_only = ok; }
+    if (!ok || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59 || y < 1970 || y > 9999) return false;
+    *secs = vow_days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + se;
+    return true;
+}
+
 /* timer_at("2026-12-24 09:00"): once, at that time (UTC, as now_utc writes it; seconds optional); a time
    already past fires at once. Up to 400 days ahead. */
 static int64_t vow_timer_at(VS_u8 when, VOW_LOCP) {
-    char t[32]; int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0, used = 0;
-    size_t n = when.len < 31 ? (size_t)when.len : 31; memcpy(t, when.ptr, n); t[n] = 0;
-    bool ok = (size_t)when.len == n && (sscanf(t, "%4d-%2d-%2d %2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &se, &used) == 6 ||
-               (se = 0, sscanf(t, "%4d-%2d-%2d %2d:%2d%n", &y, &mo, &d, &h, &mi, &used) == 5)) && (size_t)used == n &&
-              mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && se <= 59 && y >= 1970;
-    if (!ok) vow_panic("timer_at: give the time as \"YYYY-MM-DD HH:MM\" or \"YYYY-MM-DD HH:MM:SS\", in UTC like now_utc()", vf_, vl_);
-    /* days from 1970-01-01 (Howard Hinnant's days_from_civil) */
-    int yy = y - (mo <= 2); int era = yy / 400; int yoe = yy - era * 400;
-    int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1; int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    int64_t days = (int64_t)era * 146097 + doe - 719468;
-    int64_t at = (days * 86400 + h * 3600 + mi * 60 + se) * 1000, now = (int64_t)time(NULL) * 1000, ms = at - now;
+    bool date_only; int64_t secs;
+    if (!vow_utc_parse(when, &date_only, &secs) || date_only)
+        vow_panic("timer_at: give the time as \"YYYY-MM-DD HH:MM\" or \"YYYY-MM-DD HH:MM:SS\", in UTC like now_utc()", vf_, vl_);
+    int64_t ms = secs * 1000 - (int64_t)time(NULL) * 1000;
     if (ms > 400LL * 86400000) vow_panic("timer_at: that is more than 400 days away", vf_, vl_);
     return vow_timer_add(ms < 0 ? 0 : ms, false, "timer_at", vf_, vl_);
 }

@@ -205,7 +205,7 @@ PRIMS = {p.name: p for p in (BOOL, I32, I64, U8, U32, U64, F32, F64, PTR)}
 INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
-EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera", "Clipboard", "Notify", "Open")
+EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts")
 
 def eff_base(e):
     b = e.split("(", 1)[0]
@@ -215,7 +215,7 @@ def eff_args(e):
     return tuple(e[e.index("(") + 1:-1].split(",")) if "(" in e else None
 
 FS_MODES = ("read", "write")
-SCOPE_MODES = {"Fs": FS_MODES, "Db": FS_MODES, "Net": (), "Clipboard": FS_MODES}
+SCOPE_MODES = {"Fs": FS_MODES, "Db": FS_MODES, "Net": (), "Clipboard": FS_MODES, "Calendar": FS_MODES, "Reminders": FS_MODES, "Contacts": FS_MODES}
 
 
 def scope_parts(e):
@@ -234,7 +234,7 @@ def covers(base, d, r):
     """Does declared scope d include required scope r? Folders and URL paths include what is below them."""
     if d == r:
         return True
-    if base in ("Db", "Clipboard"):
+    if base in ("Db", "Clipboard", "Calendar", "Reminders", "Contacts"):
         return False
     if base == "Fs":
         if not (d.startswith('"') and r.startswith('"')):

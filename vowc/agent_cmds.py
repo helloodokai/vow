@@ -361,6 +361,9 @@ def effects_in_english(effs):
         elif e == "Clipboard(read)": parts.append("reads the clipboard")
         elif e == "Clipboard(write)": parts.append("changes the clipboard")
         elif e.startswith("Clipboard"): parts.append("reads and changes the clipboard")
+        elif e.split("(")[0] in ("Calendar", "Reminders", "Contacts"):
+            what = {"Calendar": "the calendar", "Reminders": "reminders", "Contacts": "contacts"}[e.split("(")[0]]
+            parts.append(("reads " if e.endswith("(read)") else "changes " if e.endswith("(write)") else "reads and changes ") + what)
         elif e == "Notify": parts.append("shows notifications")
         elif e == "Open": parts.append("opens links, files and apps")
         else: parts.append(e)

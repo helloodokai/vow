@@ -226,7 +226,7 @@ def _icns(png, out):
 
 
 def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
-    from .driver import compile_c
+    from .driver import compile_c, pim_usage
     name, shown = ck.mcp["name"], ck.mcp["app"]["title"]
     macos = bundle / "Contents" / "MacOS"
     macos.mkdir(parents=True)
@@ -251,6 +251,7 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
         info["CFBundleIconFile"] = "AppIcon"
     if _uses_camera(ck):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
+    info.update(pim_usage(csrc, shown))
     with open(bundle / "Contents" / "Info.plist", "wb") as fh:
         plistlib.dump(info, fh)
     sign = subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], capture_output=True, text=True)

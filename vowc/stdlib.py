@@ -72,6 +72,14 @@ STD = {
     "open_url":     ([STR], BOOL, {"Open"}, "vow_open_url"),
     "open_file":    ([STR], BOOL, {"Open"}, "vow_open_file"),
     "open_app":     ([STR], BOOL, {"Open"}, "vow_open_app"),
+    # ---- calendar, reminders and contacts: the system's own on macOS and iOS, or folders of .ics and .vcf files
+    "calendar_events": ([STR, STR], STR, A | {"Calendar(read)"}, "vow_calendar_events"),
+    "calendar_add":    ([STR, STR, STR, STR], STR, A | {"Calendar(write)"}, "vow_calendar_add"),
+    "reminders":       ([BOOL], STR, A | {"Reminders(read)"}, "vow_reminders"),
+    "reminder_add":    ([STR, STR, STR], STR, A | {"Reminders(write)"}, "vow_reminder_add"),
+    "reminder_done":   ([STR], BOOL, {"Reminders(write)"}, "vow_reminder_done"),
+    "contacts_find":   ([STR], STR, A | {"Contacts(read)"}, "vow_contacts_find"),
+    "contact_add":     ([STR, STR, STR], STR, A | {"Contacts(write)"}, "vow_contact_add"),
     # ---- the event queue: one loop, one event at a time, while timers, the clipboard and models run alongside
     "timer_every":  ([I64], I64, {"Clock"}, "vow_timer_every"),
     "timer_after":  ([I64], I64, {"Clock"}, "vow_timer_after"),
