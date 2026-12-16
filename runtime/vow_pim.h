@@ -95,7 +95,7 @@ static void vow_pim_qs(VowMB *b, const char *v) { VS_u8 s = { (uint8_t *)v, (int
 static bool vow_ical_time(const char *params, const char *v, int64_t *secs, bool *date_only) {
     int y, mo, d, h = 0, mi = 0, se = 0; size_t n = strlen(v);
     if (n < 8 || sscanf(v, "%4d%2d%2d", &y, &mo, &d) != 3 || mo < 1 || mo > 12 || d < 1 || d > 31) return false;
-    *date_only = n == 8 || strstr(params, "VALUE=DATE") != NULL && !strstr(params, "DATE-TIME");
+    *date_only = n == 8 || (strstr(params, "VALUE=DATE") != NULL && !strstr(params, "DATE-TIME"));
     if (!*date_only) { if (n < 15 || v[8] != 'T' || sscanf(v + 9, "%2d%2d%2d", &h, &mi, &se) != 3) return false; }
     if (*date_only || v[n - 1] == 'Z') { *secs = vow_days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + se; return true; }
     struct tm t; memset(&t, 0, sizeof t);

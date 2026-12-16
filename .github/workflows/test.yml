@@ -31,7 +31,7 @@ jobs:
             echo "run=1" >> "$GITHUB_OUTPUT"
           fi
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev xvfb xclip
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev xvfb xclip xterm xdotool libxtst6 libxss1
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u tests/run.py   # a display for the app tests
         env:
           VOW_CC: ${{ runner.os == 'Linux' && 'gcc' || '' }}   # gcc on Linux, clang on the Mac: two compilers catch more

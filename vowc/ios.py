@@ -175,6 +175,10 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     sdk = _sdk(simulator)
     if not sdk:
         return False
+    if _uses(ck, "Screen") or _uses(ck, "Control"):
+        print(json.dumps({"severity": "error", "code": "E0593", "msg": "iOS lets no app see or control other apps, so an iOS app "
+                          "cannot use Screen or Control", "fix": "keep those parts in the Mac, Windows or Linux build"}), file=sys.stderr)
+        return False
     if _uses(ck, "Proc"):
         _warn("W0592", "iOS starts no other programs: on an iPhone run() gives \"\" and last_status() is -1, "
                        "so give the program another way: local_addresses() finds the network, and the page opens links itself")

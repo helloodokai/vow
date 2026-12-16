@@ -1,0 +1,279 @@
+/* vow_control_mac.m - seeing the screen and controlling the Mac for runtime/vow_control.h: windows from the window
+   server, pictures from ScreenCaptureKit (macOS 14 or later), the mouse and keyboard through CGEvent, and buttons
+   through Accessibility. macOS asks the person once for each: Screen & System Audio Recording to see, Accessibility
+   to control. Coordinates are points from the top-left of the main display, as the window server gives them. */
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct { char app[128], title[256]; uint64_t id; int pid, x, y, w, h; bool focused; } VowCtlWin;   /* as vow_control.h */
+typedef struct { char *p; size_t n, cap; } VowMB;
+void vow_mac_elem(VowMB *b, int *count, const char *role, const char *name, int x, int y, int w, int h);
+bool vow_mac_has(const char *name, const char *text);
+
+#define VOW_ELEMENTS 500
+static void say(char *why, NSString *s) { snprintf(why, 300, "%s", s.UTF8String ?: "failed"); }
+static void copy(char *to, size_t n, NSString *s) { snprintf(to, n, "%s", s.UTF8String ?: ""); }
+
+/* ---------- permissions: the system asks once; after that the answer is in System Settings ---------- */
+static bool may_control(char *why) {
+    NSDictionary *ask = @{ (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES };
+    if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)ask)) return true;
+    say(why, @"not allowed to control the computer: allow this program (or the app that runs it, such as Terminal) in "
+             @"System Settings, Privacy & Security, Accessibility");
+    return false;
+}
+static bool may_see(char *why) {
+    if (CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()) return true;
+    say(why, @"not allowed to see the screen: allow this program (or the app that runs it, such as Terminal) in "
+             @"System Settings, Privacy & Security, Screen & System Audio Recording");
+    return false;
+}
+
+/* ---------- windows, front to back ---------- */
+bool vow_mac_list(VowCtlWin *out, int *n, int max, char *why) {
+    @autoreleasepool {
+        *n = 0;
+        NSArray *all = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        if (!all) { say(why, @"the window server gave no windows"); return false; }
+        pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        bool marked = false;
+        for (NSDictionary *d in all) {
+            if (*n >= max) break;
+            if ([d[(id)kCGWindowLayer] intValue] != 0) continue;          /* ordinary windows: not menus, the Dock or overlays */
+            CGRect r;
+            if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &r) || r.size.width < 2 || r.size.height < 2) continue;
+            VowCtlWin *w = &out[*n]; memset(w, 0, sizeof *w);
+            copy(w->app, sizeof w->app, d[(id)kCGWindowOwnerName] ?: @"");
+            copy(w->title, sizeof w->title, d[(id)kCGWindowName] ?: @"");      /* "" until Screen Recording is allowed */
+            w->id = [d[(id)kCGWindowNumber] unsignedLongLongValue];
+            w->pid = [d[(id)kCGWindowOwnerPID] intValue];
+            w->x = (int)r.origin.x; w->y = (int)r.origin.y; w->w = (int)r.size.width; w->h = (int)r.size.height;
+            if (!marked && w->pid == front) { w->focused = true; marked = true; }
+            (*n)++;
+        }
+        return true;
+    }
+}
+bool vow_mac_size(int *w, int *h) {
+    CGRect b = CGDisplayBounds(CGMainDisplayID());
+    *w = (int)b.size.width; *h = (int)b.size.height;
+    return *w > 0;
+}
+
+/* ---------- pictures ---------- */
+bool vow_mac_grab(const VowCtlWin *t, uint8_t **rgba, int *pw, int *ph, char *why) {
+    if (@available(macOS 14.0, *)) {
+        if (!may_see(why)) return false;
+        @autoreleasepool {
+            __block SCShareableContent *content = nil; __block NSError *err = nil;
+            dispatch_semaphore_t got = dispatch_semaphore_create(0);
+            [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES
+                                                         completionHandler:^(SCShareableContent *c, NSError *e) { content = c; err = e; dispatch_semaphore_signal(got); }];
+            dispatch_semaphore_wait(got, DISPATCH_TIME_FOREVER);
+            if (!content) { say(why, err.localizedDescription ?: @"could not see the screen"); return false; }
+            SCContentFilter *filter = nil; int w = 0, h = 0;
+            if (t) {
+                for (SCWindow *sw in content.windows) if (sw.windowID == (CGWindowID)t->id) { filter = [[SCContentFilter alloc] initWithDesktopIndependentWindow:sw]; break; }
+                w = t->w; h = t->h;
+            } else {
+                for (SCDisplay *d in content.displays) if (d.displayID == CGMainDisplayID()) { filter = [[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]]; w = (int)d.width; h = (int)d.height; }
+            }
+            if (!filter || w < 1 || h < 1) { say(why, t ? @"that window is no longer on screen" : @"no main display"); return false; }
+            SCStreamConfiguration *cfg = [[SCStreamConfiguration alloc] init];
+            cfg.width = (size_t)w; cfg.height = (size_t)h; cfg.showsCursor = NO;       /* points: a pixel is a place to click */
+            __block CGImageRef img = NULL;
+            dispatch_semaphore_t shot = dispatch_semaphore_create(0);
+            [SCScreenshotManager captureImageWithFilter:filter configuration:cfg completionHandler:^(CGImageRef i, NSError *e) {
+                if (i) img = CGImageRetain(i);
+                err = e; dispatch_semaphore_signal(shot);
+            }];
+            dispatch_semaphore_wait(shot, DISPATCH_TIME_FOREVER);
+            if (!img) { say(why, err.localizedDescription ?: @"could not capture the screen"); return false; }
+            uint8_t *px = calloc((size_t)w * (size_t)h, 4);
+            CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+            CGContextRef ctx = px ? CGBitmapContextCreate(px, (size_t)w, (size_t)h, 8, (size_t)w * 4, rgb, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) : NULL;
+            if (ctx) CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img);
+            if (ctx) CGContextRelease(ctx);
+            CGColorSpaceRelease(rgb); CGImageRelease(img);
+            if (!ctx) { free(px); say(why, @"out of memory"); return false; }
+            *rgba = px; *pw = w; *ph = h;
+            return true;
+        }
+    }
+    say(why, @"seeing the screen needs macOS 14 or later");
+    return false;
+}
+
+/* ---------- bringing an app forward ---------- */
+bool vow_mac_raise(const VowCtlWin *t, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        AXUIElementRef app = AXUIElementCreateApplication(t->pid);
+        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute, kCFBooleanTrue);
+        CFArrayRef wins = NULL;
+        if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, (CFTypeRef *)&wins) == kAXErrorSuccess && wins && CFArrayGetCount(wins) > 0)
+            AXUIElementPerformAction((AXUIElementRef)CFArrayGetValueAtIndex(wins, 0), kAXRaiseAction);
+        if (wins) CFRelease(wins);
+        CFRelease(app);
+        [[NSRunningApplication runningApplicationWithProcessIdentifier:t->pid] activateWithOptions:NSApplicationActivateAllWindows];
+        for (int i = 0; i < 40; i++) {
+            if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier == t->pid) return true;
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.025]];
+        }
+        snprintf(why, 300, "macOS would not bring %s forward", t->app);
+        return false;
+    }
+}
+
+/* ---------- mouse and keyboard ---------- */
+static bool post(CGEventRef e) { if (!e) return false; CGEventPost(kCGHIDEventTap, e); CFRelease(e); return true; }
+bool vow_mac_click(int x, int y, char *why) {
+    if (!may_control(why)) return false;
+    CGPoint p = CGPointMake(x, y);
+    bool ok = post(CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, p, kCGMouseButtonLeft));
+    usleep(20000);
+    ok = ok && post(CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDown, p, kCGMouseButtonLeft));
+    usleep(20000);
+    ok = ok && post(CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, p, kCGMouseButtonLeft));
+    if (!ok) say(why, @"could not click");
+    return ok;
+}
+static bool tap_key(CGKeyCode k, CGEventFlags flags) {
+    CGEventRef d = CGEventCreateKeyboardEvent(NULL, k, true), u = CGEventCreateKeyboardEvent(NULL, k, false);
+    if (d) CGEventSetFlags(d, flags);
+    if (u) CGEventSetFlags(u, flags);
+    bool ok = post(d); usleep(8000); ok = post(u) && ok; usleep(8000);
+    return ok;
+}
+bool vow_mac_type(const char *s, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        NSString *text = [NSString stringWithUTF8String:s];
+        if (!text) { say(why, @"the text is not UTF-8"); return false; }
+        NSUInteger at = 0, n = text.length;
+        while (at < n) {
+            unichar c = [text characterAtIndex:at];
+            if (c == '\n') { tap_key(36, 0); at++; continue; }
+            if (c == '\r') { at++; continue; }
+            NSUInteger len = MIN((NSUInteger)16, n - at);
+            NSRange nl = [text rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"\r\n"] options:0 range:NSMakeRange(at, len)];
+            if (nl.location != NSNotFound) len = nl.location - at;
+            NSRange r = [text rangeOfComposedCharacterSequencesForRange:NSMakeRange(at, len)];   /* never split an emoji */
+            len = MIN(r.location + r.length - at, (NSUInteger)64);
+            unichar buf[64]; [text getCharacters:buf range:NSMakeRange(at, len)];
+            CGEventRef d = CGEventCreateKeyboardEvent(NULL, 0, true), u = CGEventCreateKeyboardEvent(NULL, 0, false);
+            if (d) CGEventKeyboardSetUnicodeString(d, len, buf);
+            if (u) CGEventKeyboardSetUnicodeString(u, len, buf);
+            if (!post(d) || !post(u)) { say(why, @"could not type"); return false; }
+            usleep(10000);
+            at += len;
+        }
+        return true;
+    }
+}
+static int keycode(const char *k) {
+    static const struct { const char *n; int c; } t[] = {
+        {"a",0},{"s",1},{"d",2},{"f",3},{"h",4},{"g",5},{"z",6},{"x",7},{"c",8},{"v",9},{"b",11},{"q",12},{"w",13},{"e",14},
+        {"r",15},{"y",16},{"t",17},{"1",18},{"2",19},{"3",20},{"4",21},{"6",22},{"5",23},{"=",24},{"9",25},{"7",26},{"-",27},
+        {"8",28},{"0",29},{"]",30},{"o",31},{"u",32},{"[",33},{"i",34},{"p",35},{"enter",36},{"l",37},{"j",38},{"'",39},{"k",40},
+        {";",41},{"\\",42},{",",43},{"/",44},{"n",45},{"m",46},{".",47},{"tab",48},{"space",49},{"`",50},{"backspace",51},
+        {"escape",53},{"f1",122},{"f2",120},{"f3",99},{"f4",118},{"f5",96},{"f6",97},{"f7",98},{"f8",100},{"f9",101},{"f10",109},
+        {"f11",103},{"f12",111},{"home",115},{"pageup",116},{"delete",117},{"end",119},{"pagedown",121},{"left",123},
+        {"right",124},{"down",125},{"up",126} };
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) if (!strcmp(k, t[i].n)) return t[i].c;
+    return -1;
+}
+bool vow_mac_key(int mods, const char *key, char *why) {
+    if (!may_control(why)) return false;
+    int k = keycode(key);
+    if (k < 0) { snprintf(why, 300, "no %s key", key); return false; }
+    CGEventFlags f = 0;
+    if (mods & 1) f |= kCGEventFlagMaskCommand;
+    if (mods & 2) f |= kCGEventFlagMaskControl;
+    if (mods & 4) f |= kCGEventFlagMaskAlternate;
+    if (mods & 8) f |= kCGEventFlagMaskShift;
+    if (!tap_key((CGKeyCode)k, f)) { say(why, @"could not press the keys"); return false; }
+    return true;
+}
+int64_t vow_mac_idle_ms(void) {
+    double s = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType);
+    return s < 0 ? -1 : (int64_t)(s * 1000);
+}
+bool vow_mac_escape_down(void) { return CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, 53); }
+
+/* ---------- buttons and fields by name (Accessibility) ---------- */
+static NSString *text_of(AXUIElementRef e, CFStringRef attr) {
+    CFTypeRef v = NULL;
+    if (AXUIElementCopyAttributeValue(e, attr, &v) != kAXErrorSuccess || !v) return nil;
+    NSString *s = CFGetTypeID(v) == CFStringGetTypeID() ? [(__bridge NSString *)v copy] : nil;
+    CFRelease(v);
+    return s.length ? s : nil;
+}
+static NSString *name_of(AXUIElementRef e) {
+    return text_of(e, kAXTitleAttribute) ?: text_of(e, kAXDescriptionAttribute) ?: text_of(e, kAXValueAttribute) ?: @"";
+}
+static CGRect frame_of(AXUIElementRef e) {
+    CGRect r = CGRectZero; CFTypeRef p = NULL, s = NULL;
+    if (AXUIElementCopyAttributeValue(e, kAXPositionAttribute, &p) == kAXErrorSuccess && p) { AXValueGetValue(p, (AXValueType)kAXValueCGPointType, &r.origin); CFRelease(p); }
+    if (AXUIElementCopyAttributeValue(e, kAXSizeAttribute, &s) == kAXErrorSuccess && s) { AXValueGetValue(s, (AXValueType)kAXValueCGSizeType, &r.size); CFRelease(s); }
+    return r;
+}
+typedef bool (^Each)(AXUIElementRef e, NSString *role, NSString *name);
+static bool walk(AXUIElementRef e, int depth, int *seen, Each each) {
+    if (depth > 40 || ++*seen > 5000) return false;
+    CFArrayRef kids = NULL;
+    if (AXUIElementCopyAttributeValue(e, kAXChildrenAttribute, (CFTypeRef *)&kids) != kAXErrorSuccess || !kids) return true;
+    bool more = true;
+    for (CFIndex i = 0; more && i < CFArrayGetCount(kids); i++) {
+        AXUIElementRef c = (AXUIElementRef)CFArrayGetValueAtIndex(kids, i);
+        NSString *role = text_of(c, kAXRoleDescriptionAttribute) ?: text_of(c, kAXRoleAttribute) ?: @"";
+        more = each(c, role, name_of(c)) && walk(c, depth + 1, seen, each);
+    }
+    CFRelease(kids);
+    return more;
+}
+static AXUIElementRef app_of(const VowCtlWin *t) {
+    AXUIElementRef a = AXUIElementCreateApplication(t->pid);
+    AXUIElementSetMessagingTimeout(a, 2.0);
+    return a;
+}
+bool vow_mac_find(const VowCtlWin *t, const char *text, VowMB *json, int *count, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        AXUIElementRef app = app_of(t); int seen = 0;
+        walk(app, 0, &seen, ^bool(AXUIElementRef e, NSString *role, NSString *name) {
+            if (vow_mac_has(name.UTF8String ?: "", text)) {
+                CGRect r = frame_of(e);
+                vow_mac_elem(json, count, role.UTF8String ?: "", name.UTF8String ?: "", (int)r.origin.x, (int)r.origin.y, (int)r.size.width, (int)r.size.height);
+            }
+            return *count < VOW_ELEMENTS;
+        });
+        CFRelease(app);
+        return true;
+    }
+}
+bool vow_mac_press(const VowCtlWin *t, const char *name, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        AXUIElementRef app = app_of(t); int seen = 0;
+        NSString *want = [NSString stringWithUTF8String:name] ?: @"";
+        __block int done = 0;
+        walk(app, 0, &seen, ^bool(AXUIElementRef e, NSString *role, NSString *nm) {
+            (void)role;
+            if ([nm caseInsensitiveCompare:want] != NSOrderedSame) return true;
+            CFArrayRef acts = NULL; bool can = false;
+            if (AXUIElementCopyActionNames(e, &acts) == kAXErrorSuccess && acts) {
+                can = CFArrayContainsValue(acts, CFRangeMake(0, CFArrayGetCount(acts)), kAXPressAction); CFRelease(acts);
+            }
+            if (!can) return true;
+            done = AXUIElementPerformAction(e, kAXPressAction) == kAXErrorSuccess ? 1 : 2;
+            return false;
+        });
+        CFRelease(app);
+        if (done != 1) snprintf(why, 300, done ? "%s would not press it" : "nothing called that can be pressed in %s", t->app);
+        return done == 1;
+    }
+}

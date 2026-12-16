@@ -80,6 +80,16 @@ STD = {
     "reminder_done":   ([STR], BOOL, {"Reminders(write)"}, "vow_reminder_done"),
     "contacts_find":   ([STR], STR, A | {"Contacts(read)"}, "vow_contacts_find"),
     "contact_add":     ([STR, STR, STR], STR, A | {"Contacts(write)"}, "vow_contact_add"),
+    # ---- seeing the screen and controlling the computer (Screen("App") and Control("App") name the apps it may touch)
+    "screen_size":   ([], STR, A | {"Screen*"}, "vow_ctl_screen_size"),
+    "screen_shot":   ([STR, I64], STR, A | {"Screen*"}, "vow_ctl_screen_shot"),
+    "windows":       ([], STR, A | {"Screen*"}, "vow_ctl_windows"),
+    "ui_find":       ([STR, STR], STR, A | {"Screen*"}, "vow_ctl_ui_find"),
+    "window_focus":  ([STR], BOOL, {"Control*"}, "vow_ctl_window_focus"),
+    "mouse_click":   ([I64, I64], BOOL, {"Control*"}, "vow_ctl_mouse_click"),
+    "type_text":     ([STR], BOOL, {"Control*"}, "vow_ctl_type_text"),
+    "press_keys":    ([STR], BOOL, {"Control*"}, "vow_ctl_press_keys"),
+    "ui_press":      ([STR, STR], BOOL, {"Control*"}, "vow_ctl_ui_press"),
     # ---- the event queue: one loop, one event at a time, while timers, the clipboard and models run alongside
     "timer_every":  ([I64], I64, {"Clock"}, "vow_timer_every"),
     "timer_after":  ([I64], I64, {"Clock"}, "vow_timer_after"),

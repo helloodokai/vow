@@ -50,6 +50,16 @@ class ExprGen:
                 found += u[4:-1].split(",")
         return ",".join(found)
 
+    def app_scope(self, base):
+        """Comma-separated app names a Screen or Control effect allows; "" means any app."""
+        found = []
+        for u in self.fn_uses():
+            if u == base:
+                return ""
+            if u.startswith(base + "("):
+                found += [x.strip().strip('"') for x in u[len(base) + 1:-1].split(",")]
+        return ",".join(found).replace("\\", "\\\\").replace('"', '\\"')
+
     def db_scope(self):
         """Db tables the function may touch, as "rw:orders,r:*"; "" when any table may be read and written."""
         from .types import scope_parts
@@ -732,6 +742,8 @@ class ExprGen:
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
             if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "http_start", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "mcp_connect"):
                 args.append(f'"{self.net_hosts()}"')
+            if cfn.startswith("vow_ctl_") and n != "screen_size":
+                args.append(f'"{self.app_scope("Screen" if "Screen*" in eff else "Control")}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None
             if lim and n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "ask", "ask_system", "try_ask_system"):
                 t, r = lim.get("timeout", (0, None))[0], lim.get("retries", (0, None))[0]

@@ -35,6 +35,8 @@ WEB_HINTS = {
     "Calendar": "a page cannot reach the calendar; keep this in the native build",
     "Reminders": "a page cannot reach reminders; keep this in the native build",
     "Contacts": "a page cannot reach contacts; keep this in the native build",
+    "Screen": "a page cannot see the screen or other apps; keep this in the native build",
+    "Control": "a page cannot control the computer; keep this in the native build",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
@@ -402,7 +404,9 @@ class Checker(ExprMixin):
             self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
         elif base in RW_EFFECTS and a is not None and not all(x in ("read", "write") for x in a):
             self.d.err("E0504", tok, f"effect {base} takes read or write")
-        elif a is not None and base not in ("Fs", "Db", "Net") + RW_EFFECTS:
+        elif base in ("Screen", "Control") and a is not None and not all(x.strip('"').strip() and x.strip('"') not in ("read", "write") for x in a):
+            self.d.err("E0504", tok, f'effect {base} takes the names of apps, like {base}("Notes")')
+        elif a is not None and base not in ("Fs", "Db", "Net", "Screen", "Control") + RW_EFFECTS:
             self.d.err("E0504", tok, f"effect {base} takes no arguments")
 
     def fn_type(self, tyx):

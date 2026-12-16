@@ -1,0 +1,72 @@
+// seeing the screen and controlling the computer, run under a display (Xvfb on Linux, the desktop on Windows)
+fn png_size(png: str) -> str uses Alloc
+  example png_size("") == "not a PNG"
+{
+    if png.len < 24 or png[1] != 80u8 or png[2] != 78u8 or png[3] != 71u8 { return "not a PNG"; }
+    let w = (png[18] as i64) * 256 + (png[19] as i64);
+    let h = (png[22] as i64) * 256 + (png[23] as i64);
+    return f"{w}x{h}";
+}
+
+fn has_window(app: str) -> bool uses Alloc, Screen {
+    let ws = windows();
+    for i in 0..json_len(ws, "") {
+        if json_str(ws, f"{i}.app", "").to_lower() == app.to_lower() { return true; }
+    }
+    return false;
+}
+
+fn see() uses Io, Alloc, Screen {
+    let size = screen_size();
+    let w = json_i64(size, "width", 0);
+    let shot = screen_shot("", 0);
+    println(f"see {w > 0} {png_size(shot) == f"{w}x{json_i64(size, "height", 0)}"} {png_size(screen_shot("", 320)).starts_with("320x")}");
+}
+
+// types into a terminal running `cat > file`, then ends it
+fn drive(app: str, text: str) uses Io, Alloc, Screen, Control {
+    println(f"window {has_window(app)} {png_size(screen_shot(app, 0)) != "not a PNG"}");
+    println(f"focus {window_focus(app)}");
+    println(f"type {type_text(text)}");
+    println(f"keys {press_keys("enter")} {press_keys("ctrl+d")}");
+}
+
+// types into an editor, then copies it back out
+fn copy(app: str, text: str) uses Io, Alloc, Clock, Control, Clipboard {
+    println(f"focus {window_focus(app)} {type_text(text)} {press_keys("ctrl+a")} {press_keys("ctrl+c")}");
+    sleep_ms(300);
+    println(f"copied {clipboard_read() == text}");
+}
+
+fn find(app: str, name: str) uses Io, Alloc, Screen, Control {
+    println(f"found {json_len(ui_find(app, name), "") > 0} {ui_press(app, name)} {press_keys("escape")}");
+}
+
+fn scoped() uses Io, Alloc, Screen("nothing-here"), Control("nothing-here") {
+    println(f"scoped {json_len(windows(), "")} {type_text("x")} {press_keys("enter")} {mouse_click(1, 1)}");
+}
+
+fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
+    let mode = arg(1);
+    if mode == "see" { see(); }
+    else if mode == "drive" { drive(arg(2), arg(3)); }
+    else if mode == "copy" { copy(arg(2), arg(3)); }
+    else if mode == "find" { find(arg(2), arg(3)); }
+    else if mode == "scoped" { scoped(); }
+    else if mode == "outside" { let s = only_notes(); }
+    else if mode == "badkey" { let k = press_keys("hyper+q"); }
+    else if mode == "hold" {
+        // the stop key: Escape from the person ends a program that controls the computer
+        let started = type_text("");
+        for i in 0..40 { sleep_ms(100); }
+        println("not stopped");
+    } else if mode == "yield" {
+        // you always win: while the person moves the mouse, actions wait
+        sleep_ms(400);
+        let t0 = now_ns();
+        let ok = type_text("");
+        println(f"waited {(now_ns() - t0) / 1000000 >= 1000}");
+    }
+}
+
+fn only_notes() -> str uses Alloc, Screen("Notes") { return screen_shot("", 0); }
