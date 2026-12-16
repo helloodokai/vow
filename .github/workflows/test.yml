@@ -32,10 +32,16 @@ jobs:
           fi
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev xvfb xclip xterm xdotool libxtst6 libxss1
+      - if: runner.os == 'Linux'   # a systemd user manager, as a desktop login has, for the schedule tests
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          for i in $(seq 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u tests/run.py   # a display for the app tests
         env:
           VOW_CC: ${{ runner.os == 'Linux' && 'gcc' || '' }}   # gcc on Linux, clang on the Mac: two compilers catch more
           VOW_TEST_IOS: ${{ steps.ios.outputs.run }}   # the Mac also runs an app in the iOS Simulator
+          VOW_TEST_SCHEDULE: "1"   # adds, runs and removes a real launchd agent or systemd timer
 
   windows:
     runs-on: windows-latest
@@ -56,3 +62,4 @@ jobs:
       - run: python -u tests/run.py
         env:
           VOW_CC: gcc
+          VOW_TEST_SCHEDULE: "1"   # adds, runs and removes a real Task Scheduler task

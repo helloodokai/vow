@@ -14,7 +14,7 @@ def suggest(name, options):
 
 # what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
 SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
-RW_EFFECTS = ("Clipboard", "Calendar", "Reminders", "Contacts")     # take read or write, or neither for both
+RW_EFFECTS = ("Clipboard", "Calendar", "Reminders", "Contacts", "Schedule")     # take read or write, or neither for both
 MODEL_USES = {"decide": "asks a model a yes-or-no question", "choose": "has a model pick one of the options it is given"}
 
 # what a web page cannot do (vowc build --web), with what to do instead. Files work: they are
@@ -37,6 +37,7 @@ WEB_HINTS = {
     "Contacts": "a page cannot reach contacts; keep this in the native build",
     "Screen": "a page cannot see the screen or other apps; keep this in the native build",
     "Control": "a page cannot control the computer; keep this in the native build",
+    "Schedule": "a page cannot run itself later; schedule the native build",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 

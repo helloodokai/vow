@@ -1,0 +1,2 @@
+// expect E0550 "schedule_remove uses Schedule"
+fn main() uses Io, Schedule { let ok = schedule_remove("x"); }

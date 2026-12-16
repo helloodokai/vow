@@ -235,7 +235,7 @@ class CGen(ExprGen):
                     *(["static void vow_app_main_fn(void) { VowArena t_arena = vow_arena_new(); v_main(&t_arena); }"]
                       if "main" in self.ck.fns else []),
                     "int main(int argc, char **argv) {",
-                    "    vow_argc = argc; vow_argv = argv;",
+                    "    vow_argc = argc; vow_argv = argv; vow_args_ready();",
                     f'    return vow_app_start("{c_str(self.mcp["tools"].encode())}", "{c_str(app["title"].encode())}", vow_mcp_tool_call, '
                     f'{"vow_app_main_fn" if "main" in self.ck.fns else "NULL"});',
                     "}"]
@@ -244,13 +244,13 @@ class CGen(ExprGen):
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
                     "}",
                     "int main(int argc, char **argv) {",
-                    "    vow_argc = argc; vow_argv = argv;"] + sandbox + [
+                    "    vow_argc = argc; vow_argv = argv; vow_args_ready();"] + sandbox + [
                     "    VowArena t_arena = vow_arena_new();",
                     f'    return vow_mcp_serve(&t_arena, "{c_str(self.mcp["tools"].encode())}", '
                     f'"{c_str(self.mcp["name"].encode())}", vow_mcp_tool_call);',
                     "}"]
         return ["int main(int argc, char **argv) {",
-                "    vow_argc = argc; vow_argv = argv;"] + sandbox + [
+                "    vow_argc = argc; vow_argv = argv; vow_args_ready();"] + sandbox + [
                 "    VowArena t_arena = vow_arena_new();",
                 "    VowArena *arena = &t_arena;",
                 "    v_main(arena);",
@@ -260,7 +260,7 @@ class CGen(ExprGen):
 
     def test_main(self):
         out = ["int main(int argc, char **argv) {",
-               "    vow_argc = argc; vow_argv = argv;",
+               "    vow_argc = argc; vow_argv = argv; vow_args_ready();",
                "    VowArena t_arena = vow_arena_new();",
                "    VowArena *arena = &t_arena;",
                "    int fails = 0, total = 0, gfails = 0, gtotal = 0;",

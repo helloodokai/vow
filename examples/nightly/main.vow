@@ -1,0 +1,59 @@
+// nightly: keeps a dated copy of a file every night at 02:00, even while nothing else is running.
+//   vowc build main.vow -o nightly && ./nightly install ~/notes.txt
+//   ./nightly status        ./nightly uninstall
+// Each night the system starts it as "nightly copy FILE"; it writes FILE's backups/ folder a copy named by the date.
+
+// where the last / in path is, or -1
+fn last_slash(path: str) -> i64
+  example last_slash("/home/a/notes.txt") == 7
+  example last_slash("notes.txt") == -1
+{
+    var cut = -1;
+    for i in 0..path.len {
+        if path[i] == 47u8 { cut = i; }
+    }
+    return cut;
+}
+
+// the folder next to path that holds its copies
+fn backup_dir(path: str) -> str uses Alloc
+  example backup_dir("/home/a/notes.txt") == "/home/a/backups"
+  example backup_dir("notes.txt") == "backups"
+{
+    let cut = last_slash(path);
+    if cut < 0 { return "backups"; }
+    return f"{path[0..cut]}/backups";
+}
+
+// tonight's copy of path
+fn backup_path(path: str, day: str) -> str uses Alloc
+  example backup_path("/home/a/notes.txt", "2026-12-24") == "/home/a/backups/notes.txt.2026-12-24"
+  example backup_path("notes.txt", "2026-12-24") == "backups/notes.txt.2026-12-24"
+{
+    let name = path[last_slash(path) + 1..path.len];
+    return f"{backup_dir(path)}/{name}.{day}";
+}
+
+fn copy(path: str) uses Io, Fs, Clock, Alloc {
+    make_dir(backup_dir(path));
+    let to = backup_path(path, today_utc());
+    write_file(to, read_file(path));
+    println(f"copied {path} to {to}");
+}
+
+fn main() uses Io, Fs, Clock, Alloc, Schedule {
+    let what = arg(1);
+    if what == "install" and arg_count() > 2 {
+        if schedule_add("nightly", "daily 02:00", list_of(["copy", arg(2)])) { println("copies it every night at 02:00"); }
+    } else if what == "uninstall" {
+        println(f"removed: {schedule_remove("nightly")}");
+    } else if what == "status" {
+        println(schedules());
+    } else if what == "copy" and arg_count() > 2 {
+        copy(arg(2));
+        if scheduled_as() == "" { println("(run by hand; the schedule runs it as nightly)"); }
+    } else {
+        eprintln("usage: nightly install FILE | status | uninstall");
+        exit(2);
+    }
+}

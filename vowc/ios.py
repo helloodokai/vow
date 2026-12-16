@@ -175,6 +175,10 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     sdk = _sdk(simulator)
     if not sdk:
         return False
+    if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
+        print(json.dumps({"severity": "error", "code": "E0594", "msg": "iOS decides itself when apps run in the background, so an iOS "
+                          "app cannot use Schedule", "fix": "use timers while the app is open, or schedule the Mac, Windows or Linux build"}), file=sys.stderr)
+        return False
     if "vow_ctl_" in csrc:                                  # main may name every effect, so look at what is called
         print(json.dumps({"severity": "error", "code": "E0593", "msg": "iOS lets no app see or control other apps, so an iOS app "
                           "cannot use Screen or Control", "fix": "keep those parts in the Mac, Windows or Linux build"}), file=sys.stderr)

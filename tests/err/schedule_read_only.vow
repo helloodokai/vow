@@ -1,0 +1,5 @@
+// expect E0501 "Schedule"
+fn later() -> bool uses Schedule(read) {
+    return schedule_remove("nightly");
+}
+fn main() uses Schedule { let ok = later(); }
