@@ -282,6 +282,34 @@ fn main() uses Io, Model, Alloc {
     if arg_count() &lt; 2 { eprintln(&quot;usage: triage TEXT&quot;); exit(2); }
     println(label(arg(1)));
 }</pre>
+<h3 id="sort-text-into-kinds">Sort text into kinds</h3>
+<p>A typed answer, not text to parse. The function's examples teach the model and test it; record their answers once with <code>VOW_MODEL_MODE=record</code> and a key. A failed call gives the default.</p>
+<pre class="vow" data-file="sort.vow"><span class="codelabel">sort.vow</span>// Sort messages into kinds. The kinds are a union, so match has to handle every answer.
+//   VOW_DECIDE_MODEL=subq-snap-1.3 SUBQ_API_KEY=... vowc run sort.vow -- &quot;it crashes on launch&quot;
+//   vowc test sort.vow     replays the examples&#x27; answers from sort.cassette: no key needed
+union Kind {
+    Bug &#x27;something is broken&#x27;,
+    Billing &#x27;charges, refunds or plans&#x27;,
+    Question &#x27;how to do something&#x27;,
+}
+
+fn kind(text: str) -&gt; Kind uses Model
+  example kind(&quot;The export button does nothing&quot;) == Kind.Bug
+  example kind(&quot;You charged my card twice&quot;) == Kind.Billing
+{
+    return classify(Kind, text, Kind.Question);
+}
+
+fn main() uses Io, Model, Alloc {
+    if arg_count() &lt; 2 { eprintln(&quot;usage: sort TEXT&quot;); exit(2); }
+    let k = classify_p(Kind, arg(1), Kind.Question);
+    match k.label {
+        Bug =&gt; { println(f&quot;bug ({k.p:.2})&quot;); }
+        Billing =&gt; { println(f&quot;billing ({k.p:.2})&quot;); }
+        Question =&gt; { println(f&quot;question ({k.p:.2})&quot;); }
+    }
+    if decide(&quot;Is the sender upset?&quot;, arg(1)) &gt; 0.5 { println(&quot;reply first&quot;); }
+}</pre>
 <h3 id="give-an-agent-your-own-tools-mcp">Give an agent your own tools (MCP)</h3>
 <p>Build with <code>--mcp</code> and every <code>pub fn</code> becomes a tool, with its comment as the description and its types as the schema.</p>
 <pre class="vow" data-file="tools.vow" data-mcp><span class="codelabel">tools.vow</span>// MCP tools: every pub fn becomes a tool an agent can call. Its comment is the description,
