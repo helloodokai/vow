@@ -192,7 +192,7 @@ fn indent(depth: i64) -> str
 
 // A file name from an idea: lower case letters, digits and single dashes, never empty, at most 40 long.
 fn file_stem(name: str) -> str
-  ensures result.len > 0 and result.len <= 40
+  ensures at least result.len > 0 and result.len <= 40
   example file_stem("Hands free") == "hands-free"
   example file_stem("../../etc/passwd") == "etc-passwd"
   example file_stem("  Cities at night!  ") == "cities-at-night"
@@ -239,7 +239,7 @@ fn idea_shape() -> str {
 // The ideas in a model's reply, cleaned, without repeats or anything already taken, at most `most`.
 fn ideas_from(reply: str, taken: List[str], most: i64) -> List[Idea]
   requires most >= 0
-  ensures result.len <= most
+  ensures at least result.len <= most
   example ideas_from("{\"ideas\": [{\"name\": \"Moon\", \"note\": \"pulls\"}]}", list(str), 5)[0].name == "Moon"
   example ideas_from("{\"ideas\": [{\"name\": \"moon\"}, {\"name\": \"Moon.\"}, {\"name\": \"Sea\"}]}", list(str), 5).len == 2
   example ideas_from("{\"ideas\": [{\"name\": \"Tide\"}, {\"name\": \"Sea\"}]}", list_of(["tide"]), 5).len == 1
@@ -272,7 +272,7 @@ fn idea_of(name: str, note: str) -> Idea
 
 // A name without quotes, stray full stops or extra space, and never longer than MAX_NAME.
 fn clean_name(raw: str) -> str
-  ensures result.len <= MAX_NAME
+  ensures at least result.len <= MAX_NAME
   example clean_name("  \"Moon gravity\". ") == "Moon gravity"
   example clean_name("'jazz'") == "jazz"
   example clean_name("Tide") == "Tide"

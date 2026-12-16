@@ -5,7 +5,7 @@
 // A pure function: no permissions at all, just arithmetic on text.
 fn full_name(first: str, last: str) -> str uses Alloc
     requires first.len > 0 and last.len > 0
-    ensures result.len >= first.len + last.len
+    ensures at least result.len >= first.len + last.len
     example full_name("Ada", "Lovelace") == "Ada Lovelace"
 {
     return concat(first, concat(" ", last));
@@ -21,4 +21,9 @@ fn shout(msg: str) uses Io, Alloc
 fn main() uses Io, Alloc {
     println(full_name("Ada", "Lovelace"));
     shout("hello, vow");
+}
+
+example "shout prints in capitals" {
+    shout("hello");
+    check printed() == "HELLO\n";
 }

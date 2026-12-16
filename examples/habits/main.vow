@@ -63,7 +63,7 @@ fn day_number(day: str) -> i64
 // `days` is ascending with no repeats. A streak stays alive until a whole day is missed,
 // so one that ended yesterday still counts as current.
 fn streaks(days: List[i64], today: i64) -> Streaks
-  ensures result.current <= result.best
+  ensures at least result.current <= result.best
   example streaks(list_of([1, 2, 3, 5, 6]), 6).current == 2
   example streaks(list_of([1, 2, 3, 5, 6]), 6).best == 3
   example streaks(list_of([4, 5]), 6).current == 2
@@ -184,6 +184,14 @@ fn state_json(db: i64, today_str: str) -> str
     for i in 0..json_len(habits, "") { parts.push(habit_json(db, habits, i, today_str)); }
     let all = join(parts, ",");
     return f"{{\"today\":{json_quote(today_str)},\"habits\":[{all}]}}";
+}
+
+example "a new habit shows up in the state" {
+    let db = open_store(":memory:");
+    check add_habit(db, "{\"name\": \"Read\", \"color\": 1}") == "";
+    let state = state_json(db, "2026-12-16");
+    check json_str(state, "habits.0.name", "") == "Read";
+    check json_str(state, "today", "") == "2026-12-16";
 }
 
 fn add_habit(db: i64, body: str) -> str uses Db, Alloc {

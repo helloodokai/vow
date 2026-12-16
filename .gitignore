@@ -9,3 +9,4 @@ mac-report.txt
 forge-work/
 examples/*/web/
 *.app/
+*.tested.json

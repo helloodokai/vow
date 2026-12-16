@@ -4,3 +4,4 @@ FAIL scenario_fail.vow:33  "not equal": check c != Counter { n: 4, name: "x", }
 FAIL scenario_fail.vow:36  "contract"  (trapped)
 PASS scenario_fail.vow:42  "passes"
 1 of 5 examples passed
+1 of 1 contract clauses reached by tests

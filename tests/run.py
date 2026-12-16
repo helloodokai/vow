@@ -168,6 +168,68 @@ result(r.returncode == 0 and "missed gaps.vow:18  `>=` became `>`" in r.stdout
 r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
 result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
 
+# contracts: enforced in every build; vowc test fails on unreached and weak ones; review says which
+with tempfile.TemporaryDirectory() as _tmp:
+    _c = Path(_tmp) / "c.vow"
+    _src = """fn clip(x: i64, lo: i64, hi: i64) -> i64
+  requires lo <= hi
+  ensures result >= lo and result <= hi
+  ensures x < lo or x > hi or result == x
+  example clip(5, 0, 10) == 5
+{
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    return x;
+}
+fn floor0(n: i64) -> i64
+  ensures at least result >= 0
+  example floor0(-3) == 0
+{ if n < 0 { return 0; } return n; }
+fn ping(host: str) -> i64 uses Net
+  requires host.len > 0
+{ return http_request("GET", f"https://{host}/", list(str), "").status; }
+fn main() uses Io, Net {
+    println(f"{clip(5, 10, 0)}");
+}
+"""
+    _c.write_text(_src)
+    r = subprocess.run(VOWC + ["test", str(_c)], capture_output=True, text=True)
+    result(r.returncode == 0 and "4 of 4 contract clauses reached by tests (1 more in functions tests may not reach)" in r.stdout,
+           "vowc test counts the contract clauses tests reached", r.stdout[-500:] + r.stderr[-300:])
+    r = subprocess.run(VOWC + ["review", str(_c)], capture_output=True, text=True)
+    _cards = r.stdout
+    result("| tested: " in _cards.split("\n")[0] and "calls (examples, generated)" in _cards
+           and "| bound on purpose: ensures #1" in _cards and "ping(host) -> i64 | network access (any host) | 1 requires | untestable: uses Net |" in _cards,
+           "review cards say which contracts tests reached", _cards)
+    _rec = json.loads((Path(_tmp) / "c.tested.json").read_text())
+    result(_rec["passed"] and _rec["fns"]["clip"]["requires"][0][0] == 1 and _rec["fns"]["clip"]["requires"][0][2] > 0,
+           "NAME.tested.json counts each clause by examples, scenarios and generated inputs", json.dumps(_rec)[:400])
+    # a release build stops on a broken requires (main calls clip with lo > hi); --unchecked does not
+    _exe = Path(_tmp) / "c"
+    subprocess.run(VOWC + ["build", str(_c), "-o", str(_exe), "--release"], capture_output=True)
+    r = subprocess.run([str(_exe)], capture_output=True, text=True)
+    result(r.returncode == 101 and "contract violated: requires #1 of fn clip" in r.stderr,
+           "release builds enforce contracts", r.stdout + r.stderr[-300:])
+    subprocess.run(VOWC + ["build", str(_c), "-o", str(_exe), "--release", "--unchecked"], capture_output=True)
+    r = subprocess.run([str(_exe)], capture_output=True, text=True)
+    result("contract violated" not in r.stderr, "--release --unchecked drops contract checks", r.stdout + r.stderr[-300:])
+    # an edit makes the record stale
+    _c.write_text(_src + "// edited\n")
+    r = subprocess.run(VOWC + ["review", str(_c)], capture_output=True, text=True)
+    result("untested: changed since the last vowc test" in r.stdout, "review cards notice an edit since vowc test", r.stdout)
+    # a weak ensures and a contract no test reaches both fail vowc test
+    _c.write_text(_src.replace("  ensures x < lo or x > hi or result == x\n", "")      # no test reaches twice
+                  + "fn twice(mut xs: List[i64], n: i64) -> i64\n  requires n < 1000\n  ensures result == n * 2\n"
+                    "{ xs.push(n); return n * 2; }\n")
+    r = subprocess.run(VOWC + ["test", str(_c)], capture_output=True, text=True)
+    result(r.returncode == 1 and "fn clip: its ensures only bound the result" in r.stdout
+           and "fn twice: requires #1 (n < 1000) was never reached by a test" in r.stdout
+           and "fn floor0" not in r.stdout and "fn ping" not in r.stdout,
+           "vowc test fails on weak and unreached contracts", r.stdout[-700:] + r.stderr[-300:])
+    r = subprocess.run(VOWC + ["review", str(_c)], capture_output=True, text=True)
+    result("| untested: requires #1, ensures #1 |" in r.stdout and "| weak: its ensures only bound the result |" in r.stdout,
+           "review cards flag untested and weak contracts", r.stdout)
+
 # timeout and retries, against a slow and a flaky server on this machine
 import http.server, threading
 class _Limits(http.server.BaseHTTPRequestHandler):

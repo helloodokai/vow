@@ -122,10 +122,17 @@ class Parser:
 
     def clause(self, req, ens, exs):
         ct = self.next()
+        # `ensures at least ...`: the author says this clause only bounds the result, on purpose
+        loose = (ct.text == "ensures" and self.peek().kind == "id" and self.peek().text == "at"
+                 and self.peek(1).kind == "id" and self.peek(1).text == "least")
+        if loose:
+            self.next(), self.next()
         start = self.peek()
         e = self.expr(ns=True)
         text = self.src[start.pos:self.peek(-1).end]
-        {"requires": req, "ensures": ens, "example": exs}[ct.text].append(A.Clause(ct.text, e, text, at=ct))
+        c = A.Clause(ct.text, e, text, at=ct)
+        c.loose = loose
+        {"requires": req, "ensures": ens, "example": exs}[ct.text].append(c)
 
     def item(self):
         t = self.peek()

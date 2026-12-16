@@ -1,7 +1,7 @@
 // recursion, loops, printing
 fn fib(n: i64) -> i64
   requires n >= 0
-  ensures result >= 0
+  ensures at least result >= 0
   example fib(10) == 55
 {
     if n < 2 { return n; }

@@ -141,7 +141,7 @@ let e = Shape.Empty;            // no parentheses when the variant carries nothi
 
 `match` patterns use the bare variant name (`Circle(r)`); everywhere else write `Shape.Circle(...)`.
 
-A struct can state rules it always keeps. Debug builds check them when a value is built, passed in,
+A struct can state rules it always keeps. Every build checks them when a value is built, passed in,
 returned, or changed through `mut`; inside a function a rule may be broken for a moment:
 
 ```
@@ -156,7 +156,7 @@ Put the intent in the header. Reviewers read headers, not bodies.
 ```
 fn total(items: List[Item]) -> i64
   requires items.len > 0
-  ensures result >= 0
+  ensures at least result >= 0
   example total(list_of([Item { name: "a", pence: 2, }])) == 2
 {
     var t = 0;
@@ -167,6 +167,19 @@ fn total(items: List[Item]) -> i64
 
 Clauses (`requires`, `ensures`, `example`) go between the signature and the body's `{`, never after the body.
 Write at least one `example` per non-trivial function; `vowc test` runs them.
+
+A contract is a contract in every build: `requires`, `ensures` and invariants are checked in release builds
+too, and a broken one stops the program (exit 101). Only `--release --unchecked` turns them into optimiser
+assumptions. `vowc test` holds contracts to two more rules, and fails when either is broken:
+
+- **Every contract must be reached by a test** (an example, a scenario or the generated inputs). A clause
+  no test reached is only a promise. Functions using an effect beyond what scenarios may use (`Net`,
+  `Proc`, `Model`, `Clock`, `Rand`, ...) are exempt; put the logic in a pure helper and test that.
+- **An ensures must say what the result is**, not only bound it: `ensures result >= 0` alone lets a body
+  that always returns 0 pass. Write `result == ...` somewhere (`ensures x < lo or x > hi or result == x`),
+  or, when a bound is all you can state, say so: `ensures at least result >= 0`.
+
+`vowc test` writes what it reached to `NAME.tested.json` beside the entry file; `vowc review` reads it.
 
 `vowc test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
 `requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
@@ -737,14 +750,23 @@ without an alias still works and brings names in flat, as before.
 ## Review cards
 
 `vowc review FILES...` prints one line per function: its signature, what it may do in plain
-English, and its contract counts. `main` shows what it actually does (it is the entry point
+English (enforced: the compiler and the runtime refuse anything else), its contract counts, and
+what tests did with those contracts. `main` shows what it actually does (it is the entry point
 and may use any effect). Read these before reading any body:
 
 ```
 $ vowc review main.vow
-refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires, 2 ensures, 3 examples | main.vow:12
-dist2(a, b) -> f64 | pure | 1 ensures | geometry.vow:4
+refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires, 2 ensures, 3 examples | untestable: uses Net | main.vow:12
+clip(x, lo, hi) -> i64 | pure | 1 requires, 2 ensures, 3 examples | tested: 103 calls (examples, generated) | main.vow:30
+dist2(a, b) -> f64 | pure | 1 ensures | tested: 100 calls (generated) | bound on purpose: ensures #1 | geometry.vow:4
 ```
+
+Effects and contracts are both enforced at run time in every build; the card adds whether tests
+backed the contracts up, from the `NAME.tested.json` the last `vowc test` wrote:
+`tested: N calls (examples, scenarios, generated)`; `untested: requires #1` (no test reached it, so
+`vowc test` fails), `untested: changed since the last vowc test`, or `untested: no vowc test record`;
+`untestable: uses Net`. `weak: its ensures only bound the result` means a wrong body
+could keep them (a failure); `bound on purpose: ensures #1` means the author wrote `ensures at least`.
 `pub` also works on struct, union and const. Top-level names must still be unique across the program.
 
 ## vow.policy (what the whole program may ever do)

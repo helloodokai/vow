@@ -408,7 +408,8 @@ def review(files, base=None, strength=False):
         for fn, *_, ok in runs:
             n, k = caught.get(fn, (0, 0))
             caught[fn] = (n + 1, k + ok)
-    for card in review_cards(ck, caught):
+    from .tested import load
+    for card in review_cards(ck, caught, load(files)):
         print(card)
     return 0
 
@@ -509,9 +510,10 @@ def model_uses_reached(sig):
     return out
 
 
-def review_cards(ck, caught=None):
+def review_cards(ck, caught=None, rec=None):
     from .driver import manifest
-    from .types import satisfies
+    from .tested import status
+    decls = {f.name: f for f in ck.fn_decls}
     cards = []
     for r in manifest(ck):
         head = r["name"] + "(" + ", ".join(p["name"] for p in r["params"]) + ")"
@@ -545,6 +547,8 @@ def review_cards(ck, caught=None):
             counts.append(f"tests catch {k} of {n} changes")
         if counts:
             card += " | " + ", ".join(counts)
+        for part in status(decls[r["name"]], rec) if r["name"] != "main" else []:
+            card += " | " + part
         card += f" | {r['file']}:{r['line']}"
         cards.append(card)
     for kind, lib in getattr(ck, "links", []):

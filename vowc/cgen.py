@@ -8,10 +8,14 @@ GEN_INPUTS = 100     # made-up inputs per function with an ensures, in vowc test
 
 
 class CGen(ExprGen):
-    def __init__(self, ck, release=False, test_mode=False, mutate=False, mcp=None):
+    def __init__(self, ck, release=False, test_mode=False, mutate=False, mcp=None, unchecked=False):
         self.ck, self.release, self.debug, self.test_mode = ck, release, not release, test_mode
+        # contracts (requires, ensures, invariants) are checked in every build; --unchecked --release
+        # turns them into optimiser assumptions instead
+        self.contracts = not (release and unchecked)
         self.mcp = mcp              # vowc --mcp: {"tools": JSON, "name": server name, "fns": tool names}
         self.mutate, self.mut_on, self.mutants = mutate, False, []   # vowc test --strength
+        self.cover = [] if test_mode and not mutate else None    # vowc test: (fn, kind, k) of each clause counted
         self.json_protos, self.json_defs = {}, {}      # to_json/from_json helpers, one per type
         self.classified = set()                         # unions a model classifies into: a label table each
         self.types = {}             # c name -> type, in first-use order
@@ -130,7 +134,7 @@ class CGen(ExprGen):
                 ps = ", ".join(self.cty(t) for _, t, _ in f.sig.params) or "void"
                 ret = self.cty(f.sig.ret) if f.sig.ret else "void"
                 protos.append(f'extern {ret} v_{f.name}({ps}) __asm__(VOW_SYM("{f.name}"));')
-        invs = list(self.ck.invariants.values()) if self.debug else []
+        invs = list(self.ck.invariants.values()) if self.contracts else []
         for s in invs:
             protos.append(self.inv_signature(s) + ";")
         for f in fns:
@@ -261,6 +265,7 @@ class CGen(ExprGen):
                "    VowArena *arena = &t_arena;",
                "    int fails = 0, total = 0, gfails = 0, gtotal = 0;",
                '    { const char *m = getenv("VOW_MUT"); if (m) vow_mut = atoi(m); }',
+               f"    vow_cover_open({len(self.cover or [])});",
                "    vow_child_entry(vow_one, arena);   /* on Windows, when this process is one example's child */",
                "    (void)arena;"]
         self.fn_sig, self.result_name, self.lines, self.ind = None, None, [], 1
@@ -286,7 +291,8 @@ class CGen(ExprGen):
         for k, (label, child, sandbox) in enumerate(runs, 1):
             gen = sandbox is None
             g += gen
-            one.append(f"    case {k}: {{ {child} }} break;")
+            src = 2 if gen else 1 if sandbox else 0      # example, scenario, generated inputs
+            one.append(f"    case {k}: {{ vow_cover_src = {src}; {child} }} break;")
             cnt, fl = ("gtotal", "gfails") if gen else ("total", "fails")
             out += ["    {" if not gen else f"    if (!vow_gen_skipped({g})) {{",
                     f"        fflush(stdout); {cnt}++;",
@@ -303,7 +309,8 @@ class CGen(ExprGen):
                     "        if (vow_mut && (fails || gfails)) return 1;   /* --strength: one catch is enough */",
                     "    }"]
         self.one_fn = one + ["    }", "}", ""]
-        out += ['    printf("%d of %d examples passed\\n", total - fails, total);',
+        out += ["    vow_cover_write();",
+                '    printf("%d of %d examples passed\\n", total - fails, total);',
                 '    if (gtotal) printf("%d of %d functions held up on generated inputs\\n", gtotal - gfails, gtotal);',
                 "    return fails || (vow_mut && gfails) ? 1 : 0;", "}"]
         return out
@@ -460,7 +467,7 @@ class CGen(ExprGen):
         return "\n".join(out + ["    busy = false;", "}", ""])
 
     def has_inv(self, t):
-        return self.debug and isinstance(t, StructT) and not t.args and t.name in self.ck.invariants
+        return self.contracts and isinstance(t, StructT) and not t.args and t.name in self.ck.invariants
 
     def inv_check(self, t, value, file, line):
         return f'vow_inv_{t.name}({value}, "{c_str(str(file).encode())}", {line});'
@@ -471,7 +478,7 @@ class CGen(ExprGen):
                 if mut and self.has_inv(t)]
 
     def exit_checked(self):
-        return self.debug and (self.fn.ensures or self.has_inv(self.fn_sig.ret) or self.mut_inv_params())
+        return self.contracts and (self.fn.ensures or self.has_inv(self.fn_sig.ret) or self.mut_inv_params())
 
     # ---------- functions
     def emit(self, s):
@@ -489,11 +496,12 @@ class CGen(ExprGen):
                 # an MCP tool's input comes from outside: always checked, and a failure is the call's error
                 why = c_str(f"{f.name} needs {c.text}".encode())
                 self.emit(f'if (!{self.g(c.e)}) vow_panic("{why}", "{c_str(c.file.encode())}", {c.line});')
-            elif self.debug:
-                self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c_str(c.file.encode())}", {c.line});')
+            elif self.contracts:
+                self.emit(self.cover_hit(f.name, "requires", k)
+                          + f'if (!{self.g(c.e)}) vow_contract_fail("requires", {k}, "{f.name}", "{c_str(c.file.encode())}", {c.line});')
             else:
                 self.emit(f"VOW_ASSUME({self.g(c.e)});")
-        if self.debug:
+        if self.contracts:
             olds = [n for c in f.ensures for n in walk(c.e) if isinstance(n, A.Call) and getattr(n, "kind", None) == "old"]
             for k, n in enumerate(olds):
                 n.old_name = f"old_{k}"
@@ -507,9 +515,18 @@ class CGen(ExprGen):
         body = self.lines
         return "\n".join(self.lifted + [self.signature(f) + " {"] + body + ["}", ""])
 
+    def cover_hit(self, fn, kind, k):
+        """vowc test: count each time a clause is checked, so the test record can say which ones tests reached."""
+        if self.cover is None:
+            return ""
+        key = (fn, kind, k)
+        if key not in self.cover:
+            self.cover.append(key)
+        return f"vow_cover_hit({self.cover.index(key)}); "
+
     def ensures_checks(self, result, at):
         """Checks as the function ends, at node `at`: invariants of mut parameters and the result, then ensures."""
-        if not self.debug:
+        if not self.contracts:
             return
         mut_on, self.mut_on = self.mut_on, False      # the contract itself is never changed
         self.ensures_checks_(result, at)
@@ -523,7 +540,8 @@ class CGen(ExprGen):
         saved = self.result_name
         self.result_name = result
         for k, c in enumerate(self.fn.ensures, 1):
-            self.emit(f'if (!{self.g(c.e)}) vow_contract_fail("ensures", {k}, "{self.fn.name}", "{c_str(c.file.encode())}", {c.line});')
+            self.emit(self.cover_hit(self.fn.name, "ensures", k)
+                      + f'if (!{self.g(c.e)}) vow_contract_fail("ensures", {k}, "{self.fn.name}", "{c_str(c.file.encode())}", {c.line});')
         self.result_name = saved
 
     def block(self, b):
