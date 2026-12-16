@@ -1012,13 +1012,17 @@ def _overlay_checks():
     def pick(mode, title, path, select_all):
         env = dict(os.environ, GDK_DEBUG="no-portals", GTK_USE_PORTAL="0")   # zenity's own dialog, not the desktop portal
         p = subprocess.Popen([exe, mode], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp, env=env)
-        saw = drive(title, path, select_all)
-        try:
-            o, e = p.communicate(timeout=60)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            o, e = p.communicate()
-        return o, e, saw
+        saw = []
+        for attempt in range(3):            # a dialog still loading can drop the keys: try again, as a person would
+            saw.append(drive(title, path, select_all or attempt > 0))
+            try:
+                o, e = p.communicate(timeout=20)
+                return o, e, "; ".join(saw)
+            except subprocess.TimeoutExpired:
+                pass
+        p.kill()
+        o, e = p.communicate()
+        return o, e, "; ".join(saw)
     if WINDOWS or shutil.which("zenity"):
         o, e, saw = pick("pick", "Choose a file", pick_in, False)
         result(o == "picked true\nread chosen\n", "pick: the person picks a file and Fs(read, picked) reads it", f"{o}{e[-400:]} [{saw}]")
