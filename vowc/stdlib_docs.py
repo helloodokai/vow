@@ -287,9 +287,12 @@ GROUPS = [
     ("Secrets", "secret(name, host) reads an environment variable once and returns a stand-in like "
                 "[secret STRIPE_KEY 3f9a0c1d], never the value. Build headers, URLs and bodies with it like any text: "
                 "the HTTP and database layers put the value in at the moment of sending, and only for that host. "
-                "Printing, logging, files, other programs and model calls only ever see the stand-in. "
+                "Printing, logging, files, other programs and model calls only ever see the stand-in, and a raw value "
+                "that turns up in a prompt (an API echoing a key back) goes to the model as its stand-in. "
                 "\"Authorization: Basic user:{pw}\" is base64-encoded after the value goes in.", [
-        ("secret(name, host)", "the stand-in; name and host are written in the code so a reviewer sees where it goes. "
+        ("secret(name, host)", "the stand-in; write name and host in the code so a reviewer sees where it goes "
+         "(computed ones are a warning, W0570, for a program that learns its services as it runs: still bound to the "
+         "first host it is used with). "
          "host \"\" means it is only for hmac_sha256 and secure_equal. Stops if the variable is not set; "
          "it is then taken out of the environment, so env() and child programs no longer see it", ""),
         ("has_secret(name)", "true if the variable is set (or already read with secret), or the system keychain holds it", ""),

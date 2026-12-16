@@ -1,15 +1,5 @@
 # Changelog
 
-## Unreleased
-
-Secrets a program learns as it runs.
-
-- `secret(name, host)` takes a computed name or host. It is a warning (W0570), no longer an error (E0570), and
-  the review card says "secrets named at run time, each only to the host it was first used with". The secret is
-  still a stand-in and still bound to one host per run. Programs with literals behave exactly as before.
-- Model calls swap the raw value of every secret read so far (4 bytes or more, as written and as JSON escapes it)
-  for its stand-in, so a key an API echoes back or a user pastes into a chat never reaches a model.
-
 ## v0.26
 
 iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app in the iOS Simulator, and
@@ -45,6 +35,14 @@ iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app 
   OpenAI-compatible server and is sent no key.
 - Fixes: a function's `timeout` no longer leaks into a model stream or other calls on another thread (it is
   per thread now); a `VOW_APP_PROBE` longer than 30 seconds is no longer cut off once the page has loaded.
+
+Secrets a program learns as it runs:
+
+- `secret(name, host)` takes a computed name or host. It is a warning (W0570), no longer an error (E0570), and
+  the review card says "secrets named at run time, each only to the host it was first used with". The secret is
+  still a stand-in and still bound to one host per run. Programs with literals behave exactly as before.
+- Model calls swap the raw value of every secret read so far (4 bytes or more, as written and as JSON escapes it)
+  for its stand-in, so a key an API echoes back or a user pastes into a chat never reaches a model.
 
 ## v0.25
 
