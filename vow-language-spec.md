@@ -188,6 +188,8 @@ The built-in effects are:
 - `Rand`: random numbers
 - `Par`: parallel loops
 
+The library adds more, listed with each function by `vowc doc`; among them `Fs`, `Net`, `Db`, `Model`, and for the desktop `Clipboard(read)`, `Clipboard(write)`, `Notify` (system notifications) and `Open` (links, documents and apps).
+
 A function's `uses` set must include every effect of every function it calls, built-ins included (§10). A function with no `uses` clause is **pure**: it has no effects, and the same inputs always give the same output. `main` has every effect implicitly. If an effect is missing, the compiler reports E0501 with the fix `add "uses X" to fn f`. Declaring an effect the function never uses is warning W0502. There is no effect polymorphism.
 
 ### 8.2 `par for`

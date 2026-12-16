@@ -14,6 +14,7 @@
 #import <WebKit/WebKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
+#import <UserNotifications/UserNotifications.h>
 
 bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen);
 extern const char vow_app_js[];          /* generated: window.vow with one function per pub fn */
@@ -127,6 +128,58 @@ int vow_ios_http(const char *method, const char *url, const char *const *hdrs, i
         if (where) snprintf(loc, locn, "%s", where.UTF8String);
         return 0;
     }
+}
+
+/* ---------- the desktop on a phone, for vow_desktop.h: the clipboard, notifications, links ---------- */
+char *vow_app_clip_get(size_t *n) {
+    NSString *s = UIPasteboard.generalPasteboard.string;      /* iOS shows its own "pasted from" notice */
+    const char *u = s ? s.UTF8String : "";
+    *n = strlen(u);
+    char *r = (char *)malloc(*n + 1);
+    if (r) memcpy(r, u, *n + 1);
+    return r;
+}
+bool vow_app_clip_set(const char *p, size_t n) {
+    NSString *s = [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding];
+    if (!s) return false;
+    UIPasteboard.generalPasteboard.string = s;
+    return true;
+}
+/* shown as a banner even while the app is in front */
+@interface VowNotes : NSObject <UNUserNotificationCenterDelegate>
+@end
+@implementation VowNotes
+- (void)userNotificationCenter:(UNUserNotificationCenter *)c willPresentNotification:(UNNotification *)n
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+    done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList | UNNotificationPresentationOptionSound);
+}
+@end
+static VowNotes *vowNotes;
+bool vow_app_notify(const char *title, const char *body) {
+    UNUserNotificationCenter *c = UNUserNotificationCenter.currentNotificationCenter;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ vowNotes = [VowNotes new]; c.delegate = vowNotes; });
+    __block UNAuthorizationStatus st = UNAuthorizationStatusNotDetermined;
+    dispatch_semaphore_t got = dispatch_semaphore_create(0);
+    [c getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *s) { st = s.authorizationStatus; dispatch_semaphore_signal(got); }];
+    dispatch_semaphore_wait(got, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+    if (st == UNAuthorizationStatusDenied) return false;
+    UNMutableNotificationContent *m = [UNMutableNotificationContent new];
+    m.title = [NSString stringWithUTF8String:title] ?: @"";
+    m.body = [NSString stringWithUTF8String:body] ?: @"";
+    UNNotificationRequest *r = [UNNotificationRequest requestWithIdentifier:NSUUID.UUID.UUIDString content:m trigger:nil];
+    void (^post)(void) = ^{ [c addNotificationRequest:r withCompletionHandler:nil]; };
+    if (st == UNAuthorizationStatusNotDetermined)        /* the first time, iOS asks the person; it shows once they say yes */
+        [c requestAuthorizationWithOptions:UNAuthorizationOptionAlert | UNAuthorizationOptionSound
+                         completionHandler:^(BOOL yes, NSError *e) { if (yes) post(); }];
+    else post();
+    return true;
+}
+bool vow_app_open_url(const char *url) {
+    NSURL *u = [NSURL URLWithString:[NSString stringWithUTF8String:url] ?: @""];
+    if (!u) return false;
+    dispatch_async(dispatch_get_main_queue(), ^{ [UIApplication.sharedApplication openURL:u options:@{} completionHandler:nil]; });
+    return true;
 }
 
 /* ---------- camera ---------- */

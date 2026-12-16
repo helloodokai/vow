@@ -25,6 +25,7 @@ STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("
 STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
 GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}   # classify_p: the label and how sure
+STRUCTS["LoopEvent"] = [("kind", STR), ("id", I64), ("text", STR)]   # next_event: what happened, which one, its text
 STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
@@ -61,6 +62,19 @@ STD = {
     # devices: only an app (vowc build --app) has a camera; its frames go straight to the page as vow://app/_vow/camera
     "camera_start": ([I64, I64], BOOL, {"Camera"}, "vow_camera_start"),
     "camera_stop":  ([], None, {"Camera"}, "vow_camera_stop"),
+    # ---- the desktop: clipboard, notifications, opening links, files and apps (VOW_AUDIT logs them, VOW_CONFIRM asks first)
+    "clipboard_read":  ([], STR, A | {"Clipboard(read)"}, "vow_clipboard_read"),
+    "clipboard_write": ([STR], BOOL, {"Clipboard(write)"}, "vow_clipboard_write"),
+    "clipboard_watch": ([], None, {"Clipboard(read)"}, "vow_clipboard_watch"),
+    "notify":       ([STR, STR], BOOL, {"Notify"}, "vow_notify"),
+    "open_url":     ([STR], BOOL, {"Open"}, "vow_open_url"),
+    "open_file":    ([STR], BOOL, {"Open"}, "vow_open_file"),
+    "open_app":     ([STR], BOOL, {"Open"}, "vow_open_app"),
+    # ---- the event queue: one loop, one event at a time, while timers, the clipboard and models run alongside
+    "timer_every":  ([I64], I64, {"Clock"}, "vow_timer_every"),
+    "timer_after":  ([I64], I64, {"Clock"}, "vow_timer_after"),
+    "timer_stop":   ([I64], None, {"Clock"}, "vow_timer_stop"),
+    "next_event":   ([], StructT("LoopEvent"), A, "vow_next_event"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),

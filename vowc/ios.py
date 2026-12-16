@@ -22,7 +22,7 @@ from .app import RUNTIME, _err, _uses_camera
 from .types import eff_base
 
 MIN_IOS = "16.0"
-FRAMEWORKS = ("UIKit", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "CoreGraphics", "ImageIO", "Security", "Foundation")
+FRAMEWORKS = ("UIKit", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "CoreGraphics", "ImageIO", "Security", "UserNotifications", "Foundation")
 PROFILES = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles"
 FORWARD = ("VOW_", "ANTHROPIC_", "OPENAI_")      # environment a Simulator run passes on, like a desktop run
 

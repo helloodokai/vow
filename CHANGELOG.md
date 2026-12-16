@@ -1,6 +1,36 @@
 # Changelog
 
 
+## v0.28
+
+The desktop, and one loop for everything that happens. Programs can now use the clipboard, show notifications
+and open links, documents and apps, on macOS, Windows, Linux and iOS, and each of these is an effect a reviewer sees:
+
+```
+fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
+    clipboard_watch();
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == "clipboard" and ev.text.starts_with("https://") { let ok = notify("Link copied", ev.text); }
+            if ev.kind == "shutdown" { return; }
+        }
+    }
+}
+```
+
+- `clipboard_read`, `clipboard_write`, `clipboard_watch` (`Clipboard(read)`, `Clipboard(write)`), `notify` (`Notify`),
+  `open_url`, `open_file`, `open_app` (`Open`). Review cards say "reads the clipboard", "shows notifications",
+  "opens links, files and apps".
+- Safe by construction: links are only http, https and mailto (no attachments); `open_file` never opens a
+  program or script; `open_app` never takes a path; helpers get an argument list, never a shell.
+- `VOW_AUDIT=FILE` logs every desktop action as a JSON line. `VOW_CONFIRM=1` asks on the terminal before each
+  one that changes something, and says no when there is no terminal to ask on.
+- `next_event()` gives one `LoopEvent` at a time (`kind`, `id`, `text`): timers (`timer_every`, `timer_after`,
+  `timer_stop`), clipboard changes, `chat_stream` replies, and Ctrl-C or SIGTERM as `"shutdown"`. Everything
+  runs alongside; the program stays one plain loop.
+- New example: `examples/clipwatch`.
+
 ## v0.27
 
 Classification. A union whose variants carry nothing is the set of labels, and the compiler knows every answer:

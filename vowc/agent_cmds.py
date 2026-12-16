@@ -358,6 +358,11 @@ def effects_in_english(effs):
         elif e == "Secret": parts.append("reads secrets (each can only be sent to its own host)")
         elif e == "Ui": parts.append("user interface")
         elif e == "Camera": parts.append("uses the camera")
+        elif e == "Clipboard(read)": parts.append("reads the clipboard")
+        elif e == "Clipboard(write)": parts.append("changes the clipboard")
+        elif e.startswith("Clipboard"): parts.append("reads and changes the clipboard")
+        elif e == "Notify": parts.append("shows notifications")
+        elif e == "Open": parts.append("opens links, files and apps")
         else: parts.append(e)
     if not parts:
         if "Alloc" in effs:

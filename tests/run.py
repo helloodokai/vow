@@ -590,9 +590,15 @@ def _classify_checks():
     code, text, err, reqs = out["down"]
     result(code == 0 and text == "Neutral Neutral 0.00\n-1.00 -1\n" and "classify Mood: the decision model failed with HTTP 500" in err,
            "classify: a failed call says why and gives the default; decide and choose give -1", text + err[-300:])
-    result(out["nokey"][0] == 0 and "set SUBQ_API_KEY for subq-snap-1.3" in out["nokey"][2]
-           and "set TYPESAFE_API_KEY for jev-1.14" in out["jev"][2] and not out["nokey"][3] and not out["jev"][3],
-           "classify: SubQ Snap and Jev are named by model, each with its own key, never sent without one", out["nokey"][2][-300:])
+    def stored(name):     # a key kept in this machine's keychain is found like one in the environment
+        return sys.platform == "darwin" and subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "vow", "-a", name],
+                                                           capture_output=True).returncode == 0
+    if stored("SUBQ_API_KEY") or stored("TYPESAFE_API_KEY"):
+        print("SKIP  classify: no-key runs (this Mac's keychain holds a SubQ or TypeSafe key)")
+    else:
+        result(out["nokey"][0] == 0 and "set SUBQ_API_KEY for subq-snap-1.3" in out["nokey"][2]
+               and "set TYPESAFE_API_KEY for jev-1.14" in out["jev"][2] and not out["nokey"][3] and not out["jev"][3],
+               "classify: SubQ Snap and Jev are named by model, each with its own key, never sent without one", out["nokey"][2][-300:])
     cas = os.path.join(tmp, "classify.cassette")
     result(rec.returncode == 0 and rep.returncode == 0 and "2 of 2 examples passed" in rep.stdout and os.path.exists(cas),
            "classify: examples record once, then vowc test replays them from NAME.cassette with no model",
@@ -600,6 +606,85 @@ def _classify_checks():
 
 
 alongside(_classify_checks)
+
+
+def _desktop_checks():
+    """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
+    queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps
+    either stop at the gate or, on Linux, reach stand-in helpers that record exactly what they were given."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "desk" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/desktop/desk.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "desktop: the test program builds", b.stderr[-800:])
+    prog = os.path.join(tmp, "tool.sh")
+    with open(prog, "w") as fh:
+        fh.write("#!/bin/sh\n")
+    os.chmod(prog, 0o755)
+    doc = os.path.join(tmp, "notes.txt")
+    with open(doc, "w") as fh:
+        fh.write("notes")
+    # no terminal: VOW_CONFIRM has nobody to ask, so the answer is no
+    alone = dict(creationflags=0x00000008) if WINDOWS else dict(start_new_session=True)   # DETACHED_PROCESS: no console
+
+    def go(*args, env=None, **kw):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=60, cwd=tmp, env=dict(os.environ, **(env or {})), **kw)
+    audit = os.path.join(tmp, "audit.jsonl")
+    g = go("gated", env=dict(VOW_CONFIRM="1", VOW_AUDIT=audit), **alone)
+    lines = [json.loads(l) for l in open(audit)] if os.path.exists(audit) else []
+    result(g.stdout == "gated false false false false false\n" and [l["action"] for l in lines] == ["clipboard_write", "notify", "open_url", "open_file", "open_app"]
+           and all(l["outcome"] == "declined" for l in lines) and "no terminal to ask on" in g.stderr,
+           "desktop: with VOW_CONFIRM and no terminal every action is declined, and VOW_AUDIT logs each one", g.stdout + g.stderr[-300:] + json.dumps(lines)[:600])
+    r = go("refused", prog)
+    result(r.stdout == "refused false false false false false false false false\n" and len(r.stderr.strip().splitlines()) == 8,
+           "desktop: file:, javascript:, mailto attachments, spaces, missing files, programs and app paths are refused", r.stdout + r.stderr[-600:])
+    e = go("events")
+    result(e.stdout == "events every*3,once 3\n", "desktop: next_event gives timers in order; timer_stop stops one", e.stdout + e.stderr[-300:])
+    if not WINDOWS:
+        p = subprocess.Popen([exe, "stopped"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        ready = p.stdout.readline()
+        p.send_signal(signal.SIGINT)
+        try:
+            out, err = p.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            p.kill(); out, err = p.communicate()
+        result(ready == "ready\n" and out == "stopped shutdown\n" and p.returncode == 0,
+               "desktop: Ctrl-C arrives as a shutdown event", ready + out + err[-300:])
+    linux = sys.platform.startswith("linux")
+    has_clip = not linux or (os.environ.get("DISPLAY") and shutil.which("xclip")) or (os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"))
+    if has_clip:
+        c = go("clip")
+        result(c.stdout == "clip true true\n", "desktop: text goes onto the clipboard and comes back unchanged (UTF-8, newlines, quotes)", c.stdout + c.stderr[-300:])
+        w = go("watched")
+        result(w.stdout == "watched true\n", "desktop: clipboard_watch turns a clipboard change into an event", w.stdout + w.stderr[-300:])
+    else:
+        print("SKIP  desktop: the clipboard on Linux needs a display and xclip or wl-clipboard")
+    if linux:
+        # stand-in helpers record their arguments: they must arrive as given, never through a shell
+        bin_ = os.path.join(tmp, "bin"); os.mkdir(bin_)
+        rec = os.path.join(tmp, "calls.txt")
+        for tool in ("notify-send", "xdg-open", "gtk-launch"):
+            with open(os.path.join(bin_, tool), "w") as fh:
+                fh.write(f'#!/bin/sh\nfor a in "$@"; do printf "%s|" "$a" >> "{rec}"; done\necho "{tool}" >> "{rec}"\n')
+            os.chmod(os.path.join(bin_, tool), 0o755)
+        sh = go("shown", doc, env=dict(PATH=bin_ + os.pathsep + os.environ["PATH"]))
+        calls = open(rec).read() if os.path.exists(rec) else ""
+        want = ("--app-name=Vow|--|Vow; echo hi|body $(id) `id` 'q'|notify-send\n"
+                "https://example.com/a?b=c&d=e|xdg-open\n"
+                f"{os.path.realpath(doc)}|xdg-open\n"
+                "firefox|gtk-launch\n")
+        result(sh.stdout == "shown true true true true\n" and calls == want,
+               "desktop: Linux helpers get each argument exactly as given, never through a shell", sh.stdout + sh.stderr[-300:] + calls)
+    elif os.environ.get("GITHUB_ACTIONS") == "true":
+        # a real notification on the CI machine (never on a developer's own screen); links, files and apps would really open
+        n = subprocess.run([exe, "shown-notify"], capture_output=True, text=True, timeout=60, cwd=tmp)
+        result(n.stdout == "notified true\n", "desktop: a notification is shown", n.stdout + n.stderr[-300:])
+    rv = subprocess.run(VOWC + ["review", str(ROOT / "tests/desktop/desk.vow")], capture_output=True, text=True)
+    result("clip() | reads and changes the clipboard;" in rv.stdout and "gated() | changes the clipboard; terminal input and output; shows notifications; opens links, files and apps" in rv.stdout,
+           "desktop: review cards say what each function may do on the desktop", rv.stdout[-800:])
+
+
+alongside(_desktop_checks)
 
 
 def _ai_extra_checks():
@@ -928,13 +1013,16 @@ def _ios_checks():
         "    let put = keychain_set(\"VOW_TEST_KC\", \"s3cret\");\n"
         "    let got = has_secret(\"VOW_TEST_KC\");\n"
         "    let gone = keychain_delete(\"VOW_TEST_KC\");\n"
-        "    return f\"{put}/{got}/{gone}/{has_secret(\"VOW_TEST_KC\")}\";\n}\n")
+        "    return f\"{put}/{got}/{gone}/{has_secret(\"VOW_TEST_KC\")}\";\n}\n"
+        "pub fn desk() -> str uses Clipboard, Open, Alloc {\n"
+        "    let put = clipboard_write(\"vow ✓ clip\");\n"
+        "    return f\"{put}/{clipboard_read() == \"vow ✓ clip\"}/{open_file(\".\")}/{open_app(\"Safari\")}\";\n}\n")
     c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app", "--target", "ios"], capture_output=True, text=True)
     result(c.returncode == 0, "ios: an app that runs commands still checks for iOS", c.stderr[-300:])
     if os.environ.get("VOW_TEST_IOS") != "1":
         print("SKIP  ios: running in the Simulator (set VOW_TEST_IOS=1)")
         return
-    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(), kc: await vow.kc(),
+    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(), kc: await vow.kc(), desk: await vow.desk(),
                        w: innerWidth, top: getComputedStyle(document.documentElement).getPropertyValue("--vow-titlebar") };"""
     try:
         p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(os.environ, VOW_APP_PROBE=probe),
@@ -949,8 +1037,8 @@ def _ios_checks():
             except ValueError: pass
     result("W0592" in (p.stderr if p else ""), "ios: running commands is a warning on iOS, not an error", out)
     result(got.get("https", {}).get("ok") is True and got.get("proc") == -1 and isinstance(got.get("addrs"), list)
-           and got.get("kc") == "true/true/true/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
-           "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key and the page fits the phone", out)
+           and got.get("kc") == "true/true/true/false" and got.get("desk") == "true/true/false/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
+           "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key, the clipboard round-trips, files and apps stay closed, and the page fits the phone", out)
 
 
 
