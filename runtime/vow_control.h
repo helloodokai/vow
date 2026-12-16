@@ -589,6 +589,7 @@ static bool vow_ctl_type_utf8(const char *s, char *why) {
         in[0].type = in[1].type = INPUT_KEYBOARD; in[0].ki.wScan = in[1].ki.wScan = w[i];
         in[0].ki.dwFlags = KEYEVENTF_UNICODE; in[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
         ok = SendInput(2, in, sizeof(INPUT)) == 2;
+        Sleep(4);                                   /* at a typist's pace: some apps drop a burst */
     }
     free(w);
     if (!ok) snprintf(why, 300, "Windows refused the keys (a higher-privilege window is in front?)");

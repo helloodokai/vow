@@ -32,8 +32,11 @@ fn drive(app: str, text: str) uses Io, Alloc, Screen, Control {
 }
 
 // types into an editor, then copies it back out
-fn copy(app: str, text: str) uses Io, Alloc, Clock, Control, Clipboard {
-    println(f"focus {window_focus(app)} {type_text(text)} {press_keys("ctrl+a")} {press_keys("ctrl+c")}");
+fn copy(app: str, text: str) uses Io, Alloc, Clock, Screen, Control, Clipboard {
+    let focused = window_focus(app);
+    let ws = windows();
+    let into = mouse_click(json_i64(ws, "0.x", 0) + json_i64(ws, "0.width", 0) / 2, json_i64(ws, "0.y", 0) + json_i64(ws, "0.height", 0) / 2);
+    println(f"focus {focused} {into} {type_text(text)} {press_keys("ctrl+a")} {press_keys("ctrl+c")}");
     sleep_ms(300);
     let got = clipboard_read();
     println(f"copied {got == text}");

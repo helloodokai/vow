@@ -780,7 +780,7 @@ def _control_checks():
         pad = subprocess.Popen(["notepad.exe"])
         time.sleep(6)
         r = go("copy", "notepad", "hello from vow")
-        result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true"),
+        result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true true"),
                "control: on Windows Notepad is brought forward, typed into, and the text copied back out", r.stdout + r.stderr[-400:])
         r = go("find", "notepad", "File")
         result(r.stdout == "found true true true\n", "control: on Windows a menu is found and pressed by name (UI Automation)", r.stdout + r.stderr[-400:])
