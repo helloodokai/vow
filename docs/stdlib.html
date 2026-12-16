@@ -380,12 +380,30 @@ data: b
       <tr id="fn-open_app"><td class="code">open_app(name: str) -&gt; bool</td><td>Open</td><td>starts an app by plain name: &quot;Calculator&quot; on macOS, a desktop file id like &quot;firefox&quot; on Linux, an installed app like &quot;notepad&quot; on Windows. Never a path. Not on iOS</td></tr>
   </table>
   <h3 class="sub" id="event-queue">Event queue</h3>
-  <p>One loop, one event at a time, while timers, the clipboard and model replies run alongside. Call next_event inside arena { } in the loop; keep(text) keeps text that must outlast one event.</p>
+  <p>One loop, one event at a time, while timers, the clipboard, model calls, web calls and page calls run alongside. Call next_event inside arena { } in the loop; keep(text) keeps text that must outlast one event. A server gets the same timers and results from http_next.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr id="fn-next_event"><td class="code">next_event() -&gt; LoopEvent</td><td>pure</td><td>waits for the next LoopEvent: .kind is &quot;timer&quot;, &quot;clipboard&quot;, &quot;model&quot;, &quot;model_end&quot; or &quot;shutdown&quot; (Ctrl-C or SIGTERM: leave the loop); .id is the timer or stream; .text is the clipboard text or the piece of reply. Not in an app, whose events come from its page</td></tr>
+      <tr id="fn-next_event"><td class="code">next_event() -&gt; LoopEvent</td><td>pure</td><td>waits for the next LoopEvent: .kind is &quot;timer&quot;, &quot;clipboard&quot;, &quot;answer&quot;, &quot;http&quot;, &quot;redirect&quot;, &quot;call&quot;, &quot;model&quot;, &quot;model_end&quot; or &quot;shutdown&quot; (Ctrl-C or SIGTERM: leave the loop); .id is the timer, job, call or stream; .text the clipboard text, the result or the call&#x27;s arguments as JSON; .name the pub fn a page called; .ok whether a job worked (.text then says why not); .code a web call&#x27;s HTTP status. In an app, only fn main&#x27;s loop takes events</td></tr>
       <tr id="fn-timer_every"><td class="code">timer_every(ms: i64) -&gt; i64</td><td>Clock</td><td>a timer that is due every ms milliseconds; its id comes back in each &quot;timer&quot; event</td></tr>
       <tr id="fn-timer_after"><td class="code">timer_after(ms: i64) -&gt; i64</td><td>Clock</td><td>a timer that is due once, after ms milliseconds</td></tr>
+      <tr id="fn-timer_at"><td class="code">timer_at(when: str) -&gt; i64</td><td>Clock</td><td>a timer that is due once at when, UTC as now_utc writes it (&quot;2026-12-24 09:00&quot;, seconds optional); a time already past is due at once</td></tr>
       <tr id="fn-timer_stop"><td class="code">timer_stop(id: i64)</td><td>Clock</td><td>stops a timer</td></tr>
+  </table>
+  <h3 class="sub" id="start-now-answer-later">Start now, answer later</h3>
+  <p>Each starts slow work and returns its id at once; the result arrives later as one event with that id, from next_event (or http_next). Anything the waiting form would refuse (a host outside the function&#x27;s Net, a bad header) is refused when it starts.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr id="fn-ask_start"><td class="code">ask_start(system: str, prompt: str) -&gt; i64</td><td>Model</td><td>ask_system&#x27;s question; the answer is an &quot;answer&quot; event (.ok false: .text says why)</td></tr>
+      <tr id="fn-ask_json_start"><td class="code">ask_json_start(system: str, prompt: str, shape: str) -&gt; i64</td><td>Model</td><td>ask_json&#x27;s question; its JSON comes back in an &quot;answer&quot; event</td></tr>
+      <tr id="fn-decide_start"><td class="code">decide_start(question: str, text: str) -&gt; i64</td><td>Model</td><td>decide&#x27;s question; the &quot;answer&quot; event&#x27;s text is the probability of yes, e.g. &quot;0.9000&quot; (parse_f64)</td></tr>
+      <tr id="fn-http_start"><td class="code">http_start(method: str, url: str, headers: List[str], body: str) -&gt; i64</td><td>Net</td><td>http_request&#x27;s request; an &quot;http&quot; event with .code (the status) and the body as .text</td></tr>
+      <tr id="fn-redirect_wait"><td class="code">redirect_wait(port: i64, page: str) -&gt; i64</td><td>Net</td><td>listens on 127.0.0.1:port (this computer only) for one browser request, such as a sign-in&#x27;s redirect back; answers it with page (HTML); the &quot;redirect&quot; event&#x27;s text is its path and query. Gives up after 10 minutes (.ok false)</td></tr>
+  </table>
+  <h3 class="sub" id="page-calls-apps-with-fn-main">Page calls (apps with fn main)</h3>
+  <p>In an app (vowc build --app) with fn main, main is the app&#x27;s one loop: each vow.NAME(...) the page makes is a &quot;call&quot; event, answered now or later. Without fn main, page calls run their pub fn at once, as before.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr id="fn-run_call"><td class="code">run_call(id: i64) -&gt; bool</td><td>Ui</td><td>runs the call&#x27;s pub fn the usual way (arguments checked, contracts kept) and answers the page with its result or why it failed; may do whatever the app&#x27;s pub fns may. false if the call was answered already</td></tr>
+      <tr id="fn-reply"><td class="code">reply(id: i64, text: str) -&gt; bool</td><td>Ui</td><td>answers the call with text, as its pub fn would return it (JSON for a struct or list)</td></tr>
+      <tr id="fn-reply_error"><td class="code">reply_error(id: i64, why: str) -&gt; bool</td><td>Ui</td><td>answers the call with an error: the page&#x27;s promise rejects with why</td></tr>
+      <tr id="fn-page_send"><td class="code">page_send(text: str) -&gt; bool</td><td>Ui</td><td>sends text to the page unasked; it arrives at each vow.on(text =&gt; ...) handler</td></tr>
   </table>
   <h3 class="sub" id="pointers-and-c">Pointers and C</h3>
   <p>For extern fn interop.</p>

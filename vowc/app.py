@@ -75,10 +75,12 @@ def page_js(ck, tools):
            # WebKit (macOS, Linux) answers a message itself; WebView2 (Windows) answers with a message carrying the same id
            "  const wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vow;",
            "  const cw = !wk && window.chrome && window.chrome.webview;",
-           "  const waiting = new Map();",
+           "  const waiting = new Map(), heard = [];",
            "  let next = 0;",
            "  if (cw) cw.addEventListener(\"message\", e => {",
-           "    const m = e.data, w = m && waiting.get(m.id);",
+           "    const m = e.data;",
+           "    if (m && typeof m.push === \"string\") { window.__vowPush(m.push); return; }",
+           "    const w = m && waiting.get(m.id);",
            "    if (!w) return;",
            "    waiting.delete(m.id);",
            "    if (m.ok) w[0](m.text); else w[1](new Error(m.text));",
@@ -98,7 +100,11 @@ def page_js(ck, tools):
         how = "none" if r is None else "text" if plain(r) == STR else "json"
         args = "{ " + ", ".join(params) + " }" if params else "{}"
         out.append(f"    {f.name}: ({', '.join(params)}) => {how}({json.dumps(f.name)}, {args}),")
+    if "on" not in {f.name for f in tools}:
+        # vow.on(fn): fn(text) for each page_send from the program's main loop
+        out.append("    on: f => { if (typeof f === \"function\") heard.push(f); },")
     out += ["  };",
+            '  Object.defineProperty(window, "__vowPush", { value: t => heard.forEach(f => { try { f(t); } catch (e) { console.error(e); } }) });',
             '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
             PAGE_HELPERS.rstrip("\n"),
             "})();"]

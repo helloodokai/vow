@@ -16,11 +16,13 @@
 #import <CoreImage/CoreImage.h>
 #import <UserNotifications/UserNotifications.h>
 
-bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen);
+typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
+void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
 extern const char vow_app_js[];          /* generated: window.vow with one function per pub fn */
 extern const bool vow_app_debug;         /* debug build: the Web Inspector and VOW_APP_PROBE are on */
 
-static dispatch_queue_t vowq;            /* the Vow thread: Vow code only ever runs here */
+static dispatch_queue_t vowq;            /* the Vow thread: page calls start here, one at a time */
+static WKWebView *iosWeb;                /* the page, for page_send */
 static NSString *uiRoot;
 
 /* ---------- HTTP, for vow_http.h ---------- */
@@ -352,6 +354,21 @@ static bool outsideScheme(NSString *s) {
     return s.length && ![@[@"vow", @"about", @"blob", @"data", @"file", @"javascript"] containsObject:s];
 }
 
+/* the answer to a page call, from any thread, now or later */
+static void answered(void *ctx, bool ok, char *out, size_t n) {
+    void (^reply)(id, NSString *) = (__bridge_transfer void (^)(id, NSString *))ctx;
+    NSString *text = out ? [[NSString alloc] initWithBytes:out length:n encoding:NSUTF8StringEncoding] : nil;
+    free(out);
+    dispatch_async(dispatch_get_main_queue(), ^{ if (ok) reply(text ?: @"", nil); else reply(nil, text ?: @"failed"); });
+}
+/* page_send: the page's vow.on handlers get the text */
+void vow_app_push(const char *quoted, size_t n) {
+    NSString *q = [[NSString alloc] initWithBytes:quoted length:n encoding:NSUTF8StringEncoding];
+    if (!q) return;
+    NSString *js = [NSString stringWithFormat:@"window.__vowPush && window.__vowPush(%@)", q];
+    dispatch_async(dispatch_get_main_queue(), ^{ [iosWeb evaluateJavaScript:js completionHandler:nil]; });
+}
+
 @implementation VowBridge
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg
                  replyHandler:(void (^)(id, NSString *))reply {
@@ -359,13 +376,8 @@ static bool outsideScheme(NSString *s) {
     NSString *name = msg.body[@"name"], *args = msg.body[@"args"];
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
     NSData *n = [name dataUsingEncoding:NSUTF8StringEncoding], *a = [args dataUsingEncoding:NSUTF8StringEncoding];
-    dispatch_async(vowq, ^{
-        char *out = NULL; size_t len = 0;
-        bool ok = vow_app_dispatch(n.bytes, n.length, a.bytes, a.length, &out, &len);
-        NSString *text = out ? [[NSString alloc] initWithBytes:out length:len encoding:NSUTF8StringEncoding] : @"";
-        free(out);
-        dispatch_async(dispatch_get_main_queue(), ^{ if (ok) reply(text ?: @"", nil); else reply(nil, text ?: @"failed"); });
-    });
+    void *ctx = (__bridge_retained void *)[reply copy];
+    dispatch_async(vowq, ^{ vow_app_request(n.bytes, n.length, a.bytes, a.length, ctx, answered); });
 }
 
 /* the page stays on vow://app; a tapped web link opens in Safari, an app link (spotify:, music:) in its app */
@@ -454,7 +466,7 @@ static NSString *insetsJS(UIEdgeInsets e) {
     cfg.allowsInlineMediaPlayback = YES;
     cfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;   /* window.open after an await still opens; the rule above decides where */
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
-    self.web = [[WKWebView alloc] initWithFrame:UIScreen.mainScreen.bounds configuration:cfg];
+    self.web = iosWeb = [[WKWebView alloc] initWithFrame:UIScreen.mainScreen.bounds configuration:cfg];
     self.web.navigationDelegate = self.bridge;
     self.web.UIDelegate = self.bridge;
     self.web.opaque = NO;                                   /* no white flash before the page paints */

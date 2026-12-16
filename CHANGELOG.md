@@ -1,6 +1,39 @@
 # Changelog
 
 
+## v0.29
+
+Many slow things at once, in every kind of program. `ask_start`, `ask_json_start`, `decide_start`, `http_start`
+and `redirect_wait` start their work and return an id straight away; each result arrives later as one event with
+that id, from `next_event()` or, in a server, from `http_next` (which now gets timers too). A program can ask the
+model five questions, fetch three pages and wait for a sign-in all at once, and still handle one thing at a time:
+
+```
+let a = ask_start("Answer briefly.", "Why is the sky blue?");
+let d = http_start("GET", "https://example.com/", list(str), "");
+while true {
+    arena {
+        let e = next_event();
+        if e.id == a { println(e.text); }                    // .ok false: .text says why
+        if e.id == d { println(f"status {e.code}"); }
+    }
+}
+```
+
+- Every check the waiting form makes happens when the job starts: a host outside the function's `Net` stops the
+  program at that line. Jobs run on worker threads with their own memory; no Vow code runs there.
+- `redirect_wait(port, page)` waits on 127.0.0.1 for a sign-in's redirect back, answers it with your page and
+  gives the path and query as the event's text. It listens before it returns and gives up after 10 minutes.
+- `timer_at("2026-12-24 09:00")`: a timer at a clock time (UTC, as `now_utc` writes it).
+- Apps with `fn main`: main becomes the app's one loop. Each `vow.NAME(...)` from the page is a `"call"` event,
+  answered now or later with `run_call(id)` (the pub fn the usual way), `reply(id, text)` or
+  `reply_error(id, why)`. `page_send(text)` reaches the page's `vow.on(text => ...)` handlers unasked, so pages
+  stop polling. `run_call` may do whatever the app's pub fns may, and the checker holds its callers to that.
+  Apps without `fn main` work exactly as before. macOS, Windows, Linux and iOS.
+- `LoopEvent` gains `name`, `ok` and `code`; `HttpEvent` gains `ok` and `code`.
+- New example: `examples/ask_app`, several questions to the model at once, each answer filled in as it lands.
+
+
 ## v0.28
 
 The desktop, and one loop for everything that happens. Programs can now use the clipboard, show notifications

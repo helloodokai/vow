@@ -608,6 +608,64 @@ def _classify_checks():
 alongside(_classify_checks)
 
 
+def _jobs_checks():
+    """Start now, answer later: ask_start, decide_start, ask_json_start, http_start, redirect_wait and timer_at, each
+    result an event matched by id, from next_event and from a server's http_next. Model answers replay from a cassette."""
+    import socket
+    tmp = tempfile.mkdtemp()
+
+    def port():
+        with socket.socket() as k:
+            k.bind(("127.0.0.1", 0))
+            return str(k.getsockname()[1])
+
+    def build(name):
+        exe = os.path.join(tmp, name + (".exe" if WINDOWS else ""))
+        b = subprocess.run(VOWC + ["build", str(ROOT / f"tests/jobs/{name}.vow"), "-o", exe], capture_output=True, text=True)
+        result(b.returncode == 0, f"jobs: {name}.vow builds", b.stderr[-800:])
+        return exe if b.returncode == 0 else None
+
+    def fnv(b, h):
+        for c in b:
+            h = ((h ^ c) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+        return h
+    o = 1469598103934665603
+    ask = fnv(b"hello", fnv(b"\x1f", fnv(b"Reply with one word.", o)))
+    dec = o
+    for part in (b"Y", b"Is this a greeting?", b"hello there", b"yes", b"", b"no", b"", b""):
+        dec = fnv(b"\x1f", fnv(part, dec))
+    cas = os.path.join(tmp, "answers.cassette")
+    with open(cas, "w") as fh:
+        fh.write(f"{ask:016x}\thi\n{dec:016x}\tyes 0.9\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")}
+    env["VOW_MODEL_CASSETTE"] = cas
+    exe = build("jobs")
+    if exe:
+        r = subprocess.run([exe, port()], capture_output=True, text=True, timeout=60, env=env)
+        got = sorted(r.stdout.splitlines())
+        want = ["ask answer true hi", "at timer", "back http true 200 <p>signed in</p>", "decide answer true 0.9000",
+                "favicon http 404", "json answer false", "redirect redirect true /cb?code=4%2F0A&state=s1"]
+        result(got == want, "jobs: model, web, sign-in redirect and timer results arrive as events, each with its own id; "
+               "a job that fails says why and the program goes on", r.stdout + r.stderr[-600:])
+    exe = build("server")
+    if exe:
+        r = subprocess.run([exe, port()], capture_output=True, text=True, timeout=60)
+        result(r.stdout.split("\n")[:2] == ["timer true", "http true true 200 you asked /hi"],
+               "jobs: a server's http_next gives timers and job results alongside requests", r.stdout + r.stderr[-600:])
+    exe = build("refused")
+    if exe:
+        h = subprocess.run([exe, "host"], capture_output=True, text=True, timeout=60)
+        p = subprocess.run([exe, "reply"], capture_output=True, text=True, timeout=60)
+        q = subprocess.run([exe, "port"], capture_output=True, text=True, timeout=60)
+        result(h.returncode == 101 and "allow-list" in h.stderr and "started" not in h.stdout
+               and p.returncode == 101 and "only an app" in p.stderr and q.returncode == 101 and "1024" in q.stderr,
+               "jobs: a host outside the function's Net is refused when the job starts; reply needs an app; a redirect "
+               "port is 1024 or above", h.stderr[-300:] + p.stderr[-300:] + q.stderr[-300:])
+
+
+alongside(_jobs_checks)
+
+
 def _desktop_checks():
     """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
     queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps
@@ -953,6 +1011,39 @@ def _app_checks():
     result(got.get("net") == "blocked" and got.get("up") in (403, 404) and got.get("css") == "text/css",
            "app: the page reaches only its own files: no network, nothing outside ui/", out)
 
+    # an app with fn main: page calls are events its loop answers now or later, and it can speak to the page unasked
+    d = Path(tempfile.mkdtemp(dir=tmp), "loop")
+    (d / "ui").mkdir(parents=True)
+    (d / "ui" / "index.html").write_text("<p>loop</p>")
+    (d / "main.vow").write_text(
+        "pub fn add(a: i64, b: i64) -> i64\n  requires a >= 0\n{\n    return a + b;\n}\n"
+        "pub fn slow(name: str) -> str uses Alloc {\n    return f\"now {name}\";\n}\n"
+        "fn main() uses Ui, Clock {\n    var held = 0;\n    while true {\n        let e = next_event();\n"
+        "        if e.kind == \"call\" and e.name == \"slow\" {\n            held = e.id;\n            let t = timer_after(80);\n"
+        "        } else if e.kind == \"call\" {\n            run_call(e.id);\n"
+        "        } else if e.kind == \"timer\" {\n            page_send(\"ready\");\n            reply(held, \"later\");\n        }\n"
+        "    }\n}\n")
+    exe = Path(tmp, "loop" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(exe) if system != "Darwin" else str(Path(tmp, "Loop.app"))],
+                       capture_output=True, text=True)
+    if system == "Darwin":
+        exe = Path(tmp, "Loop.app/Contents/MacOS/Loop")
+    probe = ('const heard = []; vow.on(t => heard.push(t)); const late = vow.slow("x"); const sum = await vow.add(2, 3); '
+             'const bad = await vow.add(-1, 1).then(() => "ran", e => String(e.message)); const l = await late; '
+             'await new Promise(r => setTimeout(r, 100)); return [sum, l, heard, bad];')
+    try:
+        p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90) \
+            if b.returncode == 0 else b
+        out = p.stdout + p.stderr[-800:]
+    except subprocess.TimeoutExpired as e:
+        p, out = None, f"timed out: {e.stdout!r} {e.stderr!r}"[-800:]
+    try:
+        got = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError, AttributeError):
+        got = []
+    result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:]),
+           "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
+
     if system != "Darwin":
         return
     # window chrome: a smallest size and a menu bar item with its own page still load the page and its helpers
@@ -1016,13 +1107,20 @@ def _ios_checks():
         "    return f\"{put}/{got}/{gone}/{has_secret(\"VOW_TEST_KC\")}\";\n}\n"
         "pub fn desk() -> str uses Clipboard, Open, Alloc {\n"
         "    let put = clipboard_write(\"vow ✓ clip\");\n"
-        "    return f\"{put}/{clipboard_read() == \"vow ✓ clip\"}/{open_file(\".\")}/{open_app(\"Safari\")}\";\n}\n")
+        "    return f\"{put}/{clipboard_read() == \"vow ✓ clip\"}/{open_file(\".\")}/{open_app(\"Safari\")}\";\n}\n"
+        # fn main is the app's loop: it runs every call at once except later, which it answers after a timer
+        "pub fn later() -> str { return \"\"; }\n"
+        "fn main() uses Ui, Clock {\n    var held = 0;\n    while true {\n        let e = next_event();\n"
+        "        if e.kind == \"call\" and e.name == \"later\" { held = e.id; let t = timer_after(50); }\n"
+        "        else if e.kind == \"call\" { run_call(e.id); }\n"
+        "        else if e.kind == \"timer\" { page_send(\"ready\"); reply(held, \"done\"); }\n    }\n}\n")
     c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app", "--target", "ios"], capture_output=True, text=True)
     result(c.returncode == 0, "ios: an app that runs commands still checks for iOS", c.stderr[-300:])
     if os.environ.get("VOW_TEST_IOS") != "1":
         print("SKIP  ios: running in the Simulator (set VOW_TEST_IOS=1)")
         return
-    probe = """return { https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(), kc: await vow.kc(), desk: await vow.desk(),
+    probe = """const heard = []; vow.on(t => heard.push(t)); const l = await vow.later();
+               return { loop: [l, heard], https: await vow.fetch("https://example.com/"), addrs: await vow.addrs(), proc: await vow.shell(), kc: await vow.kc(), desk: await vow.desk(),
                        w: innerWidth, top: getComputedStyle(document.documentElement).getPropertyValue("--vow-titlebar") };"""
     try:
         p = subprocess.run(VOWC + ["run", str(d / "main.vow"), "--app", "--target", "ios"], env=dict(os.environ, VOW_APP_PROBE=probe),
@@ -1039,6 +1137,7 @@ def _ios_checks():
     result(got.get("https", {}).get("ok") is True and got.get("proc") == -1 and isinstance(got.get("addrs"), list)
            and got.get("kc") == "true/true/true/false" and got.get("desk") == "true/true/false/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key, the clipboard round-trips, files and apps stay closed, and the page fits the phone", out)
+    result(got.get("loop") == ["done", ["ready"]], "ios: with fn main, the loop answers a page call later and page_send reaches vow.on", out)
 
 
 

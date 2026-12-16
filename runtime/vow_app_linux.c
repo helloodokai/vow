@@ -269,6 +269,24 @@ static void call_done(VowCall *c) {
     vow_app_call_free(c);
 }
 
+/* page_send: the page's vow.on handlers get the text */
+static void push_ui(void *js) {
+    if (web) {
+#if WEBKIT_CHECK_VERSION(2, 40, 0)
+        webkit_web_view_evaluate_javascript(web, (const char *)js, -1, NULL, NULL, NULL, NULL, NULL);
+#else
+        webkit_web_view_run_javascript(web, (const char *)js, NULL, NULL, NULL);
+#endif
+    }
+    free(js);
+}
+void vow_app_push(const char *quoted, size_t n) {
+    char *js = (char *)malloc(n + 64);
+    if (!js) return;
+    snprintf(js, n + 64, "window.__vowPush && window.__vowPush(%.*s)", (int)n, quoted);
+    vow_app_post_ui(push_ui, js);
+}
+
 static gboolean on_message(WebKitUserContentManager *m, JSCValue *value, WebKitScriptMessageReply *reply, gpointer unused) {
     (void)m; (void)unused;
     if (!jsc_value_is_object(value)) { webkit_script_message_reply_return_error_message(reply, "vow: bad message"); return TRUE; }

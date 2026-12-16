@@ -15,8 +15,10 @@
 #include <string.h>
 #include <time.h>
 
-/* from the program vowc generated */
-bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen);
+/* from the program vowc generated: each page call goes to vow_app_request, which answers through done (on any
+   thread, now or later: an app with fn main answers when its loop does) */
+typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
+void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
 typedef struct { const char *path; const unsigned char *data; unsigned long len; } VowAppFile;
 extern const char vow_app_js[];          /* window.vow: one function per pub fn */
 extern const char vow_app_ui[];          /* the ui/ folder on disk, read when no files are embedded (vowc run) */
@@ -132,7 +134,7 @@ static bool vow_app_is_frame(const char *url_path, uint64_t *after) {
     return true;
 }
 
-/* ---------- the Vow thread: page calls run here, one at a time, so the window never waits ---------- */
+/* ---------- the Vow thread: page calls start here, one at a time, so the window never waits ---------- */
 typedef struct VowCall {
     char *name, *args;
     size_t nl, al;
@@ -148,6 +150,12 @@ static pthread_cond_t vow_q_cv = PTHREAD_COND_INITIALIZER;
 static VowCall *vow_q_head, *vow_q_tail;
 
 static void vow_app_call_done(void *arg) { VowCall *c = (VowCall *)arg; c->done(c); }
+static void vow_app_answered(void *ctx, bool ok, char *out, size_t n) {
+    VowCall *c = (VowCall *)ctx;
+    c->ok = ok; c->out = out; c->outl = n;
+    if (!c->out) { c->ok = false; c->out = strdup("out of memory"); c->outl = c->out ? strlen(c->out) : 0; }
+    vow_app_post_ui(vow_app_call_done, c);
+}
 
 static void *vow_app_worker(void *unused) {
     (void)unused;
@@ -158,9 +166,7 @@ static void *vow_app_worker(void *unused) {
         vow_q_head = c->next;
         if (!vow_q_head) vow_q_tail = NULL;
         pthread_mutex_unlock(&vow_q_mu);
-        c->ok = vow_app_dispatch(c->name, c->nl, c->args, c->al, &c->out, &c->outl);
-        if (!c->out) { c->ok = false; c->out = strdup("out of memory"); c->outl = c->out ? strlen(c->out) : 0; }
-        vow_app_post_ui(vow_app_call_done, c);
+        vow_app_request(c->name, c->nl, c->args, c->al, c, vow_app_answered);
     }
     return NULL;
 }

@@ -31,6 +31,7 @@ WEB_HINTS = {
     "Clipboard": "a page reaches the clipboard through the browser's own copy and paste; keep this in the native build",
     "Notify": "a page cannot show system notifications; keep this in the native build",
     "Open": "a page cannot open other apps; use a link in the page instead",
+    "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
 class Checker(ExprMixin):

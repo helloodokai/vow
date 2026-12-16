@@ -1,0 +1,11 @@
+// expect E0501 "run_call, which uses Db"
+pub fn save(x: i64) -> bool uses Db {
+    let db = db_open(":memory:");
+    return db_exec(db, "SELECT ?", list_of([f"{x}"]));
+}
+fn handle(id: i64) uses Ui {
+    run_call(id);
+}
+fn main() uses Ui, Db {
+    handle(1);
+}
