@@ -46,47 +46,92 @@ def wait_port(port, seconds=20):
         try: socket.create_connection(("127.0.0.1", port), timeout=0.2).close(); return True
         except OSError: time.sleep(0.1)
     return False
+import threading
+from concurrent.futures import ThreadPoolExecutor
+_lock, _mine = threading.Lock(), threading.local()
+POOL = ThreadPoolExecutor(max_workers=max(4, os.cpu_count() or 4))   # tests are subprocesses: threads are enough
+
+
 def result(ok, name, detail=""):
     global passed, failed
-    passed += ok
-    failed += not ok
     if isinstance(detail, bytes):
         detail = detail.decode(errors="replace")
     line = f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + detail) if detail and not ok else ''}"
+    with _lock:
+        passed += ok
+        failed += not ok
+    held = getattr(_mine, "lines", None)
+    if held is not None:                                    # a check group running alongside: print its lines together
+        held.append(line)
+        return
     enc = sys.stdout.encoding or "utf-8"                    # a Windows console may not print every character
-    print(line.encode(enc, "backslashreplace").decode(enc))
+    print(line.encode(enc, "backslashreplace").decode(enc), flush=True)
 
 
-for mode in ([], ["--release"]):
-    for f in sorted((ROOT / "tests/ok").glob("*.vow")):
-        if WINDOWS and "not run on Windows" in f.read_text(encoding="utf-8").splitlines()[0]:
-            print(f"SKIP  ok/{f.name} (POSIX shell)")
-            continue
-        want = f.with_suffix(".out").read_text(encoding="utf-8")
+def each(fn, items):
+    """fn(item) for every item at once, in order of the items: fn returns [(ok, name, detail)]."""
+    for found in list(POOL.map(fn, items)):
+        for r in found:
+            result(*r)
+
+
+_groups = []
+def alongside(fn):
+    """Run a group of checks (with its own ports and folders) while the rest go on; its lines print as one block."""
+    def go():
+        _mine.lines = []
+        try:
+            fn()
+        except Exception as e:                              # a crash in one group is a failure, not a lost suite
+            result(False, fn.__name__, repr(e))
+        return _mine.lines
+    _groups.append(POOL.submit(go))
+
+
+def finish():
+    for g in _groups:
+        for line in g.result():
+            enc = sys.stdout.encoding or "utf-8"
+            print(line.encode(enc, "backslashreplace").decode(enc))
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+def _ok(f):                                     # debug then release, one after the other: some use a fixed port
+    if WINDOWS and "not run on Windows" in f.read_text(encoding="utf-8").splitlines()[0]:
+        print(f"SKIP  ok/{f.name} (POSIX shell)")
+        return []
+    want, out = f.with_suffix(".out").read_text(encoding="utf-8"), []
+    for mode in ([], ["--release"]):
         r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
-               r.stderr[-500:] or repr(r.stdout[:200]))
+        out.append((r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(), r.stderr[-500:] or repr(r.stdout[:200])))
+    return out
+each(_ok, sorted((ROOT / "tests/ok").glob("*.vow")))
 
-# first line: `// expect CODE` or `// expect CODE "words the message must contain"`
-for f in sorted((ROOT / "tests/err").glob("*.vow")):
+
+def _err(f):                                    # first line: `// expect CODE` or `// expect CODE "words the message must contain"`
     code, _, words = f.read_text(encoding="utf-8").splitlines()[0].split("expect")[1].strip().partition(" ")
     words = words.strip().strip('"')
     r = subprocess.run(VOWC + ["check", str(f)], capture_output=True, text=True)
     diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
-    hit = any(d["code"] == code and words in d["msg"] for d in diags)
-    result(hit, f"err/{f.name} -> {code}", f"got {[(d['code'], d['msg']) for d in diags]}")
+    return [(any(d["code"] == code and words in d["msg"] for d in diags), f"err/{f.name} -> {code}",
+             f"got {[(d['code'], d['msg']) for d in diags]}")]
+each(_err, sorted((ROOT / "tests/err").glob("*.vow")))
 
-for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow")):
-    if "example" in f.read_text(encoding="utf-8"):
-        r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
-        result(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])
 
-# examples/: every example must type-check and pass its worked examples
-for f in sorted([*(ROOT / "examples").glob("*/main.vow"), *(ROOT / "apps").glob("*/main.vow")]):
+def _examples(f):
+    r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
+    return [(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])]
+each(_examples, [f for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow"))
+                 if "example" in f.read_text(encoding="utf-8")])
+
+
+def _example_program(f):                        # examples/: every example must type-check and pass its worked examples
     own = f.with_suffix(".cassette").exists()      # its own recorded model answers, found by vowc test
     r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True,
                        env={k: v for k, v in os.environ.items() if not (own and k == "VOW_MODEL_CASSETTE")})
-    result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
+    return [(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])]
+each(_example_program, sorted([*(ROOT / "examples").glob("*/main.vow"), *(ROOT / "apps").glob("*/main.vow")]))
 
 # scenarios in two modules on the same line both run
 r = subprocess.run(VOWC + ["test", str(ROOT / "tests/scenarios/main.vow")], capture_output=True, text=True)
@@ -278,7 +323,7 @@ def _site_checks():
     result(not failed, "every program in the tutorial, cookbook and language tour checks and passes its examples", "; ".join(failed))
 
 
-_site_checks()
+alongside(_site_checks)
 
 
 def _wrapper_checks():
@@ -299,7 +344,7 @@ def _wrapper_checks():
                (r.stdout + r.stderr)[-300:])
 
 
-_wrapper_checks()
+alongside(_wrapper_checks)
 r = subprocess.run(VOWC + ["review", str(ROOT / "examples/viewer/main.vow")], capture_output=True, text=True)
 result("main() | reads files; terminal input and output; network only to 127.0.0.1 |" in r.stdout, "vowc review main", r.stdout[-300:])
 
@@ -398,7 +443,7 @@ def _server_checks():
         except subprocess.TimeoutExpired: p.kill(); out = ""
     if os.name != "nt":
         result(p.returncode == 0 and "clean exit" in out, "server: SIGTERM ends with a shutdown event", f"{p.returncode} {out}")
-_server_checks()
+alongside(_server_checks)
 
 
 def _ai_checks():
@@ -452,7 +497,7 @@ def _ai_checks():
            "ai: a recorded cassette replays every call with no server or key", rep.stdout + rep.stderr[-300:])
 
 
-_ai_checks()
+alongside(_ai_checks)
 
 
 def _ai_more_checks():
@@ -482,7 +527,7 @@ def _ai_more_checks():
            "ai: chat_search gives Claude its web search tool", json.dumps(search)[:300])
 
 
-_ai_more_checks()
+alongside(_ai_more_checks)
 
 
 def _classify_checks():
@@ -551,7 +596,7 @@ def _classify_checks():
            rec.stdout[-300:] + rep.stdout[-300:] + rep.stderr[-300:])
 
 
-_classify_checks()
+alongside(_classify_checks)
 
 
 def _ai_extra_checks():
@@ -589,7 +634,7 @@ int main(int argc, char **argv) {
            "ai: VOW_MODEL_EXTRA reasoning_effort goes as reasoning.effort to the Responses API", json.dumps([chat, resp])[:400])
 
 
-_ai_extra_checks()
+alongside(_ai_extra_checks)
 
 # the keychain: names are checked before anything is stored; a name nowhere is not a secret (only reads the keychain)
 _kc = Path(tempfile.mkdtemp()) / "kc.vow"
@@ -711,7 +756,7 @@ def _mcp_checks():
            "mcp: the agent example drives the notes server (model replayed)", (r.stdout + r.stderr + b2.stderr)[-500:])
 
 
-_mcp_checks()
+alongside(_mcp_checks)
 
 
 def _app_checks():
@@ -839,7 +884,7 @@ def _app_checks():
            "app: with a menu bar item the page loads and calls Vow", p.stdout[-300:] + p.stderr[-500:])
 
 
-_app_checks()
+alongside(_app_checks)
 
 
 def _ios_checks():
@@ -905,7 +950,7 @@ def _ios_checks():
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key and the page fits the phone", out)
 
 
-_ios_checks()
+alongside(_ios_checks)
 
 # local_addresses: this machine's own addresses, never loopback
 _la = Path(tempfile.mkdtemp(), "la.vow")
@@ -1283,5 +1328,4 @@ finally:
         _srv.kill()
     shutil.rmtree(_tmp, ignore_errors=True)
 
-print(f"\n{passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+finish()
