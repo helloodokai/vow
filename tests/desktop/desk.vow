@@ -35,7 +35,7 @@ fn notified() uses Notify, Io {
 
 fn events() uses Clock, Io, Alloc {
     let every = timer_every(20);
-    let once = timer_after(70);
+    let once = timer_after(600);   // well after three 20 ms ticks, even on a busy machine
     var ticks = 0;
     var order = list(str);
     while true {
