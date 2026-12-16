@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A program sandboxed by its policy (`--mcp`, or any build with a `vow.policy`) that uses `Secret` can now keep
+  and read keys in the keychain: the sandbox lets it run `/usr/bin/security` (on Linux, `secret-tool`) and
+  nothing else. Before, `set_secret` stopped such a program without a word.
+- A keychain helper that cannot start no longer ends the program (SIGPIPE); the write reports false.
+
 ## v0.26
 
 iPhone and iPad apps. `vowc run main.vow --app --target ios` opens the same app in the iOS Simulator, and

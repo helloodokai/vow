@@ -30,6 +30,9 @@ static bool vow_secret_host_ok(VS_u8 s) {
    The value goes in on a pipe, never on a command line. secret() and has_secret() look here when the
    environment has no such variable, so a key typed into an app once works in every later run. */
 #ifndef VOW_WASM
+#ifndef _WIN32
+#include <signal.h>
+#endif
 #ifdef _WIN32
 #include <wincred.h>
 static char *vow_kc_get(const char *n, size_t *len) {
@@ -124,13 +127,25 @@ static bool vow_kc_put(const char *n, const uint8_t *v, size_t len) {
 #else
     snprintf(cmd, sizeof cmd, VOW_KC_PUT, n, n);
 #endif
-    FILE *f = popen(cmd, "w"); if (!f) return false;
+#ifndef _WIN32
+    void (*was)(int) = signal(SIGPIPE, SIG_IGN);   /* a helper that cannot start must not end this program */
+#endif
+    FILE *f = popen(cmd, "w");
+    if (!f) {
+#ifndef _WIN32
+        signal(SIGPIPE, was);
+#endif
+        return false;
+    }
 #ifdef __APPLE__
     fprintf(f, "add-generic-password -U -s vow -a %s -l \"Vow %s\" -w \"%.*s\"\n", n, n, (int)len, (const char *)v);
 #else
     fwrite(v, 1, len, f);
 #endif
     pclose(f);
+#ifndef _WIN32
+    signal(SIGPIPE, was);
+#endif
     size_t gl = 0; char *back = vow_kc_get(n, &gl);                 /* stored only if it reads back the same */
     bool ok = back && gl == len && !memcmp(back, v, len);
     if (back) { volatile char *z = back; for (size_t i = 0; i < gl; i++) z[i] = 0; free(back); }
