@@ -221,6 +221,8 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
     cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross) + ["-lm"]
     if "vow_db_" in csrc:
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
+    if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
+        cmd.append("-DVOW_SCHEDULE")           # running later (runtime/vow_schedule.h)
     if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)
         cmd.append("-DVOW_CONTROL")
         if "-DVOW_IOS" in extra:

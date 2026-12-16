@@ -364,6 +364,8 @@ def effects_in_english(effs):
         elif e.split("(")[0] in ("Calendar", "Reminders", "Contacts"):
             what = {"Calendar": "the calendar", "Reminders": "reminders", "Contacts": "contacts"}[e.split("(")[0]]
             parts.append(("reads " if e.endswith("(read)") else "changes " if e.endswith("(write)") else "reads and changes ") + what)
+        elif e == "Schedule(read)": parts.append("reads when it runs itself")
+        elif e.startswith("Schedule"): parts.append("schedules itself to run later" + ("" if e.endswith("(write)") else " and reads when"))
         elif e == "Screen": parts.append("sees the screen and every window")
         elif e.startswith("Screen("): parts.append("sees the windows of " + ", ".join(x.strip('"') for x in e[7:-1].split(",")))
         elif e == "Control": parts.append("controls the mouse and keyboard in any app")

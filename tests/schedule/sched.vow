@@ -1,0 +1,31 @@
+// running later: schedule_add, schedules, scheduled_as and schedule_remove
+fn add(name: str, when: str, out: str) -> bool uses Schedule(write), Alloc {
+    return schedule_add(name, when, list_of(["ran", out]));
+}
+
+fn main() uses Io, Fs, Alloc, Schedule {
+    let by = scheduled_as();
+    if by != "" {
+        // started by the schedule: arg(1) is still the program's own first argument
+        write_file(arg(2), f"{by} {arg(1)} {arg_count()}\n");
+        return;
+    }
+    let mode = arg(1);
+    if mode == "add" {
+        println(f"add {add(arg(2), arg(3), arg(4))}");
+    } else if mode == "list" {
+        let all = schedules();
+        for i in 0..json_len(all, "") {
+            println(f"{json_str(all, f"{i}.name", "")} | {json_str(all, f"{i}.when", "")} | {json_str(all, f"{i}.args.1", "")}");
+        }
+        println(f"count {json_len(all, "")}");
+    } else if mode == "remove" {
+        println(f"remove {schedule_remove(arg(2))} {schedule_remove(arg(2))}");
+    } else if mode == "badwhen" {
+        let ok = schedule_add("x", "tomorrow", list(str));
+    } else if mode == "badname" {
+        let ok = schedule_add("Bad Name", "daily 09:00", list(str));
+    } else if mode == "past" {
+        println(f"past {schedule_add("old", "2001-01-01 09:00", list(str))}");
+    }
+}

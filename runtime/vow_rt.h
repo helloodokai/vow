@@ -248,6 +248,31 @@ static inline void vow_arena_reset(VowArena *a, VowMark m) {
 static int vow_argc;
 static char **vow_argv;
 static int64_t vow_arg_count(void) { return vow_argc; }  /* includes arg(0), the program */
+/* A run started by schedule_add's schedule gets "--vow-scheduled=NAME|WHEN" first; it is taken off here, so arg(1) is
+   still the program's own first argument, and scheduled_as() says NAME. It is a label, not proof: anyone may pass it.
+   A dated schedule ("2026-12-24 09:00") runs only on that day; macOS's launchd can only repeat it every year. */
+static char vow_sched_by[64];
+static void vow_args_ready(void) {
+    static const char tag[] = "--vow-scheduled=";
+    if (vow_argc < 2 || strncmp(vow_argv[1], tag, sizeof tag - 1) != 0) return;
+    const char *m = vow_argv[1] + sizeof tag - 1, *bar = strchr(m, '|');
+    size_t n = bar ? (size_t)(bar - m) : strlen(m);
+    if (n >= sizeof vow_sched_by) n = sizeof vow_sched_by - 1;
+    memcpy(vow_sched_by, m, n); vow_sched_by[n] = 0;
+#ifndef VOW_WASM
+    int y, mo, d, h, mi;
+    if (bar && sscanf(bar + 1, "%4d-%2d-%2d %2d:%2d", &y, &mo, &d, &h, &mi) == 5) {
+        time_t now = time(NULL); struct tm lt;
+#ifdef _WIN32
+        localtime_s(&lt, &now);
+#else
+        localtime_r(&now, &lt);
+#endif
+        if (lt.tm_year + 1900 != y || lt.tm_mon + 1 != mo || lt.tm_mday != d) exit(0);   /* a stray run on another day */
+    }
+#endif
+    vow_argv[1] = vow_argv[0]; vow_argv++; vow_argc--;
+}
 static int64_t vow_arg_i64(int64_t k, const char *f, int l) {
     if (k < 0 || k >= vow_argc) vow_panic("missing command-line argument", f, l);
     char *end; long long v = strtoll(vow_argv[k], &end, 10);

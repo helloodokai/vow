@@ -803,6 +803,10 @@ def _control_checks():
         r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
                            capture_output=True, text=True)
         result(r.returncode != 0 and "E0593" in r.stderr, "control: an iOS app cannot see or control the screen (E0593)", r.stderr[-300:])
+        (d / "main.vow").write_text("pub fn later() -> bool uses Schedule, Alloc { return schedule_remove(\"x\"); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
+                           capture_output=True, text=True)
+        result(r.returncode != 0 and "E0594" in r.stderr, "schedule: an iOS app cannot schedule itself (E0594)", r.stderr[-300:])
     x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
     mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
     if not (x11 or WINDOWS or mac):
@@ -848,6 +852,68 @@ def _control_checks():
         result(r.stdout == "found true true true\n", "control: on Windows a menu is found and pressed by name (UI Automation)", r.stdout + r.stderr[-400:])
         subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
 alongside(_control_checks)
+
+
+def _schedule_checks():
+    """Running later. Everywhere: bad times and names stop the program, a time that has passed is refused, and the
+    marker a scheduled run starts with is taken off its arguments (a stray run on another day does nothing). With
+    VOW_TEST_SCHEDULE=1 (CI), a real launchd agent, systemd user timer or Task Scheduler task is added, listed, run
+    through the system's own tool and removed; never on a developer's machine unasked."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "sched" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/schedule/sched.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "schedule: the test program builds", b.stderr[-1500:])
+
+    def go(*args):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=120, cwd=tmp)
+    r = go("badwhen")
+    result(r.returncode == 101 and "is not a time" in r.stderr, "schedule: a time it cannot read stops the program", r.stderr[-300:])
+    r = go("badname")
+    result(r.returncode == 101 and "a-z, 0-9" in r.stderr, "schedule: names are a-z, 0-9 and -", r.stderr[-300:])
+    r = go("past")
+    result(r.stdout == "past false\n" and "already passed" in r.stderr, "schedule: a time that has passed is refused", r.stdout + r.stderr[-300:])
+    out = os.path.join(tmp, "out.txt")
+    r = go("--vow-scheduled=nightly|daily 09:00", "ran", out)
+    got = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+    result(got == "nightly ran 3\n", "schedule: a scheduled run knows its name, and its own arguments are unchanged", got + r.stderr[-300:])
+    os.path.exists(out) and os.remove(out)
+    r = go("--vow-scheduled=once|2001-01-01 09:00", "ran", out)
+    result(r.returncode == 0 and not os.path.exists(out), "schedule: a dated run on another day does nothing", r.stderr[-300:])
+    if os.environ.get("VOW_TEST_SCHEDULE") != "1":
+        print("SKIP  schedule: a real schedule (set VOW_TEST_SCHEDULE=1; CI does)")
+        return
+    r = go("add", "vowtest", "daily 03:00", out)
+    lst = go("list")
+    result(r.stdout == "add true\n" and lst.stdout == f"vowtest | daily 03:00 | {out}\ncount 1\n",
+           "schedule: a daily schedule is added and listed with its arguments", r.stdout + r.stderr[-400:] + lst.stdout + lst.stderr[-300:])
+    if sys.platform == "darwin":
+        run = ["launchctl", "kickstart", f"gui/{os.getuid()}/dev.vow.sched.vowtest"]
+    elif WINDOWS:
+        run = ["schtasks", "/Run", "/TN", "\\Vow\\sched\\vowtest"]
+    else:
+        run = ["systemctl", "--user", "start", "vow.sched.vowtest.service"]
+    k = subprocess.run(run, capture_output=True, text=True)
+    for _ in range(60):
+        if os.path.exists(out) and open(out, encoding="utf-8").read():
+            break
+        time.sleep(0.5)
+    got = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+    result(got == "vowtest ran 3\n", "schedule: the system runs it, and the run knows its name", got + k.stdout[-200:] + k.stderr[-300:])
+    r = go("remove", "vowtest")
+    lst = go("list")
+    result(r.stdout == "remove true false\n" and lst.stdout == "count 0\n", "schedule: removing it leaves none", r.stdout + r.stderr[-300:] + lst.stdout)
+    r = go("add", "atlogin", "login", out)
+    r2 = go("add", "often", "every 15m", out)
+    r3 = go("add", "weekly", "weekly mon 08:30", out)
+    lst = go("list")
+    for n in ("atlogin", "often", "weekly"):
+        go("remove", n)
+    result(r.stdout == r2.stdout == r3.stdout == "add true\n" and "atlogin | login" in lst.stdout and "often | every 15m" in lst.stdout
+           and "weekly | weekly mon 08:30" in lst.stdout and go("list").stdout == "count 0\n",
+           "schedule: login, every 15m and weekly schedules are added, listed and removed",
+           r.stdout + r.stderr[-200:] + r2.stdout + r2.stderr[-200:] + r3.stdout + r3.stderr[-200:] + lst.stdout)
+alongside(_schedule_checks)
 
 
 def _desktop_checks():

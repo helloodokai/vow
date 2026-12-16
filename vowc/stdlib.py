@@ -80,6 +80,11 @@ STD = {
     "reminder_done":   ([STR], BOOL, {"Reminders(write)"}, "vow_reminder_done"),
     "contacts_find":   ([STR], STR, A | {"Contacts(read)"}, "vow_contacts_find"),
     "contact_add":     ([STR, STR, STR], STR, A | {"Contacts(write)"}, "vow_contact_add"),
+    # ---- running later, while the program is closed (launchd, systemd timers, Task Scheduler); only ever itself
+    "schedule_add":    ([STR, STR, ListT(STR)], BOOL, {"Schedule(write)"}, "vow_sch_add"),
+    "schedule_remove": ([STR], BOOL, {"Schedule(write)"}, "vow_sch_remove"),
+    "schedules":       ([], STR, A | {"Schedule(read)"}, "vow_sch_list"),
+    "scheduled_as":    ([], STR, A, "vow_sch_as"),
     # ---- seeing the screen and controlling the computer (Screen("App") and Control("App") name the apps it may touch)
     "screen_size":   ([], STR, A | {"Screen*"}, "vow_ctl_screen_size"),
     "screen_shot":   ([STR, I64], STR, A | {"Screen*"}, "vow_ctl_screen_shot"),
