@@ -497,7 +497,8 @@ def review_cards(ck, caught=None):
         parts = fn_effects(r)
         named = secrets_reached(ck.fns.get(r["name"]))
         if named:
-            said = "; ".join(f"secret {n} only to {h}" if h else f"secret {n} kept in the program (hmac, secure_equal)"
+            said = "; ".join("secrets named at run time, each only to the host it was first used with" if n == "*"
+                             else f"secret {n} only to {h}" if h else f"secret {n} kept in the program (hmac, secure_equal)"
                              for n, h in named)
             parts = [said if p.startswith("reads secrets") else p for p in parts]
         lim = (r.get("limits") or {}) if any(u.split("(")[0].rstrip("*") in ("Net", "Model") for u in r["uses"]) else {}

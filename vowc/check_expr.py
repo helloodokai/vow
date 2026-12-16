@@ -909,14 +909,16 @@ class ExprMixin:
                 self.d.warn("W0510", e, f"{v} looks like a secret: env() gives its value as text that can be printed, "
                             f"logged or sent to a model", f"use secret(\"{v}\", \"host.it.is.for\"), which can only be sent to that host")
             if name == "secret" and len(args) == 2:
-                for a, what in ((args[0], "name"), (args[1], "host")):
-                    if type(a).__name__ != "Str":
-                        self.d.err("E0570", a, f"secret's {what} must be written in the code, so a reviewer can see which "
-                                   "secret goes to which host", "write it as a literal: secret(\"STRIPE_KEY\", \"api.stripe.com\")")
-                if all(type(a).__name__ == "Str" for a in args) and self.fn is not None:
-                    pair = tuple(bytes(a.val).decode("utf-8", "replace") for a in args)
+                literal = all(type(a).__name__ == "Str" for a in args)
+                if not literal:
+                    self.d.warn("W0570", e, "this secret's name or host is chosen at run time, so a reviewer cannot see which "
+                                "secret goes to which host; it is still sent only to the host it is first used with",
+                                "if they are known, write them as literals: secret(\"STRIPE_KEY\", \"api.stripe.com\")")
+                if self.fn is not None:
+                    # for the review card: which secret goes where; ("*", "*") is one named at run time
+                    pair = tuple(bytes(a.val).decode("utf-8", "replace") for a in args) if literal else ("*", "*")
                     seen = getattr(self.fn, "secrets", [])
                     if pair not in seen:
-                        self.fn.secrets = seen + [pair]     # for the review card: which secret goes where
+                        self.fn.secrets = seen + [pair]
             return want(ps, ret or VOID)
         return ERR

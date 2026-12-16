@@ -194,11 +194,6 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="E0561"><h3 id="e0561-bad-vow-policy-line"><span class="code">E0561</span> Bad vow.policy line</h3>
 <p>A vow.policy line does not parse or names an unknown effect.</p><p><b>Fix.</b> Lines look like: allow Net(&quot;api.x.com&quot;); or allow Fs(read, &quot;data&quot;) in &quot;a.vow&quot;;</p>
 </div>
-<div class="err" id="E0570"><h3 id="e0570-secret-name-or-host-must-be-literal"><span class="code">E0570</span> Secret name or host must be literal</h3>
-<p>secret(name, host) was given a computed name or host, so a reviewer could not see which secret goes where.</p><p><b>Fix.</b> Write both as literals.</p>
-<pre class="vow"><span class="codelabel">Instead of</span>secret(key_name, host)</pre>
-<pre class="vow"><span class="codelabel">Write</span>secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;)</pre>
-</div>
 <div class="err" id="E0580"><h3 id="e0580-cannot-be-an-mcp-tool"><span class="code">E0580</span> Cannot be an MCP tool</h3>
 <p>With --mcp, a pub function has a parameter or result an MCP client cannot send or read (a function value, a mut parameter, and so on).</p><p><b>Fix.</b> Keep the tool&#x27;s interface to text, numbers, bools, lists, structs and unions; make the helper private.</p>
 </div>
@@ -238,6 +233,11 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="W0510"><h3 id="w0510-looks-like-a-secret"><span class="code w">W0510</span> Looks like a secret</h3>
 <p>env(&quot;..._KEY&quot;) returns the secret as text, which can be printed, logged or sent to a model.</p><p><b>Fix.</b> Use secret(&quot;NAME&quot;, &quot;host&quot;): the runtime sends it only to that host and never shows it.</p>
 <pre class="vow"><span class="codelabel">Instead of</span>env(&quot;STRIPE_KEY&quot;, &quot;&quot;)</pre>
+<pre class="vow"><span class="codelabel">Write</span>secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;)</pre>
+</div>
+<div class="err" id="W0570"><h3 id="w0570-secret-chosen-at-run-time"><span class="code w">W0570</span> Secret chosen at run time</h3>
+<p>secret(name, host) was given a computed name or host, so the review card cannot say which secret goes where. The runtime still keeps it a stand-in and sends it only to the host it is first used with.</p><p><b>Fix.</b> Write both as literals when they are known. Leave them computed only when the program learns its services as it runs.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>secret(key_name, host)</pre>
 <pre class="vow"><span class="codelabel">Write</span>secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;)</pre>
 </div>
 <div class="err" id="W0580"><h3 id="w0580-mcp-tool-without-a-description"><span class="code w">W0580</span> MCP tool without a description</h3>

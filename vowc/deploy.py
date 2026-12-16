@@ -42,7 +42,7 @@ def profile(ck, files):
         "writes": any(u == "Fs" or u.startswith("Fs(write") or (u.startswith("Fs(") and "write" in u) for u in used)
                   or "Db" in bases,
         "write_dirs": write_dirs(used),
-        "model": "Model" in bases, "secrets": [n for n, _ in secrets],
+        "model": "Model" in bases, "secrets": [n for n, _ in secrets if n != "*"],   # a secret named at run time has no line to fill in
         "postgres": "postgres://" in src or "DATABASE_URL" in src,
     }
 
