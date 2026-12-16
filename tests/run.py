@@ -8,6 +8,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Test files and program output are UTF-8. Windows defaults to its code page for both, so run in UTF-8 mode there.
+if os.name == "nt" and not sys.flags.utf8_mode:
+    sys.exit(subprocess.run([sys.executable, "-X", "utf8"] + sys.argv).returncode)
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
