@@ -88,11 +88,14 @@ def alongside(fn):
     _groups.append(POOL.submit(go))
 
 
-def finish():
+def finish(*alone):
+    """Print the groups' lines, then run the checks that need the machine to themselves (the iOS Simulator)."""
     for g in _groups:
         for line in g.result():
             enc = sys.stdout.encoding or "utf-8"
             print(line.encode(enc, "backslashreplace").decode(enc))
+    for fn in alone:
+        fn()
     print(f"\n{passed} passed, {failed} failed")
     sys.exit(1 if failed else 0)
 
@@ -950,7 +953,6 @@ def _ios_checks():
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key and the page fits the phone", out)
 
 
-alongside(_ios_checks)
 
 # local_addresses: this machine's own addresses, never loopback
 _la = Path(tempfile.mkdtemp(), "la.vow")
@@ -1328,4 +1330,4 @@ finally:
         _srv.kill()
     shutil.rmtree(_tmp, ignore_errors=True)
 
-finish()
+finish(_ios_checks)   # booting a Simulator beside every other test can take minutes
