@@ -58,7 +58,8 @@ program     = { item } ;
 item        = fn_decl | struct_decl | union_decl | const_decl ;
 const_decl  = "const" IDENT ":" type "=" expr ";" ;            (* scalar types only *)
 struct_decl = "struct" IDENT "{" { IDENT ":" type "," } "}" ;
-union_decl  = "union" IDENT "{" { IDENT [ "(" type { "," type } ")" ] "," } "}" ;
+union_decl  = "union" IDENT "{" { IDENT [ "(" type { "," type } ")" ] [ NOTE ] "," } "}" ;
+(* NOTE: text in single quotes, a variant's description: Restyle 'they want it shown another way' *)
 fn_decl     = "fn" IDENT "(" [ param { "," param } ] ")" [ "->" type ] { clause } block ;
 param       = [ "mut" ] IDENT ":" type ;
 clause      = "uses" IDENT { "," IDENT }
@@ -212,7 +213,7 @@ Both take a `bool` expression over the parameters. `ensures` can also use `resul
 `invariant e` clauses follow a struct's closing `}`. Each is a `bool` over the struct's fields, read by bare name (E0202 if not a bool); like contracts they may call only pure functions (E0530). Debug builds check every invariant of a struct value when a struct literal is built, when a function receives one as a parameter, and when a function ends: on its returned value and on every `mut` parameter of that struct type. Inside a function the rule may be broken for a moment. A failure stops the program: `contract violated: invariant #1 of struct Range (file:line), checked at file:line`. Release builds skip invariants. Values inside lists or maps are checked only when they pass through one of those points. Generic structs cannot have invariants yet.
 
 ### 9.2 `example`
-`example f(1, 2) == 3` is a test. `vowc test` compiles every example into a test runner, in debug mode with contracts checked. It prints one line per example (`PASS file:line` or `FAIL file:line`) and exits with 1 if any example fails. An example's expression must be a `bool`. It may call functions that use `Alloc`; nothing else is allowed (E0540). Inside examples `==` and `!=` also compare structs, arrays, lists and slices made of numbers, bools and text: sequences by length and elements, structs field by field, text by content. A struct literal may end an example (`example f() == P { x: 1, }`): a `{` followed by `name :` is never a block. A failing `left == right` example on numbers, bools or text prints what `left` was: `(got 2)`.
+`example f(1, 2) == 3` is a test. `vowc test` compiles every example into a test runner, in debug mode with contracts checked. It prints one line per example (`PASS file:line` or `FAIL file:line`) and exits with 1 if any example fails. An example's expression must be a `bool`. It may call functions that use `Alloc` and `Model`; nothing else is allowed (E0540). `vowc test` replays model answers from `NAME.cassette` beside the program (VOW_MODEL_CASSETTE, when set, wins), so examples never reach a model; `VOW_MODEL_MODE=record` records them. A failing `left == right` on a union whose variants carry nothing prints the variant that came back: `(got Follow.NewAsk)`. Inside examples `==` and `!=` also compare structs, arrays, lists and slices made of numbers, bools and text: sequences by length and elements, structs field by field, text by content. A struct literal may end an example (`example f() == P { x: 1, }`): a `{` followed by `name :` is never a block. A failing `left == right` example on numbers, bools or text prints what `left` was: `(got 2)`.
 
 **Scenarios.** A top-level `example "title" { ... }` is a test with steps: an ordinary block, run by `vowc test` in its own process like an example, which may also use `check e;` statements. `check` needs a bool (E0202) and works only inside a scenario (E0101 elsewhere; a function named `check` is still fine). A failing check stops the scenario and prints `FAIL file:line  "title": check e`, with `(got ...)` for a `left == right` on numbers, bools or text. Each side of a check is evaluated once. Inside a scenario `==` compares structs and sequences as it does in examples. A scenario may use `Alloc`, `Fs`, `Db` and `Io`, and nothing else (E0540): each runs in a fresh empty folder, removed afterwards, where a path that is absolute or contains `..` stops it; stdin is empty; and what it prints is kept rather than shown, readable with `printed()` (only in scenarios, E0540 elsewhere). Scenarios have no name, cannot be called, and are left out of normal builds and review cards.
 
@@ -279,6 +280,17 @@ Built-ins are the only overloaded functions. stdout goes through a 64 KiB buffer
 typedef struct { uint32_t tag; union { struct { double f0; } Circle; struct { double f0, f1; } Rect; } u; } U_Shape;
 ```
 Tags count from 0 in declaration order. `match` becomes a `switch (x.tag)`, where each arm binds its payload with `const T v_name = x.u.Variant.fK;`. A match must cover every variant or contain `_` (E0601).
+
+A variant may have a note, text in single quotes after it (`Sad 'down or upset'`), which `classify` gives the
+model. Single quotes around one byte are still a `u8` literal; around more, outside a union, E0005.
+
+**Classification.** `classify(U, text, d)` and `classify_p(U, text, d)` take a union `U` with at least two
+variants that carry nothing (E0202), the text, and a variant of `U` given when the call fails (E0203 for the
+wrong number of arguments). `classify` gives `U`; `classify_p` gives the library struct `Classified[U]`
+`{ label: U, p: f64 }`. Both use `Model`. The examples of a function that calls `classify` directly, uses
+nothing but `Alloc` and `Model`, and whose examples read `f(...) == U.Variant` become worked examples: once per
+run, each example's call is made with classification switched to noting the text it would send; that text and
+the variant go with every request except the one for that same text.
 
 ### 11.4 Statements
 - `for i in a..b`: `for (T v_i = a, t_k = b; v_i < t_k; v_i++)`. The end is evaluated once. Both bounds must be the same integer type.
@@ -456,7 +468,7 @@ These are left out of v0.1:
 - Unicode-aware strings
 - pointers and a heap beyond the arena
 - SIMD types (clang's auto-vectoriser plus `restrict` covers the benchmarks)
-- `uses Model(...)` for typed calls to language models, planned for v0.3 with a budget, timeout and eval-gated `check` clause
+- A budget for `uses Model` calls, and examples graded against a held-out set
 
 
 ---

@@ -425,8 +425,16 @@ fn main() uses Io, Db, Alloc {
 </section>
 <section>
 <h2 id="ai-models">AI models</h2>
-<pre class="vow" data-file="model.vow"><span class="codelabel">model.vow</span>fn classify(email: str) -&gt; str uses Model, Alloc {
-    return ask_system(&quot;Reply with one word: billing, bug or other.&quot;, email).trim();
+<pre class="vow" data-file="model.vow"><span class="codelabel">model.vow</span>union Topic {
+    Billing &#x27;charges, refunds or invoices&#x27;,
+    Bug &#x27;something is broken&#x27;,
+    Other,
+}
+
+fn topic(email: str) -&gt; Topic uses Model
+  example topic(&quot;I was charged twice for one order&quot;) == Topic.Billing
+{
+    return classify(Topic, email, Topic.Other);   // Other if the call fails
 }
 
 fn triage(ticket: str) -&gt; str uses Model, Alloc {
@@ -447,6 +455,7 @@ fn answer(question: str) -&gt; str uses Model, Alloc {
     }
     return t.text;
 }</pre>
+<p><code>classify</code> picks a variant of a union whose variants carry nothing, so <code>match</code> has to handle every answer. The note after each variant tells the model what it means, and the function's examples are worked examples for it as well as tests: <code>vowc test</code> replays the answers from <code>NAME.cassette</code>, so it needs no key. <code>classify_p</code> also gives the probability, <code>decide(question, text)</code> the probability of yes, and <code>choose(text, options)</code> picks from a list known only at run time. <code>VOW_DECIDE_MODEL</code> can send these to a decision model such as SubQ Snap (<code>subq-snap-1.3</code>) or Jev (<code>jev-1.14</code>); otherwise the chat model answers.</p>
 <p>Every function that calls a model says <code>uses Model</code>. <code>VOW_MODEL</code> picks the model: a Claude model name, <code>openai:NAME</code>, or <code>ollama:NAME</code> for one on this machine with no key. A conversation is JSON text you can store and replay; <code>chat_turn</code> never stops the program (a failure is <code>t.stop == "error"</code>). There are also vision (<code>ask_image</code>), embeddings (<code>embed</code>, <code>cosine</code>) and streaming (<code>chat_stream</code>).</p>
 <p>Tests run offline: record answers once with <code>VOW_MODEL_MODE=record</code>, then <code>VOW_MODEL_CASSETTE=answers.cassette</code> replays them with no network and no cost.</p>
 </section>

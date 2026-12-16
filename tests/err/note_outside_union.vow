@@ -1,0 +1,4 @@
+// expect E0005
+fn main() uses Io {
+    println('hello');
+}

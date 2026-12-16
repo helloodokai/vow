@@ -1729,6 +1729,7 @@ static void vmb_json(VowMB *b, const uint8_t *s, int64_t n) {
 #ifndef VOW_WASM   /* Model: a page cannot block on a model call */
 #include "vow_http.h"
 #include "vow_ai.h"
+#include "vow_classify.h"
 
 
 

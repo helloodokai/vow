@@ -1,0 +1,7 @@
+// expect E0202
+struct Mood { happy: bool, }
+fn pick(t: str) -> f64 uses Model {
+    let m = classify_p(Mood, t, Mood { happy: false, });
+    return m.p;
+}
+fn main() uses Model { let p = pick("glad"); }

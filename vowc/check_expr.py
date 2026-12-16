@@ -7,8 +7,9 @@ from .types import *
 MATH1 = ("sqrt", "sin", "cos", "exp", "log", "floor", "ceil", "fabs")
 BUILTINS = set(MATH1) | {"make", "copy", "fill", "print", "println", "print_f64", "eprintln", "write_bytes",
                          "arg_count", "arg_i64", "now_ns", "rand_u64", "rand_seed", "fma", "min", "max",
-                         "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul", "to_json", "from_json"}
-BUILTIN_EFFECTS = {"to_json": {"Alloc"}, "from_json": {"Alloc"}, "make": {"Alloc"}, "print": {"Io"}, "println": {"Io"}, "print_f64": {"Io"},
+                         "abs", "panic", "wrap_add", "wrap_sub", "wrap_mul", "to_json", "from_json",
+                         "classify", "classify_p"}
+BUILTIN_EFFECTS = {"classify": {"Model"}, "classify_p": {"Model"}, "to_json": {"Alloc"}, "from_json": {"Alloc"}, "make": {"Alloc"}, "print": {"Io"}, "println": {"Io"}, "print_f64": {"Io"},
                    "eprintln": {"Io"}, "write_bytes": {"Io"}, "arg_count": {"Io"}, "arg_i64": {"Io"},
                    "now_ns": {"Clock"}, "rand_u64": {"Rand"}, "rand_seed": {"Rand"}}
 from .stdlib import STD
@@ -662,6 +663,43 @@ class ExprMixin:
             return ERR
         return STR if name == "to_json" else t
 
+    def classify_builtin(self, e, name, args):
+        """classify(Label, text, default) -> Label and classify_p(Label, text, default) -> Classified[Label]:
+        a model picks one variant of a union whose variants carry nothing, so `match` covers every answer."""
+        form = f"{name}(Mood, text, Neutral)"
+        if e.type_arg is None or len(e.type_arg) != 1 or len(args) != 2:
+            self.d.err("E0203", e, f"{name} takes the union to pick from, the text and a default for when the call fails: {form}")
+            for a in args:
+                self.check(a)
+            return ERR
+        t = self.resolve(e.type_arg[0])
+        if t == ERR:
+            return ERR
+        vs = self.unions.get(t.name) if isinstance(t, UnionT) else None
+        if not vs:
+            self.d.err("E0202", e, f"{name} picks a variant of a union, and {t} is not one: "
+                                   "union Mood { Happy 'pleased or glad', Sad, Neutral, }")
+            return ERR
+        carry = [v for v, tys in vs if tys]
+        if carry:
+            self.d.err("E0202", e, f"{name} needs a union whose variants carry nothing, so each answer is just a label; "
+                                   f"{t}'s {carry[0]} carries a value")
+            return ERR
+        if len(vs) < 2:
+            self.d.err("E0202", e, f"{name} needs a union with at least two variants to choose between")
+            return ERR
+        tt = self.check(args[0], STR)
+        if tt != ERR and plain(tt) != STR:
+            self.d.err("E0202", args[0], f"{name} reads text, not {tt}")
+        dt = self.check(args[1], t)
+        if dt != ERR and not same(dt, t):
+            self.d.err("E0202", args[1], f"the default is one of {t}'s variants, given when the call fails; not {dt}")
+        if self.ctx == "body" and self.fn is not None:
+            self.fn.model_uses = getattr(self.fn, "model_uses", set()) | {f"classifies into {t}"}
+            self.fn.classifies = getattr(self.fn, "classifies", set()) | {t.name}    # its examples become worked examples
+        e.label_union = t.name
+        return t if name == "classify" else StructT("Classified", (t,))
+
     def not_jsonable(self, t, seen=()):
         """The first part of t that has no JSON form, or None."""
         p = plain(t)
@@ -817,6 +855,8 @@ class ExprMixin:
             return ret
 
         self.use_effects(BUILTIN_EFFECTS.get(name, set()), e, name)
+        if name in ("classify", "classify_p"):
+            return self.classify_builtin(e, name, args)
         if name in ("to_json", "from_json"):
             return self.json_builtin(e, name, args)
         if name in LIST_FNS:

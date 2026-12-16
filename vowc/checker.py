@@ -14,6 +14,7 @@ def suggest(name, options):
 
 # what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
 SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
+MODEL_USES = {"decide": "asks a model a yes-or-no question", "choose": "has a model pick one of the options it is given"}
 
 # what a web page cannot do (vowc build --web), with what to do instead. Files work: they are
 # the ones the user drops on the page. Par runs on one core.
@@ -41,6 +42,7 @@ class Checker(ExprMixin):
         # generics
         self.tvars = {}          # active substitution while checking (T -> concrete type)
         self.struct_tparams = {}  # generic struct name -> [T, U, ...]
+        self.union_notes = {}     # union name -> {variant: its description}, what a model reads to classify
         self.insts = {}           # (fn name, mangled arg types) -> record
         self.inst_order = []      # records in creation order (cgen emits these)
         self.inst_pending = []    # worklist of bodies still to check
@@ -106,18 +108,20 @@ class Checker(ExprMixin):
                 continue
             {A.Struct: self.struct_decls, A.Union: self.union_decls,
              A.Const: self.const_decls, A.Fn: self.fn_decls}[type(it)].append(it)
-        from .stdlib import STRUCTS
+        from .stdlib import STRUCTS, GENERIC_STRUCTS
         for name, fields in STRUCTS.items():
             self.structs[name] = list(fields)
+        for name, (tps, fields) in GENERIC_STRUCTS.items():
+            self.structs[name], self.struct_tparams[name] = list(fields), list(tps)
         for s in self.struct_decls:
-            if s.name in STRUCTS:
+            if s.name in STRUCTS or s.name in GENERIC_STRUCTS:
                 self.d.err("E0206", s, f"{s.name} is a library type; give your struct another name")
                 continue
             self.structs[s.name] = None
         for u in self.union_decls:
             self.unions[u.name] = None
         for s in self.struct_decls:
-            if s.name in STRUCTS:
+            if s.name in STRUCTS or s.name in GENERIC_STRUCTS:
                 continue
             self._cfile = s.file
             tps = getattr(s, "tparams", None)
@@ -135,6 +139,7 @@ class Checker(ExprMixin):
         for u in self.union_decls:
             self._cfile = u.file
             self.unions[u.name] = [(v, [self.resolve(t) for t in tys]) for v, tys in u.variants]
+            self.union_notes[u.name] = getattr(u, "notes", {})
         self.check_recursive()
         for f in self.fn_decls:
             self._cfile = f.file
@@ -480,14 +485,20 @@ class Checker(ExprMixin):
             self.note_alloc(where, callee, callee_sig)
         if callee_sig is not None and "Secret" in effects and self.ctx == "body" and self.fn is not None:
             self.fn.secret_calls = getattr(self.fn, "secret_calls", set()) | {callee_sig}   # for review cards
+        if "Model" in effects and self.ctx == "body" and self.fn is not None:     # for review cards: what the model does
+            if callee_sig is not None:
+                self.fn.model_calls = getattr(self.fn, "model_calls", set()) | {callee_sig}
+            elif callee not in ("classify", "classify_p"):
+                self.fn.model_uses = getattr(self.fn, "model_uses", set()) | {MODEL_USES.get(callee, "calls AI models")}
         for eff in sorted(effects):
             if eff == "Alloc":
                 continue
             if self.ctx in ("requires", "ensures", "invariant"):
                 self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
             elif self.ctx == "example":
-                if eff != "Alloc":
-                    self.d.err("E0540", where, f"examples may only call pure functions (Alloc allowed); {callee} uses {eff}",
+                if eff != "Model":           # a model's answers are replayed from the program's cassette by vow test
+                    self.d.err("E0540", where, f"examples may only call pure functions (Alloc and Model allowed: "
+                                               f"model answers replay from a cassette); {callee} uses {eff}",
                               "test a pure helper instead, or check this behaviour from main")
             elif self.ctx == "const":
                 self.d.err("E0202", where, "constant initialisers cannot call functions")

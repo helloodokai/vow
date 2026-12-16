@@ -1,0 +1,27 @@
+// classify, classify_p, decide and choose, against tests/net/fake_model.py (a decision model or a chat model)
+union Mood {
+    Happy 'pleased or glad',
+    Sad 'down or upset',
+    Neutral,
+}
+
+fn mood(text: str) -> Mood uses Model
+  example mood("so happy today") == Mood.Happy
+  example mood("what sad news") == Mood.Sad
+{
+    return classify(Mood, text, Mood.Neutral);
+}
+
+fn name(m: Mood) -> str {
+    match m {
+        Happy => { return "Happy"; }
+        Sad => { return "Sad"; }
+        Neutral => { return "Neutral"; }
+    }
+}
+
+fn main() uses Io, Model, Alloc {
+    let c = classify_p(Mood, "a sad day", Mood.Neutral);
+    println(f"{name(mood(arg(1)))} {name(c.label)} {c.p:.2}");
+    println(f"{decide("Is this a question?", "is it raining?"):.2} {choose("pasta for dinner", list_of(["travel", "dinner"]))}");
+}

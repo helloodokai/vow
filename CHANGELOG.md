@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased
+
+## v0.27
+
+Classification. A union whose variants carry nothing is the set of labels, and the compiler knows every answer:
+
+```
+union Follow { Restyle 'they want it shown another way', Correct 'they say it was wrong', NewAsk 'something new', }
+fn follow(text: str) -> Follow uses Model
+  example follow("just the titles") == Follow.Restyle
+{ return classify(Follow, text, Follow.NewAsk); }
+```
+
+- `classify(Union, text, default)`, `classify_p` (with `.p`, its probability), `decide(question, text) -> f64`
+  (the probability of yes) and `choose(text, options) -> i64` (labels known only at run time). None stops the
+  program: a failed call says why and gives the default or -1.
+- Union variants take a note in single quotes: the model's description of each label.
+- A classifying function's examples are its worked examples (each left out when its own text is asked), and
+  tests: examples may now call `Model` functions, and `vowc test` replays their answers from `NAME.cassette`.
+  A failing example on a label says which came back: `(got Follow.NewAsk)`.
+- Decision models through one API: SubQ Snap (`VOW_DECIDE_MODEL=subq-snap-1.3`, `SUBQ_API_KEY`), TypeSafe's Jev
+  (`jev-1.14`, `TYPESAFE_API_KEY`; `typesafe/jev` through AIMLAPI), or any server with the same API
+  (`NAME@https://HOST/v1/systemone`). Without one, the chat model answers, limited to the labels by a JSON
+  schema; with log probabilities from an OpenAI-compatible server, `.p` is the label's own probability.
+- Review cards say `classifies into Follow`, `asks a model a yes-or-no question` or
+  `has a model pick one of the options it is given` instead of `calls AI models`.
+
+Also in this release:
 
 - Fix: JSON text is always valid UTF-8. `json_quote`, model requests and `db_query` rows turn bytes that are not
   UTF-8 (a string sliced inside a character, Latin-1 text) into U+FFFD. Before, one such byte made a model

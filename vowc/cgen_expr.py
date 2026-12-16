@@ -644,6 +644,15 @@ class ExprGen:
             if self.has_inv(a[1].ty):
                 return f"({{ {self.cty(a[1].ty)} {r} = {dec}; {self.inv_check(a[1].ty, r, e.file, e.line)} {r}; }})"
             return dec
+        if n in ("classify", "classify_p"):
+            u = e.label_union
+            self.classified.add(u)
+            p, k, r = self.tmp(), self.tmp(), self.tmp()
+            core = (f"({{ double {p}; int64_t {k} = vow_classify(&vow_labels_{u}, {self.g(a[0])}, &{p}, {loc}); "
+                    f"U_{u} {r} = {self.g(a[1])}; if ({k} >= 0) {r}.tag = (uint32_t){k}; ")
+            if n == "classify":
+                return core + f"{r}; }})"
+            return core + f"({self.cty(e.ty)}){{ {r}, {k} >= 0 ? {p} : 0.0 }}; }})"
         if n in LIST_FNS:
             return self.list_builtin(e, n, a, loc)
         if n == "make":

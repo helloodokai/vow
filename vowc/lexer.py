@@ -153,10 +153,10 @@ def lex(src, file, diags):
                 k = src.rfind("\n", start, i)
                 if k >= 0:
                     line += src.count("\n", start, i); ls = k + 1
-            else:
-                if len(out) != 1:
-                    diags.err("E0005", (file, line, start - ls + 1), "character literal must be exactly one byte")
-                tok("char", start, out[0] if out else 0)
+            elif len(out) == 1:
+                tok("char", start, out[0])
+            else:            # a note ('they say the answer was wrong'): only a union variant takes one
+                tok("note", start, bytes(out))
             continue
         bad = next((b for b in ("&&", "||") if src.startswith(b, i)), None)
         if bad:

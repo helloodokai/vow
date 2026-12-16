@@ -483,6 +483,20 @@ def secrets_reached(sig):
     return sorted(out)
 
 
+def model_uses_reached(sig):
+    """What a function has a model do, itself or through the functions it calls: "classifies into Mood",
+    "asks a model a yes-or-no question", ... or "calls AI models" for anything open-ended."""
+    seen, todo, out = set(), [sig] if sig else [], set()
+    while todo:
+        f = todo.pop()
+        if id(f) in seen:
+            continue
+        seen.add(id(f))
+        out |= getattr(f, "model_uses", set())
+        todo += list(getattr(f, "model_calls", ()))
+    return out
+
+
 def review_cards(ck, caught=None):
     from .driver import manifest
     from .types import satisfies
@@ -501,6 +515,9 @@ def review_cards(ck, caught=None):
                              else f"secret {n} only to {h}" if h else f"secret {n} kept in the program (hmac, secure_equal)"
                              for n, h in named)
             parts = [said if p.startswith("reads secrets") else p for p in parts]
+        uses = model_uses_reached(ck.fns.get(r["name"]))
+        if uses and "calls AI models" not in uses:        # every model call is a typed decision: say which
+            parts = ["; ".join(sorted(uses)) if p == "calls AI models" else p for p in parts]
         lim = (r.get("limits") or {}) if any(u.split("(")[0].rstrip("*") in ("Net", "Model") for u in r["uses"]) else {}
         if lim.get("timeout"):
             parts.append(f"gives up after {lim['timeout']}s")

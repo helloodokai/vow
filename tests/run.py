@@ -83,7 +83,9 @@ for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glo
 
 # examples/: every example must type-check and pass its worked examples
 for f in sorted([*(ROOT / "examples").glob("*/main.vow"), *(ROOT / "apps").glob("*/main.vow")]):
-    r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
+    own = f.with_suffix(".cassette").exists()      # its own recorded model answers, found by vowc test
+    r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True,
+                       env={k: v for k, v in os.environ.items() if not (own and k == "VOW_MODEL_CASSETTE")})
     result(r.returncode == 0, f"examples/{f.parent.name}", (r.stdout + r.stderr)[-400:])
 
 # scenarios in two modules on the same line both run
@@ -481,6 +483,75 @@ def _ai_more_checks():
 
 
 _ai_more_checks()
+
+
+def _classify_checks():
+    """classify, classify_p, decide and choose: a decision model (SubQ Snap and Jev's API), a chat model (Claude, or
+    OpenAI-compatible with log probabilities), presets that name their key, and examples replayed by vowc test."""
+    port, tmp = 8793, tempfile.mkdtemp()
+    log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "classify" + (".exe" if WINDOWS else ""))
+    src = os.path.join(tmp, "classify.vow")
+    shutil.copy(ROOT / "tests/net/classify.vow", src)
+    b = subprocess.run(VOWC + ["build", src, "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "classify: the test program builds", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "VOW_DECIDE", "ANTHROPIC_", "OPENAI_", "SUBQ_", "TYPESAFE_", "AIML_"))}
+    url = f"http://127.0.0.1:{port}"
+    runs = {"api": dict(VOW_DECIDE_MODEL=f"snap-1.3@{url}/v1/systemone"),
+            "claude": dict(ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"{url}/v1/messages"),
+            "openai": dict(VOW_MODEL=f"m@{url}", VOW_MODEL_EXTRA='{"logprobs":true}'),
+            "prose": dict(VOW_MODEL=f"prose@{url}"),
+            "down": dict(VOW_DECIDE_MODEL=f"broken@{url}/v1/systemone"),
+            "nokey": dict(VOW_DECIDE_MODEL="subq-snap-1.3"),
+            "jev": dict(VOW_DECIDE_MODEL="jev-1.14")}
+    out = {}
+    try:
+        wait_port(port)
+        for name, extra in runs.items():
+            open(log, "w").close()
+            r = subprocess.run([exe, "so happy today"], capture_output=True, text=True, env=dict(base, **extra), timeout=60)
+            out[name] = (r.returncode, r.stdout, r.stderr, [json.loads(l) for l in open(log)])
+        rec = subprocess.run(VOWC + ["test", src], capture_output=True, text=True, timeout=300,
+                             env=dict(base, VOW_MODEL_MODE="record", VOW_DECIDE_MODEL=f"snap-1.3@{url}/v1/systemone"))
+    finally:
+        srv.kill()
+    rep = subprocess.run(VOWC + ["test", src], capture_output=True, text=True, timeout=300, env=base)
+    code, text, err, reqs = out["api"]
+    q = reqs[0]["body"] if reqs else {}
+    qq = q.get("questions", {}).get("q", {})
+    mine = next((x["body"] for x in reqs if x["body"].get("state") == "so happy today"), {})
+    result(code == 0 and text == "Happy Sad 0.90\n0.80 1\n" and reqs and reqs[0]["path"] == "/v1/systemone" and not reqs[0]["key"],
+           "classify: a decision model picks a variant, with its probability; decide and choose too", text + err[-300:])
+    result(qq.get("type") == "choice" and qq.get("criteria") == {"o0": "Happy: pleased or glad", "o1": "Sad: down or upset", "o2": "Neutral"}
+           and "so happy today\n=> Happy" in qq.get("instructions", "") and "what sad news\n=> Sad" in qq.get("instructions", ""),
+           "classify: each variant's note describes it; the function's examples are worked examples", json.dumps(q)[:500])
+    result(mine and "so happy today" not in mine["questions"]["q"]["instructions"]
+           and any(x["body"]["questions"]["q"]["type"] == "noul" for x in reqs),
+           "classify: an example is left out of its own worked examples; decide asks a yes/no question", json.dumps(mine)[:400])
+    code, text, err, reqs = out["claude"]
+    sch = reqs[0]["body"].get("output_config", {}).get("format", {}).get("schema", {}) if reqs else {}
+    result(code == 0 and text == "Happy Sad 0.70\n0.70 1\n" and sch.get("properties", {}).get("label", {}).get("enum") == ["Happy", "Sad", "Neutral"],
+           "classify: a chat model may answer with one of the labels only", text + err[-300:] + json.dumps(sch)[:200])
+    code, text, err, reqs = out["openai"]
+    result(code == 0 and text == "Happy Sad 0.61\n0.61 1\n",
+           "classify: where the model gives log probabilities, the probability is the label's", text + err[-300:])
+    code, text, err, reqs = out["prose"]
+    result(code == 0 and text == "Happy Sad 0.80\n0.80 1\n",
+           "classify: a model that ignores the schema and answers in prose still gives a label", text + err[-300:])
+    code, text, err, reqs = out["down"]
+    result(code == 0 and text == "Neutral Neutral 0.00\n-1.00 -1\n" and "classify Mood: the decision model failed with HTTP 500" in err,
+           "classify: a failed call says why and gives the default; decide and choose give -1", text + err[-300:])
+    result(out["nokey"][0] == 0 and "set SUBQ_API_KEY for subq-snap-1.3" in out["nokey"][2]
+           and "set TYPESAFE_API_KEY for jev-1.14" in out["jev"][2] and not out["nokey"][3] and not out["jev"][3],
+           "classify: SubQ Snap and Jev are named by model, each with its own key, never sent without one", out["nokey"][2][-300:])
+    cas = os.path.join(tmp, "classify.cassette")
+    result(rec.returncode == 0 and rep.returncode == 0 and "2 of 2 examples passed" in rep.stdout and os.path.exists(cas),
+           "classify: examples record once, then vowc test replays them from NAME.cassette with no model",
+           rec.stdout[-300:] + rep.stdout[-300:] + rep.stderr[-300:])
+
+
+_classify_checks()
 
 
 def _ai_extra_checks():

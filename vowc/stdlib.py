@@ -6,7 +6,7 @@ passed as their struct value (VS_u8 for str). Functions that use Alloc get the a
 Adding a library function = one line here, one C function in runtime/vow_std.h, and an entry
 in vowc/stdlib_docs.py (the test suite fails until it has one; examples there are run).
 """
-from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT
+from .types import STR, PTR, BOOL, I64, U8, F64, SliceT, ListT, StructT, TypeVar
 
 # Library structs: declared for every program, so library functions can return them.
 # The C runtime uses them by these names (S_HttpResponse), so fields here are its contract.
@@ -24,6 +24,7 @@ STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("
                         ("tokens_in", I64), ("tokens_out", I64), ("ms", I64)]
 STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
+GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}   # classify_p: the label and how sure
 STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
@@ -129,6 +130,8 @@ STD = {
     "ask":          ([STR], STR, {"Model", "Alloc"}, "vow_ask"),
     "ask_system":   ([STR, STR], STR, {"Model", "Alloc"}, "vow_ask_system"),
     "try_ask_system": ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_system"),
+    "decide":       ([STR, STR], F64, {"Model"}, "vow_decide"),
+    "choose":       ([STR, ListT(STR)], I64, {"Model"}, "vow_choose"),
     "ask_json":     ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_ask_json"),
     "try_ask_json": ([STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json"),
     "try_ask_json_image": ([STR, STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json_image"),
