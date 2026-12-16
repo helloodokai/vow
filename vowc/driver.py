@@ -353,6 +353,10 @@ def main(argv=None):
     if cmd == "manifest":
         print(json.dumps(manifest(ck), indent=2))
         return 0
+    if cmd == "test" and not os.environ.get("VOW_MODEL_CASSETTE"):
+        # examples never reach a model: answers replay from NAME.cassette beside the program
+        # (VOW_MODEL_MODE=record and a key record them, once)
+        os.environ["VOW_MODEL_CASSETTE"] = str(Path(files[0]).resolve().with_suffix(".cassette"))
     if cmd == "test" and "--strength" in flags:
         return strength(ck, emit_c)
     if cmd == "test":

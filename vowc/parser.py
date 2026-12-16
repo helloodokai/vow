@@ -8,7 +8,7 @@ LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|
 CMP = LEVELS[4]
 ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
 TOP = ("fn", "struct", "union", "const", "type", "extern", "import", "pub")
-TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2}
+TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2, "classify": 1, "classify_p": 1}
 GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
 
 
@@ -204,7 +204,7 @@ class Parser:
         if self.accept("union"):
             name = self.ident().text
             self.expect("{")
-            vs = []
+            vs, notes = [], {}
             while not self.at("}"):
                 v = self.ident()
                 tys = []
@@ -213,11 +213,16 @@ class Parser:
                     while self.accept(","):
                         tys.append(self.type_())
                     self.expect(")")
+                if self.peek().kind in ("note", "char"):         # Restyle 'they want it shown another way'
+                    n = self.next()
+                    notes[v.text] = (n.val if n.kind == "note" else bytes([n.val])).decode("utf-8", "replace")
                 vs.append((v.text, tys))
                 if not self.accept(","):
                     break
             self.expect("}")
-            return A.Union(name, vs, at=t)
+            u = A.Union(name, vs, at=t)
+            u.notes = notes
+            return u
         if self.accept("const"):
             name = self.ident().text
             self.expect(":")
@@ -527,7 +532,10 @@ class Parser:
             t = self.peek()
             if self.accept("("):
                 args, type_arg = [], None
-                if isinstance(e, A.Name) and e.id in TYPE_ARG_FNS and not self.at(")"):
+                # classify(Union, ...) names a type; classify(x) is a function of the program's own
+                if isinstance(e, A.Name) and e.id in TYPE_ARG_FNS and not self.at(")") and (
+                        not e.id.startswith("classify") or (self.peek().kind == "id" and self.peek().text[:1].isupper()
+                                                            and self.at(",", 1))):
                     type_arg = [self.type_()]
                     for _ in range(TYPE_ARG_FNS[e.id] - 1):
                         self.expect(",")
@@ -587,6 +595,11 @@ class Parser:
             self.next(); return self.fstring(t)
         if t.kind == "char":
             self.next(); return A.Int(t.val, "u8", at=t)
+        if t.kind == "note":
+            self.next()
+            self.d.err("E0005", t, "a character literal is exactly one byte; text goes in double quotes "
+                       "(single-quoted text is only a union variant's description)")
+            return A.Str(t.val, at=t)
         if self.accept("true"):
             return A.Bool(True, at=t)
         if self.accept("false"):

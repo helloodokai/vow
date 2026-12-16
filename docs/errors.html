@@ -78,7 +78,7 @@
 <p>A backslash escape Vow does not know.</p><p><b>Fix.</b> The escapes are \n \t \r \0 \\ \&quot; \&#x27; and \xNN. In an f-string, {{ and }} are literal braces.</p>
 </div>
 <div class="err" id="E0005"><h3 id="e0005-character-literal-is-not-one-byte"><span class="code">E0005</span> Character literal is not one byte</h3>
-<p>A character literal like &#x27;ab&#x27; or an empty &#x27;&#x27;.</p><p><b>Fix.</b> Use exactly one byte: &#x27;a&#x27;, &#x27;\n&#x27;. For text use double quotes.</p>
+<p>A character literal like &#x27;ab&#x27; or an empty &#x27;&#x27;. Longer single-quoted text is only a union variant&#x27;s note.</p><p><b>Fix.</b> Use exactly one byte: &#x27;a&#x27;, &#x27;\n&#x27;. For text use double quotes; a note goes after a variant: Sad &#x27;down or upset&#x27;,.</p>
 </div>
 <div class="err" id="E0101"><h3 id="e0101-unexpected-token"><span class="code">E0101</span> Unexpected token</h3>
 <p>The parser expected something else here: a missing ;, a stray brace, or a header clause after the body&#x27;s {.</p><p><b>Fix.</b> Read the message; it names what was expected. Statements end in ;, blocks always use { }, and uses/requires/ensures/example go before the body.</p>
@@ -183,7 +183,7 @@ xs.sort_by(by_len);</pre>
 <p>requires and ensures may only call pure functions: no effects, no allocation, no function values.</p><p><b>Fix.</b> Move the work into a pure helper that returns a bool or number, or check it in the body and panic.</p>
 </div>
 <div class="err" id="E0540"><h3 id="e0540-examples-must-be-pure"><span class="code">E0540</span> Examples must be pure</h3>
-<p>An example calls a function that uses Io, Fs, Net and so on. Examples run on every test, with nothing outside the program.</p><p><b>Fix.</b> Test a pure helper instead, or write a scenario: example &quot;title&quot; { ... } may use Alloc, Fs, Db and Io in its own folder.</p>
+<p>An example calls a function that uses Io, Fs, Net and so on. Examples run on every test, with nothing outside the program; model answers (Model) replay from the program&#x27;s cassette, so those are allowed.</p><p><b>Fix.</b> Test a pure helper instead, or write a scenario: example &quot;title&quot; { ... } may use Alloc, Fs, Db and Io in its own folder.</p>
 </div>
 <div class="err" id="E0550"><h3 id="e0550-not-possible-in-a-web-page"><span class="code">E0550</span> Not possible in a web page</h3>
 <p>With --web, a function uses an effect a browser cannot give (Proc, Net, Db...).</p><p><b>Fix.</b> Keep that code out of the web build, or use the browser-side equivalent the message names.</p>

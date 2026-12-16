@@ -468,8 +468,8 @@ One API for large, small and vision models: Claude, OpenAI, and local models thr
 Every function that calls a model must say `uses Model`, so a reviewer sees each place a model is used.
 
 ```
-fn classify(email: str) -> str uses Model {
-    return ask_system("Reply with one word: billing, bug or other.", email).trim();
+fn summary(email: str) -> str uses Model, Alloc {
+    return try_ask_system("Sum this email up in one line.", email, "");
 }
 ```
 
@@ -493,6 +493,54 @@ A shape is the fields of a JSON object: `str`, `i64`, `f64`, `bool`, `[T]` (a li
 `a|b|c` (one of these words). A `?` after a type means it may be null. A note in single quotes after a type
 tells the model what goes there: `lang: str 'two-letter ISO code', urgency: i64 '1 (low) to 5 (urgent)'`.
 `json_schema(shape)` shows the schema. Still check values in code (clamp a number, test a word) before using them.
+
+### Classification: a typed answer, not text to parse
+
+To sort text into kinds, make the kinds a union whose variants carry nothing. The note in single quotes
+after each variant tells the model what it means. `match` then has to handle every answer the model can give:
+
+```
+union Follow {
+    Restyle 'they want the last answer shown another way',
+    Correct 'they say the last answer was wrong',
+    NewAsk 'something new',
+}
+
+fn follow(text: str, last: str) -> Follow uses Model, Alloc
+  example follow("just the titles", "top 5 HN") == Follow.Restyle
+  example follow("no, that was yesterday's list", "top 5 HN") == Follow.Correct
+{
+    return classify(Follow, f"{last}\n---\n{text}", Follow.NewAsk);   // the default if the call fails
+}
+```
+
+- `classify(Union, text, default)` gives one variant. `classify_p(Union, text, default)` gives a
+  `Classified[Union]`: `.label` and `.p`, how likely it is (0 when the call failed and `.label` is the default).
+- `decide(question, text) -> f64` is the probability the answer is yes (-1 if the call failed).
+- `choose(text, options) -> i64` picks one of a `List[str]` known only at run time: its index, or -1.
+- None of them stops the program: a failed call prints why and gives the default or -1.
+- The function's `example`s are its worked examples. Each one's text is sent to the model with its answer,
+  except to classify that same text. They are tests too: `vowc test` replays the answers from `NAME.cassette`
+  beside the program, so it needs no key. Record them once with `VOW_MODEL_MODE=record vowc test main.vow`
+  and a key, and commit the cassette. Change an example or a note and record again.
+- Examples may call functions that use `Model` for this reason (and `Alloc`); nothing else.
+- Review cards say `classifies into Follow` instead of `calls AI models`.
+
+Which model answers: `VOW_DECIDE_MODEL`. A decision model answers with calibrated probabilities, in about
+a tenth of a second, and is far cheaper than a chat model:
+
+| `VOW_DECIDE_MODEL` | Where | Key |
+|---|---|---|
+| unset | the chat model (`VOW_MODEL`), allowed to answer with one of the labels only | as for `VOW_MODEL` |
+| `subq-snap-1.3` | SubQ Snap, api.subq.ai | `SUBQ_API_KEY` |
+| `jev-1.14`, `typesafe:NAME` | TypeSafe's Jev, api.typesafe.ai | `TYPESAFE_API_KEY` |
+| `typesafe/jev` | Jev through AIMLAPI | `AIML_API_KEY` |
+| `NAME@https://HOST/v1/systemone` | any server with the same decisions API | `VOW_DECIDE_KEY`, if it needs one |
+| any other model name | that chat model | as for `VOW_MODEL` |
+
+A chat model says how sure it is, which is a rough guide only. An OpenAI-compatible server that returns
+log probabilities (`VOW_MODEL_EXTRA='{"logprobs":true}'`) gives the probability of the label itself.
+Keys can be in the keychain too (`keychain_set("SUBQ_API_KEY", key)`).
 
 Conversations and tools. A conversation is JSON text you keep in a `var`: store it in a database, log it,
 replay it. `chat_turn` returns a `ModelTurn`; `t.chat` is the conversation with the reply added.
@@ -520,7 +568,7 @@ println(t.text);
 - `chat_add_image(c, "photo.png", "What is this?")` adds a picture for a vision model. To use a vision model for
   one call while VOW_MODEL is a text model: `var v = chat_model(chat_new(""), "ollama:qwen2.5vl:3b");
   v = chat_add_image(v, path, "Describe it."); let t = chat_turn(v, list(str));`
-- In servers and batch loops use the forms that don't stop the program: `try_ask_system`, `try_ask_json`
+- In servers and batch loops use the forms that don't stop the program: `classify`, `decide`, `choose`, `try_ask_system`, `try_ask_json`
   (a default when it fails), `chat_turn` (check `t.stop == "error"`), and `try_embed` (an empty vector).
 - Stream a reply as it is written (pipe it to `sse_event` or `ws_send`):
   `let s = chat_stream(c); var piece = chat_stream_next(s); while piece != "" { print(piece); piece = chat_stream_next(s); }`
@@ -847,8 +895,8 @@ that JavaScript once the page loads, prints the result as JSON and quits. See `e
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
 receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site status checker, a WebSocket chat
-room, a Lambda function, and three AI programs: a tool-using agent (`ai_agent`), search over notes with
-embeddings (`ai_search`) and a streaming chat page (`ai_chat`), and two MCP programs: a notes tool server
+room, a Lambda function, and four AI programs: a tool-using agent (`ai_agent`), search over notes with
+embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted with `classify`, `decide` and `choose` (`triage`), and two MCP programs: a notes tool server
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
 camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`).
 `tests/ok/*.vow` show every feature with expected output.

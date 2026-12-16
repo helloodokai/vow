@@ -1,0 +1,6 @@
+// expect E0202
+union Shape { Circle(f64), Square, }
+fn pick(t: str) -> Shape uses Model {
+    return classify(Shape, t, Shape.Square);
+}
+fn main() uses Model { let s = pick("round"); }

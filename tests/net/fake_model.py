@@ -26,6 +26,16 @@ class H(BaseHTTPRequestHandler):
                                 "body": body}) + "\n")
         if body.get("model") == "broken" or body.get("input") == "fail me":
             return self.reply(500, {"error": {"message": "the model is down"}})
+        if self.path.endswith(("/systemone", "/decisions")):     # a decision model (SubQ Snap, Jev)
+            state, q = str(body["state"]).lower(), body["questions"]["q"]
+            if q["type"] == "noul":
+                return self.reply(200, {"model": body["model"], "answers": {"q": {"type": "noul", "noul": 0.8 if "?" in state else 0.1}},
+                                        "usage": {"input_tokens": 9, "output_tokens": 0}})
+            keys = list(q["criteria"])
+            hit = next((k for k in keys if str(q["criteria"][k]).split(":")[0].lower() in state), keys[0])
+            probs = {k: (0.9 if k == hit else round(0.1 / (len(keys) - 1), 6)) for k in keys}
+            return self.reply(200, {"model": body["model"], "answers": {"q": {"type": "choice", "choice": hit, "probabilities": probs,
+                                    "confidence": 0.85}}, "usage": {"input_tokens": 9, "output_tokens": 0}})
         if self.path.endswith("/embeddings"):
             v = [1.0, 0.0, 0.5] if "cat" in body["input"] else [0.0, 1.0, 0.0]
             return self.reply(200, {"data": [{"embedding": v}], "usage": {"prompt_tokens": 3}})
@@ -58,6 +68,16 @@ class H(BaseHTTPRequestHandler):
             return
         want_tool = body.get("tools") and not answered
         want_json = body.get("output_config") or body.get("response_format")
+        schema = ((body.get("output_config") or {}).get("format") or {}).get("schema") or \
+                 ((body.get("response_format") or {}).get("json_schema") or {}).get("schema") or {}
+        labels = schema.get("properties", {}).get("label", {}).get("enum")
+        label_json = None
+        if labels:                                        # classify through a chat model: one of the labels
+            said = last_text().lower()
+            pick = next((l for l in labels if l.lower() in said), labels[0])
+            label_json = json.dumps({"label": pick, "sure": 0.7})
+            if body.get("model") == "prose":               # a model that ignores the schema
+                label_json = f"**Label: {pick.lower()}** (confidence 0.8, version 2)"
         if self.path.endswith("/messages"):
             if want_tool:
                 content = [{"type": "thinking", "thinking": "", "signature": "sig-1"},
@@ -65,7 +85,7 @@ class H(BaseHTTPRequestHandler):
                            {"type": "tool_use", "id": "toolu_2", "name": body["tools"][0]["name"], "input": {"city": "Rome"}}]
                 stop = "tool_use"
             else:
-                text = '{"name": "Ada", "age": 36}' if want_json else "anth:" + last_text()
+                text = label_json or ('{"name": "Ada", "age": 36}' if want_json else "anth:" + last_text())
                 content = [{"type": "thinking", "thinking": "", "signature": "sig-2"}, {"type": "text", "text": text}]
                 stop = "end_turn"
             return self.reply(200, {"content": content, "stop_reason": stop, "usage": {"input_tokens": 10, "output_tokens": 5}})
@@ -74,9 +94,14 @@ class H(BaseHTTPRequestHandler):
                 {"id": "call_1", "type": "function", "function": {"name": body["tools"][0]["function"]["name"], "arguments": '{"city": "Paris"}'}}]}
             fin = "tool_calls"
         else:
-            text = '```json\n{"name": "Ada", "age": 36}\n```' if want_json else "oai:" + last_text()
+            text = label_json or ('```json\n{"name": "Ada", "age": 36}\n```' if want_json else "oai:" + last_text())
             msg, fin = {"role": "assistant", "content": text}, "stop"
-        self.reply(200, {"choices": [{"message": msg, "finish_reason": fin}], "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+        choice = {"message": msg, "finish_reason": fin}
+        if body.get("logprobs") and label_json:            # the label's first token at 61%
+            k = text.index('"label": "') + 10
+            choice["logprobs"] = {"content": [{"token": text[:k], "logprob": -0.01}, {"token": text[k:k + 2], "logprob": -0.4943},
+                                              {"token": text[k + 2:], "logprob": -0.01}]}
+        self.reply(200, {"choices": [choice], "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
 
 
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

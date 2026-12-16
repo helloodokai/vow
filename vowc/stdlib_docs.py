@@ -318,6 +318,16 @@ GROUPS = [
          "(a quoted note after a type tells the model what goes there); asks again once if the reply is not JSON, then stops", ""),
         ("try_ask_json(system, prompt, shape, default)", "like ask_json, but the default if the call fails; use it in servers and loops", ""),
         ("try_ask_json_image(system, prompt, shape, image, default)", "like try_ask_json, with an image's bytes beside the prompt (\"\" for none): a photo a person dropped on a page, no file needed; the default if the call fails or the bytes are not a PNG, JPEG, GIF or WebP of at most 5 MB", ""),
+        ("builtin", "classify(Union, text: str, default: Union) -> Union", "Model", "a variant of a union whose variants carry nothing, picked by a model; each "
+         "variant's note ('they say it was wrong') tells it what the variant means and the function's examples are worked "
+         "examples; the default if the call fails. VOW_DECIDE_MODEL picks a decision model (subq-snap-1.3, jev-1.14, "
+         "typesafe/jev) or a chat model; unset, it is VOW_MODEL", ""),
+        ("builtin", "classify_p(Union, text: str, default: Union) -> Classified[Union]", "Model", "like classify, as a Classified[Union]: .label and .p, how likely it is "
+         "(0 when the call failed)", ""),
+        ("decide(question, text)", "the probability, 0 to 1, that the answer to a yes-or-no question about the text is "
+         "yes; -1 if the call failed", ""),
+        ("choose(text, options)", "the index of the option (a List[str] known at run time) that fits the text; -1 if "
+         "the call failed", ""),
         ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must "
          "see images; for another model in one call use chat_model, chat_add_image and chat_turn", ""),
         ("chat_new(system)", "a new conversation", 'json_len(chat_new("Be brief."), "messages") == 0'),

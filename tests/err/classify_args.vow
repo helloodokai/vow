@@ -1,0 +1,6 @@
+// expect E0203
+union Mood { Happy, Sad, }
+fn pick(t: str) -> Mood uses Model {
+    return classify(Mood, t);
+}
+fn main() uses Model { let m = pick("glad"); }

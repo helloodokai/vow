@@ -1,0 +1,57 @@
+// Sort a support inbox: what each message is, whether it's urgent, and which team gets it.
+// The kinds are a union, so `match` has to handle every answer the model can give.
+//   VOW_DECIDE_MODEL=subq-snap-1.3 SUBQ_API_KEY=... vowc run main.vow < inbox.txt   (a decision model)
+//   ANTHROPIC_API_KEY=... vowc run main.vow < inbox.txt                           (or any chat model)
+//   vowc test main.vow     (the examples replay from main.cassette: no key, no network)
+
+union Kind {
+    Bug 'something is broken or behaves wrongly',
+    Billing 'charges, refunds, invoices or plans',
+    Question 'how to do something; nothing is broken',
+    Praise 'thanks or compliments, nothing to do',
+}
+
+fn kind(message: str) -> Kind uses Model
+  example kind("The export button does nothing since the update") == Kind.Bug
+  example kind("You charged my card twice this month") == Kind.Billing
+  example kind("How do I add a second user to my account?") == Kind.Question
+  example kind("Loving the new dashboard, thanks!") == Kind.Praise
+{
+    return classify(Kind, message, Kind.Question);   // a question if the model can't be reached
+}
+
+// what the reply line says about a message
+fn line(k: Kind, urgent: bool, team: str, message: str) -> str uses Alloc
+  example line(Kind.Bug, true, "web app", "it broke") == "URGENT bug -> web app: it broke"
+  example line(Kind.Praise, false, "", "thanks") == "praise: thanks"
+{
+    var what = "";
+    match k {
+        Bug => { what = "bug"; }
+        Billing => { what = "billing"; }
+        Question => { what = "question"; }
+        Praise => { what = "praise"; }
+    }
+    if urgent { what = f"URGENT {what}"; }
+    if team == "" { return f"{what}: {message}"; }
+    return f"{what} -> {team}: {message}";
+}
+
+fn main() uses Io, Model, Alloc {
+    let teams = "mobile app,web app,payments,accounts".split(",");
+    var message = stdin_line();
+    while message != "" {
+        let k = kind(message);
+        let urgent = decide("Does the sender need help today, or lose money or work if they wait?", message) > 0.5;
+        var team = "";
+        match k {
+            Praise => { }
+            _ => {
+                let i = choose(message, teams);
+                if i >= 0 { team = teams[i]; }
+            }
+        }
+        println(line(k, urgent, team, message));
+        message = stdin_line();
+    }
+}
