@@ -1,0 +1,92 @@
+// Every desktop API, one mode per run: tests/run.py drives it on each system.
+
+fn clip() uses Clipboard, Io, Alloc {
+    let before = clipboard_read();
+    let text = "héllo\nwörld ✓ \"quoted\" $(not run)";
+    let put = clipboard_write(text);
+    let got = clipboard_read();
+    let back = clipboard_write(before);
+    println(f"clip {put} {got == text}");
+}
+
+fn gated() uses Clipboard(write), Notify, Open, Io {
+    println(f"gated {clipboard_write("x")} {notify("Vow", "hello")} {open_url("https://example.com/")} {open_file(".")} {open_app("Calculator")}");
+}
+
+fn refused() uses Open, Io, Alloc {
+    let a = open_url("file:///etc/passwd");
+    let b = open_url("javascript:alert(1)");
+    let c = open_url("mailto:x@example.com?attach=/etc/passwd");
+    let d = open_url("https://exa mple.com");
+    let e = open_file("no-such-file.txt");
+    let f = open_file(arg(2));
+    let g = open_app("../../bin/sh");
+    let h = open_app("-a");
+    println(f"refused {a} {b} {c} {d} {e} {f} {g} {h}");
+}
+
+fn shown() uses Notify, Open, Io {
+    println(f"shown {notify("Vow; echo hi", "body $(id) `id` 'q'")} {open_url("https://example.com/a?b=c&d=e")} {open_file(arg(2))} {open_app("firefox")}");
+}
+
+fn notified() uses Notify, Io {
+    println(f"notified {notify("Vow", "a test notification")}");
+}
+
+fn events() uses Clock, Io, Alloc {
+    let every = timer_every(20);
+    let once = timer_after(70);
+    var ticks = 0;
+    var order = list(str);
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == "timer" and ev.id == every { ticks += 1; if ticks == 3 { order.push(keep("every*3")); timer_stop(every); } }
+            if ev.kind == "timer" and ev.id == once { order.push(keep("once")); }
+            if ev.kind == "shutdown" { order.push(keep("shutdown")); }
+        }
+        if order.len == 2 { break; }
+    }
+    println(f"events {join(order, ",")} {ticks}");
+}
+
+fn watched() uses Clipboard, Clock, Io, Alloc {
+    let before = clipboard_read();
+    clipboard_watch();
+    let later = timer_after(100);
+    let quit = timer_after(5000);
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == "timer" and ev.id == later { let w = clipboard_write(f"vow watched {now_ns()}"); }
+            if ev.kind == "clipboard" {
+                println(f"watched {ev.text.starts_with("vow watched ")}");
+                let back = clipboard_write(before);
+                return;
+            }
+            if ev.kind == "timer" and ev.id == quit { println("watched nothing"); return; }
+        }
+    }
+}
+
+fn stopped() uses Io, Alloc {
+    println("ready");
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == "shutdown" { println("stopped shutdown"); return; }
+        }
+    }
+}
+
+fn main() uses Io, Alloc, Clipboard, Notify, Open, Clock {
+    let mode = arg(1);
+    if mode == "clip" { clip(); }
+    if mode == "gated" { gated(); }
+    if mode == "refused" { refused(); }
+    if mode == "shown" { shown(); }
+    if mode == "shown-notify" { notified(); }
+    if mode == "events" { events(); }
+    if mode == "watched" { watched(); }
+    if mode == "stopped" { stopped(); }
+}

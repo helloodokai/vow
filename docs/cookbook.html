@@ -310,6 +310,31 @@ fn main() uses Io, Model, Alloc {
     }
     if decide(&quot;Is the sender upset?&quot;, arg(1)) &gt; 0.5 { println(&quot;reply first&quot;); }
 }</pre>
+<h3 id="watch-the-clipboard">Watch the clipboard</h3>
+<p>One loop answers everything that happens: clipboard changes, timers, model replies, Ctrl-C. The effects say this program reads the clipboard and shows notifications, and nothing else. <code>VOW_AUDIT=audit.jsonl</code> logs each action.</p>
+<pre class="vow" data-file="watch.vow"><span class="codelabel">watch.vow</span>// Tell me when I copy a link. The clipboard and a timer run alongside; the loop takes one event at a time.
+//   VOW_CONFIRM=1 vowc run watch.vow     asks before each notification
+fn link_in(text: str) -&gt; str uses Alloc
+  example link_in(&quot; https://vow.dev &quot;) == &quot;https://vow.dev&quot;
+  example link_in(&quot;not a link&quot;) == &quot;&quot;
+{
+    let t = text.trim();
+    if t.starts_with(&quot;https://&quot;) and not t.contains(&quot; &quot;) { return t; }
+    return &quot;&quot;;
+}
+
+fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
+    clipboard_watch();
+    let minute = timer_every(60000);
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == &quot;clipboard&quot; and link_in(ev.text) != &quot;&quot; { let shown = notify(&quot;Link copied&quot;, link_in(ev.text)); }
+            if ev.kind == &quot;timer&quot; and ev.id == minute { println(&quot;still watching&quot;); }
+            if ev.kind == &quot;shutdown&quot; { return; }
+        }
+    }
+}</pre>
 <h3 id="give-an-agent-your-own-tools-mcp">Give an agent your own tools (MCP)</h3>
 <p>Build with <code>--mcp</code> and every <code>pub fn</code> becomes a tool, with its comment as the description and its types as the schema.</p>
 <pre class="vow" data-file="tools.vow" data-mcp><span class="codelabel">tools.vow</span>// MCP tools: every pub fn becomes a tool an agent can call. Its comment is the description,

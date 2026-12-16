@@ -1,0 +1,3 @@
+// expect E0501 "Open"
+fn go(url: str) -> bool { return open_url(url); }
+fn main() uses Open { let ok = go("https://example.com"); }

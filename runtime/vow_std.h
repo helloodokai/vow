@@ -1853,6 +1853,7 @@ static void vow_http_reply_html(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP
 #include "vow_serve.h"
 #ifndef VOW_WASM
 #include "vow_mcp.h"
+#include "vow_desktop.h"
 #endif
 
 /* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */

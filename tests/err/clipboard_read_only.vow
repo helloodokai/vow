@@ -1,0 +1,5 @@
+// expect E0501 "Clipboard(write)"
+fn save(text: str) -> bool uses Clipboard(read) {
+    return clipboard_write(text);
+}
+fn main() uses Clipboard { let ok = save("x"); }

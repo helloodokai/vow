@@ -14,7 +14,7 @@ from .types import (BOOL, STR, INT_RANGE, ListT, SliceT, StructT, plain, is_num,
 
 GEN_FILE = "<mcp>"
 # effects that can change things outside the program, and ones that reach beyond it
-CHANGES = ("Fs", "Db", "Proc", "Ffi", "Net", "Mcp", "Ui")
+CHANGES = ("Fs", "Db", "Proc", "Ffi", "Net", "Mcp", "Ui", "Clipboard", "Notify", "Open")
 OPEN = ("Net", "Model", "Proc", "Mcp")
 
 
@@ -114,7 +114,7 @@ def tool_entry(ck, f):
     if isinstance(f.sig.ret, StructT):
         entry["outputSchema"] = schema(ck, f.sig.ret)
     bases = {eff_base(u) for u in f.sig.uses}
-    changes = any(b in CHANGES and not (b in ("Fs", "Db") and all(u.endswith("read)") for u in f.sig.uses
+    changes = any(b in CHANGES and not (b in ("Fs", "Db", "Clipboard") and all(u.endswith("read)") for u in f.sig.uses
                                                                   if eff_base(u) == b)) for b in bases)
     entry["annotations"] = {"readOnlyHint": not changes, "openWorldHint": bool(bases & set(OPEN))}
     return entry

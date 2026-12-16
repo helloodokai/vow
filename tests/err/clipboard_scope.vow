@@ -1,0 +1,3 @@
+// expect E0504 "Clipboard takes read or write"
+fn peek() -> str uses Clipboard("secrets"), Alloc { return clipboard_read(); }
+fn main() uses Clipboard, Alloc { let s = peek(); }

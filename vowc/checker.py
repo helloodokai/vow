@@ -28,6 +28,9 @@ WEB_HINTS = {
     "Ffi": "a page cannot load C libraries; keep this in the native build",
     "Secret": "a page cannot keep a secret: everything in it is visible to the user; call the API from a server",
     "Camera": "a page cannot open the camera; build it as an app (vowc build --app) instead",
+    "Clipboard": "a page reaches the clipboard through the browser's own copy and paste; keep this in the native build",
+    "Notify": "a page cannot show system notifications; keep this in the native build",
+    "Open": "a page cannot open other apps; use a link in the page instead",
 }
 
 class Checker(ExprMixin):
@@ -392,7 +395,9 @@ class Checker(ExprMixin):
                        'and "folder" scopes')
         elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
             self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
-        elif a is not None and base not in ("Fs", "Db", "Net"):
+        elif base == "Clipboard" and a is not None and not all(x in ("read", "write") for x in a):
+            self.d.err("E0504", tok, "effect Clipboard takes read or write")
+        elif a is not None and base not in ("Fs", "Db", "Net", "Clipboard"):
             self.d.err("E0504", tok, f"effect {base} takes no arguments")
 
     def fn_type(self, tyx):

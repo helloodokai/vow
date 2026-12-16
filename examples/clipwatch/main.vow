@@ -1,0 +1,52 @@
+// clipwatch: tells you when you copy a link, and how many you copied in the last minute.
+//
+//   vowc run main.vow
+//   VOW_CONFIRM=1 vowc run main.vow     asks before each notification
+//   VOW_AUDIT=audit.jsonl vowc run ...  logs every desktop action
+//
+// One loop, one event at a time: the clipboard and a timer run alongside. Ctrl-C stops it.
+
+// the link in copied text, or "" when it is not one
+fn link_in(text: str) -> str uses Alloc
+  example link_in("  https://vow.dev/docs \n") == "https://vow.dev/docs"
+  example link_in("http://a.b") == "http://a.b"
+  example link_in("see https://vow.dev") == ""
+  example link_in("ftp://old.site") == ""
+{
+    let t = text.trim();
+    if (t.starts_with("https://") or t.starts_with("http://")) and not t.contains(" ") and not t.contains("\n") {
+        return t;
+    }
+    return "";
+}
+
+// what the notification says
+fn message(n: i64) -> str uses Alloc
+  example message(1) == "1 link this minute"
+  example message(3) == "3 links this minute"
+{
+    if n == 1 { return "1 link this minute"; }
+    return f"{n} links this minute";
+}
+
+fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
+    clipboard_watch();
+    let minute = timer_every(60000);
+    var count = 0;
+    println("watching the clipboard; copy a link (Ctrl-C to stop)");
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == "clipboard" {
+                let url = link_in(ev.text);
+                if url != "" {
+                    count += 1;
+                    let shown = notify("Link copied", f"{url}\n{message(count)}");
+                    println(f"copied {url}");
+                }
+            }
+            if ev.kind == "timer" and ev.id == minute { count = 0; }
+            if ev.kind == "shutdown" { println("stopped"); return; }
+        }
+    }
+}

@@ -28,7 +28,7 @@ Never guess a library function: run `vowc doc word` first.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp, Camera`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp, Camera, Clipboard, Notify, Open`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -891,6 +891,38 @@ which returns a stop function. Test the Vow side with `example` clauses; check t
 clicking by running a debug build with `VOW_APP_PROBE='return await vow.describe(1, 2, 3)'`: it runs
 that JavaScript once the page loads, prints the result as JSON and quits. See `examples/camera_app`.
 
+## The desktop and the event queue (Clipboard, Notify, Open)
+
+```
+fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
+    clipboard_watch();                      // clipboard changes become events
+    let minute = timer_every(60000);
+    while true {
+        arena {
+            let ev = next_event();          // one LoopEvent at a time: kind, id, text
+            if ev.kind == "clipboard" and ev.text.starts_with("https://") { let ok = notify("Link copied", ev.text); }
+            if ev.kind == "timer" and ev.id == minute { println("a minute"); }
+            if ev.kind == "shutdown" { return; }      // Ctrl-C or SIGTERM
+        }
+    }
+}
+```
+
+- `clipboard_read() -> str` (`Clipboard(read)`), `clipboard_write(text) -> bool` (`Clipboard(write)`),
+  `notify(title, body) -> bool` (`Notify`), `open_url(url)`, `open_file(path)`, `open_app(name)` (`Open`, all `-> bool`).
+  macOS, Windows, Linux and iOS (no `open_file`/`open_app` on iOS). Linux needs wl-clipboard or xclip,
+  notify-send, xdg-open and gtk-launch.
+- `open_url` takes only http, https and mailto (never a mailto that attaches files). `open_file` opens documents
+  and folders, never programs or scripts. `open_app` takes a plain name, never a path. Refusals give false
+  and say why on stderr.
+- `VOW_AUDIT=FILE` logs every desktop action as a JSON line (clipboard text never, only its size).
+  `VOW_CONFIRM=1` asks on the terminal before each action that changes something; with no terminal the answer
+  is no. Run agent-written desktop programs with `VOW_CONFIRM=1` until you trust them.
+- `next_event()` waits for the next thing: `"timer"` (`timer_every(ms)`, `timer_after(ms)`, `timer_stop(id)`),
+  `"clipboard"`, `"model"`/`"model_end"` (from `chat_stream`), `"shutdown"`. Call it inside `arena { }`;
+  `keep(text)` keeps text that must outlast one event. In an app the page drives events instead.
+- Test the logic as pure helpers with `example` clauses; see `examples/clipwatch`.
+
 ## Examples to copy
 
 `examples/` holds complete programs: a word-count CLI, a JSON fetch tool, a local web app, a webhook
@@ -898,5 +930,6 @@ receiver, a Postgres todo app, a CSV sales report, a Stripe charge, a site statu
 room, a Lambda function, and four AI programs: a tool-using agent (`ai_agent`), search over notes with
 embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted with `classify`, `decide` and `choose` (`triage`), and two MCP programs: a notes tool server
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
-camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`).
+camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`), and a
+clipboard watcher that notifies you of copied links (`clipwatch`).
 `tests/ok/*.vow` show every feature with expected output.

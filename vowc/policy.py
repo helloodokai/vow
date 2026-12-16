@@ -18,6 +18,10 @@ from pathlib import Path
 
 from .types import EFFECTS
 
+# effects that work through other apps (the window server, the clipboard, notifications, the launcher): a process
+# sandbox would cut them off, so a program using one runs without the OS sandbox; vow.policy still limits it
+DESKTOP = {"Ui", "Clipboard", "Notify", "Open"}
+
 LINE = re.compile(r'^allow\s+(?:link\s+"([^"]+)"|([A-Za-z]+)\s*(?:\(([^)]*)\))?)\s*(?:in\s+"([^"]+)")?\s*;$')
 
 
@@ -85,7 +89,7 @@ def sandbox_profile(effects):
     Host names and Db tables are not visible to the OS: the network is on or off, Db may use the working folder."""
     from .types import eff_base, scope_parts
     bases = {eff_base(e) for e in effects}
-    if "Ui" in bases:
+    if bases & DESKTOP:
         return None
 
     def esc(s):
@@ -133,7 +137,7 @@ def sandbox_spec(effects):
     OS sandbox can't apply. A scope with a control character is left out, so it can only allow less."""
     from .types import eff_base, scope_parts
     bases = {eff_base(e) for e in effects}
-    if "Ui" in bases:
+    if bases & DESKTOP:
         return None
 
     def where(s):

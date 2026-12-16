@@ -368,6 +368,25 @@ data: b
       <tr id="fn-camera_start"><td class="code">camera_start(width: i64, height: i64) -&gt; bool</td><td>Camera</td><td>opens the camera at about this size (it picks the nearest it has); true once it is on. The first time, macOS asks the person and frames start when they say yes; Windows follows its camera privacy setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)</td></tr>
       <tr id="fn-camera_stop"><td class="code">camera_stop()</td><td>Camera</td><td>closes the camera; the light goes off</td></tr>
   </table>
+  <h3 class="sub" id="desktop">Desktop</h3>
+  <p>The clipboard, notifications, and opening links, files and apps, on macOS, Windows, Linux and iOS. Each is an effect a reviewer sees: Clipboard(read), Clipboard(write), Notify, Open. VOW_AUDIT=FILE logs every action as a JSON line (clipboard text never, only its size); VOW_CONFIRM=1 asks on the terminal before each one that changes something, and with no terminal the answer is no. Linux uses wl-clipboard or xclip, notify-send, xdg-open and gtk-launch.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr id="fn-clipboard_read"><td class="code">clipboard_read() -&gt; str</td><td>Clipboard(read)</td><td>the text on the clipboard; &quot;&quot; when it holds none or cannot be read</td></tr>
+      <tr id="fn-clipboard_write"><td class="code">clipboard_write(text: str) -&gt; bool</td><td>Clipboard(write)</td><td>puts text on the clipboard; false if declined or it could not</td></tr>
+      <tr id="fn-clipboard_watch"><td class="code">clipboard_watch()</td><td>Clipboard(read)</td><td>from now on, next_event gives kind &quot;clipboard&quot; with the new text whenever it changes</td></tr>
+      <tr id="fn-notify"><td class="code">notify(title: str, body: str) -&gt; bool</td><td>Notify</td><td>shows a system notification; false if declined, notifications are off, or there is no desktop. iOS asks the person the first time</td></tr>
+      <tr id="fn-open_url"><td class="code">open_url(url: str) -&gt; bool</td><td>Open</td><td>opens an http, https or mailto link in the person&#x27;s browser or mail app. Anything else, and mailto links that attach files, are refused (false, with why on stderr)</td></tr>
+      <tr id="fn-open_file"><td class="code">open_file(path: str) -&gt; bool</td><td>Open</td><td>opens a document or folder with its usual app. Never a program, script or installer: those are refused (false). Not on iOS</td></tr>
+      <tr id="fn-open_app"><td class="code">open_app(name: str) -&gt; bool</td><td>Open</td><td>starts an app by plain name: &quot;Calculator&quot; on macOS, a desktop file id like &quot;firefox&quot; on Linux, an installed app like &quot;notepad&quot; on Windows. Never a path. Not on iOS</td></tr>
+  </table>
+  <h3 class="sub" id="event-queue">Event queue</h3>
+  <p>One loop, one event at a time, while timers, the clipboard and model replies run alongside. Call next_event inside arena { } in the loop; keep(text) keeps text that must outlast one event.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr id="fn-next_event"><td class="code">next_event() -&gt; LoopEvent</td><td>pure</td><td>waits for the next LoopEvent: .kind is &quot;timer&quot;, &quot;clipboard&quot;, &quot;model&quot;, &quot;model_end&quot; or &quot;shutdown&quot; (Ctrl-C or SIGTERM: leave the loop); .id is the timer or stream; .text is the clipboard text or the piece of reply. Not in an app, whose events come from its page</td></tr>
+      <tr id="fn-timer_every"><td class="code">timer_every(ms: i64) -&gt; i64</td><td>Clock</td><td>a timer that is due every ms milliseconds; its id comes back in each &quot;timer&quot; event</td></tr>
+      <tr id="fn-timer_after"><td class="code">timer_after(ms: i64) -&gt; i64</td><td>Clock</td><td>a timer that is due once, after ms milliseconds</td></tr>
+      <tr id="fn-timer_stop"><td class="code">timer_stop(id: i64)</td><td>Clock</td><td>stops a timer</td></tr>
+  </table>
   <h3 class="sub" id="pointers-and-c">Pointers and C</h3>
   <p>For extern fn interop.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>

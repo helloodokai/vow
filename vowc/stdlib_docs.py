@@ -391,6 +391,32 @@ GROUPS = [
          "setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
         ("camera_stop()", "closes the camera; the light goes off", ""),
     ]),
+    ("Desktop", "The clipboard, notifications, and opening links, files and apps, on macOS, Windows, Linux and iOS. Each is an "
+                "effect a reviewer sees: Clipboard(read), Clipboard(write), Notify, Open. VOW_AUDIT=FILE logs every action as a "
+                "JSON line (clipboard text never, only its size); VOW_CONFIRM=1 asks on the terminal before each one that "
+                "changes something, and with no terminal the answer is no. Linux uses wl-clipboard or xclip, notify-send, "
+                "xdg-open and gtk-launch.", [
+        ("clipboard_read()", "the text on the clipboard; \"\" when it holds none or cannot be read", ""),
+        ("clipboard_write(text)", "puts text on the clipboard; false if declined or it could not", ""),
+        ("clipboard_watch()", "from now on, next_event gives kind \"clipboard\" with the new text whenever it changes", ""),
+        ("notify(title, body)", "shows a system notification; false if declined, notifications are off, or there is no "
+         "desktop. iOS asks the person the first time", ""),
+        ("open_url(url)", "opens an http, https or mailto link in the person's browser or mail app. Anything else, and "
+         "mailto links that attach files, are refused (false, with why on stderr)", ""),
+        ("open_file(path)", "opens a document or folder with its usual app. Never a program, script or installer: those "
+         "are refused (false). Not on iOS", ""),
+        ("open_app(name)", "starts an app by plain name: \"Calculator\" on macOS, a desktop file id like \"firefox\" on "
+         "Linux, an installed app like \"notepad\" on Windows. Never a path. Not on iOS", ""),
+    ]),
+    ("Event queue", "One loop, one event at a time, while timers, the clipboard and model replies run alongside. Call "
+                    "next_event inside arena { } in the loop; keep(text) keeps text that must outlast one event.", [
+        ("next_event()", "waits for the next LoopEvent: .kind is \"timer\", \"clipboard\", \"model\", \"model_end\" or "
+         "\"shutdown\" (Ctrl-C or SIGTERM: leave the loop); .id is the timer or stream; .text is the clipboard text or "
+         "the piece of reply. Not in an app, whose events come from its page", ""),
+        ("timer_every(ms)", "a timer that is due every ms milliseconds; its id comes back in each \"timer\" event", ""),
+        ("timer_after(ms)", "a timer that is due once, after ms milliseconds", ""),
+        ("timer_stop(id)", "stops a timer", ""),
+    ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
         ("cstr(s)", "NUL-terminated copy", ""),
