@@ -983,10 +983,10 @@ def _overlay_checks():
     open(pick_in, "w").write("chosen\n")
     save_to = os.path.join(tmp, "saved.txt")
 
-    def drive(title, text, select_all):
+    def drive(title, text, select_all, enter_only=False):
         """Do what a person would: wait for the dialog, type the path, press Return. Says what it saw."""
         if WINDOWS:
-            keys = ("^a" if select_all else "") + "".join("{" + c + "}" if c in "+^%~(){}[]" else c for c in text) + "{ENTER}"
+            keys = "{ENTER}" if enter_only else ("^a" if select_all else "") + "".join("{" + c + "}" if c in "+^%~(){}[]" else c for c in text) + "{ENTER}"
             ps = (f"$w = New-Object -ComObject WScript.Shell; $ok = $false; for ($i = 0; $i -lt 120; $i++) {{ "
                   f"if ($w.AppActivate('{title}')) {{ $ok = $true; break }}; Start-Sleep -Milliseconds 250 }}; "
                   f"if (-not $ok) {{ 'no dialog'; exit }}; Start-Sleep -Milliseconds 800; $w.SendKeys('{keys}'); 'sent'")
@@ -999,6 +999,9 @@ def _overlay_checks():
         win = r.stdout.split()
         if not win:
             return "no dialog " + r.stderr.strip()
+        if enter_only:
+            subprocess.run(["xdotool", "key", "Return"])
+            return "Return"
         time.sleep(1.5)
         subprocess.run(["xdotool", "windowactivate", "--sync", win[0]], capture_output=True, timeout=10)
         subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], capture_output=True, timeout=10)
@@ -1013,8 +1016,8 @@ def _overlay_checks():
         env = dict(os.environ, GDK_DEBUG="no-portals", GTK_USE_PORTAL="0")   # zenity's own dialog, not the desktop portal
         p = subprocess.Popen([exe, mode], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp, env=env)
         saw = []
-        for attempt in range(3):            # a dialog still loading can drop the keys: try again, as a person would
-            saw.append(drive(title, path, select_all or attempt > 0))
+        for attempt in range(3):            # Enter may only close the name box's suggestions: press it again, as a person would
+            saw.append(drive(title, path, select_all, enter_only=attempt > 0))
             try:
                 o, e = p.communicate(timeout=20)
                 return o, e, "; ".join(saw)
