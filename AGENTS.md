@@ -486,6 +486,7 @@ let safe = try_ask_system("Be brief.", question, "");         // "" instead of s
 let person = ask_json("", f"Who wrote {book}?", "name: str, born: i64? 'year', genre: fiction|poetry|other");
 println(json_str(person, "name", "?"));                      // always a JSON object in that shape
 let seen = ask_image("What is in this photo?", "cat.jpg");   // vision: VOW_MODEL must see images; also uses Fs(read)
+let a = try_ask_json_image(sys, prompt, shape, photo_bytes, "");  // the image's bytes, no file: e.g. a photo dropped on an app page
 ```
 
 A shape is the fields of a JSON object: `str`, `i64`, `f64`, `bool`, `[T]` (a list), `{fields}` (an object),

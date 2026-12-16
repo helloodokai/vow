@@ -147,6 +147,16 @@ static const char *vow_ai_image_type(VS_u8 d) {
     if (d.len > 12 && !memcmp(d.ptr, "RIFF", 4) && !memcmp(d.ptr + 8, "WEBP", 4)) return "image/webp";
     return NULL;
 }
+/* an image's bytes as a content block; "" when they are not a PNG, JPEG, GIF or WebP image of at most 5 MB, else why */
+static const char *vow_ai_image_bytes(VowArena *a, VowMB *b, VS_u8 d, VOW_LOCP) {
+    const char *mt = vow_ai_image_type(d);
+    if (!mt) return "is not a PNG, JPEG, GIF or WebP image";
+    if (d.len > 5 * 1024 * 1024) return "is over 5 MB; make it smaller first";
+    VS_u8 b64 = vow_b64_enc(a, d, false, vf_, vl_);
+    vmb_str(b, "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\""); vmb_str(b, mt);
+    vmb_str(b, "\",\"data\":\""); vmb_raw(b, b64); vmb_str(b, "\"}}");
+    return "";
+}
 static void vow_ai_image_block(VowArena *a, VowMB *b, VS_u8 path, VOW_LOCP) {
     VS_u8 d = vow_read_file(a, path, vf_, vl_);
     const char *mt = vow_ai_image_type(d);
@@ -580,12 +590,23 @@ static VS_u8 vow_ai_unfence(VS_u8 s) {          /* small models like to wrap JSO
     return s;
 }
 /* a JSON object in the shape; on failure "" and *why says what went wrong (a bad shape still stops: it is a bug) */
+static VS_u8 vow_ask_json_core2(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 image, VS_u8 *why, VOW_LOCP);
 static VS_u8 vow_ask_json_core(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 *why, VOW_LOCP) {
+    return vow_ask_json_core2(a, sys, prompt, shape, (VS_u8){ (uint8_t *)"", 0 }, why, vf_, vl_);
+}
+/* the same with an image's bytes beside the prompt ("" for none) */
+static VS_u8 vow_ask_json_core2(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 image, VS_u8 *why, VOW_LOCP) {
     size_t sn; char *sc = vow_ai_schema_c(shape, &sn, vf_, vl_);
     VS_u8 schema = ai_copy(a, sc, sn, vf_, vl_); free(sc);
     VS_u8 err = { (uint8_t *)"", 0 }, out = { (uint8_t *)"", 0 };
     for (int attempt = 0; attempt < 2; attempt++) {
-        VowMB b = {0}; vmb_str(&b, "{\"type\":\"text\",\"text\":");
+        VowMB b = {0};
+        if (image.len) {
+            const char *bad = vow_ai_image_bytes(a, &b, image, vf_, vl_);
+            if (*bad) { free(b.p); char m[120]; int n = snprintf(m, sizeof m, "the image %s", bad); *why = ai_copy(a, m, (size_t)n, vf_, vl_); return (VS_u8){ (uint8_t *)"", 0 }; }
+            vmb_str(&b, ",");
+        }
+        vmb_str(&b, "{\"type\":\"text\",\"text\":");
         VowMB p = {0}; vmb_raw(&p, prompt);
         vmb_str(&p, "\n\nReply with only a JSON object that matches this JSON Schema:\n"); vmb_raw(&p, schema);
         if (attempt) vmb_str(&p, "\nYour last reply was not valid JSON. Reply with the JSON object alone.");
@@ -606,6 +627,10 @@ static VS_u8 vow_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW
 }
 static VS_u8 vow_try_ask_json(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 dflt, VOW_LOCP) {
     VS_u8 why; VS_u8 r = vow_ask_json_core(a, sys, prompt, shape, &why, vf_, vl_);
+    return why.len ? dflt : r;
+}
+static VS_u8 vow_try_ask_json_image(VowArena *a, VS_u8 sys, VS_u8 prompt, VS_u8 shape, VS_u8 image, VS_u8 dflt, VOW_LOCP) {
+    VS_u8 why; VS_u8 r = vow_ask_json_core2(a, sys, prompt, shape, image, &why, vf_, vl_);
     return why.len ? dflt : r;
 }
 
