@@ -1,0 +1,9 @@
+// a string cut inside a character still quotes to valid JSON: the broken bytes become U+FFFD
+fn main() uses Io, Alloc {
+    let s = "12°C";
+    let cut = s[0..3];
+    let q = json_quote(cut);
+    println(q);
+    println(f"{json_valid(f"[{q}]")}");
+    println(json_quote("Zürich ✓ 𝄞"));
+}

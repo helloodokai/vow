@@ -8,6 +8,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Test files and program output are UTF-8. Windows defaults to its code page for both, so run in UTF-8 mode there.
+if os.name == "nt" and not sys.flags.utf8_mode:
+    sys.exit(subprocess.run([sys.executable, "-X", "utf8"] + sys.argv).returncode)
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ["VOW_MODEL_CASSETTE"] = str(ROOT / "tests/ok/model.cassette")
@@ -55,17 +59,17 @@ def result(ok, name, detail=""):
 
 for mode in ([], ["--release"]):
     for f in sorted((ROOT / "tests/ok").glob("*.vow")):
-        if WINDOWS and "not run on Windows" in f.read_text().splitlines()[0]:
+        if WINDOWS and "not run on Windows" in f.read_text(encoding="utf-8").splitlines()[0]:
             print(f"SKIP  ok/{f.name} (POSIX shell)")
             continue
-        want = f.with_suffix(".out").read_text()
-        r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True)
+        want = f.with_suffix(".out").read_text(encoding="utf-8")
+        r = subprocess.run(VOWC + ["run", str(f)] + mode, capture_output=True, text=True, encoding="utf-8", errors="replace")
         result(r.returncode == 0 and r.stdout == want, f"ok/{f.name} {' '.join(mode)}".strip(),
                r.stderr[-500:] or repr(r.stdout[:200]))
 
 # first line: `// expect CODE` or `// expect CODE "words the message must contain"`
 for f in sorted((ROOT / "tests/err").glob("*.vow")):
-    code, _, words = f.read_text().splitlines()[0].split("expect")[1].strip().partition(" ")
+    code, _, words = f.read_text(encoding="utf-8").splitlines()[0].split("expect")[1].strip().partition(" ")
     words = words.strip().strip('"')
     r = subprocess.run(VOWC + ["check", str(f)], capture_output=True, text=True)
     diags = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
@@ -73,7 +77,7 @@ for f in sorted((ROOT / "tests/err").glob("*.vow")):
     result(hit, f"err/{f.name} -> {code}", f"got {[(d['code'], d['msg']) for d in diags]}")
 
 for f in sorted((ROOT / "tests/ok").glob("*.vow")) + sorted((ROOT / "bench").glob("*.vow")):
-    if "example" in f.read_text():
+    if "example" in f.read_text(encoding="utf-8"):
         r = subprocess.run(VOWC + ["test", str(f)], capture_output=True, text=True)
         result(r.returncode == 0, f"examples in {f.relative_to(ROOT)}", r.stdout[-300:] + r.stderr[-300:])
 
@@ -92,7 +96,7 @@ _shop = ROOT / "examples/shop"
 _html = Path(tempfile.mkdtemp()) / "map.html"
 r = subprocess.run(VOWC + ["map", "orders", "billing", "reports", "-o", str(_html)], cwd=_shop, capture_output=True, text=True)
 result(r.returncode == 0 and "billing -> orders/v1/orders" in r.stdout and "table payments          billing (read/write)" in r.stdout
-       and "AI model                reports (sends data)" in r.stdout and "<svg" in _html.read_text(),
+       and "AI model                reports (sends data)" in r.stdout and "<svg" in _html.read_text(encoding="utf-8"),
        "vowc map", r.stdout + r.stderr[-300:])
 r = subprocess.run(VOWC + ["map", str(_shop / "orders"), str(ROOT / "examples/wordcount")], capture_output=True, text=True)
 result(r.returncode == 1 and "wordcount: no vow.policy: it may do anything" in r.stdout, "vowc map flags a service without a policy",
@@ -242,11 +246,11 @@ result(r.returncode == 0, "docs/ pages are up to date (run tools/site_pages.py)"
 def _site_checks():
     import html as _H
     from vowc.errors_docs import BY_CODE
-    raised = set(re.findall(r'"([EW]\d{4})"', "".join(p.read_text() for p in (ROOT / "vowc").glob("*.py") if p.name != "errors_docs.py")))
+    raised = set(re.findall(r'"([EW]\d{4})"', "".join(p.read_text(encoding="utf-8") for p in (ROOT / "vowc").glob("*.py") if p.name != "errors_docs.py")))
     result(raised <= set(BY_CODE), "every diagnostic is in vowc/errors_docs.py", ", ".join(sorted(raised - set(BY_CODE))))
     r = subprocess.run(VOWC + ["doc", "E0501"], capture_output=True, text=True)
     result(r.returncode == 0 and "Effect not declared" in r.stdout and "uses Io" in r.stdout, "vowc doc E0501 explains the code", r.stdout)
-    pages = {p.name: p.read_text() for p in (ROOT / "docs").glob("*.html")}
+    pages = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "docs").glob("*.html")}
     ids = {n: set(re.findall(r'\sid="([^"]+)"', t)) for n, t in pages.items()}
     bad = []
     for n, t in pages.items():
@@ -952,12 +956,12 @@ if os.name != "nt":
 # `// expect ok` (stdout == main.out),
 # `// expect CODE "words"` or `// expect trap "words"`. Each runs in its own folder.
 for case in sorted(p for p in (ROOT / "tests/policy").iterdir() if p.is_dir()):
-    want = (case / "main.vow").read_text().splitlines()[0].split("expect", 1)[1].strip()
+    want = (case / "main.vow").read_text(encoding="utf-8").splitlines()[0].split("expect", 1)[1].strip()
     kind, _, words = want.partition(" ")
     words = words.strip().strip('"')
     if kind == "ok":
         r = subprocess.run(VOWC + ["run", "main.vow"], cwd=case, capture_output=True, text=True)
-        result(r.returncode == 0 and r.stdout == (case / "main.out").read_text(), f"policy/{case.name}",
+        result(r.returncode == 0 and r.stdout == (case / "main.out").read_text(encoding="utf-8"), f"policy/{case.name}",
                r.stderr[-400:] or repr(r.stdout[:200]))
     elif kind == "trap":
         r = subprocess.run(VOWC + ["run", "main.vow"], cwd=case, capture_output=True, text=True)
@@ -1011,10 +1015,10 @@ _bare = ({k: v for k, v in os.environ.items() if k.upper() in ("PATH", "SYSTEMRO
 r = subprocess.run([str(_tmp / "airlock/airlock")], cwd=_tmp / "airlock", input=_session, capture_output=True, text=True,
                    env=_bare, timeout=60) if r.returncode == 0 else r
 _out = r.stdout.splitlines()
-_log = (_tmp / "airlock/log/calls.jsonl").read_text() if (_tmp / "airlock/log/calls.jsonl").exists() else ""
+_log = (_tmp / "airlock/log/calls.jsonl").read_text(encoding="utf-8") if (_tmp / "airlock/log/calls.jsonl").exists() else ""
 result(len(_out) == 6 and '"protocolVersion":"2025-06-18"' in _out[0] and '"name":"github_issues"' in _out[1]
        and "saved notes/a.md" in _out[2] and '"isError":true' in _out[3] and "GITHUB_TOKEN is not set" in _out[4]
-       and '"code":-32601' in _out[5] and _log.count("\n") == 3 and (_tmp / "airlock/notes/a.md").read_text() == "hi",
+       and '"code":-32601' in _out[5] and _log.count("\n") == 3 and (_tmp / "airlock/notes/a.md").read_text(encoding="utf-8") == "hi",
        "apps/airlock MCP session", r.stdout[-600:] + r.stderr[-400:])
 shutil.rmtree(_tmp, ignore_errors=True)
 
@@ -1036,7 +1040,7 @@ finally:
 
 # tests/trap: debug runs that must stop (exit 101) with the words on the first line: // trap "words"
 for f in sorted((ROOT / "tests/trap").glob("*.vow")):
-    words = f.read_text().splitlines()[0].split("trap", 1)[1].strip().strip('"')
+    words = f.read_text(encoding="utf-8").splitlines()[0].split("trap", 1)[1].strip().strip('"')
     r = subprocess.run(VOWC + ["run", str(f)], capture_output=True, text=True)
     result(r.returncode == 101 and words in r.stderr, f"trap/{f.name}", f"exit {r.returncode}: {r.stderr[-300:]}")
 
@@ -1072,7 +1076,7 @@ else:
     try:
         r = subprocess.run(VOWC + ["run", str(ROOT / "tests/pg/pg.vow")], capture_output=True, text=True,
                            env=dict(os.environ, VOW_PG_URL="postgres://vow:testpw@localhost:54330/postgres"))
-        want = (ROOT / "tests/pg/pg.out").read_text()
+        want = (ROOT / "tests/pg/pg.out").read_text(encoding="utf-8")
         result(st.returncode == 0 and r.stdout == want, "Postgres through the db functions",
                (r.stdout + r.stderr)[-600:] if st.returncode == 0 else st.stderr[-300:])
     finally:
@@ -1101,10 +1105,10 @@ else:
                 continue        # uses an effect a page cannot have; tests/web checks those errors
             for rel in (False, True):
                 r = _web_run(f, release=rel)
-                result(r.returncode == 0 and r.stdout == f.with_suffix(".out").read_text(),
+                result(r.returncode == 0 and r.stdout == f.with_suffix(".out").read_text(encoding="utf-8"),
                        f"web ok/{f.name}{' --release' if rel else ''}", r.stderr[-500:] or repr(r.stdout[:200]))
         for f in sorted((ROOT / "tests/web").glob("*.vow")):
-            first = f.read_text().splitlines()[0]
+            first = f.read_text(encoding="utf-8").splitlines()[0]
             if "expect" not in first:
                 continue
             code, _, words = first.split("expect")[1].strip().partition(" ")
@@ -1124,7 +1128,7 @@ else:
         for f in sorted((ROOT / "tests/trap").glob("*.vow")):
             if subprocess.run(VOWC + ["check", "--web", str(f)], capture_output=True).returncode:
                 continue
-            words = f.read_text().splitlines()[0].split("trap", 1)[1].strip().strip('"')
+            words = f.read_text(encoding="utf-8").splitlines()[0].split("trap", 1)[1].strip().strip('"')
             r = _web_run(f)
             result(r.returncode == 101 and words in r.stderr, f"web trap/{f.name}", f"exit {r.returncode}: {r.stderr[-300:]}")
         # the web starter checks, passes its examples and counts the same lines in the page as natively
