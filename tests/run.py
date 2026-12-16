@@ -197,6 +197,14 @@ result(r.returncode == 0 and r.stdout.splitlines() == _want, "secrets: sent only
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/secret_wrong_host.vow")], capture_output=True, text=True, timeout=60, env=_senv)
 result(r.returncode == 101 and "may only be sent to api.example.com" in r.stderr and "s3/" not in r.stdout + r.stderr,
        "secrets: a request to another host stops the program", r.stdout + r.stderr[-400:])
+_renv = dict(_senv, PICK_NAME="VOW_TEST_RUNTIME", PICK_HOST="127.0.0.1", VOW_TEST_RUNTIME='ab"cd\\ef9', VOW_TEST_RAW='ab"cd\\ef9')
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/secret_run_time.vow")], capture_output=True, text=True, timeout=60, env=_renv)
+result(r.returncode == 101 and r.stdout.splitlines() == ["stand-in: true", "sent: true", "model saw raw: false stand-in: true"]
+       and "already bound to host \"127.0.0.1\"" in r.stderr,
+       "secrets named at run time: a stand-in bound to one host; raw values are scrubbed from model calls", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["review", str(ROOT / "tests/net/secret_run_time.vow")], capture_output=True, text=True)
+result("secrets named at run time, each only to the host it was first used with" in r.stdout,
+       "review cards say when a secret is named at run time", r.stdout + r.stderr[-300:])
 _hs.shutdown()
 
 # data rules across the map: without the assume line, card data could reach the model through orders

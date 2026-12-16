@@ -297,6 +297,33 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
     vmb_str(&b, "}");
     *bn = b.n; return b.p;
 }
+/* A secret's raw value that got into a prompt (an API echoing a key back, a key pasted into a chat) goes to the
+   model as the secret's stand-in, as written and as JSON writes it. Only secrets this run has read are known.
+   Values under 4 bytes are left alone: they would match ordinary text. */
+static void vow_ai_scrub_form(char **p, size_t *n, const uint8_t *v, size_t vl, const char *mark) {
+    size_t ml = strlen(mark), k = 0, hits = 0;
+    for (size_t i = 0; i + vl <= *n; ) { if (!memcmp(*p + i, v, vl)) { hits++; i += vl; } else i++; }
+    if (!hits) return;
+    char *o = (char *)malloc(*n + hits * ml + 1);
+    for (size_t i = 0; i < *n; ) {
+        if (i + vl <= *n && !memcmp(*p + i, v, vl)) { memcpy(o + k, mark, ml); k += ml; i += vl; }
+        else o[k++] = (*p)[i++];
+    }
+    vow_secret_free(*p, *n); *p = o; *n = k;
+}
+static char *vow_ai_scrub(const char *body, size_t bn, size_t *outn) {
+    char *p = NULL; size_t n = bn;
+    for (int i = 0; i < vow_nsecrets; i++) {
+        VowSecret *S = &vow_secrets[i];
+        if (S->len < 4) continue;
+        if (!p) { p = (char *)malloc(bn + 1); memcpy(p, body, bn); }
+        VowMB j = {0}; vmb_json(&j, S->val, (int64_t)S->len);
+        vow_ai_scrub_form(&p, &n, S->val, S->len, S->mark);
+        if (j.n - 2 != S->len || memcmp(j.p + 1, S->val, S->len)) vow_ai_scrub_form(&p, &n, (const uint8_t *)j.p + 1, j.n - 2, S->mark);
+        vow_secret_free(j.p, j.n);
+    }
+    *outn = n; return p;
+}
 static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *body, size_t bn, VOW_LOCP) {
     const char *tos = getenv("VOW_MODEL_TIMEOUT");
     long timeout = vow_net_timeout > 0 ? vow_net_timeout : tos && *tos ? strtol(tos, NULL, 10) : 120;
@@ -308,9 +335,12 @@ static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *bo
     hs[nh++] = vow_lit("Content-Type: application/json");
     VowList hl; memset(&hl, 0, sizeof hl); hl.ptr = (uint8_t *)hs; hl.len = nh;
     long saved = vow_net_timeout; vow_net_timeout = timeout;
-    vow_http_model = 1;           /* the prompt goes as written: a secret's stand-in is never filled in for a model */
-    S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), ai_cs(c->url), &hl, (VS_u8){ (uint8_t *)body, (int64_t)bn }, "", vf_, vl_);
+    size_t sn = 0; char *sb = vow_ai_scrub(body, bn, &sn);
+    vow_http_model = 1;           /* a secret's stand-in is never filled in for a model, and raw values go as stand-ins */
+    S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), ai_cs(c->url), &hl, sb ? (VS_u8){ (uint8_t *)sb, (int64_t)sn }
+                                                                               : (VS_u8){ (uint8_t *)body, (int64_t)bn }, "", vf_, vl_);
     vow_http_model = 0; vow_net_timeout = saved;
+    vow_secret_free(sb, sn);
     return hr;
 }
 static VS_u8 vow_ai_fail(VowArena *a, const char *what, S_HttpResponse hr, VOW_LOCP) {

@@ -449,7 +449,10 @@ anywhere else, even `localhost` for a secret bound to `127.0.0.1`, stops the pro
 `secure_equal` read through it, so comparing an incoming API key with `secure_equal(given, secret("KEY", ""))`
 is the safe check. For Basic auth write the header as `f"Authorization: Basic {user}:{key}"`: a header that
 starts `Authorization: Basic ` is base64-encoded after the value goes in, so do not encode it yourself.
-Name and host must be literals (E0570), and review cards then say which secret goes to which host.
+Write name and host as literals, and review cards then say which secret goes to which host. A program that learns
+its services as it runs may compute them (W0570): the card then says the secret is named at run time, and it is
+still a stand-in, sent only to the host it is first used with. Before any model call, the raw value of every
+secret read so far (4 bytes or more) is swapped for its stand-in, so a key an API echoes back never reaches a model.
 The variable is removed from the environment once read, so later `env()` and child programs see nothing.
 A key a person types into an app is kept with `keychain_set(name, value)` (macOS Keychain, the Secret
 Service through `secret-tool` on Linux, Credential Manager on Windows, the app's own keychain on iOS) and taken out with
