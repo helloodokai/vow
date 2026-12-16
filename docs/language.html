@@ -64,6 +64,7 @@
 fn clip(x: i64, lo: i64, hi: i64) -&gt; i64
   requires lo &lt;= hi
   ensures result &gt;= lo and result &lt;= hi
+  ensures x &lt; lo or x &gt; hi or result == x
   example clip(7, 0, 5) == 5
   example clip(-3, 0, 5) == 0
 {
@@ -71,7 +72,7 @@ fn clip(x: i64, lo: i64, hi: i64) -&gt; i64
     if x &gt; hi { return hi; }
     return x;
 }</pre>
-<p><code>requires</code> and <code>ensures</code> are checked while the program runs in debug builds, and a broken one stops the program with the line. Every <code>example</code> runs under <code>vowc test</code>. Statements end in <code>;</code>, blocks always have braces, and <code>if</code> takes no parentheses.</p>
+<p><code>requires</code> and <code>ensures</code> are checked while the program runs, in release builds too, and a broken one stops the program with the line. Every <code>example</code> runs under <code>vowc test</code>, which also fails if a contract was never reached by any test, or if the ensures only bound the result: the first ensures alone would let a body that always returns <code>lo</code> pass, so the second says what the result is. When a bound is all you can state, write <code>ensures at least result &gt;= 0</code>. Statements end in <code>;</code>, blocks always have braces, and <code>if</code> takes no parentheses.</p>
 <p><code>vowc test</code> also throws 100 generated inputs at each pure function with an <code>ensures</code> and shows the first one that breaks it.</p>
 </section>
 <section>
@@ -109,8 +110,14 @@ fn widen(mut r: Range, by: i64)
 {
     r.lo -= by;     // for a moment lo may pass hi; only the end state counts
     r.hi += by;
+}
+
+example "widening keeps the range in order" {
+    var r = Range { lo: 2, hi: 5, };
+    widen(r, 3);
+    check r.lo == -1 and r.hi == 8;
 }</pre>
-<p>Debug builds check it whenever a value is built, passed in, returned or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and names it: <code>invariant #1 of struct Range (range.vow:2)</code>.</p>
+<p>Every build checks it whenever a value is built, passed in, returned or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and names it: <code>invariant #1 of struct Range (range.vow:2)</code>.</p>
 </section>
 <section>
 <h2 id="control-flow">Variables and control flow</h2>
@@ -474,6 +481,7 @@ pub fn find_notes(text: str) -&gt; List[Note] uses Alloc {
 // Adds two whole numbers.
 pub fn add(a: i64, b: i64) -&gt; i64
   requires a &gt;= 0 and b &gt;= 0
+  example add(2, 3) == 5
 {
     return a + b;
 }</pre>

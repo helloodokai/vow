@@ -84,7 +84,7 @@ $ vowc review main.vow    # one line per function, for the person</pre>
 <tr><th>Command</th><th>What it does</th></tr>
 <tr><td class="code">vowc check FILES [--pretty]</td><td>Errors and warnings as JSON lines on stderr; <code>--pretty</code> prints <code>file:line:col</code> lines. <code>--web</code>, <code>--mcp</code> and <code>--app</code> also check what a page, a tool server or an app can do</td></tr>
 <tr><td class="code">vowc fix FILES [--dry-run]</td><td>Apply the suggested fixes, check again, repeat until clean</td></tr>
-<tr><td class="code">vowc test FILES</td><td>Run every example and scenario, each in its own process; then 100 generated inputs against each pure function's <code>ensures</code></td></tr>
+<tr><td class="code">vowc test FILES</td><td>Run every example and scenario, each in its own process; then 100 generated inputs against each pure function's <code>ensures</code>. Fails on any contract no test reached and on ensures that only bound the result; writes <code>NAME.tested.json</code></td></tr>
 <tr><td class="code">vowc test FILES --strength</td><td>Make small deliberate mistakes in each function and report the ones no test catches</td></tr>
 <tr><td class="code">vowc run FILES -- ARGS</td><td>Build in debug mode (contracts, overflow and bounds checks on) and run</td></tr>
 </table>
@@ -100,7 +100,7 @@ $ vowc review main.vow    # one line per function, for the person</pre>
 <h3 id="review">Review</h3>
 <table class="dtable">
 <tr><th>Command</th><th>What it does</th></tr>
-<tr><td class="code">vowc review FILES</td><td>One card per function: signature, what it may do in plain English, timeouts, contract counts</td></tr>
+<tr><td class="code">vowc review FILES</td><td>One card per function: signature, what it may do in plain English, timeouts, contract counts, and whether tests reached the contracts</td></tr>
 <tr><td class="code">vowc review FILES --base main</td><td>Only what changed in what the program may do since a git ref, policy lines included</td></tr>
 <tr><td class="code">vowc review FILES --strength</td><td>Adds how many deliberate mistakes the tests catch to each card</td></tr>
 <tr><td class="code">vowc map DIRS [-o map.html]</td><td>One picture of a system of services from their policies; checks <code>system.policy</code> data rules</td></tr>
@@ -134,11 +134,12 @@ strength: 19 of 34 deliberate changes caught (55%); each miss is behaviour no ex
 
 <section>
 <h2 id="review-cards">Review cards</h2>
-<pre class="plain"><span class="codelabel">vowc review main.vow</span>to_pence(amount) -> i64 | allocates; otherwise pure | 4 examples | main.vow:10
+<pre class="plain"><span class="codelabel">vowc review main.vow</span>clip(x, lo, hi) -> i64 | pure | 1 requires, 2 ensures, 2 examples | tested: 51 calls (examples, generated) | main.vow:3
+to_pence(amount) -> i64 | allocates; otherwise pure | 4 examples | main.vow:10
 add(log, amount, what) | writes, creates or deletes files; terminal input and output | main.vow:60
 report(log) | reads files; terminal input and output | main.vow:71
 main() | reads and writes files; terminal input and output | main.vow:87</pre>
-<p>A card is a guarantee, not a summary: the checker holds each body to its effects and the runtime holds network calls to their hosts. <code>main</code> shows what it actually does, since the entry point may use anything. In a pull request, <code>vowc review --base main</code> shows only what changed in power; see <a href="trust.html">Trust and policy</a>.</p>
+<p>A card is a guarantee, not a summary: the checker holds each body to its effects and the runtime holds network calls to their hosts. <code>main</code> shows what it actually does, since the entry point may use anything. Contracts are enforced too, in every build; the card adds what the last <code>vowc test</code> did with them, read from <code>NAME.tested.json</code>: <code>tested: N calls</code>, <code>untested: requires #1</code> (no test reached it: <code>vowc test</code> fails), <code>untested: changed since the last vowc test</code>, or <code>untestable: uses Net</code>. <code>weak: its ensures only bound the result</code> is a failure too; <code>bound on purpose</code> means the author wrote <code>ensures at least</code>. In a pull request, <code>vowc review --base main</code> shows only what changed in power; see <a href="trust.html">Trust and policy</a>.</p>
 </section>
 
 <section>

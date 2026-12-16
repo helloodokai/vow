@@ -205,3 +205,22 @@ def analyse(checker, d):
             continue
         check_aliasing(fn, checker, d)
         find_facts(fn)
+
+
+def mentions_result(e):
+    return any(isinstance(n, A.Name) and n.id == "result" for n in walk(e))
+
+
+def pins_result(e):
+    """True when the clause says what the result is somewhere (`result == x`, `result.lo == a`), not only
+    how big it may be: an `==` with `result` on exactly one side."""
+    return any(isinstance(n, A.Binary) and n.op == "==" and mentions_result(n.l) != mentions_result(n.r)
+               for n in walk(e))
+
+
+def weak_ensures(f):
+    """A function returning a value whose ensures only bound the result: a wrong body (always the lower
+    bound, say) would keep them. `ensures at least ...` says the author knows, and is not weak."""
+    if not f.sig.ret or not f.ensures:
+        return False
+    return not any(pins_result(c.e) or getattr(c, "loose", False) for c in f.ensures)

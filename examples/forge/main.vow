@@ -176,6 +176,7 @@ fn system_prompt() -> str uses Fs(read), Proc, Alloc {
 fn job_dir(job: str) -> str
   uses Alloc
   requires is_job_id(job)
+  example job_dir("k3x9a2b1") == "forge-work/k3x9a2b1"
 {
     return f"forge-work/{job}";
 }

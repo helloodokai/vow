@@ -1,5 +1,6 @@
 """Command line: vowc check | build | run | test | manifest (spec section 13)."""
 import json
+import re
 import plistlib
 import os
 import platform
@@ -309,6 +310,42 @@ def strength(ck, emit_c):
     return 0
 
 
+def test(ck, entry, emit_c):
+    """vowc test: run every example, scenario and generated input, then fail on any contract no test
+    reached and any ensures that only bounds the result; write NAME.tested.json for vowc review."""
+    from . import tested
+    gen = CGen(ck, release=False, test_mode=True)
+    csrc = gen.program()
+    with tempfile.TemporaryDirectory() as td:
+        exe = os.path.join(td, "vow_test")
+        if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
+            return 1
+        cover = os.path.join(td, "cover")
+        code = subprocess.run([exe], env=dict(os.environ, VOW_COVER=cover)).returncode
+        try:
+            rows = [[int(n) for n in line.split()] for line in Path(cover).read_text().splitlines()]
+        except OSError:
+            rows = []
+    rec = tested.build(ck, gen.cover, rows, code == 0, entry)
+    bad = tested.problems(ck, rec)
+    for file, line, msg in bad:
+        print(f"FAIL {os.path.relpath(file)}:{line}  {msg}")
+    open_fns = {f.name for f in tested.checked_fns(ck) if not tested.untestable(f)}
+    rows = [(name in open_fns, row) for name, f in rec["fns"].items() for row in f["requires"] + f["ensures"]]
+    total = sum(1 for testable, _ in rows if testable)
+    shut = len(rows) - total
+    if rows:
+        print(f"{sum(1 for t, row in rows if t and sum(row))} of {total} contract clauses reached by tests"
+              + (f" ({shut} more in functions tests may not reach)" if shut else ""))
+    rec["passed"] = code == 0 and not bad
+    try:
+        text = re.sub(r"\[\s+(\d+),\s+(\d+),\s+(\d+)\s+\]", r"[\1, \2, \3]", json.dumps(rec, indent=1))
+        tested.record_path(entry).write_text(text + "\n")
+    except OSError:
+        pass                      # a read-only folder: the run still counts, there is just no record
+    return code or (1 if bad else 0)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
@@ -406,13 +443,8 @@ def main(argv=None):
     if cmd == "test" and "--strength" in flags:
         return strength(ck, emit_c)
     if cmd == "test":
-        csrc = CGen(ck, release=False, test_mode=True).program()
-        with tempfile.TemporaryDirectory() as td:
-            exe = os.path.join(td, "vow_test")
-            if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
-                return 1
-            return subprocess.run([exe]).returncode
-    csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None)).program()
+        return test(ck, files[0], emit_c)
+    csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None), unchecked=unchecked).program()
     if app:
         from . import app as P
         if target:

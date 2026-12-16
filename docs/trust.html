@@ -101,6 +101,7 @@ allow Db("cards");</pre>
     missed main.vow:24  `0` became `1`
 strength: 19 of 34 deliberate changes caught (55%); each miss is behaviour no example pins down</pre>
 <p>Each miss is a gap to hand back to the agent: "add an example that pins down line 23". <code>vowc review --strength</code> puts the score on every card.</p>
+<p>Contracts are enforced in every build, release too: a broken <code>requires</code> or <code>ensures</code> stops the program. <code>vowc test</code> also fails on two kinds of empty promise: a contract no test ever reached, and an <code>ensures</code> that only bounds the result (<code>result &gt;= lo and result &lt;= hi</code> lets a body that always returns <code>lo</code> pass) unless the author wrote <code>ensures at least</code> to say a bound is all there is. Review cards show which contracts tests reached and how often.</p>
 </section>
 
 <section>

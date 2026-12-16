@@ -171,7 +171,7 @@ fn via_local(map: str, model: str, key: str) -> Report uses Model, Net("ollama.c
 // The search results in the bodies ollama.com sent back, each page once, numbered, at most `most`.
 fn gather(bodies: List[str], most: i64) -> Notes
   requires most >= 0
-  ensures result.sources.len <= most
+  ensures at least result.sources.len <= most
   example gather(list_of(["{\"results\": [{\"title\": \"Tides\", \"url\": \"https://a.org\", \"content\": \"The moon pulls.\"}]}"]), 5).text == "[1] Tides (https://a.org): The moon pulls.\n"
   example gather(list_of(["{\"results\": [{\"title\": \"A\", \"url\": \"https://a.org\"}]}", "{\"results\": [{\"title\": \"A again\", \"url\": \"https://a.org\"}]}"]), 5).sources.len == 1
   example gather(list_of(["{\"results\": [{\"title\": \"A\", \"url\": \"https://a.org\"}, {\"title\": \"B\", \"url\": \"https://b.org\"}]}"]), 1).sources.len == 1
@@ -347,7 +347,7 @@ fn source_index(sources: List[Source], url: str) -> i64
 // The texts in a JSON list at `path`, trimmed, blanks dropped, at most `most`.
 fn strings(doc: str, path: str, most: i64) -> List[str]
   requires most >= 0
-  ensures result.len <= most
+  ensures at least result.len <= most
   example strings("{\"q\": [\" tides \", \"\", \"moon\"]}", "q", 5) == list_of(["tides", "moon"])
   example strings("{\"q\": [\"a\", \"b\", \"c\"]}", "q", 2).len == 2
   example strings("nope", "q", 5).len == 0

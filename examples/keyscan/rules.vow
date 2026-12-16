@@ -61,7 +61,7 @@ fn word_char(c: u8) -> bool {
 // how many characters from `set` follow `start`, counting at most `max`
 fn run_len(text: str, start: i64, set: i64, max: i64) -> i64
   requires start >= 0 and max >= 0
-  ensures result >= 0 and result <= max
+  ensures at least result >= 0 and result <= max
   example run_len("AB1c", 0, UPPER_DIGIT, 10) == 3
   example run_len("AB1c", 0, UPPER_DIGIT, 2) == 2
   example run_len("x", 1, ALNUM, 5) == 0
@@ -76,7 +76,7 @@ fn run_len(text: str, start: i64, set: i64, max: i64) -> i64
 // the length of the line starting at `from` (up to, not including, the newline)
 pub fn line_end(text: str, from: i64) -> i64
   requires from >= 0 and from <= text.len
-  ensures result >= from and result <= text.len
+  ensures at least result >= from and result <= text.len
   example line_end("ab\ncd", 0) == 2
   example line_end("ab\ncd", 3) == 5
 {

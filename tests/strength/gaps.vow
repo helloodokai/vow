@@ -1,6 +1,6 @@
 // generated inputs find a broken ensures; the strength check finds an unpinned boundary
 fn total(xs: List[i64]) -> i64
-  ensures result >= 0
+  ensures at least result >= 0
   example total(list_of([1, 2])) == 3
 {
     var t = 0;

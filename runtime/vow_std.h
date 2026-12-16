@@ -894,6 +894,43 @@ static void vow_alarm(int secs, void (*fn)(int)) {
 static void vow_alarm(int secs, void (*fn)(int)) { signal(SIGALRM, fn ? fn : SIG_DFL); alarm((unsigned)secs); }
 #endif
 
+/* vowc test: how often each contract clause was checked, split by what ran it (0 example, 1 scenario,
+   2 generated inputs). The counts live in memory shared with every child, so a child that crashes or
+   stops early still counts; the parent writes them to the file VOW_COVER names. */
+#ifndef _WIN32
+#include <sys/mman.h>
+#endif
+static int64_t *vow_cover;
+static int vow_cover_n, vow_cover_src;
+#define vow_cover_hit(i) do { if (vow_cover) vow_cover[(i) * 3 + vow_cover_src]++; } while (0)
+static void vow_cover_open(int n) {
+    vow_cover_n = n;
+    if (!n || !getenv("VOW_COVER")) return;
+    size_t size = (size_t)n * 3 * sizeof(int64_t);
+#ifdef _WIN32
+    const char *have = getenv("VOW_COVER_MAP");      /* a child: the parent made it */
+    char name[64];
+    if (have) snprintf(name, sizeof name, "%s", have);
+    else { snprintf(name, sizeof name, "Local\\vow_cover_%lu", (unsigned long)GetCurrentProcessId());
+           SetEnvironmentVariableA("VOW_COVER_MAP", name); }
+    HANDLE h = have ? OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, name)
+                    : CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)size, name);
+    if (h) vow_cover = (int64_t *)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, size);
+#else
+    void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    if (p != MAP_FAILED) vow_cover = (int64_t *)p;
+#endif
+}
+static void vow_cover_write(void) {
+    const char *path = getenv("VOW_COVER");
+    if (!vow_cover || !path) return;
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    for (int i = 0; i < vow_cover_n; i++)
+        fprintf(f, "%lld %lld %lld\n", (long long)vow_cover[3 * i], (long long)vow_cover[3 * i + 1], (long long)vow_cover[3 * i + 2]);
+    fclose(f);
+}
+
 /* one example, run in a child process so a crash or a hang is one failure: the exit code comes back
    (0 pass, 2 fail, 3 too slow, 101 trapped, 128+ crashed) */
 typedef void (*VowOne)(int k, VowArena *arena, const char *dir);

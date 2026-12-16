@@ -119,7 +119,7 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
   </div>
   <h3 class="sub" id="what-is-not-built-yet">What is not built yet</h3>
   <ul>
-    <li>Contracts are checked at run time in debug builds; nothing is proven statically yet.</li>
+    <li>Contracts are checked at run time in every build, and <code>vowc test</code> fails on any it never reached; nothing is proven statically yet.</li>
     <li>The collections runtime (lists, maps, sort) is about 1.5 times slower than Rust's standard library.</li>
     <li>The language is young: the standard library is deliberately small and the ecosystem is this repository.</li>
   </ul>
