@@ -1,6 +1,43 @@
 # Changelog
 
 
+## v0.32
+
+A contract is a contract. `requires`, `ensures` and invariants are now checked in release builds too, and a
+broken one stops the program (exit 101), the same as in debug. Only `--release --unchecked` turns them back
+into optimiser assumptions.
+
+`vowc test` holds contracts to two more rules, and fails when either is broken:
+
+- **Every contract must be reached by a test.** It counts how often each clause was checked by examples,
+  scenarios and generated inputs. A clause no test reached is only a promise, so it fails. Functions using
+  effects beyond what scenarios may use (`Net`, `Proc`, `Model`, `Clock`, ...) are exempt.
+- **An ensures must say what the result is.** `ensures result >= lo and result <= hi` alone lets a body that
+  always returns `lo` pass, so a function whose ensures only bound the result fails. Pin it
+  (`ensures x < lo or x > hi or result == x`) or, when a bound is all there is, say so:
+
+```
+fn fib(n: i64) -> i64
+  requires n >= 0
+  ensures at least result >= 0
+  example fib(10) == 55
+```
+
+`vowc test` writes what it reached to `NAME.tested.json` beside the entry file, and review cards say what
+tests did with each function's contracts:
+
+```
+clip(x, lo, hi) -> i64 | pure | 1 requires, 2 ensures, 2 examples | tested: 51 calls (examples, generated) | main.vow:3
+refund(order, amount) -> Refund | changes the database; network only to api.stripe.com | 1 requires | untestable: uses Net | main.vow:12
+```
+
+`untested: requires #1` (no test reached it), `untested: changed since the last vowc test`,
+`weak: its ensures only bound the result` and `bound on purpose: ensures #1` are the other things a card can say.
+
+Upgrading: run `vowc test`. Each failure names the clause; add an example that reaches it, or write
+`ensures at least` where a bound is all you mean.
+
+
 ## v0.31
 
 Seeing the screen and controlling the computer, so an agent can work in apps that have no API. Two new effects,
