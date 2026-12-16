@@ -131,6 +131,7 @@ STD = {
     "try_ask_system": ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_system"),
     "ask_json":     ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_ask_json"),
     "try_ask_json": ([STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json"),
+    "try_ask_json_image": ([STR, STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json_image"),
     "ask_image":    ([STR, STR], STR, {"Model", "Alloc", "Fs(read)"}, "vow_ask_image"),
     "chat_new":     ([STR], STR, A, "vow_chat_new"),
     "chat_add":     ([STR, STR, STR], STR, A, "vow_chat_add"),

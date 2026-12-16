@@ -10,6 +10,8 @@
   and read keys in the keychain: the sandbox lets it run `/usr/bin/security` (on Linux, `secret-tool`) and
   nothing else. Before, `set_secret` stopped such a program without a word.
 - A keychain helper that cannot start no longer ends the program (SIGPIPE); the write reports false.
+- `try_ask_json_image(system, prompt, shape, image, default)`: `try_ask_json` with an image's bytes beside the
+  prompt, so a page can hand a dropped photo straight to the model with no file and no `Fs`.
 
 ## v0.26
 

@@ -317,6 +317,7 @@ GROUPS = [
         ("ask_json(system, prompt, shape)", "a JSON object in the shape, e.g. \"name: str, age: i64, lang: str 'two-letter code'\" "
          "(a quoted note after a type tells the model what goes there); asks again once if the reply is not JSON, then stops", ""),
         ("try_ask_json(system, prompt, shape, default)", "like ask_json, but the default if the call fails; use it in servers and loops", ""),
+        ("try_ask_json_image(system, prompt, shape, image, default)", "like try_ask_json, with an image's bytes beside the prompt (\"\" for none): a photo a person dropped on a page, no file needed; the default if the call fails or the bytes are not a PNG, JPEG, GIF or WebP of at most 5 MB", ""),
         ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must "
          "see images; for another model in one call use chat_model, chat_add_image and chat_turn", ""),
         ("chat_new(system)", "a new conversation", 'json_len(chat_new("Be brief."), "messages") == 0'),

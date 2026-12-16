@@ -1,0 +1,4 @@
+// bytes that are not an image give the default before any model call
+fn main() uses Io, Model, Alloc {
+    println(try_ask_json_image("", "What is this?", "what: str", "plain text", "not an image"));
+}
