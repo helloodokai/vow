@@ -1,0 +1,6 @@
+// The other module, with a scenario on the same line as main.vow's.
+pub fn twice(n: i64) -> i64 { return n * 2; }
+
+example "doubles in twin" {
+    check twice(5) == 10;
+}
