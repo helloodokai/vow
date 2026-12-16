@@ -227,9 +227,13 @@ class CGen(ExprGen):
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
                     "}",
+                    # with fn main, main is the app's one loop and page calls reach it as events
+                    *(["static void vow_app_main_fn(void) { VowArena t_arena = vow_arena_new(); v_main(&t_arena); }"]
+                      if "main" in self.ck.fns else []),
                     "int main(int argc, char **argv) {",
                     "    vow_argc = argc; vow_argv = argv;",
-                    f'    return vow_app_start("{c_str(self.mcp["tools"].encode())}", "{c_str(app["title"].encode())}", vow_mcp_tool_call);',
+                    f'    return vow_app_start("{c_str(self.mcp["tools"].encode())}", "{c_str(app["title"].encode())}", vow_mcp_tool_call, '
+                    f'{"vow_app_main_fn" if "main" in self.ck.fns else "NULL"});',
                     "}"]
         if self.mcp:
             return ["static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",

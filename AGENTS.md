@@ -918,10 +918,66 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
 - `VOW_AUDIT=FILE` logs every desktop action as a JSON line (clipboard text never, only its size).
   `VOW_CONFIRM=1` asks on the terminal before each action that changes something; with no terminal the answer
   is no. Run agent-written desktop programs with `VOW_CONFIRM=1` until you trust them.
-- `next_event()` waits for the next thing: `"timer"` (`timer_every(ms)`, `timer_after(ms)`, `timer_stop(id)`),
-  `"clipboard"`, `"model"`/`"model_end"` (from `chat_stream`), `"shutdown"`. Call it inside `arena { }`;
-  `keep(text)` keeps text that must outlast one event. In an app the page drives events instead.
+- `next_event()` waits for the next thing: `"timer"` (`timer_every(ms)`, `timer_after(ms)`, `timer_at("2026-12-24 09:00")`
+  in UTC, `timer_stop(id)`), `"clipboard"`, `"model"`/`"model_end"` (from `chat_stream`), job results and page
+  calls (below), `"shutdown"`. Call it inside `arena { }`; `keep(text)` keeps text that must outlast one event.
 - Test the logic as pure helpers with `example` clauses; see `examples/clipwatch`.
+
+## Start now, answer later (many slow things at once)
+
+Each of these starts slow work and returns its id at once; the result comes back later as one event with that
+id, from `next_event()` (or `http_next` in a server, which also gets timers). Match results to work by id.
+
+```
+let a = ask_start(system, prompt);                  // Model: "answer" event, .text the reply
+let b = ask_json_start(system, prompt, shape);      // Model: "answer", .text the JSON
+let c = decide_start(question, text);               // Model: "answer", .text the chance of yes ("0.9000")
+let d = http_start("GET", url, list(str), "");      // Net: "http", .code the status, .text the body
+let r = redirect_wait(47321, "<p>Signed in. Go back to the app.</p>");   // "redirect", .text the path and query
+while true {
+    arena {
+        let e = next_event();
+        if e.id == a { if e.ok { println(e.text); } else { eprintln(e.text); } }   // .ok false: .text says why
+    }
+}
+```
+
+- Every check the waiting form makes (a host outside the function's `Net`, a header with a line break) happens
+  when the job starts, so a refused job stops the program at that line, as the waiting call would.
+- `redirect_wait` is for signing in (OAuth): send the person's browser to the service with
+  `redirect_uri=http://127.0.0.1:PORT/`; the port listens on this computer only, answers one request with your
+  page and gives up after 10 minutes. Ports below 1024 are refused.
+- Results wait until you take them; more than 10000 waiting stops the program.
+
+## Apps with a main loop (page calls as events)
+
+An app (`vowc build --app`) with no `fn main` runs each page call's pub fn at once, as before. Give it a
+`fn main` and main becomes the app's one loop: each `vow.NAME(...)` from the page arrives as a `"call"` event
+(`.name` the pub fn, `.text` its arguments as JSON), answered now or later:
+
+```
+fn main() uses Ui, Model {
+    var out = map(i64, i64);                       // model job -> page call
+    while true {
+        arena {
+            let e = next_event();
+            if e.kind == "call" and e.name == "ask" { out.set(ask_start("Answer briefly.", json_str(e.text, "question", "")), e.id); }
+            else if e.kind == "call" { run_call(e.id); }                  // the pub fn, the usual way
+            else if e.kind == "answer" and out.has(e.id) {
+                reply(out.get(e.id), e.text);                             // the page's promise resolves now
+                out.remove(e.id);
+                page_send("an answer arrived");                           // unasked: vow.on(text => ...) in the page
+            }
+        }
+    }
+}
+```
+
+- `run_call(id)` runs the call's pub fn with its checks and contracts and answers with its result; it may do
+  whatever the app's pub fns may, so a function calling it must declare their effects. `reply(id, text)`
+  answers as the pub fn would return it (JSON for structs and lists); `reply_error(id, why)` rejects the
+  page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
+- macOS, Windows, Linux and iOS. See `examples/ask_app`.
 
 ## Examples to copy
 
@@ -931,5 +987,6 @@ room, a Lambda function, and four AI programs: a tool-using agent (`ai_agent`), 
 embeddings (`ai_search`), a streaming chat page (`ai_chat`), an inbox sorted with `classify`, `decide` and `choose` (`triage`), and two MCP programs: a notes tool server
 (`mcp_notes`) and an agent that uses any MCP server's tools (`mcp_agent`), and two desktop apps: a live
 camera preview (`camera_app`) and a page of ideas a local model grows, combines and rereads through a lens (`prism`), and a
-clipboard watcher that notifies you of copied links (`clipwatch`).
+clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
+questions at once and fills in each answer as it arrives (`ask_app`).
 `tests/ok/*.vow` show every feature with expected output.

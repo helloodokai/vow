@@ -780,15 +780,24 @@ static void vow_mcp_close(int64_t h, VOW_LOCP) {
 }
 
 /* ---------- vowc build --app: the page calls pub functions through the same checks as MCP tools ----------
-   runtime/vow_app_mac.m owns the window and calls vow_app_dispatch for each vow.NAME(...) the page makes, one at a
-   time on its Vow thread. The result (or why it failed) comes back as malloc'd text the shell frees. */
+   The shell (runtime/vow_app_*.m, .c) owns the window and sends each vow.NAME(...) the page makes to vow_app_request,
+   one at a time from its Vow thread. The answer (or why it failed) goes back through the shell's done callback as
+   malloc'd text: at once, or, in an app with fn main, whenever main's loop answers the call. */
 #ifdef VOW_APP
 int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
 static VowArena vow_app_arena;
 static VS_u8 vow_app_tools;
 static VowMcpCall vow_app_fn;
-static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call) {
+static void (*vow_app_main)(void);     /* the program's fn main, when it has one */
+static void *vow_app_main_thread(void *unused) { (void)unused; vow_app_main(); vow_flush(); exit(0); return NULL; }
+static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call, void (*main_fn)(void)) {
     vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call;
+    if (main_fn) {                         /* main is the app's one loop: page calls reach it as events */
+        vow_app_main = main_fn;
+        pthread_t t; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64u << 20);
+        if (pthread_create(&t, &at, vow_app_main_thread, NULL) != 0) { fprintf(stderr, "vow: no thread for main\n"); return 1; }
+        pthread_detach(t);
+    }
     return vow_app_run(name);
 }
 bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen) {
@@ -819,6 +828,87 @@ bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t al
     *outlen = n;
     vow_arena_reset(a, mark);
     return ok;
+}
+
+/* Every shell sends page calls here, from its Vow thread. Without fn main the call runs its pub fn now; with main
+   it waits as a "call" event for main's loop, which answers it with reply, reply_error or run_call, now or later.
+   done may be called on any thread; it takes out (malloc'd) and must hand the answer to the window's thread. */
+typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
+typedef struct VowAppCall {
+    int64_t id; char *name, *args; size_t nl, al; void *ctx; VowAppDone done; bool taken; struct VowAppCall *next;
+} VowAppCall;
+static VowAppCall *vow_app_calls, *vow_app_calls_end;   /* waiting for their answers, oldest first (vow_job_mu) */
+void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done) {
+    if (!vow_app_main) {
+        char *out = NULL; size_t n = 0;
+        bool ok = vow_app_dispatch(name, nl, args, al, &out, &n);
+        done(ctx, ok, out, n);
+        return;
+    }
+    VowAppCall *c = (VowAppCall *)calloc(1, sizeof *c);
+    if (!c) { done(ctx, false, NULL, 0); return; }
+    c->name = vow_job_dup(name, nl); c->nl = nl; c->args = vow_job_dup(al ? args : "{}", al ? al : 2); c->al = al ? al : 2;
+    c->ctx = ctx; c->done = done;
+    pthread_mutex_lock(&vow_job_mu);
+    c->id = ++vow_ev_ids;
+    if (vow_app_calls_end) vow_app_calls_end->next = c; else vow_app_calls = c;
+    vow_app_calls_end = c;
+    vow_ev_news++; pthread_cond_broadcast(&vow_ev_cv);
+    pthread_mutex_unlock(&vow_job_mu);
+}
+/* the oldest call main has not seen yet, for next_event */
+static int vow_app_take_call(VowArena *a, int64_t *id, VS_u8 *name, VS_u8 *args, VOW_LOCP) {
+    pthread_mutex_lock(&vow_job_mu);
+    VowAppCall *c = vow_app_calls;
+    while (c && c->taken) c = c->next;
+    if (c) c->taken = true;
+    pthread_mutex_unlock(&vow_job_mu);
+    if (!c) return 0;
+    *id = c->id;
+    *name = vow_str_new(a, (int64_t)c->nl, vf_, vl_); memcpy(name->ptr, c->name, c->nl);
+    *args = vow_str_new(a, (int64_t)c->al, vf_, vl_); memcpy(args->ptr, c->args, c->al);
+    return 1;
+}
+static VowAppCall *vow_app_claim(int64_t id) {
+    pthread_mutex_lock(&vow_job_mu);
+    VowAppCall *c = vow_app_calls, *prev = NULL;
+    while (c && c->id != id) { prev = c; c = c->next; }
+    if (c) {
+        if (prev) prev->next = c->next; else vow_app_calls = c->next;
+        if (vow_app_calls_end == c) vow_app_calls_end = prev;
+    }
+    pthread_mutex_unlock(&vow_job_mu);
+    return c;
+}
+static void vow_app_answer(VowAppCall *c, bool ok, char *out, size_t n) {
+    c->done(c->ctx, ok, out, n);
+    free(c->name); free(c->args); free(c);
+}
+static bool vow_app_answer_with(int64_t id, bool ok, VS_u8 text) {
+    VowAppCall *c = vow_app_claim(id);
+    if (!c) return false;
+    vow_app_answer(c, ok, vow_job_dup(text.ptr, (size_t)text.len), (size_t)text.len);
+    return true;
+}
+static bool vow_reply(int64_t id, VS_u8 text, VOW_LOCP) { (void)vf_; (void)vl_; return vow_app_answer_with(id, true, text); }
+static bool vow_reply_error(int64_t id, VS_u8 why, VOW_LOCP) { (void)vf_; (void)vl_; return vow_app_answer_with(id, false, why); }
+static bool vow_run_call(int64_t id, VOW_LOCP) {
+    (void)vf_; (void)vl_;
+    VowAppCall *c = vow_app_claim(id);
+    if (!c) return false;
+    char *out = NULL; size_t n = 0;
+    bool ok = vow_app_dispatch(c->name, c->nl, c->args, c->al, &out, &n);
+    vow_app_answer(c, ok, out, n);
+    return true;
+}
+/* page_send(text): the page's vow.on handlers get text, unasked */
+void vow_app_push(const char *quoted, size_t n);          /* the shell: window.__vowPush(<quoted>) in the page */
+static bool vow_page_send(VS_u8 text, VOW_LOCP) {
+    if (text.len > (16 << 20)) vow_panic("page_send: the text is over 16 MiB", vf_, vl_);
+    VowMB b = {0}; vmb_q(&b, text);
+    vow_app_push(b.p, b.n);
+    free(b.p);
+    return true;
 }
 #endif
 

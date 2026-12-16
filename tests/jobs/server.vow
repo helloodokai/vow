@@ -1,0 +1,22 @@
+// a server's one loop: a timer, a request and a web call's result all come from http_next
+fn main() uses Io, Net, Clock {
+    let port = parse_i64(arg(1), 0);
+    let s = http_listen(port);
+    let t = timer_after(20);
+    var asked = 0;
+    var done = 0;
+    while done < 3 {
+        let e = http_next(s);
+        if e.kind == "timer" {
+            println(f"timer {e.id == t}");
+            asked = http_start("GET", f"http://127.0.0.1:{port}/hi", list(str), "");
+            done += 1;
+        } else if e.kind == "request" {
+            http_respond(e.id, 200, list(str), f"you asked {e.path}");
+            done += 1;
+        } else if e.kind == "http" {
+            println(f"http {e.id == asked} {e.ok} {e.code} {e.body}");
+            done += 1;
+        }
+    }
+}

@@ -507,7 +507,6 @@ static bool vow_open_app(VS_u8 name, VOW_LOCP) {
 /* ---------- the event queue ---------- */
 #define VOW_TIMERS 64
 static struct { int64_t id, every, due; } vow_tm[VOW_TIMERS];
-static int64_t vow_tm_ids;
 static struct { bool on; int64_t due; uint64_t hash; size_t n; } vow_cw;
 static int64_t vow_ev_now(void) {
 #ifdef _WIN32
@@ -518,19 +517,54 @@ static int64_t vow_ev_now(void) {
 }
 static int64_t vow_timer_add(int64_t ms, bool again, const char *fn, VOW_LOCP) {
     char m[120];
-    if (ms < 1 || ms > 86400000) { snprintf(m, sizeof m, "%s: the time is 1 to 86400000 ms (a day)", fn); vow_panic(m, vf_, vl_); }
+    if (ms < (again ? 1 : 0) || ms > (again ? 86400000 : 400LL * 86400000)) {
+        snprintf(m, sizeof m, "%s: the time is 1 to 86400000 ms (a day)", fn); vow_panic(m, vf_, vl_);
+    }
     for (int i = 0; i < VOW_TIMERS; i++) if (!vow_tm[i].id) {
-        vow_tm[i].id = ++vow_tm_ids; vow_tm[i].every = again ? ms : 0; vow_tm[i].due = vow_ev_now() + ms;
+        vow_tm[i].id = vow_ev_new_id(); vow_tm[i].every = again ? ms : 0; vow_tm[i].due = vow_ev_now() + ms;
         return vow_tm[i].id;
     }
     snprintf(m, sizeof m, "%s: more than %d timers at once; stop one with timer_stop", fn, VOW_TIMERS); vow_panic(m, vf_, vl_);
     return 0;
 }
 static int64_t vow_timer_every(int64_t ms, VOW_LOCP) { return vow_timer_add(ms, true, "timer_every", vf_, vl_); }
-static int64_t vow_timer_after(int64_t ms, VOW_LOCP) { return vow_timer_add(ms, false, "timer_after", vf_, vl_); }
+static int64_t vow_timer_after(int64_t ms, VOW_LOCP) {
+    if (ms < 1 || ms > 86400000) vow_panic("timer_after: the time is 1 to 86400000 ms (a day)", vf_, vl_);
+    return vow_timer_add(ms, false, "timer_after", vf_, vl_);
+}
+/* timer_at("2026-12-24 09:00"): once, at that time (UTC, as now_utc writes it; seconds optional); a time
+   already past fires at once. Up to 400 days ahead. */
+static int64_t vow_timer_at(VS_u8 when, VOW_LOCP) {
+    char t[32]; int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0, used = 0;
+    size_t n = when.len < 31 ? (size_t)when.len : 31; memcpy(t, when.ptr, n); t[n] = 0;
+    bool ok = (size_t)when.len == n && (sscanf(t, "%4d-%2d-%2d %2d:%2d:%2d%n", &y, &mo, &d, &h, &mi, &se, &used) == 6 ||
+               (se = 0, sscanf(t, "%4d-%2d-%2d %2d:%2d%n", &y, &mo, &d, &h, &mi, &used) == 5)) && (size_t)used == n &&
+              mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && se <= 59 && y >= 1970;
+    if (!ok) vow_panic("timer_at: give the time as \"YYYY-MM-DD HH:MM\" or \"YYYY-MM-DD HH:MM:SS\", in UTC like now_utc()", vf_, vl_);
+    /* days from 1970-01-01 (Howard Hinnant's days_from_civil) */
+    int yy = y - (mo <= 2); int era = yy / 400; int yoe = yy - era * 400;
+    int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1; int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t days = (int64_t)era * 146097 + doe - 719468;
+    int64_t at = (days * 86400 + h * 3600 + mi * 60 + se) * 1000, now = (int64_t)time(NULL) * 1000, ms = at - now;
+    if (ms > 400LL * 86400000) vow_panic("timer_at: that is more than 400 days away", vf_, vl_);
+    return vow_timer_add(ms < 0 ? 0 : ms, false, "timer_at", vf_, vl_);
+}
 static void vow_timer_stop(int64_t id, VOW_LOCP) {
     (void)vf_; (void)vl_;
     for (int i = 0; i < VOW_TIMERS; i++) if (vow_tm[i].id == id) vow_tm[i].id = 0;
+}
+/* the earliest timer that is due (its id), or 0; with wait, how long until the next one instead (capped at *wait) */
+static int64_t vow_timer_take(int64_t *wait) {
+    int64_t now = vow_ev_now();
+    int first = -1;
+    for (int i = 0; i < VOW_TIMERS; i++) if (vow_tm[i].id && (first < 0 || vow_tm[i].due < vow_tm[first].due)) first = i;
+    if (first < 0) return 0;
+    if (wait) { int64_t ms = vow_tm[first].due - now; if (ms < *wait) *wait = ms < 0 ? 0 : ms; return 0; }
+    if (vow_tm[first].due > now) return 0;
+    int64_t id = vow_tm[first].id;
+    if (vow_tm[first].every) { vow_tm[first].due += vow_tm[first].every; if (vow_tm[first].due <= now) vow_tm[first].due = now + vow_tm[first].every; }
+    else vow_tm[first].id = 0;
+    return id;
 }
 static uint64_t vow_cw_hash(const char *s, size_t n) { uint64_t h = 1469598103934665603ULL; for (size_t i = 0; i < n; i++) { h ^= (uint8_t)s[i]; h *= 1099511628211ULL; } return h; }
 static void vow_clipboard_watch(VOW_LOCP) {
@@ -542,16 +576,29 @@ static void vow_clipboard_watch(VOW_LOCP) {
     free(s);
 }
 static S_LoopEvent vow_ev(VowArena *a, VS_u8 kind, int64_t id, const char *t, size_t n, VOW_LOCP) {
-    S_LoopEvent e; e.kind = kind; e.id = id;
+    S_LoopEvent e; memset(&e, 0, sizeof e); e.kind = kind; e.id = id; e.ok = true; e.name = vow_lit("");
     e.text = vow_str_new(a, (int64_t)n, vf_, vl_);
     if (n) memcpy(e.text.ptr, t, n);
     return e;
 }
+#ifndef VOW_APP
+/* page calls exist only in an app (vowc build --app) */
+static bool vow_no_page(const char *fn, VOW_LOCP) {
+    char m[160]; snprintf(m, sizeof m, "%s: only an app (vowc build --app) has a page to answer", fn); vow_panic(m, vf_, vl_); return false;
+}
+static bool vow_reply(int64_t id, VS_u8 text, VOW_LOCP) { (void)id; (void)text; return vow_no_page("reply", vf_, vl_); }
+static bool vow_reply_error(int64_t id, VS_u8 why, VOW_LOCP) { (void)id; (void)why; return vow_no_page("reply_error", vf_, vl_); }
+static bool vow_run_call(int64_t id, VOW_LOCP) { (void)id; return vow_no_page("run_call", vf_, vl_); }
+static bool vow_page_send(VS_u8 text, VOW_LOCP) { (void)text; return vow_no_page("page_send", vf_, vl_); }
+#endif
 static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
 #ifdef VOW_APP
-    vow_panic("next_event: an app's events come from its page; call Vow from the page instead of looping", vf_, vl_);
+    if (!vow_app_main) vow_panic("next_event: in an app, only fn main's loop takes events", vf_, vl_);
 #endif
     static bool signals;
+#ifdef VOW_APP
+    signals = true;                        /* the window decides when the app ends */
+#endif
     if (!signals) {
         signals = true;
 #ifdef _WIN32
@@ -563,18 +610,18 @@ static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
     }
     vow_flush();
     for (;;) {
+        vow_ev_looking();
         if (vow_srv_stop) return vow_ev(a, vow_lit("shutdown"), 0, "", 0, vf_, vl_);
         {   int64_t sid; VS_u8 txt; int k = vow_ai_stream_ready(a, &sid, &txt, vf_, vl_);
-            if (k) { S_LoopEvent e; e.kind = k == 1 ? vow_lit("model") : vow_lit("model_end"); e.id = sid; e.text = txt; return e; } }
-        int64_t now = vow_ev_now(), wake = now + 250;
-        int first = -1;
-        for (int i = 0; i < VOW_TIMERS; i++) if (vow_tm[i].id && vow_tm[i].due <= now && (first < 0 || vow_tm[i].due < vow_tm[first].due)) first = i;
-        if (first >= 0) {
-            int64_t id = vow_tm[first].id;
-            if (vow_tm[first].every) { vow_tm[first].due += vow_tm[first].every; if (vow_tm[first].due <= now) vow_tm[first].due = now + vow_tm[first].every; }
-            else vow_tm[first].id = 0;
-            return vow_ev(a, vow_lit("timer"), id, "", 0, vf_, vl_);
+            if (k) { S_LoopEvent e = vow_ev(a, k == 1 ? vow_lit("model") : vow_lit("model_end"), sid, "", 0, vf_, vl_); e.text = txt; return e; } }
+        {   S_LoopEvent e = vow_ev(a, vow_lit(""), 0, "", 0, vf_, vl_);
+            if (vow_job_take(a, &e.id, &e.kind, &e.text, &e.ok, &e.code, vf_, vl_)) return e;
+#ifdef VOW_APP
+            if (vow_app_take_call(a, &e.id, &e.name, &e.text, vf_, vl_)) { e.kind = vow_lit("call"); return e; }
+#endif
         }
+        int64_t now = vow_ev_now(), wake = now + 250;
+        {   int64_t id = vow_timer_take(NULL); if (id) return vow_ev(a, vow_lit("timer"), id, "", 0, vf_, vl_); }
         if (vow_cw.on && vow_cw.due <= now) {
             vow_cw.due = now + 500;
             size_t n = 0; char *s = vow_dt_clip_get(&n);
@@ -590,16 +637,9 @@ static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
                 free(s);
             }
         }
-        for (int i = 0; i < VOW_TIMERS; i++) if (vow_tm[i].id && vow_tm[i].due < wake) wake = vow_tm[i].due;
+        {   int64_t ms = 250; vow_timer_take(&ms); if (now + ms < wake) wake = now + ms; }
         if (vow_cw.on && vow_cw.due < wake) wake = vow_cw.due;
         if (vow_ai_streams_open() && now + 10 < wake) wake = now + 10;
-        int64_t ms = wake - vow_ev_now();
-        if (ms > 0) {
-#ifdef _WIN32
-            Sleep((DWORD)ms);
-#else
-            struct timespec t = { (time_t)(ms / 1000), (long)(ms % 1000) * 1000000L }; nanosleep(&t, NULL);   /* a signal ends the wait early */
-#endif
-        }
+        vow_ev_wait(wake - vow_ev_now());     /* a result or a page call ends the wait early */
     }
 }

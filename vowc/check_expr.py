@@ -854,7 +854,14 @@ class ExprMixin:
                 self.check(a)
             return ret
 
-        self.use_effects(BUILTIN_EFFECTS.get(name, set()), e, name)
+        effects = BUILTIN_EFFECTS.get(name, set())
+        if name == "run_call":    # it runs whichever pub fn the page called, so it may do anything one of them may
+            effects = effects | {u for g in self.fns.values() if getattr(g.decl, "pub", False) and g.name != "main"
+                                 for u in g.uses}
+        self.use_effects(effects, e, name)
+        if getattr(self, "web", False) and name in ("next_event", "timer_every", "timer_after", "timer_at", "timer_stop"):
+            self.d.err("E0550", e, f"{name} needs the program's own event loop, which a web page does not have",
+                       "a page has its own: use the browser's setTimeout and events, and keep this loop in the native build")
         if name in ("classify", "classify_p"):
             return self.classify_builtin(e, name, args)
         if name in ("to_json", "from_json"):

@@ -1,0 +1,5 @@
+// expect E0550 "next_event needs the program's own event loop"
+fn main() uses Io, Clock {
+    let e = next_event();
+    println(e.kind);
+}

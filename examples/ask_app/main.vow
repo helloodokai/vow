@@ -1,0 +1,62 @@
+// Ask several questions at once. Each goes to the model in the background; the page hears how many are still
+// out, and each answer fills in as it arrives, in whatever order the model finishes them.
+// fn main is the app's one loop: vow.ask(...) from the page arrives as a "call" event, and main answers it
+// when the model does. Build: vowc build main.vow --app. Needs ANTHROPIC_API_KEY or OPENAI_API_KEY.
+
+// how the model is asked to answer
+fn system() -> str {
+    return "Answer in one or two plain sentences.";
+}
+
+// The page's door: vow.ask(question) gives the answer. main answers these calls itself, in the background;
+// this body is what run_call would do instead, answering at once.
+pub fn ask(question: str) -> str uses Model, Alloc
+  requires question.trim().len > 0
+{
+    return try_ask_system(system(), question, "");
+}
+
+// what the page shows while answers are out
+pub fn waiting_line(n: i64) -> str uses Alloc
+  requires n >= 0
+  example waiting_line(0) == ""
+  example waiting_line(1) == "1 question out"
+  example waiting_line(3) == "3 questions out"
+{
+    if n == 0 {
+        return "";
+    }
+    if n == 1 {
+        return "1 question out";
+    }
+    return f"{n} questions out";
+}
+
+fn main() uses Ui, Model, Alloc {
+    var out = map(i64, i64);           // the model's job id -> the page call waiting for it
+    while true {
+        arena {
+            let e = next_event();
+            if e.kind == "call" and e.name == "ask" {
+                let q = json_str(e.text, "question", "");
+                if q.trim() == "" {
+                    reply_error(e.id, "ask needs a question");
+                } else {
+                    out.set(ask_start(system(), q), e.id);
+                    page_send(waiting_line(out.len));
+                }
+            } else if e.kind == "call" {
+                run_call(e.id);
+            } else if e.kind == "answer" and out.has(e.id) {
+                let call = out.get(e.id);
+                out.remove(e.id);
+                if e.ok {
+                    reply(call, e.text);
+                } else {
+                    reply_error(call, e.text);
+                }
+                page_send(waiting_line(out.len));
+            }
+        }
+    }
+}

@@ -261,6 +261,19 @@ static void call_done(VowCall *c) {
     vow_app_call_free(c);
 }
 
+/* page_send: {"push": text} to the page, whose vow.on handlers get the text */
+static void push_ui(void *j) {
+    wchar_t *w = wide((const char *)j, strlen((const char *)j));
+    if (w && webview) ICoreWebView2_PostWebMessageAsJson(webview, w);
+    free(w); free(j);
+}
+void vow_app_push(const char *quoted, size_t n) {
+    char *j = (char *)malloc(n + 16);
+    if (!j) return;
+    snprintf(j, n + 16, "{\"push\":%.*s}", (int)n, quoted);
+    vow_app_post_ui(push_ui, j);
+}
+
 static void probe_print(const char *kind, const char *text) {
     if (!strcmp(kind, "probe")) printf("%s\n", text);
     else {

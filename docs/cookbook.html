@@ -335,6 +335,34 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
         }
     }
 }</pre>
+<h3 id="do-several-slow-things-at-once">Do several slow things at once</h3>
+<p><code>http_start</code>, <code>ask_start</code>, <code>decide_start</code> and <code>ask_json_start</code> start work and return an id at once; <code>next_event</code> gives each result as it lands. In an app, a <code>fn main</code> loop can hold a page call until its result arrives (see <code>examples/ask_app</code>).</p>
+<pre class="vow" data-file="status.vow"><span class="codelabel">status.vow</span>// Check several sites at once: each request runs in the background and its result comes back as an
+// event with the same id, in whatever order the sites answer.
+//   vowc run status.vow
+fn verdict(code: i64) -&gt; str uses Alloc
+  example verdict(200) == &quot;up&quot;
+  example verdict(503) == &quot;down (503)&quot;
+  example verdict(0) == &quot;unreachable&quot;
+{
+    if code &gt;= 200 and code &lt; 400 { return &quot;up&quot;; }
+    if code == 0 { return &quot;unreachable&quot;; }
+    return f&quot;down ({code})&quot;;
+}
+
+fn main() uses Io, Alloc, Net {
+    let sites = list_of([&quot;https://example.com/&quot;, &quot;https://example.org/&quot;]);
+    var asked = map(i64, str);
+    for s in sites { asked.set(http_start(&quot;GET&quot;, s, list(str), &quot;&quot;), s); }
+    var left = sites.len;
+    while left &gt; 0 {
+        let e = next_event();
+        if e.kind == &quot;http&quot; and asked.has(e.id) {
+            println(f&quot;{asked.get(e.id)}: {verdict(e.code)}&quot;);
+            left -= 1;
+        }
+    }
+}</pre>
 <h3 id="give-an-agent-your-own-tools-mcp">Give an agent your own tools (MCP)</h3>
 <p>Build with <code>--mcp</code> and every <code>pub fn</code> becomes a tool, with its comment as the description and its types as the schema.</p>
 <pre class="vow" data-file="tools.vow" data-mcp><span class="codelabel">tools.vow</span>// MCP tools: every pub fn becomes a tool an agent can call. Its comment is the description,

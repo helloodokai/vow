@@ -1852,6 +1852,7 @@ static void vow_http_reply_html(int64_t fd, int64_t status, VS_u8 body, VOW_LOCP
 #endif
 #include "vow_serve.h"
 #ifndef VOW_WASM
+#include "vow_jobs.h"
 #include "vow_mcp.h"
 #include "vow_desktop.h"
 #endif

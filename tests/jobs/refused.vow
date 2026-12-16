@@ -1,0 +1,6 @@
+// what the waiting forms refuse, the start forms refuse when they start
+fn main() uses Io, Net("api.example.com"), Ui {
+    if arg(1) == "host" { let id = http_start("GET", "https://evil.example.net/x", list(str), ""); println(f"started {id}"); }
+    if arg(1) == "reply" { println(f"replied {reply(1, "x")}"); }
+    if arg(1) == "port" { let id = redirect_wait(80, ""); }
+}

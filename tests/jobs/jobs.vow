@@ -1,0 +1,27 @@
+// every kind of job at once, each result matched to its job by id; the port comes from the test (arg 1)
+fn main() uses Io, Model, Net, Clock {
+    let port = parse_i64(arg(1), 0);
+    let a = ask_start("Reply with one word.", "hello");
+    let d = decide_start("Is this a greeting?", "hello there");
+    let j = ask_json_start("x", "y", "not a shape");
+    let r = redirect_wait(port, "<p>signed in</p>");
+    let fav = http_start("GET", f"http://127.0.0.1:{port}/favicon.ico", list(str), "");
+    var back = -1;      // sent once the favicon request is answered: the redirect answers one real request, then stops
+    let at = timer_at("2001-01-01 00:00");
+    var left = 7;
+    while left > 0 {
+        let e = next_event();
+        left -= 1;
+        if e.id == a { println(f"ask {e.kind} {e.ok} {e.text}"); }
+        else if e.id == d { println(f"decide {e.kind} {e.ok} {e.text}"); }
+        else if e.id == j { println(f"json {e.kind} {e.ok}"); }
+        else if e.id == r { println(f"redirect {e.kind} {e.ok} {e.text}"); }
+        else if e.id == fav {
+            println(f"favicon {e.kind} {e.code}");
+            back = http_start("GET", f"http://127.0.0.1:{port}/cb?code=4%2F0A&state=s1", list(str), "");
+        }
+        else if e.id == back { println(f"back {e.kind} {e.ok} {e.code} {e.text}"); }
+        else if e.id == at { println(f"at {e.kind}"); }
+        else { println(f"other {e.kind} {e.text}"); }
+    }
+}

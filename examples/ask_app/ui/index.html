@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ask</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; font: inherit; padding: 8px 10px; }
+  button { font: inherit; padding: 8px 14px; }
+  #out { color: GrayText; min-height: 1.5em; margin: 12px 0; }
+  li { margin: 14px 0; } li b { display: block; } li span { color: GrayText; } li.err span { color: #c33; }
+</style>
+</head>
+<body>
+<form id="f"><input id="q" placeholder="Ask anything" autocomplete="off" autofocus><button>Ask</button></form>
+<p id="out" aria-live="polite"></p>
+<ol id="list" reversed></ol>
+<script>
+  // main says how many answers are still out, unasked
+  vow.on(text => { document.getElementById("out").textContent = text; });
+  document.getElementById("f").addEventListener("submit", e => {
+    e.preventDefault();
+    const q = document.getElementById("q"), text = q.value.trim();
+    if (!text) return;
+    q.value = "";
+    const li = document.createElement("li"), b = document.createElement("b"), a = document.createElement("span");
+    b.textContent = text; a.textContent = "…";
+    li.append(b, a);
+    document.getElementById("list").prepend(li);
+    vow.ask(text).then(answer => { a.textContent = answer; },
+                       err => { li.className = "err"; a.textContent = err.message; });
+  });
+</script>
+</body>
+</html>

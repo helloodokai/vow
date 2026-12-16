@@ -14,7 +14,7 @@ STRUCTS = {
     "HttpResponse": [("status", I64), ("ok", BOOL), ("body", STR), ("headers", STR), ("error", STR), ("ms", I64)],
     "HttpRequest": [("method", STR), ("url", STR), ("headers", ListT(STR)), ("body", STR)],
     "HttpEvent": [("kind", STR), ("id", I64), ("method", STR), ("path", STR), ("query", STR), ("headers", STR),
-                  ("body", STR), ("remote", STR)],
+                  ("body", STR), ("remote", STR), ("ok", BOOL), ("code", I64)],
 }
 HTTP_RESPONSE = StructT("HttpResponse")
 HTTP_REQUEST = StructT("HttpRequest")
@@ -25,7 +25,9 @@ STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("
 STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
 GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}   # classify_p: the label and how sure
-STRUCTS["LoopEvent"] = [("kind", STR), ("id", I64), ("text", STR)]   # next_event: what happened, which one, its text
+# next_event: what happened, which one, its text; for a page call the pub fn's name (text: its arguments as JSON);
+# for a result whether it worked (ok) and the HTTP status (code)
+STRUCTS["LoopEvent"] = [("kind", STR), ("id", I64), ("name", STR), ("text", STR), ("ok", BOOL), ("code", I64)]
 STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
@@ -74,7 +76,19 @@ STD = {
     "timer_every":  ([I64], I64, {"Clock"}, "vow_timer_every"),
     "timer_after":  ([I64], I64, {"Clock"}, "vow_timer_after"),
     "timer_stop":   ([I64], None, {"Clock"}, "vow_timer_stop"),
+    "timer_at":     ([STR], I64, {"Clock"}, "vow_timer_at"),
     "next_event":   ([], StructT("LoopEvent"), A, "vow_next_event"),
+    # start now, answer later: each returns an id; the result is one event with that id (next_event, http_next)
+    "ask_start":      ([STR, STR], I64, {"Model"}, "vow_ask_start"),
+    "ask_json_start": ([STR, STR, STR], I64, {"Model"}, "vow_ask_json_start"),
+    "decide_start":   ([STR, STR], I64, {"Model"}, "vow_decide_start"),
+    "http_start":     ([STR, STR, ListT(STR), STR], I64, {"Net*"}, "vow_http_start"),
+    "redirect_wait":  ([I64, STR], I64, {"Net*"}, "vow_redirect_wait"),
+    # an app with fn main: page calls are "call" events; answer each, now or later
+    "reply":          ([I64, STR], BOOL, {"Ui"}, "vow_reply"),
+    "reply_error":    ([I64, STR], BOOL, {"Ui"}, "vow_reply_error"),
+    "run_call":       ([I64], BOOL, {"Ui"}, "vow_run_call"),
+    "page_send":      ([STR], BOOL, {"Ui"}, "vow_page_send"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),

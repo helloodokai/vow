@@ -552,7 +552,7 @@ static VS_u8 vow_srv_copy(VowArena *a, const void *p, size_t n, VOW_LOCP) {
     VS_u8 o = vow_str_new(a, (int64_t)n, vf_, vl_); if (n) memcpy(o.ptr, p, n); return o;
 }
 static S_HttpEvent vow_srv_event(VowArena *a, int kind, int64_t id, const char *data, size_t dn, VOW_LOCP) {
-    S_HttpEvent ev; memset(&ev, 0, sizeof ev);
+    S_HttpEvent ev; memset(&ev, 0, sizeof ev); ev.ok = true;
     VS_u8 empty = vow_srv_copy(a, "", 0, vf_, vl_);
     ev.method = ev.path = ev.query = ev.headers = ev.body = ev.remote = empty;
     ev.id = id;
@@ -570,6 +570,9 @@ static S_HttpEvent vow_srv_event(VowArena *a, int kind, int64_t id, const char *
     else { ev.kind = vow_lit("ws_close"); ev.method = vow_lit("WS"); }
     return ev;
 }
+static int vow_job_take(VowArena *a, int64_t *id, VS_u8 *kind, VS_u8 *text, bool *ok, int64_t *code, VOW_LOCP);   /* vow_jobs.h */
+static bool vow_jobs_waiting(void);
+static int64_t vow_timer_take(int64_t *wait);   /* vow_desktop.h */
 static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
     if (!vow_srv.on || srv != vow_srv.handle) vow_panic("http_next: not a server from http_listen", vf_, vl_);
     vow_flush();
@@ -628,7 +631,25 @@ static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
                 S_HttpEvent ev; memset(&ev, 0, sizeof ev);
                 VS_u8 e = vow_srv_copy(a, "", 0, vf_, vl_);
                 ev.method = ev.path = ev.query = ev.headers = ev.remote = e;
-                ev.kind = k == 1 ? vow_lit("model") : vow_lit("model_end"); ev.id = sid; ev.body = txt;
+                ev.kind = k == 1 ? vow_lit("model") : vow_lit("model_end"); ev.id = sid; ev.body = txt; ev.ok = true;
+                return ev;
+            }
+        }
+        {   /* and timers */
+            int64_t tid = vow_timer_take(NULL);
+            if (tid) {
+                S_HttpEvent ev; memset(&ev, 0, sizeof ev);
+                VS_u8 e = vow_srv_copy(a, "", 0, vf_, vl_);
+                ev.method = ev.path = ev.query = ev.headers = ev.body = ev.remote = e;
+                ev.kind = vow_lit("timer"); ev.id = tid; ev.ok = true;
+                return ev;
+            }
+        }
+        {   /* so do the results of ask_start, http_start, redirect_wait and the rest */
+            S_HttpEvent ev; memset(&ev, 0, sizeof ev);
+            if (vow_job_take(a, &ev.id, &ev.kind, &ev.body, &ev.ok, &ev.code, vf_, vl_)) {
+                VS_u8 e = vow_srv_copy(a, "", 0, vf_, vl_);
+                ev.method = ev.path = ev.query = ev.headers = ev.remote = e;
                 return ev;
             }
         }
@@ -648,7 +669,8 @@ static S_HttpEvent vow_http_next(VowArena *a, int64_t srv, VOW_LOCP) {
             if (!ev) continue;
             pf[np].fd = (int)c->fd; pf[np].events = ev; who[np] = c; np++;
         }
-        int wait_ms = vow_ai_streams_open() ? 15 : 1000, r = 0;
+        int64_t until = vow_ai_streams_open() || vow_jobs_waiting() ? 15 : 1000; vow_timer_take(&until);
+        int wait_ms = (int)until, r = 0;
         if (np) r = VOW_POLL(pf, (unsigned long)np, wait_ms);
         else vow_sleep_ms(wait_ms, vf_, vl_);                         /* WSAPoll refuses an empty set */
         now = vow_http_now_ms();

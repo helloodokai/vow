@@ -408,14 +408,43 @@ GROUPS = [
         ("open_app(name)", "starts an app by plain name: \"Calculator\" on macOS, a desktop file id like \"firefox\" on "
          "Linux, an installed app like \"notepad\" on Windows. Never a path. Not on iOS", ""),
     ]),
-    ("Event queue", "One loop, one event at a time, while timers, the clipboard and model replies run alongside. Call "
-                    "next_event inside arena { } in the loop; keep(text) keeps text that must outlast one event.", [
-        ("next_event()", "waits for the next LoopEvent: .kind is \"timer\", \"clipboard\", \"model\", \"model_end\" or "
-         "\"shutdown\" (Ctrl-C or SIGTERM: leave the loop); .id is the timer or stream; .text is the clipboard text or "
-         "the piece of reply. Not in an app, whose events come from its page", ""),
+    ("Event queue", "One loop, one event at a time, while timers, the clipboard, model calls, web calls and page calls "
+                    "run alongside. Call next_event inside arena { } in the loop; keep(text) keeps text that must outlast "
+                    "one event. A server gets the same timers and results from http_next.", [
+        ("next_event()", "waits for the next LoopEvent: .kind is \"timer\", \"clipboard\", \"answer\", \"http\", "
+         "\"redirect\", \"call\", \"model\", \"model_end\" or \"shutdown\" (Ctrl-C or SIGTERM: leave the loop); .id is "
+         "the timer, job, call or stream; .text the clipboard text, the result or the call's arguments as JSON; .name the "
+         "pub fn a page called; .ok whether a job worked (.text then says why not); .code a web call's HTTP status. "
+         "In an app, only fn main's loop takes events", ""),
         ("timer_every(ms)", "a timer that is due every ms milliseconds; its id comes back in each \"timer\" event", ""),
         ("timer_after(ms)", "a timer that is due once, after ms milliseconds", ""),
+        ("timer_at(when)", "a timer that is due once at when, UTC as now_utc writes it (\"2026-12-24 09:00\", seconds "
+         "optional); a time already past is due at once", ""),
         ("timer_stop(id)", "stops a timer", ""),
+    ]),
+    ("Start now, answer later", "Each starts slow work and returns its id at once; the result arrives later as one "
+                                "event with that id, from next_event (or http_next). Anything the waiting form would "
+                                "refuse (a host outside the function's Net, a bad header) is refused when it starts.", [
+        ("ask_start(system, prompt)", "ask_system's question; the answer is an \"answer\" event (.ok false: .text says "
+         "why)", ""),
+        ("ask_json_start(system, prompt, shape)", "ask_json's question; its JSON comes back in an \"answer\" event", ""),
+        ("decide_start(question, text)", "decide's question; the \"answer\" event's text is the probability of yes, "
+         "e.g. \"0.9000\" (parse_f64)", ""),
+        ("http_start(method, url, headers, body)", "http_request's request; an \"http\" event with .code (the status) "
+         "and the body as .text", ""),
+        ("redirect_wait(port, page)", "listens on 127.0.0.1:port (this computer only) for one browser request, such as "
+         "a sign-in's redirect back; answers it with page (HTML); the \"redirect\" event's text is its path and query. "
+         "Gives up after 10 minutes (.ok false)", ""),
+    ]),
+    ("Page calls (apps with fn main)", "In an app (vowc build --app) with fn main, main is the app's one loop: each "
+                                      "vow.NAME(...) the page makes is a \"call\" event, answered now or later. "
+                                      "Without fn main, page calls run their pub fn at once, as before.", [
+        ("run_call(id)", "runs the call's pub fn the usual way (arguments checked, contracts kept) and answers the page "
+         "with its result or why it failed; may do whatever the app's pub fns may. false if the call was answered "
+         "already", ""),
+        ("reply(id, text)", "answers the call with text, as its pub fn would return it (JSON for a struct or list)", ""),
+        ("reply_error(id, why)", "answers the call with an error: the page's promise rejects with why", ""),
+        ("page_send(text)", "sends text to the page unasked; it arrives at each vow.on(text => ...) handler", ""),
     ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
