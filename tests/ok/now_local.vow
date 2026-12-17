@@ -1,0 +1,19 @@
+// now_local has now_utc's shape; local_time and utc_time undo each other and keep the shape they are given
+fn shape(t: str) -> str uses Alloc {
+    var out = "";
+    for i in 0..t.len {
+        if t[i] >= 48u8 and t[i] <= 57u8 { out = f"{out}9"; } else { out = f"{out}{t[i..i + 1]}"; }
+    }
+    return out;
+}
+
+fn main() uses Io, Clock, Alloc {
+    let here = now_local();
+    let utc = now_utc();
+    println(f"{shape(here)} {shape(utc)} {shape(here) == shape(utc)}");
+    println(shape(local_time("2026-07-01 08:00")));
+    println(shape(local_time("2026-07-01 08:00:15")));
+    println(local_time("2026-07-01"));
+    println(utc_time(local_time("2026-07-01 08:00")));
+    println(utc_time(local_time("2026-01-15 23:30:05")));
+}

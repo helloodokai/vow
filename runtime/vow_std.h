@@ -1965,6 +1965,98 @@ static VS_u8 vow_now_utc(VowArena *a, VOW_LOCP) {      /* "2026-12-14 09:05:31" 
     memcpy(out.ptr + 10, hms, 9);
     return out;
 }
+/* ---------- local time: this machine's zone, with its rules for that date (daylight saving included) ---------- */
+typedef struct { int y, mo, d, h, mi, se; } VowClock;
+static VS_u8 vow_clock_text(VowArena *a, VowClock c, int64_t len, VOW_LOCP) {   /* len 16 or 19: with seconds or not */
+    char b[32]; snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d:%02d", c.y, c.mo, c.d, c.h, c.mi, c.se);
+    VS_u8 r = vow_str_new(a, len, vf_, vl_); memcpy(r.ptr, b, (size_t)len); return r;
+}
+/* "YYYY-MM-DD HH:MM" with seconds optional; its length (16 or 19), 10 for a date alone, 0 if it is neither */
+static int64_t vow_clock_read(VS_u8 t, VowClock *c) {
+    memset(c, 0, sizeof *c);
+    if (t.len != 10 && t.len != 16 && t.len != 19) return 0;
+    static const char pat[] = "dddd-dd-dd dd:dd:dd";
+    int v[6] = {0}, k = 0;
+    for (int64_t i = 0; i < t.len; i++) {
+        if (pat[i] == 'd') { if (t.ptr[i] < '0' || t.ptr[i] > '9') return 0; v[k] = v[k] * 10 + (t.ptr[i] - '0'); }
+        else if (t.ptr[i] != (uint8_t)pat[i]) return 0;
+        else k++;
+    }
+    c->y = v[0]; c->mo = v[1]; c->d = v[2]; c->h = v[3]; c->mi = v[4]; c->se = v[5];
+    if (c->y < 1970 || c->y > 9999 || c->mo < 1 || c->mo > 12 || c->d < 1 || c->d > 31 || c->h > 23 || c->mi > 59 || c->se > 59) return 0;
+    return t.len;
+}
+static int64_t vow_clock_secs(VowClock c) { return vow_days_from_civil(c.y, c.mo, c.d) * 86400 + c.h * 3600 + c.mi * 60 + c.se; }
+#if defined(VOW_WASM)
+static VowClock vow_clock_at(int64_t secs) {           /* seconds since 1970 back to a clock */
+    char b[24]; vow_civil_text(secs, false, b);
+    VS_u8 t = { (uint8_t *)b, 16 }; VowClock c; vow_clock_read(t, &c);
+    c.se = (int)(((secs % 60) + 60) % 60);
+    return c;
+}
+static int64_t vow_tz_off(int64_t secs) { return (int64_t)vow_js_tz_offset((double)secs); }
+#elif defined(_WIN32)
+static VowClock vow_clock_sys(SYSTEMTIME s) { VowClock c = { s.wYear, s.wMonth, s.wDay, s.wHour, s.wMinute, s.wSecond }; return c; }
+static SYSTEMTIME vow_sys_clock(VowClock c) {
+    SYSTEMTIME s; memset(&s, 0, sizeof s);
+    s.wYear = (WORD)c.y; s.wMonth = (WORD)c.mo; s.wDay = (WORD)c.d; s.wHour = (WORD)c.h; s.wMinute = (WORD)c.mi; s.wSecond = (WORD)c.se;
+    return s;
+}
+#else
+static VowClock vow_clock_tm(const struct tm *t) { VowClock c = { t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec }; return c; }
+#endif
+static VS_u8 vow_now_local(VowArena *a, VOW_LOCP) {    /* "2026-12-14 09:05:31", this machine's zone */
+#if defined(VOW_WASM)
+    int64_t now = (int64_t)time(NULL);
+    return vow_clock_text(a, vow_clock_at(now + vow_tz_off(now)), 19, vf_, vl_);
+#elif defined(_WIN32)
+    SYSTEMTIME s; GetLocalTime(&s);
+    return vow_clock_text(a, vow_clock_sys(s), 19, vf_, vl_);
+#else
+    time_t now = time(NULL); struct tm t;
+    if (!localtime_r(&now, &t)) return vow_now_utc(a, vf_, vl_);
+    return vow_clock_text(a, vow_clock_tm(&t), 19, vf_, vl_);
+#endif
+}
+/* local_time("2026-07-01 08:00") is that UTC moment on this machine's clock; utc_time is the reverse. A local time
+   that a clock change skips or repeats gets the system's usual answer (mktime with tm_isdst = -1; on Windows,
+   TzSpecificLocalTimeToSystemTimeEx). Same shape back; a date alone comes back unchanged. */
+static VS_u8 vow_zone_convert(VowArena *a, VS_u8 t, bool to_local, const char *fn, VOW_LOCP) {
+    VowClock c; int64_t len = vow_clock_read(t, &c);
+    if (!len) {
+        char m[200]; snprintf(m, sizeof m, "%s: give a time as \"YYYY-MM-DD HH:MM\" (seconds optional) or a date \"YYYY-MM-DD\"", fn);
+        vow_panic(m, vf_, vl_);
+    }
+    if (len == 10) { VS_u8 r = vow_str_new(a, 10, vf_, vl_); memcpy(r.ptr, t.ptr, 10); return r; }
+    VowClock out = c; bool ok = false;
+#if defined(VOW_WASM)                                   /* the page's zone, from the browser */
+    int64_t secs = vow_clock_secs(c);
+    out = vow_clock_at(to_local ? secs + vow_tz_off(secs) : secs - vow_tz_off(secs - vow_tz_off(secs)));
+    ok = true;
+#elif defined(_WIN32)
+    DYNAMIC_TIME_ZONE_INFORMATION z; SYSTEMTIME in = vow_sys_clock(c), got;
+    if (GetDynamicTimeZoneInformation(&z) != TIME_ZONE_ID_INVALID)
+        ok = to_local ? SystemTimeToTzSpecificLocalTimeEx(&z, &in, &got) : TzSpecificLocalTimeToSystemTimeEx(&z, &in, &got);
+    if (ok) out = vow_clock_sys(got);
+#else
+    struct tm tm; memset(&tm, 0, sizeof tm);
+    if (to_local) {
+        time_t secs = (time_t)vow_clock_secs(c);
+        ok = localtime_r(&secs, &tm) != NULL;
+    } else {
+        tm.tm_year = c.y - 1900; tm.tm_mon = c.mo - 1; tm.tm_mday = c.d; tm.tm_hour = c.h; tm.tm_min = c.mi; tm.tm_sec = c.se;
+        tm.tm_isdst = -1;
+        time_t secs = mktime(&tm);
+        ok = secs != (time_t)-1 && gmtime_r(&secs, &tm) != NULL;
+    }
+    if (ok) out = vow_clock_tm(&tm);
+#endif
+    if (!ok) { char m[200]; snprintf(m, sizeof m, "%s: this system could not convert %.*s", fn, (int)t.len, (const char *)t.ptr); vow_panic(m, vf_, vl_); }
+    if (len == 16) out.se = 0;
+    return vow_clock_text(a, out, len, vf_, vl_);
+}
+static VS_u8 vow_local_time(VowArena *a, VS_u8 utc, VOW_LOCP) { return vow_zone_convert(a, utc, true, "local_time", vf_, vl_); }
+static VS_u8 vow_utc_time(VowArena *a, VS_u8 local, VOW_LOCP) { return vow_zone_convert(a, local, false, "utc_time", vf_, vl_); }
 static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
     int64_t v[3] = { 0, 0, 0 }, k = 0;
     bool ok = s.len == 10 && s.ptr[4] == '-' && s.ptr[7] == '-';

@@ -110,6 +110,7 @@
       },
       now_ms: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
       time: () => Math.floor(Date.now() / 1000),
+      tz_offset: (secs) => -new Date(secs * 1000).getTimezoneOffset() * 60,
       fmt_f64(v, g, digits, p, cap) {
         const b = enc.encode(formatF64(v, g, digits));
         const n = Math.min(b.length, cap - 1);

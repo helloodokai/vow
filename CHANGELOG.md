@@ -1,6 +1,21 @@
 # Changelog
 
 
+## v0.34.1
+
+- Scheduled runs start in the folder `schedule_add` was called from (its real path), so relative paths like
+  `app.db` mean the same as when the schedule was added. launchd gets `WorkingDirectory`, the systemd service
+  `WorkingDirectory=`, the Task Scheduler action its working directory. `schedules()` gives it as `dir`.
+- On macOS, `notify` from a program inside an .app bundle comes from that app: its name and icon, and a click
+  opens it. That holds for a `--app` build and for a binary in `X.app/Contents/MacOS` started straight by launchd.
+  It goes through UNUserNotificationCenter; the first time macOS asks the person, and `notify` waits up to a
+  minute for the answer. Other programs still use osascript. Windows and Linux are unchanged.
+- Local time. `now_local()` is `now_utc()` on this machine's clock. `local_time(utc)` and `utc_time(local)`
+  convert "YYYY-MM-DD HH:MM" (seconds optional) with the zone's rules for that date, so a time across a
+  daylight-saving change is right. A date alone comes back unchanged. A local time a clock change skips or
+  repeats gets the system's usual answer (mktime with tm_isdst -1; Windows' own conversion). All use `Clock`.
+
+
 ## v0.34
 
 Drawing on top of the screen, and the system's file dialogs, with a new file scope so a program can work on a file
