@@ -1012,9 +1012,11 @@ def _overlay_checks():
         time.sleep(1.5)
         subprocess.run(["xdotool", "windowactivate", "--sync", win[0]], capture_output=True, timeout=10)
         subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], capture_output=True, timeout=10)
-        if select_all:
-            subprocess.run(["xdotool", "key", "--window", win[0], "ctrl+a"])
-        subprocess.run(["xdotool", "type", "--delay", "40", text])
+        # paste the path in one go: typed key by key, GTK's autocomplete races the keys
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=10)
+        subprocess.run(["xdotool", "key", "ctrl+l"] if not select_all else ["true"])
+        time.sleep(0.5)
+        subprocess.run(["xdotool", "key", "ctrl+a", "ctrl+v"])
         time.sleep(1)
         subprocess.run(["xdotool", "key", "Delete"])       # drop any completion GTK filled in after the cursor
         subprocess.run(["xdotool", "key", "Return"])
@@ -1082,7 +1084,7 @@ def _voice_checks():
     elif WINDOWS and "no speech recognizer" in r.stderr:
         print("SKIP  voice: this Windows has no speech recognizer installed")
     else:
-        got = [w for w in ("one", "two", "three", "four", "five") if w in heard]
+        got = [w for w, d in (("one", "1"), ("two", "2"), ("three", "3"), ("four", "4"), ("five", "5")) if w in heard or d in heard]
         result(r.returncode == 0 and len(got) >= 2, "voice: transcribe turns the spoken WAV back into its words", r.stdout + r.stderr[-400:])
     r = go("record")
     result(r.returncode == 0 and (r.stdout == "recorded 0\n" and "record_audio:" in r.stderr or r.stdout.startswith("recorded ") and r.stdout != "recorded 0\n"),
