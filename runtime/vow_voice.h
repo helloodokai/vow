@@ -15,19 +15,10 @@
 #define VOW_SP_TEXT_MAX 10000
 #define VOW_SP_WAV_MAX ((int64_t)64 << 20)
 
-static void vow_sp_put(VowDtBuf *b, const void *p, size_t n) {
-    if (b->n + n + 1 > b->cap) {
-        size_t c = b->cap ? b->cap : 4096;
-        while (c < b->n + n + 1) c *= 2;
-        char *q = (char *)realloc(b->p, c); if (!q) return;
-        b->p = q; b->cap = c;
-    }
-    memcpy(b->p + b->n, p, n); b->n += n; b->p[b->n] = 0;
-}
 static bool vow_sp_slurp(const char *path, VowDtBuf *b) {
     FILE *f = fopen(path, "rb"); if (!f) return false;
     char chunk[65536]; size_t r;
-    while ((r = fread(chunk, 1, sizeof chunk, f)) > 0 && (int64_t)b->n < VOW_SP_WAV_MAX) vow_sp_put(b, chunk, r);
+    while ((r = fread(chunk, 1, sizeof chunk, f)) > 0 && (int64_t)b->n < VOW_SP_WAV_MAX) vow_dt_put(b, chunk, r);
     fclose(f);
     return b->n > 0;
 }
@@ -92,14 +83,14 @@ static void vow_wav16(const VowWav *w, VowDtBuf *out) {
     uint32_t data = (uint32_t)(m * 2), riff = data + 36;
     memcpy(h + 4, (uint8_t[]){ (uint8_t)riff, (uint8_t)(riff >> 8), (uint8_t)(riff >> 16), (uint8_t)(riff >> 24) }, 4);
     memcpy(h + 40, (uint8_t[]){ (uint8_t)data, (uint8_t)(data >> 8), (uint8_t)(data >> 16), (uint8_t)(data >> 24) }, 4);
-    vow_sp_put(out, h, 44);
+    vow_dt_put(out, h, 44);
     for (size_t i = 0; i < m; i++) {                                 /* straight-line resampling: fine for speech */
         double t = (double)i * w->rate / 16000.0; size_t a = (size_t)t; double fr = t - (double)a;
         double v = vow_wav_at(w, a < frames ? a : frames - 1);
         if (a + 1 < frames) v += (vow_wav_at(w, a + 1) - v) * fr;
         int s = (int)lround(v * 32767.0);
         uint8_t le[2] = { (uint8_t)s, (uint8_t)(s >> 8) };
-        vow_sp_put(out, le, 2);
+        vow_dt_put(out, le, 2);
     }
 }
 
@@ -122,7 +113,7 @@ static bool vow_sp_say(const char *text, const char *wav, char *why) {
 static bool vow_sp_hear(const char *wav, VowDtBuf *text, char *why) {
     char *t = NULL;
     bool ok = vow_voice_hear(wav, &t, why);
-    if (ok && t) vow_sp_put(text, t, strlen(t));
+    if (ok && t) vow_dt_put(text, t, strlen(t));
     free(t);
     return ok;
 }
@@ -130,81 +121,17 @@ static bool vow_sp_rec(int secs, const char *wav, char *why) { return vow_voice_
 
 #elif defined(_WIN32)
 #include <mmsystem.h>
-/* run a PowerShell script (given as -EncodedCommand, so nothing in it is quoted) with VOW_SP_WAV set, text on its
-   stdin and its stdout kept; -1 if it did not finish in time */
-static int vow_sp_ps(const char *script, const char *in, const char *wav, VowDtBuf *out, DWORD ms) {
-    int wn = MultiByteToWideChar(CP_UTF8, 0, script, -1, NULL, 0);
-    wchar_t *ws = (wchar_t *)calloc((size_t)wn, sizeof(wchar_t));
-    if (!ws) return -1;
-    MultiByteToWideChar(CP_UTF8, 0, script, -1, ws, wn);
-    const unsigned char *b = (const unsigned char *)ws; size_t bn = (size_t)(wn - 1) * 2;
-    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    size_t cl = 120 + (bn + 2) / 3 * 4;
-    wchar_t *cmd = (wchar_t *)calloc(cl, sizeof(wchar_t));
-    if (!cmd) { free(ws); return -1; }
-    size_t k = (size_t)swprintf(cmd, cl, L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ");
-    for (size_t i = 0; i < bn; i += 3) {
-        unsigned v = (unsigned)b[i] << 16 | (i + 1 < bn ? (unsigned)b[i + 1] << 8 : 0) | (i + 2 < bn ? b[i + 2] : 0);
-        cmd[k++] = (wchar_t)A[v >> 18 & 63]; cmd[k++] = (wchar_t)A[v >> 12 & 63];
-        cmd[k++] = i + 1 < bn ? (wchar_t)A[v >> 6 & 63] : L'='; cmd[k++] = i + 2 < bn ? (wchar_t)A[v & 63] : L'=';
-    }
-    cmd[k] = 0; free(ws);
-    wchar_t ww[MAX_PATH] = L"";
-    if (wav) MultiByteToWideChar(CP_UTF8, 0, wav, -1, ww, MAX_PATH);
-    SetEnvironmentVariableW(L"VOW_SP_WAV", wav ? ww : NULL);
-    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
-    HANDLE ir, iw, or_, ow;
-    if (!CreatePipe(&ir, &iw, &sa, 0)) { free(cmd); return -1; }
-    if (!CreatePipe(&or_, &ow, &sa, 0)) { CloseHandle(ir); CloseHandle(iw); free(cmd); return -1; }
-    SetHandleInformation(iw, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(or_, HANDLE_FLAG_INHERIT, 0);
-    STARTUPINFOW si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); memset(&pi, 0, sizeof pi);
-    si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = ir; si.hStdOutput = ow; si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    BOOL started = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
-    CloseHandle(ir); CloseHandle(ow); free(cmd);
-    SetEnvironmentVariableW(L"VOW_SP_WAV", NULL);
-    if (!started) { CloseHandle(iw); CloseHandle(or_); return -1; }
-    DWORD put;
-    if (in && *in) WriteFile(iw, in, (DWORD)strlen(in), &put, NULL);
-    CloseHandle(iw);
-    DWORD start = GetTickCount(); int rc = -1;
-    for (;;) {
-        DWORD avail = 0;
-        while (PeekNamedPipe(or_, NULL, 0, NULL, &avail, NULL) && avail) {
-            char chunk[4096]; DWORD got = 0;
-            if (!ReadFile(or_, chunk, avail < sizeof chunk ? avail : sizeof chunk, &got, NULL) || !got) break;
-            vow_sp_put(out, chunk, got);
-        }
-        if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) {
-            DWORD avail2 = 0; char chunk[4096]; DWORD got = 0;
-            while (PeekNamedPipe(or_, NULL, 0, NULL, &avail2, NULL) && avail2 && ReadFile(or_, chunk, avail2 < sizeof chunk ? avail2 : sizeof chunk, &got, NULL) && got)
-                vow_sp_put(out, chunk, got);
-            DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code); rc = (int)code;
-            break;
-        }
-        if (GetTickCount() - start > ms) { TerminateProcess(pi.hProcess, 1); break; }
-    }
-    CloseHandle(or_); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
-    return rc;
-}
-/* the script's last words: "ERR:why" on stdout when it fails */
-static bool vow_sp_ps_ok(int rc, VowDtBuf *out, const char *what, char *why) {
-    if (rc == 0) return true;
-    const char *e = out->p ? strstr(out->p, "ERR:") : NULL;
-    snprintf(why, 300, "%s%s", e ? "" : what, e ? e + 4 : (rc < 0 ? " (it did not finish)" : ""));
-    for (char *q = why; *q; q++) if (*q == '\r' || *q == '\n') *q = ' ';
-    return false;
-}
 static bool vow_sp_say(const char *text, const char *wav, char *why) {
     static const char s[] =
         "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { Add-Type -AssemblyName System.Speech; "
         "[Console]::InputEncoding = [Text.Encoding]::UTF8; $t = [Console]::In.ReadToEnd(); "
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-        "if ($env:VOW_SP_WAV) { $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, "
+        "if ($env:VOW_DT_FILE) { $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, "
         "[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); "
-        "$s.SetOutputToWaveFile($env:VOW_SP_WAV, $f) } else { $s.SetOutputToDefaultAudioDevice() }; "
+        "$s.SetOutputToWaveFile($env:VOW_DT_FILE, $f) } else { $s.SetOutputToDefaultAudioDevice() }; "
         "$s.Speak($t); $s.Dispose() } catch { [Console]::Out.Write('ERR:' + $_.Exception.Message); exit 2 }";
     VowDtBuf out = {0};
-    bool ok = vow_sp_ps_ok(vow_sp_ps(s, text, wav, &out, 600000), &out, "the system voice did not speak", why);
+    bool ok = vow_dt_ps_ok(vow_dt_ps(s, text, wav, &out, 600000), &out, "the system voice did not speak", why);
     free(out.p);
     return ok;
 }
@@ -214,15 +141,15 @@ static bool vow_sp_hear(const char *wav, VowDtBuf *text, char *why) {
         "if (-not [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers().Count) { "
         "throw 'no speech recognizer is installed (Settings > Time & language > Speech)' }; "
         "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine; "
-        "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); $r.SetInputToWaveFile($env:VOW_SP_WAV); "
+        "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); $r.SetInputToWaveFile($env:VOW_DT_FILE); "
         "$o = @(); $n = 0; while ($true) { try { $x = $r.Recognize() } catch { if ($n -eq 0) { throw }; break }; "
         "$n++; if (-not $x) { break }; $o += $x.Text }; $r.Dispose(); "      /* the end of the file throws, not null */
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write(($o -join ' ')) } "
         "catch { [Console]::Out.Write('ERR:' + $_.Exception.Message); exit 2 }";
     VowDtBuf out = {0};
-    int rc = vow_sp_ps(s, NULL, wav, &out, 600000);
-    bool ok = vow_sp_ps_ok(rc, &out, "speech recognition did not run", why);
-    if (ok && out.n) vow_sp_put(text, out.p, out.n);
+    int rc = vow_dt_ps(s, NULL, wav, &out, 600000);
+    bool ok = vow_dt_ps_ok(rc, &out, "speech recognition did not run", why);
+    if (ok && out.n) vow_dt_put(text, out.p, out.n);
     free(out.p);
     return ok;
 }
@@ -264,11 +191,11 @@ static void vow_sp_json_t(const char *s, VowDtBuf *text) {
     for (const char *p = strstr(s, "\"t\":"); p; p = strstr(p, "\"t\":")) {
         p += 4; while (*p == ' ') p++;
         if (*p++ != '"') continue;
-        if (text->n) vow_sp_put(text, " ", 1);
+        if (text->n) vow_dt_put(text, " ", 1);
         for (; *p && *p != '"'; p++) {
             char c = *p;
             if (c == '\\' && p[1]) { p++; c = *p == 'n' ? ' ' : *p == 'u' ? '?' : *p; if (*p == 'u') { int k = 0; while (k < 4 && p[1]) { p++; k++; } } }
-            vow_sp_put(text, &c, 1);
+            vow_dt_put(text, &c, 1);
         }
     }
 }
@@ -279,11 +206,11 @@ static bool vow_sp_hear(const char *wav, VowDtBuf *text, char *why) {
     if (model && *model && wh) {
         const char *a[] = { wh, "-m", model, "-f", wav, "-nt", "-np", NULL };
         rc = vow_dt_run(a, NULL, 0, &out, 600000, false);
-        if (rc == 0 && out.n) { size_t i = 0; while (i < out.n && (out.p[i] == ' ' || out.p[i] == '\n')) i++; vow_sp_put(text, out.p + i, out.n - i); }
+        if (rc == 0 && out.n) { size_t i = 0; while (i < out.n && (out.p[i] == ' ' || out.p[i] == '\n')) i++; vow_dt_put(text, out.p + i, out.n - i); }
     } else if (vow_dt_have("pocketsphinx")) {
         const char *a[] = { "pocketsphinx", "single", wav, NULL };
         rc = vow_dt_run(a, NULL, 0, &out, 600000, false);
-        if (rc == 0 && out.n) { vow_sp_put(&out, "", 0); vow_sp_json_t(out.p, text); }
+        if (rc == 0 && out.n) { vow_dt_put(&out, "", 0); vow_sp_json_t(out.p, text); }
     } else {
         snprintf(why, 300, "needs pocketsphinx (sudo apt install pocketsphinx pocketsphinx-en-us), or whisper.cpp with VOW_WHISPER_MODEL set to a model file");
         return false;

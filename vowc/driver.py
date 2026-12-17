@@ -172,7 +172,7 @@ def cc_flags(release, unchecked, fast_math, cross=False):
 
 def pim_usage(csrc, shown):
     """The words the system shows when the program first asks for the calendar, reminders, contacts, speech
-    recognition or the microphone (macOS and iOS); empty when it uses none of them."""
+    recognition, the microphone, location or photos (macOS and iOS); empty when it uses none of them."""
     keys = {}
     if "vow_calendar_events(" in csrc:
         keys["NSCalendarsFullAccessUsageDescription"] = keys["NSCalendarsUsageDescription"] = \
@@ -189,6 +189,10 @@ def pim_usage(csrc, shown):
         keys["NSSpeechRecognitionUsageDescription"] = f"{shown} turns speech into text, on this device only."
     if "vow_sp_record(" in csrc:
         keys["NSMicrophoneUsageDescription"] = f"{shown} records from the microphone."
+    if "vow_loc_here(" in csrc:
+        keys["NSLocationWhenInUseUsageDescription"] = keys["NSLocationUsageDescription"] = f"{shown} uses where this device is."
+    if "vow_photos_list(" in csrc or "vow_photo_data(" in csrc:
+        keys["NSPhotoLibraryUsageDescription"] = f"{shown} reads your photos."
     return keys
 
 
@@ -242,6 +246,13 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
                     "-framework", "Speech"]
         elif not cross and platform.system() == "Windows":
             cmd += ["-lwinmm"]
+    if "vow_loc_here" in csrc or "vow_photo" in csrc:   # where this device is, and photos (runtime/vow_media.h)
+        cmd.append("-DVOW_MEDIA")
+        if "-DVOW_IOS" in extra or (not cross and platform.system() == "Darwin"):
+            cmd += [str(RUNTIME / "vow_media_apple.m"), "-fobjc-arc", "-framework", "Foundation", "-framework", "CoreLocation",
+                    "-framework", "Photos", "-framework", "ImageIO"]
+        elif not cross and platform.system() == "Windows":
+            cmd += ["-lshell32", "-lole32", "-luuid"]
     if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
         cmd.append("-DVOW_SCHEDULE")           # running later (runtime/vow_schedule.h)
     if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)

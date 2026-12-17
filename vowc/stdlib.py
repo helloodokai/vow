@@ -28,6 +28,7 @@ GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}
 # next_event: what happened, which one, its text; for a page call the pub fn's name (text: its arguments as JSON);
 # for a result whether it worked (ok) and the HTTP status (code)
 STRUCTS["LoopEvent"] = [("kind", STR), ("id", I64), ("name", STR), ("text", STR), ("ok", BOOL), ("code", I64)]
+STRUCTS["Place"] = [("ok", BOOL), ("lat", F64), ("lon", F64), ("meters", F64)]
 STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
@@ -96,6 +97,10 @@ STD = {
     "speech_wav":    ([STR], STR, A | {"Speech"}, "vow_sp_wav"),
     "transcribe":    ([STR], STR, A | {"Speech"}, "vow_sp_transcribe"),
     "record_audio":  ([I64], STR, A | {"Microphone"}, "vow_sp_record"),
+    # ---- where this device is, and the person's photos (read only)
+    "location":      ([], StructT("Place"), {"Location"}, "vow_loc_here"),
+    "photos":        ([I64], STR, A | {"Photos"}, "vow_photos_list"),
+    "photo_data":    ([STR], STR, A | {"Photos"}, "vow_photo_data"),
     # ---- running later, while the program is closed (launchd, systemd timers, Task Scheduler); only ever itself
     "schedule_add":    ([STR, STR, ListT(STR)], BOOL, {"Schedule(write)"}, "vow_sch_add"),
     "schedule_remove": ([STR], BOOL, {"Schedule(write)"}, "vow_sch_remove"),

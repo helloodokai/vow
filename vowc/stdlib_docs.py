@@ -429,6 +429,18 @@ GROUPS = [
          "if wav is not a PCM WAV of at most 64 MiB", ""),
         ("record_audio(seconds)", "seconds (1 to 600) from the microphone as a WAV, \"\" (and why on stderr) if it can't record", ""),
     ]),
+    ("Location and photos", "Location knows where this device is; Photos reads the person's photos. Both only read. "
+                "macOS and iOS use CoreLocation and the Photos library, and ask the person first. Windows uses its "
+                "location service and the Pictures folder; Linux uses GeoClue (geoclue-2-demo) and the Pictures folder "
+                "(XDG_PICTURES_DIR, ~/.config/user-dirs.dirs or ~/Pictures). VOW_LOCATION=\"lat,lon[,meters]\" fixes "
+                "where location() says the device is, for tests and machines with no location service.", [
+        ("location()", "a Place: ok, lat, lon and meters (how far off it may be); ok is false, with why on stderr, "
+         "if it can't tell", ""),
+        ("photos(limit)", "the newest limit (1 to 10000) photos, newest first, as JSON: [{\"id\", \"name\", "
+         "\"taken\"}]; [] (and why on stderr) if the photos can't be read", ""),
+        ("photo_data(id)", "one photo's bytes (a JPEG on macOS and iOS), \"\" and why on stderr if it can't; only an "
+         "id that photos() gives is read", ""),
+    ]),
     ("Running later", "A program can schedule itself to run while it is closed: at a time, every day or week, every "
                 "few minutes, or at login. It only ever schedules itself (its own file, with the arguments it gives), never "
                 "another command. Schedule(write) adds and removes, Schedule(read) lists. Each run starts the program with "

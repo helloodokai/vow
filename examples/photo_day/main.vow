@@ -1,0 +1,27 @@
+// photo_day: where you are, and the photos you took today. It reads your photos and location and changes neither;
+// the review card says so, and that nothing goes over the network.
+//   vowc run main.vow
+
+// how many photos in a photos() list were taken on day ("2026-12-17")
+fn taken_on(list: str, day: str) -> i64
+  ensures result >= 0 and result <= json_len(list, "")
+  example taken_on("[{\"taken\": \"2026-12-17T09:00:00Z\"}, {\"taken\": \"2026-12-16T22:00:00Z\"}]", "2026-12-17") == 1
+  example taken_on("[]", "2026-12-17") == 0
+{
+    var n = 0;
+    for i in 0..json_len(list, "") {
+        if json_str(list, f"{i}.taken", "").starts_with(day) { n += 1; }
+    }
+    return n;
+}
+
+fn main() uses Io, Alloc, Clock, Location, Photos {
+    let here = location();
+    if here.ok { println(f"you are at {here.lat:.4}, {here.lon:.4} (within {here.meters:.0} m)"); }
+    let day = today_utc();
+    let recent = photos(200);
+    println(f"{taken_on(recent, day)} photos taken today ({day})");
+    for i in 0..json_len(recent, "") {
+        if json_str(recent, f"{i}.taken", "").starts_with(day) { println(f"  {json_str(recent, f"{i}.name", "")}"); }
+    }
+}

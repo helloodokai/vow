@@ -1,0 +1,2 @@
+// expect E0550 "location uses Location"
+fn main() uses Io, Location { let p = location(); }

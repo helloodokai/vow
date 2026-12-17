@@ -205,7 +205,7 @@ PRIMS = {p.name: p for p in (BOOL, I32, I64, U8, U32, U64, F32, F64, PTR)}
 INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
-EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Screen", "Control", "Schedule", "Overlay", "Pick", "Speech", "Microphone")
+EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Screen", "Control", "Schedule", "Overlay", "Pick", "Speech", "Microphone", "Location", "Photos")
 
 def eff_base(e):
     b = e.split("(", 1)[0]

@@ -1196,6 +1196,67 @@ def _voice_chat_checks():
 alongside(_voice_chat_checks)
 
 
+def _media_checks():
+    """Location and Photos. Everywhere: VOW_LOCATION fixes the answer, a bad one says why, a bad limit stops the
+    program. Linux (under a HOME of its own) and Windows CI: photos() lists the Pictures folder's images newest
+    first, photo_data reads each, and refuses anything outside it. macOS CI: without permission both say why."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "media" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/media/media.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "media: the test program builds", b.stderr[-1500:])
+
+    def go(*args, **env):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=180, cwd=tmp, env=dict(os.environ, **env))
+    r = go("where", VOW_LOCATION="51.5072,-0.1276,30")
+    result(r.stdout == "where true 51.507 -0.128 30\n", "location: VOW_LOCATION fixes where the device is", r.stdout + r.stderr[-300:])
+    r = go("where", VOW_LOCATION="999,0")
+    result(r.stdout == "where false 0.000 0.000 0\n" and "VOW_LOCATION" in r.stderr, "location: a bad VOW_LOCATION says why", r.stdout + r.stderr[-300:])
+    r = go("limit")
+    result(r.returncode == 101 and "limit is 1 to 10000" in r.stderr, "photos: a bad limit stops the program", r.stderr[-300:])
+    png = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
+    pics, home, extra = None, None, {}
+    if sys.platform.startswith("linux"):
+        home = os.path.join(tmp, "home")
+        pics = os.path.join(home, "Pictures")
+        extra = dict(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"))
+    elif WINDOWS and os.environ.get("CI"):
+        pics = os.path.join(os.path.expanduser("~"), "Pictures", "vow-test-" + str(os.getpid()))
+    if pics:
+        os.makedirs(os.path.join(pics, "trip"), exist_ok=True)
+        old, new = os.path.join(pics, "old.png"), os.path.join(pics, "trip", "new.png")
+        open(old, "wb").write(png); open(new, "wb").write(png + b"x")
+        open(os.path.join(pics, "notes.txt"), "w").write("not a photo")
+        os.utime(old, (1_700_000_000, 1_700_000_000)); os.utime(new, (1_800_000_000, 1_800_000_000))
+        outside = os.path.join(tmp, "secret.png")
+        open(outside, "wb").write(png)
+        try:
+            r = go("list", **extra)
+            lines = r.stdout.splitlines()
+            mine = [l for l in lines[1:] if l.split(" ")[0] in ("new.png", "old.png")]
+            result(r.returncode == 0 and mine == [f"new.png {len(png) + 1} 20", f"old.png {len(png)} 20"],
+                   "photos: the Pictures folder's images, newest first, and photo_data reads each", r.stdout + r.stderr[-300:])
+            for bad in (outside, os.path.join(pics, "..", "secret.png"), os.path.join(pics, "notes.txt")):
+                r = go("data", bad, **extra)
+                result(r.stdout == "data 0\n" and "not a photo that photos() gives" in r.stderr,
+                       f"photos: photo_data refuses {os.path.basename(bad)} outside what photos() gives", r.stdout + r.stderr[-300:])
+        finally:
+            if WINDOWS:
+                shutil.rmtree(pics, ignore_errors=True)
+    if not os.environ.get("CI"):
+        print("SKIP  media: the real location and Photos library (CI only: they ask for permission)")
+        return
+    r = go("where")
+    result(r.returncode == 0 and (r.stdout.startswith("where true") or "location:" in r.stderr),
+           "location: finds the device, or says why it can't, without hanging", r.stdout + r.stderr[-300:])
+    if sys.platform == "darwin":
+        r = go("list")
+        result(r.returncode == 0 and r.stdout == "photos 0\n" and "photos:" in r.stderr,
+               "photos: macOS says why when the Photos library isn't allowed", r.stdout + r.stderr[-300:])
+alongside(_media_checks)
+
+
 def _desktop_checks():
     """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
     queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps
