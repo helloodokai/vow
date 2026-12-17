@@ -455,9 +455,24 @@ HANDLER(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
     return S_OK;
 })
 
-/* ---------- VOW_APP_FAKE_MIC (debug builds only): Chromium's stand-in microphone ----------
-   The runtime is started directly, not through Microsoft's loader, so it takes browser switches only as options:
-   --use-fake-device-for-media-stream lets tests reach the permission decision on a machine with no microphone. */
+/* ---------- the browser switches ----------
+   The runtime is started directly, not through Microsoft's loader, so it takes browser switches only as options.
+   No WebRTC for the page: a call's media goes to whatever address its offer and answer name, which no CSP covers,
+   and Chromium has no switch that takes RTCPeerConnection away (an empty iframe always has a fresh one). So WebRTC
+   gets no address to reach: no UDP at all, and every TCP connection through a proxy at 127.0.0.1:1, where nothing
+   answers. The one host page uses Net names goes direct; <-loopback> takes away Chromium's own exception for this
+   machine. The page's own files never reach the proxy: this process answers every request first.
+   VOW_APP_FAKE_MIC (debug builds only) adds Chromium's stand-in microphone, so tests reach the permission decision
+   on a machine with no microphone. */
+static wchar_t browser_args[600];
+static void make_browser_args(void) {
+    int host = (int)strcspn(vow_app_host, "/");                    /* the host alone: a proxy is chosen per host */
+    if (host > 253) host = 0;                                        /* never: page uses Net checks the name */
+    _snwprintf(browser_args, sizeof browser_args / sizeof browser_args[0] - 1,
+               L"--force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:1 "
+               L"--proxy-bypass-list=<-loopback>%ls%.*hs%ls",
+               host ? L";" : L"", host, vow_app_host, vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? L" --use-fake-device-for-media-stream" : L"");
+}
 static HRESULT STDMETHODCALLTYPE opt_qi(ICoreWebView2EnvironmentOptions *This, REFIID riid, void **out) {
     if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_ICoreWebView2EnvironmentOptions)) { *out = This; return S_OK; }
     *out = NULL; return E_NOINTERFACE;
@@ -471,7 +486,7 @@ static HRESULT opt_str(LPCWSTR v, LPWSTR *out) {
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE opt_args(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) {
-    (void)This; return opt_str(L"--use-fake-device-for-media-stream", v);
+    (void)This; return opt_str(browser_args, v);
 }
 static HRESULT STDMETHODCALLTYPE opt_empty(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) { (void)This; return opt_str(L"", v); }
 static HRESULT STDMETHODCALLTYPE opt_version(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) {
@@ -571,6 +586,7 @@ int vow_app_run(const char *name) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (FAILED(CoInitializeEx(NULL, COINIT_APARTMENTTHREADED))) return 1;
     csp = vow_app_csp("https://app.vow.localhost");
+    make_browser_args();
     wchar_t *title = wide(name, strlen(name));
     HINSTANCE inst = GetModuleHandleW(NULL);
     WNDCLASSEXW wc = { sizeof wc };
@@ -611,7 +627,7 @@ int vow_app_run(const char *name) {
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);                                    /* a data folder for this run only */
     _snwprintf(data_dir, MAX_PATH, L"%lsvow-app-%lu", tmp, (unsigned long)GetCurrentProcessId());
-    HRESULT hr = create(TRUE, 0, data_dir, vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? (IUnknown *)&env_options : NULL, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
+    HRESULT hr = create(TRUE, 0, data_dir, (IUnknown *)&env_options, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
     if (FAILED(hr)) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)hr); return 1; }
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     UINT_PTR probe_timer = probe && *probe ? SetTimer(NULL, 0, 60000, NULL) : 0;

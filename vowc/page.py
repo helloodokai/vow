@@ -2,9 +2,13 @@
 
     page uses Net("api.openai.com"), Microphone;
 
-Net names the one host the page may connect to (fetch, WebSocket, a WebRTC call's offer), over https and wss only:
-it becomes the page's Content Security Policy connect-src, and every other host stays blocked. Microphone lets the
+Net names the one host the page may connect to (fetch, WebSocket), over https and wss only: it becomes the page's
+Content Security Policy connect-src, and every other host stays blocked. A page has no WebRTC, declared host or not:
+a call's media goes to whatever address the offer and answer name, which no CSP covers, so each shell turns WebRTC off
+in the engine (WebKit's PeerConnectionEnabled, WebKitGTK's enable-webrtc) or, where Chromium cannot, leaves it no
+address to reach (WebView2: UDP off and every TCP connection through a proxy that answers nothing). Microphone lets the
 page's getUserMedia have the microphone; the shell grants it for the app's own page and nothing else."""
+import json
 import re
 from dataclasses import dataclass
 
@@ -30,14 +34,23 @@ class PageReach:
         """For the review card: empty when the page reaches nothing beyond its own files."""
         parts = []
         if self.host:
-            parts.append(f"its page talks only to {self.host} (https and wss)")
+            parts.append(f"its page talks only to {self.host} (https and wss, no WebRTC)")
         if self.mic:
             parts.append("its page listens through the microphone")
         return "; ".join(parts)
 
+    def no_call(self):
+        """Why the page has no RTCPeerConnection, and what to do instead."""
+        why = ("an app's page has no WebRTC: a call goes to whatever address its offer and answer name, "
+               "which no Content Security Policy covers")
+        if self.host:
+            return f"{why}. Send the microphone to {self.host} over a WebSocket (wss://{self.host}) instead"
+        return f"{why}. Talk with a model from the program with realtime_open, or name a host with page uses Net(\"host\")"
+
     def guard_js(self):
         """The page's own refusal, before the shell's: getUserMedia without page uses Microphone, or for the camera,
-        fails at once saying why; a web view with no media capture at all says that, never a silent undefined."""
+        fails at once saying why; a web view with no media capture at all says that, never a silent undefined; and
+        RTCPeerConnection says why the page has none and what to use instead."""
         return ("(() => { const md = navigator.mediaDevices, real = md && md.getUserMedia && md.getUserMedia.bind(md);\n"
                 f"  const mic = {str(self.mic).lower()};\n"
                 "  const no = (why, name) => Promise.reject(new DOMException(why, name || 'NotAllowedError'));\n"
@@ -52,19 +65,10 @@ class PageReach:
                 "  if (md) Object.defineProperty(md, 'getUserMedia', { value: ask });\n"
                 "  else Object.defineProperty(navigator, 'mediaDevices', { value: Object.freeze({ getUserMedia: ask, "
                 "enumerateDevices: () => Promise.resolve([]) }) });\n"
-                "  const RTC = window.RTCPeerConnection, host = " + ("true" if self.host else "false") + ";\n"
-                "  if (!RTC && !host) return;\n"
-                "  // a call goes only through the named host: no call at all without one, and no STUN or TURN servers of its own\n"
-                "  const call = function (cfg) {\n"
-                "    if (!host) throw new DOMException(\"this app's page may not open a call: the program needs page uses Net(\\\"host\\\")\", 'NotAllowedError');\n"
-                "    if (cfg && cfg.iceServers && cfg.iceServers.length) throw new DOMException(\"this app's page may not name STUN or TURN servers: "
-                "a call goes through the host page uses Net names\", 'NotAllowedError');\n"
-                "    if (!RTC) throw new DOMException(\"this system's web view has no WebRTC (on Linux, WebKitGTK built without it): "
-                "send the microphone to the host over a WebSocket instead\", 'NotSupportedError');\n"
-                "    return new RTC(cfg);\n"
-                "  };\n"
-                "  if (RTC) call.prototype = RTC.prototype;\n"
-                "  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) Object.defineProperty(window, k, { value: call });\n"
+                "  // no WebRTC: the shell turns it off in the engine for every frame (Windows: it can reach no address);\n"
+                "  // this only says so, in words, where a page looks first\n"
+                "  const no_call = function () { throw new DOMException(" + json.dumps(self.no_call()) + ", 'NotSupportedError'); };\n"
+                "  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) Object.defineProperty(window, k, { value: no_call });\n"
                 "})();\n")
 
 

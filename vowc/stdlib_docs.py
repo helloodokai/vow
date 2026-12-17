@@ -581,17 +581,22 @@ GROUPS = [
                                 "the top: page uses Net(\"host\"), Microphone;. The one host becomes the page's Content "
                                 "Security Policy connect-src (https and wss only; every other host stays blocked, and on "
                                 "Windows every other request is answered in the process), and the page's getUserMedia may "
-                                "have the microphone, granted for the app's own page alone; never the camera. A call "
-                                "(RTCPeerConnection) needs the host and may not name STUN or TURN servers. The review card "
-                                "says so: \"its page talks only to api.openai.com (https and wss); its page listens through "
-                                "the microphone\". Plain Net, a second host, a wildcard, an address, localhost, a port, "
+                                "have the microphone, granted for the app's own page alone; never the camera. A page has no "
+                                "WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP "
+                                "covers, so the shell turns it off in the engine, in every frame (WebKit on macOS, iOS and "
+                                "Linux); WebView2's Chromium cannot remove it, so there the page's script replaces it in every "
+                                "frame, and underneath it reaches no address (no UDP, every TCP connection through a "
+                                "proxy that answers nothing). Stream to the host over a WebSocket "
+                                "instead. The review card says so: \"its page talks only to api.openai.com (https and wss, "
+                                "no WebRTC); its page listens through the microphone\". Plain Net, a second host, a wildcard, an address, localhost, a port, "
                                 "Net(read, ...) or any other effect is E0598; with --web it is E0550.", [
         B("page uses Net(\"api.openai.com\"), Microphone;", "",
-          "a WebRTC call to OpenAI Realtime from the page: the page fetches /v1/realtime/calls itself with a short-lived "
-          "key a pub fn mints (POST /v1/realtime/client_secrets with secret(\"OPENAI_API_KEY\", \"api.openai.com\")), "
-          "so the real key never reaches the page. macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK). "
-          "An undeclared microphone is refused with NotAllowedError saying what to declare; a web view without media "
-          "capture or WebRTC (some Linux builds of WebKitGTK) answers NotSupportedError saying what to do instead"),
+          "live voice with OpenAI Realtime from the page: it streams the microphone over a WebSocket to "
+          "wss://api.openai.com/v1/realtime with a short-lived key a pub fn mints (POST /v1/realtime/client_secrets with "
+          "secret(\"OPENAI_API_KEY\", \"api.openai.com\")), so the real key never reaches the page. macOS and iOS "
+          "(WKWebView), Windows (WebView2), Linux (WebKitGTK). An undeclared microphone is refused with NotAllowedError "
+          "saying what to declare; RTCPeerConnection throws NotSupportedError pointing at the WebSocket; a web view "
+          "without media capture (some Linux builds of WebKitGTK) answers NotSupportedError saying what to do instead"),
     ]),
     ("Page calls (apps with fn main)", "In an app (vowc build --app) with fn main, main is the app's one loop: each "
                                       "vow.NAME(...) the page makes is a \"call\" event, answered now or later. "

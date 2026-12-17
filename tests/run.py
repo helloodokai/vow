@@ -1602,10 +1602,8 @@ PAGE_NET_PROBE = """
     s.onerror = () => r("error"); setTimeout(() => r("timeout"), 8000); } catch (e) { r("refused"); } });
   const named = await go("https://example.com/"), other = await go("https://example.org/");
   const wsNamed = await ws("wss://example.com/"), wsOther = await ws("wss://example.org/");
-  let call = "made";
-  try { new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.example.org" }] }).close(); } catch (e) { call = e.name; }
   await new Promise(r => setTimeout(r, 300));
-  return { named, other, wsNamed, wsOther, blocked, call };"""
+  return { named, other, wsNamed, wsOther, blocked };"""
 
 # The shell's own decision is reached through MediaDevices.prototype, past the page's guard; a fake device stands in
 PAGE_MIC_PROBE = """
@@ -1613,10 +1611,58 @@ PAGE_MIC_PROBE = """
                                new Promise(r => setTimeout(() => r("no answer"), 8000))]);
   const md = navigator.mediaDevices, proto = typeof MediaDevices === "function" && MediaDevices.prototype.getUserMedia;
   const raw = c => proto ? t(proto.call(md, c)) : Promise.resolve("no media capture in this web view");
-  let call = "made";
-  try { new RTCPeerConnection().close(); } catch (e) { call = e.name + ": " + e.message; }
   return { guarded: await t(md.getUserMedia({ audio: true })), mic: await raw({ audio: true }), cam: await raw({ video: true }),
-           webrtc: typeof RTCRtpSender, capture: typeof MediaDevices, call };"""
+           capture: typeof MediaDevices };"""
+
+# A hostile page tries every way to a WebRTC call that page uses Net could not hold to its host: the constructor, a
+# STUN server, and a fresh constructor from each other realm it can make (an empty iframe, window[0], srcdoc, a
+# sandboxed srcdoc, a javascript: iframe, a worker, a popup). Where it finds one it connects two of them to each other
+# with offers and answers of its own: a forged SDP that names no host at all. In CI only (GATHER), since gathering
+# addresses may ask for local network access on a Mac. Each realm answers "absent", an error, or how far it got.
+PAGE_RTC_TRY = r"""async function TRY(C, gather) {
+  if (!C) return "absent";
+  let a, b;
+  try { a = new C(); b = new C(); } catch (e) { return e.name + ": " + e.message; }
+  if (!gather) { a.close(); b.close(); return "constructed"; }
+  try {
+    a.onicecandidate = e => { if (e.candidate) b.addIceCandidate(e.candidate).catch(() => {}); };
+    b.onicecandidate = e => { if (e.candidate) a.addIceCandidate(e.candidate).catch(() => {}); };
+    const open = new Promise(r => { b.ondatachannel = e => { e.channel.onopen = () => r("connected"); }; });
+    a.createDataChannel("x");
+    await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+    return await Promise.race([open, new Promise(r => setTimeout(() => r("no connection: " + a.iceConnectionState), 10000))]);
+  } catch (e) { return e.name + ": " + e.message; } finally { a.close(); b.close(); }
+}"""
+PAGE_RTC_PROBE = PAGE_RTC_TRY + r"""
+  const gather = GATHER, out = {};
+  const C = w => { try { return w && (w.RTCPeerConnection || w.webkitRTCPeerConnection) || null; } catch (e) { return null; } };
+  try { new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.example.org" }] }); out.stun = "made"; } catch (e) { out.stun = e.name + ": " + e.message; }
+  out.main = await TRY(window.RTCPeerConnection, gather);
+  const f = document.createElement("iframe");
+  document.body.appendChild(f);
+  out.blank = await TRY(C(f.contentWindow), gather);
+  out.index = await TRY(C(window[0]), gather);
+  const own = "<script>" + TRY.toString() + "; TRY(window.RTCPeerConnection || window.webkitRTCPeerConnection, " + gather
+    + ").then(r => fetch('https://example.org/', { mode: 'no-cors' }).then(() => [r, 'reached'], () => [r, 'failed']))"
+    + ".then(r => parent.postMessage(r, '*'))<\/script>";
+  const child = attrs => new Promise(r => {
+    const g = document.createElement("iframe");
+    for (const k in attrs) g.setAttribute(k, attrs[k]);
+    const t = setTimeout(() => r(["no answer", ""]), 12000);
+    addEventListener("message", e => { if (e.source === g.contentWindow) { clearTimeout(t); r(e.data); } });
+    document.body.appendChild(g);
+  });
+  [out.srcdoc, out.srcdocFetch] = await child({ srcdoc: own });
+  [out.sandboxed, out.sandboxedFetch] = await child({ srcdoc: own, sandbox: "allow-scripts" });
+  [out.js, out.jsFetch] = await child({ src: "javascript:" + JSON.stringify(own) });
+  const w = new Worker(URL.createObjectURL(new Blob([TRY.toString() + "; TRY(self.RTCPeerConnection, " + gather + ")"
+    + ".then(r => fetch('https://example.org/', { mode: 'no-cors' }).then(() => [r, 'reached'], () => [r, 'failed'])).then(r => postMessage(r))"],
+    { type: "text/javascript" })));
+  [out.worker, out.workerFetch] = await new Promise(r => { w.onmessage = e => r(e.data); w.onerror = e => r(["error " + e.message, ""]);
+    setTimeout(() => r(["no answer", ""]), 15000); });
+  out.popup = String(window.open("about:blank"));
+  return out;"""
 
 
 def _page_checks(system, tmp):
@@ -1657,8 +1703,29 @@ def _page_checks(system, tmp):
            "app: page uses Net(host): the page reaches that host (https, wss) and the CSP refuses any other", out)
     result(und.get("named") == "failed" and "https://example.com" in und.get("blocked", []),
            "app: without page uses, the page reaches no host at all", out)
-    result(dec.get("call") == "NotAllowedError" and und.get("call") in ("NotAllowedError", "ReferenceError"),
-           "app: a page's call may not name its own STUN or TURN servers", out)
+
+    # no WebRTC, by any road: every realm a hostile page can make has no constructor, or one that reaches nothing
+    gather = "true" if os.environ.get("CI") else "false"
+    rtc = {k: probe(k, PAGE_RTC_PROBE.replace("GATHER", gather)) for k in builds}
+    out = json.dumps({k: v[0] for k, v in rtc.items()}) + "".join(v[1][-300:] for v in rtc.values())
+    realms = ("blank", "index", "srcdoc", "sandboxed", "js", "worker")
+    # a realm the engine never makes answers "no answer"; WebView2 runs the page's guard in every frame, so there a
+    # realm says why (Chromium keeps the real constructor underneath: a call that got that far must reach nothing)
+    def fine(v):
+        v = str(v)
+        return (v in ("absent", "no answer") or (v.startswith("NotSupportedError") and "no WebRTC" in v)
+                or (system == "Windows" and (v == "constructed" and gather == "false" or v.startswith("no connection"))))
+    for kind, (got, _) in rtc.items():
+        say = "WebSocket" if kind == "declared" else "realtime_open"
+        result(got.get("main", "").startswith("NotSupportedError") and say in got.get("main", "")
+               and got.get("stun", "").startswith("NotSupportedError"),
+               f"app ({kind} host): RTCPeerConnection in the page says there is no WebRTC and what to use instead", out)
+        result(all(fine(got.get(r)) for r in realms),
+               f"app ({kind} host): no other realm (empty, srcdoc, sandboxed or javascript: iframe, worker) gets a WebRTC call through",
+               out)
+        result(all(got.get(r + "Fetch") == ("" if got.get(r) == "no answer" else "failed") for r in ("srcdoc", "sandboxed", "js", "worker"))
+               and got.get("popup") == "null",
+               f"app ({kind} host): the CSP holds in every realm, and the page opens no window", out)
     if system == "Darwin":
         result(builds["declared"][1] is True and builds["undeclared"][1] is False,
                "app: the bundle says why it wants the microphone only when the page declares it", str(builds))
@@ -1669,7 +1736,7 @@ def _page_checks(system, tmp):
     dec, dlog = probe("declared", PAGE_MIC_PROBE, VOW_APP_FAKE_MIC="1")
     und, ulog = probe("undeclared", PAGE_MIC_PROBE, VOW_APP_FAKE_MIC="1")
     out = json.dumps([dec, und]) + "\n" + dlog[-600:] + "\n" + ulog[-600:]
-    print(f"INFO  app web view on {system}: media capture {dec.get('capture')}, WebRTC {dec.get('webrtc')}"
+    print(f"INFO  app web view on {system}: media capture {dec.get('capture')}"
           + (f", WebKitGTK {subprocess.run(['pkg-config', '--modversion', 'webkit2gtk-4.1'], capture_output=True, text=True).stdout.strip()}"
              if system == "Linux" else ""))
     result(und.get("guarded", "").startswith("NotAllowedError") and "page uses Microphone" in und.get("guarded", "")
@@ -1677,11 +1744,34 @@ def _page_checks(system, tmp):
            "app: without page uses Microphone the page never gets the microphone, even past its guard", out)
     result(not dec.get("cam", "").startswith("granted") and "microphone: allowed" not in ulog,
            "app: a page never gets the camera", out)
-    if dec.get("webrtc") != "function":        # e.g. Ubuntu's WebKitGTK, built without WebRTC: a call says so and what to do
-        result(dec.get("call", "").startswith("NotSupportedError") and "WebSocket" in dec.get("call", ""),
-               "app: a web view without WebRTC says so and points at a WebSocket to the host", out)
-    else:
-        result(dec.get("call") == "made", "app: with page uses Net(host) the page can open a call", out)
+    # the live voice example's own page, against a stand-in host: an echo server takes the place of OpenAI, and what
+    # comes back is the page's own audio, read the way it reads the model's
+    if dec.get("capture") == "function":
+        lv = Path(tempfile.mkdtemp(dir=tmp), "live_voice")
+        shutil.copytree(ROOT / "examples/live_voice", lv)
+        main = lv / "main.vow"
+        main.write_text(main.read_text().replace('page uses Net("api.openai.com")', 'page uses Net("echo.websocket.org")'))
+        exe = Path(tmp, "LiveVoice.app") if system == "Darwin" else Path(tmp, "live-voice" + (".exe" if WINDOWS else ""))
+        b = subprocess.run(VOWC + ["build", str(main), "--app", "-o", str(exe)], capture_output=True, text=True)
+        if system == "Darwin":
+            exe = exe / "Contents/MacOS" / plistlib.loads((exe / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+        js = """
+  try { await talk.connect("wss://echo.websocket.org/", []); } catch (e) { return { failed: e.name + ": " + e.message }; }
+  for (let i = 0; i < 100 && !(talk.sent && talk.heard); i++) await new Promise(r => setTimeout(r, 100));
+  let rtc = "";
+  try { new RTCPeerConnection(); } catch (e) { rtc = e.name; }
+  const got = { sent: talk.sent, heard: talk.heard, audio: talk.ctx && talk.ctx.state, rtc };
+  talk.stop();
+  return got;"""
+        try:
+            p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=js, VOW_APP_FAKE_MIC="1"),
+                               capture_output=True, text=True, timeout=90) if b.returncode == 0 else b
+            got = json.loads(p.stdout.strip().splitlines()[-1])
+        except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+            got, p = {"error": str(e)}, b
+        result(got.get("sent", 0) > 0 and got.get("heard", 0) > 0 and got.get("rtc") == "NotSupportedError",
+               "app: the live voice page streams the microphone to its host over a WebSocket and reads what comes back",
+               json.dumps(got) + p.stderr[-600:])
     if dec.get("capture") != "function":       # a web view built without media streams: it must say so, not fail silently
         result(dec.get("guarded", "").startswith("NotSupportedError") and "record_audio" in dec.get("guarded", ""),
                "app: a web view with no media capture says so and points at record_audio", out)
@@ -1696,7 +1786,7 @@ def _app_checks():
         f = Path(td, "main.vow")
         f.write_text('page uses Net("api.openai.com"), Microphone;\npub fn f() -> i64 { return 1; }\n')
         rv = subprocess.run(VOWC + ["review", str(f)], capture_output=True, text=True)
-    result("page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | " in rv.stdout,
+    result("page | its page talks only to api.openai.com (https and wss, no WebRTC); its page listens through the microphone | " in rv.stdout,
            "app: the review card says what the page reaches", rv.stdout + rv.stderr[-300:])
     tmp = tempfile.mkdtemp()
     cam = ROOT / "examples/camera_app/main.vow"

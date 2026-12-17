@@ -12,6 +12,7 @@
  */
 #import <UIKit/UIKit.h>
 #import <WebKit/WebKit.h>
+#import <objc/message.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
 #import <UserNotifications/UserNotifications.h>
@@ -272,7 +273,7 @@ static NSString *CSP;                    /* nothing but the app's own files, and
 static void makeCSP(void) {
     CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
                                      @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
-                                     @"worker-src vow: blob:; frame-src 'none'; object-src 'none'",
+                                     @"worker-src vow: blob:; frame-src 'none'; child-src 'none'; object-src 'none'",
                                      vow_app_connect[0] ? " " : "", vow_app_connect];
 }
 
@@ -346,6 +347,19 @@ static NSString *mimeFor(NSString *ext) {
     [self.live removeObject:[NSValue valueWithNonretainedObject:task]];
 }
 @end
+
+/* An app's page has no WebRTC, in any frame. A call goes to whatever address its SDP names and no CSP covers it, so
+   page uses Net could not hold it to one host; a script guard is no answer either, since an empty iframe brings a fresh
+   RTCPeerConnection. This is WebKit's own switch, for every frame of the view. A WebKit without it would leave the page
+   that way out, so the app does not open. */
+static void noPeerConnections(WKPreferences *p) {
+    SEL off = NSSelectorFromString(@"_setPeerConnectionEnabled:"), state = NSSelectorFromString(@"_peerConnectionEnabled");
+    if ([p respondsToSelector:off]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, off, NO);
+    if (![p respondsToSelector:state] || ((BOOL (*)(id, SEL))objc_msgSend)(p, state)) {
+        fprintf(stderr, "vow: this WebKit cannot turn WebRTC off for the app's page, so the app does not open\n");
+        exit(1);
+    }
+}
 
 /* ---------- the bridge ---------- */
 @interface VowBridge : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
@@ -478,6 +492,7 @@ static NSString *insetsJS(UIEdgeInsets e) {
         injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];   /* no cookies or storage outlive the run */
     cfg.allowsInlineMediaPlayback = YES;
+    noPeerConnections(cfg.preferences);
     cfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;   /* window.open after an await still opens; the rule above decides where */
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     if (@available(iOS 18.0, *)) cfg.writingToolsBehavior = UIWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
