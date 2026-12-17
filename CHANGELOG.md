@@ -15,6 +15,14 @@ Review a pull request by its headers.
   posts that comment on each pull request and updates it on every push. It runs on `pull_request`, so pull
   requests from forks never get a token that can write. See Trust and policy in the docs.
 
+## v0.43.1
+
+- macOS: a menu bar app no longer crashes when its window is closed and opened again. The window was made in code,
+  so closing it also freed it, and `vowWindow.show()` or the Dock icon then reached freed memory. The window (and the
+  overlay's) now stays alive when closed. On Windows and Linux closing the window still ends the app, so nothing can
+  reach a closed window there; `vowWindow.show()` does nothing.
+
+
 ## v0.43
 
 An app's page has no WebRTC. v0.41 let a page with `page uses Net("host")` open a call, guarded by a script, but a
