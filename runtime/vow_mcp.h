@@ -114,11 +114,14 @@ static bool mcp_valid(VowArena *a, VS_u8 v, VS_u8 schema, const char *where, cha
 /* ---- serving ---- */
 typedef VS_u8 (*VowMcpCall)(VowArena *a, VS_u8 name, VS_u8 args);
 
+static pthread_mutex_t vow_mcp_out_mu = PTHREAD_MUTEX_INITIALIZER;   /* one message at a time on stdout */
 static void mcp_send(VowMB *m) {
     vow_flush();                                   /* what the tool printed (to stderr) goes first */
     vmb_put(m, "\n", 1);
     size_t o = 0;
+    pthread_mutex_lock(&vow_mcp_out_mu);
     while (o < m->n) { ssize_t w = write(1, m->p + o, m->n - o); if (w <= 0) break; o += (size_t)w; }
+    pthread_mutex_unlock(&vow_mcp_out_mu);
     free(m->p); m->p = NULL; m->n = m->cap = 0;
 }
 static void mcp_reply_head(VowMB *m, VS_u8 id) {
@@ -152,6 +155,13 @@ static VS_u8 mcp_find_tool(VS_u8 tools, VS_u8 name) {
     return mj_none;
 }
 
+/* the client gets the reason without this machine's paths: "... (main.vow:12)" loses its last part */
+static void mcp_short_why(char *why) {
+    size_t wl = strlen(why);
+    char *open = strrchr(why, '(');
+    if (wl && why[wl - 1] == ')' && open && open > why && open[-1] == ' ' && strchr(open, ':')) open[-1] = 0;
+}
+static void mcp_tool_result(VS_u8 id, VS_u8 tool, bool ok, VS_u8 out, const char *why, const char *server, bool legacy);
 static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowMcpCall call, const char *server, bool legacy) {
     VS_u8 nraw = mj_key(params, "name"), args = mj_key(params, "arguments");
     if (args.len == 0 || mj_is(args, "null")) args = ai_cs("{}");
@@ -177,11 +187,12 @@ static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowM
             fprintf(stderr, "tool %.*s failed (the server goes on): %s\n", (int)name.len, (const char *)name.ptr, g);   /* the whole story, for the developer */
             if (!strncmp(g, "panic: ", 7)) g += 7;
             snprintf(why, sizeof why, "%s", g); ok = false;
-            size_t wl = strlen(why);                   /* the client gets the reason without this machine's paths */
-            char *open = strrchr(why, '(');
-            if (wl && why[wl - 1] == ')' && open && open > why && open[-1] == ' ' && strchr(open, ':')) open[-1] = 0;
+            mcp_short_why(why);
         }
     }
+    mcp_tool_result(id, tool, ok, out, why, server, legacy);
+}
+static void mcp_tool_result(VS_u8 id, VS_u8 tool, bool ok, VS_u8 out, const char *why, const char *server, bool legacy) {
     VowMB m = {0}; mcp_reply_head(&m, id);
     vmb_str(&m, ",\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":");
     if (ok) vmb_q(&m, out); else vmb_json(&m, (const uint8_t *)why, (int64_t)strlen(why));
@@ -192,8 +203,17 @@ static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowM
     vmb_str(&m, "}}"); mcp_send(&m);
 }
 
+#ifdef VOW_MCP_LOOP
+static void mcp_loop_call(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, const char *server, bool legacy);
+static void mcp_loop_stop(void);
+#endif
 static int vow_mcp_serve(VowArena *a, const char *tools_json, const char *server, VowMcpCall call) {
     vow_out_fd = 2; vow_mcp_on = true;
+#ifdef VOW_MCP_LOOP
+    const char *caps = "{\"tools\":{\"listChanged\":false},\"logging\":{}}";   /* page_send is a log message */
+#else
+    const char *caps = "{\"tools\":{\"listChanged\":false}}";
+#endif
     VS_u8 tools = ai_cs(tools_json);
     bool legacy = false;                  /* set by initialize: that client speaks an older protocol */
     char *ln = NULL; size_t cap = 0;
@@ -217,7 +237,7 @@ static int vow_mcp_serve(VowArena *a, const char *tools_json, const char *server
             free(want);
             VowMB m = {0}; mcp_reply_head(&m, id);
             vmb_str(&m, ",\"result\":{\"protocolVersion\":\""); vmb_str(&m, ver);
-            vmb_str(&m, "\",\"capabilities\":{\"tools\":{\"listChanged\":false}},\"serverInfo\":{\"name\":");
+            vmb_str(&m, "\",\"capabilities\":"); vmb_str(&m, caps); vmb_str(&m, ",\"serverInfo\":{\"name\":");
             vmb_json(&m, (const uint8_t *)server, (int64_t)strlen(server)); vmb_str(&m, ",\"version\":\"1.0.0\"}}}");
             mcp_send(&m);
         } else if (!strcmp(method, "ping")) {
@@ -225,7 +245,7 @@ static int vow_mcp_serve(VowArena *a, const char *tools_json, const char *server
         } else if (!strcmp(method, "server/discover")) {
             VowMB m = {0}; mcp_reply_head(&m, id);
             vmb_str(&m, ",\"result\":{\"resultType\":\"complete\",\"supportedVersions\":"); mcp_versions(&m);
-            vmb_str(&m, ",\"capabilities\":{\"tools\":{}}"); mcp_server_meta(&m, server, false); vmb_str(&m, "}}");
+            vmb_str(&m, ",\"capabilities\":"); vmb_str(&m, caps); mcp_server_meta(&m, server, false); vmb_str(&m, "}}");
             mcp_send(&m);
         } else if (!strcmp(method, "tools/list") || !strcmp(method, "tools/call")) {
             bool fine = true;
@@ -246,7 +266,11 @@ static int vow_mcp_serve(VowArena *a, const char *tools_json, const char *server
                 vmb_str(&m, ",\"result\":{\"resultType\":\"complete\",\"tools\":"); vmb_raw(&m, tools);
                 mcp_server_meta(&m, server, legacy); vmb_str(&m, "}}"); mcp_send(&m);
             } else if (fine) {
+#ifdef VOW_MCP_LOOP
+                (void)call; mcp_loop_call(a, id, params, tools, server, legacy);   /* a "call" event for main's loop */
+#else
                 mcp_call_tool(a, id, params, tools, call, server, legacy);
+#endif
             }
         } else {
             char b[300]; snprintf(b, sizeof b, "Method not found: %.200s", method);
@@ -257,6 +281,9 @@ static int vow_mcp_serve(VowArena *a, const char *tools_json, const char *server
     }
     free(ln);
     vow_flush();
+#ifdef VOW_MCP_LOOP
+    mcp_loop_stop();
+#endif
     return 0;
 }
 
@@ -783,12 +810,14 @@ static void vow_mcp_close(int64_t h, VOW_LOCP) {
    The shell (runtime/vow_app_*.m, .c) owns the window and sends each vow.NAME(...) the page makes to vow_app_request,
    one at a time from its Vow thread. The answer (or why it failed) goes back through the shell's done callback as
    malloc'd text: at once, or, in an app with fn main, whenever main's loop answers the call. */
-#ifdef VOW_APP
-int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
+#if defined(VOW_APP) || defined(VOW_MCP_LOOP)
+#define VOW_CALLS 1                    /* calls from outside (the page, or an MCP client) wait for main's loop */
 static VowArena vow_app_arena;
 static VS_u8 vow_app_tools;
 static VowMcpCall vow_app_fn;
 static void (*vow_app_main)(void);     /* the program's fn main, when it has one */
+#ifdef VOW_APP
+int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
 static void *vow_app_main_thread(void *unused) { (void)unused; vow_app_main(); vow_flush(); exit(0); return NULL; }
 static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call, void (*main_fn)(void)) {
     vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call;
@@ -800,6 +829,7 @@ static int vow_app_start(const char *tools_json, const char *name, VowMcpCall ca
     }
     return vow_app_run(name);
 }
+#endif
 bool vow_app_dispatch(const char *name, size_t nlen, const char *args, size_t alen, char **out, size_t *outlen) {
     VowArena *a = &vow_app_arena;
     VowMark mark = vow_arena_mark(a);
@@ -901,6 +931,7 @@ static bool vow_run_call(int64_t id, VOW_LOCP) {
     vow_app_answer(c, ok, out, n);
     return true;
 }
+#ifdef VOW_APP
 /* page_send(text): the page's vow.on handlers get text, unasked */
 void vow_app_push(const char *quoted, size_t n);          /* the shell: window.__vowPush(<quoted>) in the page */
 static bool vow_page_send(VS_u8 text, VOW_LOCP) {
@@ -910,6 +941,74 @@ static bool vow_page_send(VS_u8 text, VOW_LOCP) {
     free(b.p);
     return true;
 }
+#else
+/* ---------- vowc --mcp with fn main: main is the one loop, as in an app ----------
+   stdin is read on its own thread; each tools/call waits as a "call" event, and reply, reply_error or run_call
+   answers its JSON-RPC request. page_send(text) is an MCP log message, unasked:
+     {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","logger":"page_send","data":TEXT}}
+   When stdin closes, next_event gives "shutdown" once every call that came in has been answered. */
+typedef struct { char *id; size_t idn; VS_u8 tool; const char *server; bool legacy; } VowMcpWait;
+static void mcp_loop_done(void *ctx, bool ok, char *out, size_t n) {
+    VowMcpWait *w = (VowMcpWait *)ctx;
+    VS_u8 id = { (uint8_t *)w->id, (int64_t)w->idn }, o = { (uint8_t *)(out ? out : ""), out ? (int64_t)n : 0 };
+    char *why = NULL;
+    if (!ok) { why = (char *)malloc(n + 1); if (why) { if (n) memcpy(why, out, n); why[n] = 0; mcp_short_why(why); } }
+    mcp_tool_result(id, w->tool, ok, o, why ? why : "the call failed", w->server, w->legacy);
+    free(why); free(out); free(w->id); free(w);
+}
+static void mcp_loop_call(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, const char *server, bool legacy) {
+    VS_u8 nraw = mj_key(params, "name"), args = mj_key(params, "arguments");
+    if (args.len == 0 || mj_is(args, "null")) args = ai_cs("{}");
+    VS_u8 name = vow_json_str(a, nraw, mj_none, mj_none, "mcp", 0);
+    VS_u8 tool = mcp_find_tool(tools, name);
+    if (nraw.len == 0 || tool.len == 0) {
+        char msg[200]; snprintf(msg, sizeof msg, "Unknown tool: %.*s", (int)(name.len > 120 ? 120 : name.len), (const char *)name.ptr);
+        mcp_error(id, -32602, msg, NULL); return;
+    }
+    char why[600];
+    if (!mcp_valid(a, args, mj_key(tool, "inputSchema"), "", why, sizeof why)) {     /* main never sees a bad call */
+        char t[700]; snprintf(t, sizeof t, "Invalid arguments for tool %.*s: %s", (int)name.len, (const char *)name.ptr, why);
+        mcp_tool_result(id, tool, false, mj_none, t, server, legacy); return;
+    }
+    VowMcpWait *w = (VowMcpWait *)calloc(1, sizeof *w);
+    if (!w) { mcp_error(id, -32603, "Internal error: out of memory", NULL); return; }
+    w->id = vow_job_dup(id.ptr, (size_t)id.len); w->idn = (size_t)id.len; w->tool = tool; w->server = server; w->legacy = legacy;
+    vow_app_request((const char *)name.ptr, (size_t)name.len, (const char *)args.ptr, (size_t)args.len, w, mcp_loop_done);
+}
+static int vow_mcp_eof;          /* stdin closed (vow_job_mu): "shutdown" once every call has its answer */
+static bool vow_mcp_ended(void) {
+    pthread_mutex_lock(&vow_job_mu); bool e = vow_mcp_eof && !vow_app_calls; pthread_mutex_unlock(&vow_job_mu); return e;
+}
+static void mcp_loop_stop(void) {
+    pthread_mutex_lock(&vow_job_mu); vow_mcp_eof = 1; vow_ev_news++; pthread_cond_broadcast(&vow_ev_cv); pthread_mutex_unlock(&vow_job_mu);
+}
+typedef struct { VowArena *a; const char *tools, *server; VowMcpCall call; } VowMcpReader;
+static void *mcp_loop_reader(void *p) {
+    VowMcpReader *r = (VowMcpReader *)p;
+    vow_mcp_serve(r->a, r->tools, r->server, r->call);
+    return NULL;
+}
+static bool vow_page_send(VS_u8 text, VOW_LOCP) {
+    if (text.len > (16 << 20)) vow_panic("page_send: the text is over 16 MiB", vf_, vl_);
+    VowMB m = {0};
+    vmb_str(&m, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{\"level\":\"info\",\"logger\":\"page_send\",\"data\":");
+    vmb_q(&m, text); vmb_str(&m, "}}");
+    mcp_send(&m);
+    return true;
+}
+/* main runs on this thread, as in any program; the protocol is read on another */
+static int vow_mcp_serve_loop(VowArena *a, const char *tools_json, const char *server, VowMcpCall call, void (*main_fn)(void)) {
+    vow_out_fd = 2; vow_mcp_on = true;
+    vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call; vow_app_main = main_fn;
+    static VowMcpReader r; r.a = a; r.tools = tools_json; r.server = server; r.call = call;
+    pthread_t t;
+    if (pthread_create(&t, NULL, mcp_loop_reader, &r) != 0) { fprintf(stderr, "vow: no thread for the MCP reader\n"); return 1; }
+    pthread_detach(t);
+    main_fn();
+    vow_flush();
+    return 0;
+}
+#endif
 #endif
 
 #endif

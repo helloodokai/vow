@@ -1,0 +1,39 @@
+// An MCP tool server whose fn main is the one loop: vowc run tests/mcp/loop.vow --mcp
+// Each tools/call is a "call" event. "add" runs at once; "later" starts a timer and is answered when it fires,
+// with page_send telling the client on the way.
+
+// Adds two whole numbers.
+pub fn add(a: i64, b: i64) -> i64 {
+    return a + b;
+}
+
+// Answers after ms milliseconds. main answers these itself, from a timer; this body is what run_call would do.
+pub fn later(ms: i64, note: str) -> str uses Alloc {
+    return f"{note} at once";
+}
+
+fn main() uses Ui, Clock, Alloc, Io {
+    var waiting = map(i64, i64);        // timer id -> the call waiting for it
+    var notes = map(i64, str);
+    var going = true;
+    while going {
+        arena {
+            let e = next_event();
+            if e.kind == "call" and e.name == "later" {
+                let t = timer_after(json_i64(e.text, "ms", 10));
+                waiting.set(t, e.id);
+                page_send(f"started {e.id}");
+            } else if e.kind == "call" {
+                run_call(e.id);
+            } else if e.kind == "timer" and waiting.has(e.id) {
+                let call = waiting.get(e.id);
+                waiting.remove(e.id);
+                page_send(f"timer for {call}");
+                reply(call, "waited");
+            } else if e.kind == "shutdown" {
+                println("bye");
+                going = false;
+            }
+        }
+    }
+}

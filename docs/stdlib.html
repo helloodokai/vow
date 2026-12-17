@@ -443,12 +443,12 @@ data: b
       <tr id="fn-redirect_wait"><td class="code">redirect_wait(port: i64, page: str) -&gt; i64</td><td>Net</td><td>listens on 127.0.0.1:port (this computer only) for one browser request, such as a sign-in&#x27;s redirect back; answers it with page (HTML); the &quot;redirect&quot; event&#x27;s text is its path and query. Gives up after 10 minutes (.ok false)</td></tr>
   </table>
   <h3 class="sub" id="page-calls-apps-with-fn-main">Page calls (apps with fn main)</h3>
-  <p>In an app (vowc build --app) with fn main, main is the app&#x27;s one loop: each vow.NAME(...) the page makes is a &quot;call&quot; event, answered now or later. Without fn main, page calls run their pub fn at once, as before.</p>
+  <p>In an app (vowc build --app) with fn main, main is the app&#x27;s one loop: each vow.NAME(...) the page makes is a &quot;call&quot; event, answered now or later. Without fn main, page calls run their pub fn at once, as before. Under --mcp, a fn main that calls next_event is the server&#x27;s loop the same way: each tools/call is a &quot;call&quot; event (an unknown tool or bad arguments are refused before main sees them), and when stdin closes next_event gives &quot;shutdown&quot; once every call is answered.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr id="fn-run_call"><td class="code">run_call(id: i64) -&gt; bool</td><td>Ui</td><td>runs the call&#x27;s pub fn the usual way (arguments checked, contracts kept) and answers the page with its result or why it failed; may do whatever the app&#x27;s pub fns may. false if the call was answered already</td></tr>
       <tr id="fn-reply"><td class="code">reply(id: i64, text: str) -&gt; bool</td><td>Ui</td><td>answers the call with text, as its pub fn would return it (JSON for a struct or list)</td></tr>
       <tr id="fn-reply_error"><td class="code">reply_error(id: i64, why: str) -&gt; bool</td><td>Ui</td><td>answers the call with an error: the page&#x27;s promise rejects with why</td></tr>
-      <tr id="fn-page_send"><td class="code">page_send(text: str) -&gt; bool</td><td>Ui</td><td>sends text to the page unasked; it arrives at each vow.on(text =&gt; ...) handler</td></tr>
+      <tr id="fn-page_send"><td class="code">page_send(text: str) -&gt; bool</td><td>Ui</td><td>sends text to the page unasked; it arrives at each vow.on(text =&gt; ...) handler. Under --mcp it is an MCP log message on stdout: {&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;method&quot;:&quot;notifications/message&quot;,&quot;params&quot;:{&quot;level&quot;:&quot;info&quot;,&quot;logger&quot;:&quot;page_send&quot;,&quot;data&quot;:TEXT}}</td></tr>
   </table>
   <h3 class="sub" id="pointers-and-c">Pointers and C</h3>
   <p>For extern fn interop.</p>

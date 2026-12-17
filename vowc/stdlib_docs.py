@@ -531,13 +531,19 @@ GROUPS = [
     ]),
     ("Page calls (apps with fn main)", "In an app (vowc build --app) with fn main, main is the app's one loop: each "
                                       "vow.NAME(...) the page makes is a \"call\" event, answered now or later. "
-                                      "Without fn main, page calls run their pub fn at once, as before.", [
+                                      "Without fn main, page calls run their pub fn at once, as before. Under --mcp, "
+                                      "a fn main that calls next_event is the server's loop the same way: each "
+                                      "tools/call is a \"call\" event (an unknown tool or bad arguments are refused "
+                                      "before main sees them), and when stdin closes next_event gives \"shutdown\" "
+                                      "once every call is answered.", [
         ("run_call(id)", "runs the call's pub fn the usual way (arguments checked, contracts kept) and answers the page "
          "with its result or why it failed; may do whatever the app's pub fns may. false if the call was answered "
          "already", ""),
         ("reply(id, text)", "answers the call with text, as its pub fn would return it (JSON for a struct or list)", ""),
         ("reply_error(id, why)", "answers the call with an error: the page's promise rejects with why", ""),
-        ("page_send(text)", "sends text to the page unasked; it arrives at each vow.on(text => ...) handler", ""),
+        ("page_send(text)", "sends text to the page unasked; it arrives at each vow.on(text => ...) handler. Under "
+         "--mcp it is an MCP log message on stdout: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\","
+         "\"params\":{\"level\":\"info\",\"logger\":\"page_send\",\"data\":TEXT}}", ""),
     ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
