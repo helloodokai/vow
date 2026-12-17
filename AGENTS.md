@@ -1018,6 +1018,35 @@ fn main() uses Ui, Model {
   When stdin closes, `next_event` gives `"shutdown"` once every call has its answer; a loop that asks again after
   that ends the program. Without `fn main` (or with one that never takes events) `--mcp` is as before.
 
+## What the page may reach (page uses)
+
+An app's page reaches only its own files. To let it talk to a service or use the microphone, say so once, at
+the top of the program:
+
+```
+page uses Net("api.openai.com"), Microphone;
+
+// A short-lived key for the page's Realtime call; the real key never leaves the program.
+pub fn realtime_key() -> str uses Secret, Net("api.openai.com"), Alloc {
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let r = http_request("POST", "https://api.openai.com/v1/realtime/client_secrets",
+                         list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]),
+                         "{\"session\":{\"type\":\"realtime\",\"model\":\"gpt-realtime\"}}");
+    return json_str(r.body, "value", "");
+}
+```
+
+- `Net("host", ...)` lists the hosts the page may connect to (fetch, WebSocket, a WebRTC call's offer); they
+  become the page's CSP `connect-src` as `https://host wss://host` (for `127.0.0.1` and `localhost`, http and ws
+  on any port). A host may carry a path, `Net("api.openai.com/v1/realtime")`. Every other host is blocked.
+- `Microphone` and `Camera` let the page's `getUserMedia` have that device. The shell grants it only for the
+  app's own page; an undeclared device is refused at once with `NotAllowedError` naming what to declare. On
+  macOS and iOS the bundle gets the microphone or camera prompt text only when declared.
+- Plain `Net`, `Net(read, ...)`, any other effect, or a second `page` line is E0597.
+- The review card shows it: `page | its page talks only to api.openai.com; its page listens through the microphone | main.vow:1`.
+- macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK with media streams and WebRTC on only when
+  declared). This is what WebRTC voice needs: echo cancellation and barge-in come with the web view.
+
 ## Drawing on the screen and picking files (Overlay, Pick)
 
 ```

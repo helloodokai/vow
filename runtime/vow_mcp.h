@@ -818,6 +818,18 @@ static VowMcpCall vow_app_fn;
 static void (*vow_app_main)(void);     /* the program's fn main, when it has one */
 #ifdef VOW_APP
 int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
+/* Every shell asks here when the page wants a device (getUserMedia): only one the program declares with
+   page uses Microphone or Camera, and only for the app's own page. Debug builds say what was decided. */
+extern const bool vow_app_mic, vow_app_cam, vow_app_debug;
+bool vow_app_media_ok(bool own_page, bool audio, bool video) {
+    bool ok = own_page && (audio || video) && (!audio || vow_app_mic) && (!video || vow_app_cam);
+    if (vow_app_debug) {
+        fprintf(stderr, "vow: the page asked for the %s: %s\n", audio && video ? "microphone and camera" : audio ? "microphone" : "camera",
+                ok ? "allowed" : "refused (the program does not declare it: page uses Microphone or Camera)");
+        fflush(stderr);
+    }
+    return ok;
+}
 static void *vow_app_main_thread(void *unused) { (void)unused; vow_app_main(); vow_flush(); exit(0); return NULL; }
 static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call, void (*main_fn)(void)) {
     vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call;

@@ -220,6 +220,11 @@ xs.sort_by(by_len);</pre>
 <pre class="vow"><span class="codelabel">Instead of</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_post(u, &quot;text/plain&quot;, &quot;&quot;); }</pre>
 <pre class="vow"><span class="codelabel">Write</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_get(u); }</pre>
 </div>
+<div class="err" id="E0597"><h3 id="e0597-a-page-declaration-that-cannot-be-kept"><span class="code">E0597</span> A page declaration that cannot be kept</h3>
+<p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the hosts it may connect to, Microphone and Camera. Anything else, plain Net (anywhere), Net(read, ...) or a second page line is refused.</p><p><b>Fix.</b> Name each host: page uses Net(&quot;api.openai.com&quot;), Microphone; and keep to one page line.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>page uses Net, Microphone;</pre>
+<pre class="vow"><span class="codelabel">Write</span>page uses Net(&quot;api.openai.com&quot;), Microphone;</pre>
+</div>
 <div class="err" id="E0601"><h3 id="e0601-match-does-not-cover-every-case"><span class="code">E0601</span> Match does not cover every case</h3>
 <p>A match on a union leaves variants out.</p><p><b>Fix.</b> Add the missing arms, or a final _ =&gt; { } arm.</p>
 </div>

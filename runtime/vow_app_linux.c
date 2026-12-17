@@ -310,6 +310,20 @@ static gboolean on_message(WebKitUserContentManager *m, JSCValue *value, WebKitS
 }
 
 /* the page stays on vow://app; a link the person clicks opens in their browser */
+/* the microphone and camera: only what page uses declares, only for the app's own page; nothing else is asked */
+static gboolean on_permission(WebKitWebView *v, WebKitPermissionRequest *req, gpointer unused) {
+    (void)unused;
+    if (!WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(req)) { webkit_permission_request_deny(req); return TRUE; }
+    WebKitUserMediaPermissionRequest *m = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(req);
+    const char *uri = webkit_web_view_get_uri(v);
+    bool own = uri && !strncmp(uri, "vow://app/", 10);
+    if (vow_app_media_ok(own, webkit_user_media_permission_is_for_audio_device(m), webkit_user_media_permission_is_for_video_device(m)))
+        webkit_permission_request_allow(req);
+    else
+        webkit_permission_request_deny(req);
+    return TRUE;
+}
+
 static gboolean on_policy(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolicyDecisionType type, gpointer unused) {
     (void)v; (void)unused;
     if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
@@ -403,11 +417,16 @@ int vow_app_run(const char *name) {
     webkit_settings_set_enable_back_forward_navigation_gestures(s, FALSE);
     webkit_settings_set_media_playback_requires_user_gesture(s, FALSE);
     webkit_settings_set_enable_fullscreen(s, TRUE);
+    webkit_settings_set_enable_media_stream(s, vow_app_mic || vow_app_cam);   /* page uses Microphone or Camera */
+#if WEBKIT_CHECK_VERSION(2, 38, 0)
+    webkit_settings_set_enable_webrtc(s, vow_app_mic || vow_app_cam);
+#endif
     webkit_settings_set_hardware_acceleration_policy(s, WEBKIT_HARDWARE_ACCELERATION_POLICY_ALWAYS);
     if (!vow_app_debug) g_signal_connect(web, "context-menu", G_CALLBACK(gtk_true), NULL);
     GdkRGBA clear = {0, 0, 0, 0};
     webkit_web_view_set_background_color(web, &clear);
     g_signal_connect(web, "decide-policy", G_CALLBACK(on_policy), NULL);
+    g_signal_connect(web, "permission-request", G_CALLBACK(on_permission), NULL);
     g_signal_connect(web, "load-changed", G_CALLBACK(on_load), NULL);
 
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);

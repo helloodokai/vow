@@ -221,6 +221,8 @@ class CGen(ExprGen):
         if self.mcp and self.mcp.get("app"):
             app = self.mcp["app"]
             from .app import embedded
+            from .page import PageReach
+            page = getattr(self.ck, "page", None) or PageReach()
             files, icon = embedded(app)
             table = ",\n".join(f'    {{"{c_str(p.encode())}", (const unsigned char *)"{c_str(d)}", {len(d)}}}' for p, d in files)
             return ["typedef struct { const char *path; const unsigned char *data; unsigned long len; } VowAppFile;",
@@ -232,6 +234,10 @@ class CGen(ExprGen):
                     f'const char vow_app_ui[] = "{c_str(app["ui"].encode())}";',
                     f'const char vow_app_chrome[] = "{c_str(app["chrome"].encode())}";',
                     f"const bool vow_app_debug = {'false' if self.release else 'true'};",
+                    # page uses ...: the hosts its CSP lets it connect to, and the devices its getUserMedia may have
+                    f'const char vow_app_connect[] = "{c_str(page.connect_src().encode())}";',
+                    f"const bool vow_app_mic = {str(page.mic).lower()};",
+                    f"const bool vow_app_cam = {str(page.camera).lower()};",
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
                     "}",

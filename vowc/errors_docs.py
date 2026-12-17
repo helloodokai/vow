@@ -182,6 +182,12 @@ CODES = [
      "Otherwise fetch with GET. A method computed at run time is checked then, and refused the same way.",
      'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_post(u, "text/plain", ""); }',
      'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_get(u); }'),
+    ("E0597", "A page declaration that cannot be kept",
+     "page uses ... names what an app's page may reach beyond its own files: Net with the hosts it may connect to, "
+     "Microphone and Camera. Anything else, plain Net (anywhere), Net(read, ...) or a second page line is refused.",
+     "Name each host: page uses Net(\"api.openai.com\"), Microphone; and keep to one page line.",
+     'page uses Net, Microphone;',
+     'page uses Net("api.openai.com"), Microphone;'),
     ("E0601", "Match does not cover every case",
      "A match on a union leaves variants out.",
      "Add the missing arms, or a final _ => { } arm.",

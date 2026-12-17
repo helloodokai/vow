@@ -27,19 +27,26 @@ extern const VowAppFile vow_app_files[]; /* ui/, embedded by vowc build */
 extern const unsigned long vow_app_nfiles;
 extern const unsigned char vow_app_icon[];
 extern const unsigned long vow_app_icon_len;
+extern const char vow_app_connect[];     /* page uses Net("host"): the CSP sources the page may connect to, or "" */
+extern const bool vow_app_mic, vow_app_cam;   /* page uses Microphone, Camera */
+bool vow_app_media_ok(bool own_page, bool audio, bool video);   /* the one decision, in vow_mcp.h */
 
 /* ---------- the shell provides ---------- */
 typedef void (*VowUiFn)(void *arg);
 static void vow_app_post_ui(VowUiFn fn, void *arg);     /* run fn(arg) soon on the window's thread */
 
 /* ---------- the page ---------- */
-static char *vow_app_csp(const char *self) {             /* nothing but the app's own origin */
-    static char csp[1024];
-    snprintf(csp, sizeof csp, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
-             "img-src %s data: blob:; media-src %s blob:; font-src %s data:; connect-src %s; worker-src %s blob:; "
-             "frame-src 'none'; object-src 'none'", self, self, self, self, self, self, self, self);
+static char *vow_app_csp(const char *self) {   /* the app's own origin, and the hosts page uses Net names */
+    size_t n = 8 * strlen(self) + strlen(vow_app_connect) + 400;
+    char *csp = (char *)malloc(n);
+    if (!csp) { fprintf(stderr, "vow: out of memory\n"); exit(1); }
+    snprintf(csp, n, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
+             "img-src %s data: blob:; media-src %s blob: mediastream:; font-src %s data:; connect-src %s%s%s; worker-src %s blob:; "
+             "frame-src 'none'; object-src 'none'", self, self, self, self, self, self, self,
+             vow_app_connect[0] ? " " : "", vow_app_connect, self);
     return csp;
 }
+
 
 static const char *vow_app_mime(const char *path) {
     static const char *m[][2] = {{"html", "text/html"}, {"htm", "text/html"}, {"css", "text/css"}, {"js", "text/javascript"},

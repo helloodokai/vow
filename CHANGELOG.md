@@ -1,6 +1,26 @@
 # Changelog
 
 
+## v0.40
+
+`page uses`: an app's page can talk to a named service and use the microphone, and nothing more. Enough for
+live voice with OpenAI Realtime over WebRTC, with the real key kept in the program.
+
+```
+page uses Net("api.openai.com"), Microphone;
+```
+
+- `Net("host", ...)` adds those hosts, and only those, to the page's CSP `connect-src` (`https://host wss://host`;
+  http and ws on any port for `127.0.0.1` and `localhost`). Plain `Net`, `Net(read, ...)`, other effects or a
+  second `page` line are E0597.
+- `Microphone` and `Camera` let the page's `getUserMedia` have that device, granted only for the app's own page:
+  WKWebView's media capture delegate on macOS and iOS, WebView2's PermissionRequested on Windows, WebKitGTK's
+  permission-request on Linux (media streams and WebRTC are switched on only when declared). An undeclared device
+  is refused at once with `NotAllowedError` saying what to declare. The microphone prompt text goes in the macOS
+  and iOS bundle only when declared. Every other permission a page asks for is refused on Windows and Linux.
+- Review cards: `page | its page talks only to api.openai.com; its page listens through the microphone | main.vow:1`.
+
+
 ## v0.39
 
 Where the device is, and the person's photos. Both only read.

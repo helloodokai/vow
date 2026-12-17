@@ -173,7 +173,7 @@ void vow_app_camera_stop(void) {
 static HRESULT respond(ICoreWebView2WebResourceRequestedEventArgs *args, int status, const char *type,
                        unsigned char *body, size_t len, const char *xk, const char *xv) {
     IStream *st = len ? SHCreateMemStream(body, (UINT)len) : NULL;     /* an empty stream never finishes; none does */
-    char head[2048];
+    char head[8192];                                   /* the CSP grows with the hosts page uses Net names */
     snprintf(head, sizeof head, "Content-Type: %s\r\nContent-Security-Policy: %s\r\nCache-Control: no-store\r\n"
              "X-Content-Type-Options: nosniff%s%s%s%s", type, csp, xk ? "\r\n" : "", xk ? xk : "", xk ? ": " : "", xk ? xv : "");
     wchar_t *wh = wide(head, strlen(head));
@@ -328,6 +328,21 @@ HANDLER(ICoreWebView2NavigationStartingEventHandler,
     CoTaskMemFree(uri);
     return S_OK;
 })
+/* the microphone and camera: only what page uses declares, only for the app's own page; nothing else is granted */
+HANDLER(ICoreWebView2PermissionRequestedEventHandler,
+        (ICoreWebView2PermissionRequestedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2PermissionRequestedEventArgs *args), {
+    (void)This; (void)sender;
+    LPWSTR uri = NULL;
+    COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+    ICoreWebView2PermissionRequestedEventArgs_get_Uri(args, &uri);
+    ICoreWebView2PermissionRequestedEventArgs_get_PermissionKind(args, &kind);
+    bool own = uri && !wcsncmp(uri, ORIGIN L"/", wcslen(ORIGIN) + 1);
+    bool audio = kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, video = kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA;
+    bool ok = (audio || video) && vow_app_media_ok(own, audio, video);
+    ICoreWebView2PermissionRequestedEventArgs_put_State(args, ok ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
+    CoTaskMemFree(uri);
+    return S_OK;
+})
 HANDLER(ICoreWebView2NewWindowRequestedEventHandler,
         (ICoreWebView2NewWindowRequestedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args), {
     (void)This; (void)sender;
@@ -415,6 +430,7 @@ HANDLER(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
     ICoreWebView2_add_WebMessageReceived(webview, &ICoreWebView2WebMessageReceivedEventHandler_obj, &tok);
     ICoreWebView2_add_NavigationStarting(webview, &ICoreWebView2NavigationStartingEventHandler_obj, &tok);
     ICoreWebView2_add_NewWindowRequested(webview, &ICoreWebView2NewWindowRequestedEventHandler_obj, &tok);
+    ICoreWebView2_add_PermissionRequested(webview, &ICoreWebView2PermissionRequestedEventHandler_obj, &tok);
     ICoreWebView2_add_NavigationCompleted(webview, &ICoreWebView2NavigationCompletedEventHandler_obj, &tok);
     wchar_t *js = wide(vow_app_js, strlen(vow_app_js));
     if (js) ICoreWebView2_AddScriptToExecuteOnDocumentCreated(webview, js, NULL);

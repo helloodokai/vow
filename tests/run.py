@@ -1530,6 +1530,12 @@ alongside(_mcp_loop_checks)
 
 def _app_checks():
     """vowc --app: a native window whose page calls the program's pub functions, and the Camera effect."""
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td, "main.vow")
+        f.write_text('page uses Net("api.openai.com", "127.0.0.1"), Microphone;\npub fn f() -> i64 { return 1; }\n')
+        rv = subprocess.run(VOWC + ["review", str(f)], capture_output=True, text=True)
+    result("page | its page talks only to api.openai.com, 127.0.0.1; its page listens through the microphone | " in rv.stdout,
+           "app: the review card says what the page reaches", rv.stdout + rv.stderr[-300:])
     tmp = tempfile.mkdtemp()
     cam = ROOT / "examples/camera_app/main.vow"
     c = subprocess.run(VOWC + ["check", str(cam), "--app"], capture_output=True, text=True)
@@ -1666,6 +1672,57 @@ def _app_checks():
         got = []
     result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:]),
            "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
+
+    # page uses: the page reaches only the hosts it names, and has the microphone only when declared
+    class _Any(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); self.wfile.write(b"ok")
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Any)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    probe = ('const go = u => fetch(u, { mode: "no-cors" }).then(() => "reached", () => "blocked"); '
+             'const mic = await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then(s => { s.getTracks().forEach(t => t.stop()); return "granted"; }, '
+             'e => e.name + ": " + e.message), new Promise(r => setTimeout(() => r("still asking"), 4000))]); '
+             'const cam = await navigator.mediaDevices.getUserMedia({ video: true }).then(() => "granted", e => e.name + ": " + e.message); '
+             f'return {{ named: await go("http://127.0.0.1:{port}/"), other: await go("http://localhost:{port}/"), mic, cam }};')
+    env = dict(os.environ, VOW_APP_PROBE=probe, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--use-fake-device-for-media-stream")
+    seen = {}
+    for kind, head in (("declared", 'page uses Net("127.0.0.1"), Microphone;\n'), ("undeclared", "")):
+        d = Path(tempfile.mkdtemp(dir=tmp), "talk")
+        (d / "ui").mkdir(parents=True)
+        (d / "ui" / "index.html").write_text("<p>talk</p>")
+        (d / "main.vow").write_text(head + "pub fn f() -> i64 { return 1; }\n")
+        exe = Path(tmp, f"talk-{kind}" + (".exe" if WINDOWS else "")) if system != "Darwin" else Path(tmp, f"Talk{kind}.app")
+        b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(exe)], capture_output=True, text=True)
+        if b.returncode:
+            result(False, f"app: the {kind} page builds", b.stderr[-800:])
+            continue
+        if system == "Darwin":
+            info = plistlib.loads((exe / "Contents/Info.plist").read_bytes())
+            seen[kind + " plist"] = "NSMicrophoneUsageDescription" in info
+            exe = exe / "Contents/MacOS" / info["CFBundleExecutable"]
+        try:
+            p = subprocess.run([str(exe)], env=env, capture_output=True, text=True, timeout=90)
+            seen[kind] = (json.loads(p.stdout.strip().splitlines()[-1]), p.stderr[-600:])
+        except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+            seen[kind] = ({}, f"{e}"[-600:])
+    srv.shutdown()
+    dec, dlog = seen.get("declared", ({}, ""))
+    und, ulog = seen.get("undeclared", ({}, ""))
+    refused = "the program needs page uses"
+    out = json.dumps(seen)[-1500:]
+    result(dec.get("named") == "reached" and dec.get("other") == "blocked" and und.get("named") == "blocked",
+           "app: page uses Net(host): the page connects to that host only; without it, to none", out)
+    result(refused not in dec.get("mic", refused) and "page uses Microphone" in und.get("mic", "") and und["mic"].startswith("NotAllowedError")
+           and "page uses Camera" in dec.get("cam", "") and "allowed" not in ulog,
+           "app: page uses Microphone: getUserMedia may have the microphone; an undeclared program and the camera are refused", out)
+    if system == "Darwin":
+        result(seen.get("declared plist") is True and seen.get("undeclared plist") is False,
+               "app: the bundle says why it wants the microphone only when the page declares it", out)
+    if system == "Windows":        # a fake microphone: the shell's own decision is reached and grants it
+        result(dec.get("mic") == "granted" and "the page asked for the microphone: allowed" in dlog,
+               "app: WebView2 grants the declared microphone to the app's own page", out)
 
     if system != "Darwin":
         return

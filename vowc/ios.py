@@ -92,7 +92,7 @@ def _info(ck, csrc, simulator, ident, sdk):
                                                       "UIInterfaceOrientationLandscapeLeft", "UIInterfaceOrientationLandscapeRight"],
             # plain http only to this network's own devices (a speaker, a printer); the internet needs https
             "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}
-    if _uses_camera(ck):
+    if _uses_camera(ck) or ck.page.camera:
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
     if _uses(ck, "Net"):
         info["NSLocalNetworkUsageDescription"] = f"{shown} talks to devices on your network."

@@ -555,6 +555,19 @@ GROUPS = [
          "a sign-in's redirect back; answers it with page (HTML); the \"redirect\" event's text is its path and query. "
          "Gives up after 10 minutes (.ok false)", ""),
     ]),
+    ("The page's reach (apps)", "An app's page reaches only its own files unless the program says otherwise, once, at "
+                                "the top: page uses Net(\"host\", ...), Microphone, Camera;. The hosts become the "
+                                "page's Content Security Policy connect-src (https and wss; http and ws on any port for "
+                                "127.0.0.1 and localhost), and the page's getUserMedia may have only the declared "
+                                "devices, granted for the app's own page alone. The review card says so: \"its page "
+                                "talks only to api.openai.com; its page listens through the microphone\". Plain Net, "
+                                "Net(read, ...) or any other effect is E0597.", [
+        B("page uses Net(\"api.openai.com\"), Microphone;", "",
+          "a WebRTC call to OpenAI Realtime from the page: the page fetches /v1/realtime/calls itself with a short-lived "
+          "key a pub fn mints (POST /v1/realtime/client_secrets with secret(\"OPENAI_API_KEY\", \"api.openai.com\")), "
+          "so the real key never reaches the page. macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK); "
+          "an undeclared device is refused with NotAllowedError saying what to declare"),
+    ]),
     ("Page calls (apps with fn main)", "In an app (vowc build --app) with fn main, main is the app's one loop: each "
                                       "vow.NAME(...) the page makes is a \"call\" event, answered now or later. "
                                       "Without fn main, page calls run their pub fn at once, as before. Under --mcp, "

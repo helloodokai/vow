@@ -108,7 +108,7 @@ def page_js(ck, tools):
             '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
             PAGE_HELPERS.rstrip("\n"),
             "})();"]
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" + ck.page.guard_js()
 
 
 def embedded(app):
@@ -249,7 +249,7 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
             "NSSupportsAutomaticGraphicsSwitching": True}
     if (res / "AppIcon.icns").is_file():
         info["CFBundleIconFile"] = "AppIcon"
-    if _uses_camera(ck):
+    if _uses_camera(ck) or ck.page.camera:
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
     info.update(pim_usage(csrc, shown))
     with open(bundle / "Contents" / "Info.plist", "wb") as fh:
