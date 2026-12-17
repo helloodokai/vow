@@ -386,8 +386,10 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     if (@available(macOS 15.0, *)) cfg.writingToolsBehavior = NSWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
     /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, so tests reach the decision with no microphone */
     SEL mock = NSSelectorFromString(@"_setMockCaptureDevicesEnabled:");
-    if (vow_app_debug && getenv("VOW_APP_FAKE_MIC") && [cfg.preferences respondsToSelector:mock])
-        ((void (*)(id, SEL, BOOL))objc_msgSend)(cfg.preferences, mock, YES);
+    if (vow_app_debug && getenv("VOW_APP_FAKE_MIC")) {
+        if ([cfg.preferences respondsToSelector:mock]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cfg.preferences, mock, YES);
+        else fprintf(stderr, "vow: this WebKit has no stand-in devices; VOW_APP_FAKE_MIC does nothing\n");
+    }
     WKWebView *web = [[VowWebView alloc] initWithFrame:frame configuration:cfg];
     web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     web.navigationDelegate = self.bridge;
@@ -483,6 +485,8 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"vow://app/"]]];
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (probe && *probe) {                                       /* a probe runs without showing the window */
+        /* except with stand-in devices: WebKit holds getUserMedia back until the page can be seen */
+        if (getenv("VOW_APP_FAKE_MIC")) [self.window orderFrontRegardless];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             if (probeLoaded) return;                                 /* loaded: the probe runs as long as it needs */
             fprintf(stdout, "{\"probe_error\": \"the page did not load within 30 seconds\"}\n"); fflush(stdout); exit(1);
