@@ -1,0 +1,2 @@
+// expect E0550 "speak uses Speech"
+fn main() uses Io, Speech { let ok = speak("hi"); }

@@ -1022,6 +1022,22 @@ let dir = pick_folder("Choose a folder");             // and everything inside i
 - The overlay never takes clicks or keys and goes when the program ends. Linux needs X11 for it and zenity or
   kdialog for the dialogs. iOS apps cannot use Overlay (E0595). See `examples/word_count_pick`.
 
+## Speech and the microphone (Speech, Microphone)
+
+```
+fn hear(seconds: i64) -> str uses Microphone, Speech, Alloc {
+    let audio = record_audio(seconds);          // a 16 kHz WAV, "" if it can't record (why on stderr)
+    if audio == "" { return ""; }
+    return transcribe(audio);                    // on this device only; "" if nothing was said
+}
+let ok = speak("Done");                           // aloud; waits until said
+let wav = speech_wav("Done");                     // the same words as a WAV
+```
+
+- Nothing leaves the machine. The system asks before the first recording or recognition; VOW_CONFIRM asks before
+  every recording. Linux needs espeak-ng, pocketsphinx (or whisper.cpp with VOW_WHISPER_MODEL) and arecord.
+- Test the pure parts with `example`s; see `examples/voice_note`.
+
 ## Running later (Schedule)
 
 ```
@@ -1107,5 +1123,5 @@ camera preview (`camera_app`) and a page of ideas a local model grows, combines 
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
 and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
-while nothing else is (`nightly`), and a word counter that reads only the file you pick (`word_count_pick`).
+while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), and a spoken note-taker (`voice_note`).
 `tests/ok/*.vow` show every feature with expected output.

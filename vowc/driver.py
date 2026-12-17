@@ -171,8 +171,8 @@ def cc_flags(release, unchecked, fast_math, cross=False):
 
 
 def pim_usage(csrc, shown):
-    """The words the system shows when the program first asks for the calendar, reminders or contacts
-    (macOS and iOS); empty when it uses none of them."""
+    """The words the system shows when the program first asks for the calendar, reminders, contacts, speech
+    recognition or the microphone (macOS and iOS); empty when it uses none of them."""
     keys = {}
     if "vow_calendar_events(" in csrc:
         keys["NSCalendarsFullAccessUsageDescription"] = keys["NSCalendarsUsageDescription"] = \
@@ -185,6 +185,10 @@ def pim_usage(csrc, shown):
             f"{shown} uses your reminders."
     if "vow_contact" in csrc:
         keys["NSContactsUsageDescription"] = f"{shown} uses your contacts."
+    if "vow_sp_transcribe(" in csrc:
+        keys["NSSpeechRecognitionUsageDescription"] = f"{shown} turns speech into text, on this device only."
+    if "vow_sp_record(" in csrc:
+        keys["NSMicrophoneUsageDescription"] = f"{shown} records from the microphone."
     return keys
 
 
@@ -195,8 +199,10 @@ def pim_apple(csrc, apple, app, out):
     keys = pim_usage(csrc, Path(out).stem)
     if not keys or not apple:
         return [], None
-    args = [str(RUNTIME / "vow_pim_apple.m"), "-DVOW_PIM_APPLE", "-fobjc-arc",
-            "-framework", "Foundation", "-framework", "EventKit", "-framework", "Contacts"]
+    args = []
+    if any(k.startswith(("NSCalendars", "NSReminders", "NSContacts")) for k in keys):
+        args = [str(RUNTIME / "vow_pim_apple.m"), "-DVOW_PIM_APPLE", "-fobjc-arc",
+                "-framework", "Foundation", "-framework", "EventKit", "-framework", "Contacts"]
     if "vow_calendar_add(" in csrc and "vow_calendar_events(" not in csrc:
         args.append("-DVOW_CALENDAR_WRITE_ONLY")      # it only adds: the system gives it add-only access
     tmpdir = None
@@ -229,6 +235,13 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
             cmd += [str(RUNTIME / "vow_overlay_mac.m"), "-fobjc-arc", "-framework", "AppKit"]
         elif not cross and platform.system() == "Windows":
             cmd += ["-lole32", "-lgdi32", "-luuid"]
+    if "vow_sp_" in csrc:                      # speech and the microphone (runtime/vow_voice.h)
+        cmd.append("-DVOW_VOICE")
+        if "-DVOW_IOS" in extra or (not cross and platform.system() == "Darwin"):
+            cmd += [str(RUNTIME / "vow_voice_apple.m"), "-fobjc-arc", "-framework", "Foundation", "-framework", "AVFoundation",
+                    "-framework", "Speech"]
+        elif not cross and platform.system() == "Windows":
+            cmd += ["-lwinmm"]
     if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
         cmd.append("-DVOW_SCHEDULE")           # running later (runtime/vow_schedule.h)
     if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)

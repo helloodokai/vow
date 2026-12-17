@@ -407,6 +407,19 @@ GROUPS = [
         ("pick_save(title, name)", "where the person chooses to save, starting from name; \"\" if they cancel. The system "
          "asks before replacing a file", ""),
     ]),
+    ("Speech and the microphone", "Speech speaks and listens on this device: nothing is sent anywhere, and macOS is asked "
+                "for on-device recognition only. Microphone records. Every WAV these give is 16 kHz, mono and 16-bit; "
+                "transcribe takes any PCM WAV. macOS uses its own voice and recognizer and iOS the same; Windows uses "
+                "System.Speech; Linux needs espeak-ng to speak and pocketsphinx to listen (or whisper.cpp, with "
+                "VOW_WHISPER_MODEL naming its model file) and arecord to record. The system asks the person before the "
+                "first recording or recognition, and VOW_CONFIRM asks before every recording.", [
+        ("speak(text)", "says text aloud and waits until it is said; false, with why on stderr, if there is no voice. "
+         "At most 10000 bytes", ""),
+        ("speech_wav(text)", "the spoken text as a WAV, \"\" (and why on stderr) if there is no voice", ""),
+        ("transcribe(wav)", "the words in a WAV, \"\" if none or if it can't listen (why on stderr). Stops the program "
+         "if wav is not a PCM WAV of at most 64 MiB", ""),
+        ("record_audio(seconds)", "seconds (1 to 600) from the microphone as a WAV, \"\" (and why on stderr) if it can't record", ""),
+    ]),
     ("Running later", "A program can schedule itself to run while it is closed: at a time, every day or week, every "
                 "few minutes, or at login. It only ever schedules itself (its own file, with the arguments it gives), never "
                 "another command. Schedule(write) adds and removes, Schedule(read) lists. Each run starts the program with "
