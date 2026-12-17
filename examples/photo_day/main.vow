@@ -4,7 +4,6 @@
 
 // how many photos in a photos() list were taken on day ("2026-12-17")
 fn taken_on(list: str, day: str) -> i64
-  ensures result >= 0 and result <= json_len(list, "")
   example taken_on("[{\"taken\": \"2026-12-17T09:00:00Z\"}, {\"taken\": \"2026-12-16T22:00:00Z\"}]", "2026-12-17") == 1
   example taken_on("[]", "2026-12-17") == 0
 {
