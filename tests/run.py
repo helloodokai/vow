@@ -813,7 +813,7 @@ def _control_checks():
         result(r.returncode != 0 and "E0595" in r.stderr, "overlay: an iOS app cannot draw over others (E0595)", r.stderr[-300:])
         (d / "main.vow").write_text("pub fn hear(w: str) -> str uses Speech, Alloc { return transcribe(w); }\n"
                                     "pub fn rec() -> str uses Microphone, Alloc { return record_audio(2); }\nfn main() uses Ui { }\n")
-        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "v.app")],
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios-simulator", "-o", str(d / "v.app")],
                            capture_output=True, text=True)
         info = (d / "v.app" / "Info.plist").read_bytes() if (d / "v.app" / "Info.plist").exists() else b""
         result(r.returncode == 0 and b"NSMicrophoneUsageDescription" in info and b"NSSpeechRecognitionUsageDescription" in info,
