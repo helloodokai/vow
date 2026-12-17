@@ -1,0 +1,40 @@
+// talk.vow: speaking a model's reply while it streams in, a sentence at a time, so the first words come quickly.
+
+// where the first finished sentence in text ends (just after its . ! ? or newline), -1 if none has finished yet
+pub fn sentence_end(text: str) -> i64
+  ensures result == -1 or (result > 0 and result <= text.len)
+  example sentence_end("Hi there. How") == 9
+  example sentence_end("Wait! ") == 5
+  example sentence_end("Line\nnext") == 5
+  example sentence_end("3.5 is a number") == -1
+  example sentence_end("No end yet") == -1
+{
+    for i in 0..text.len {
+        let c = text[i];
+        if c == 10u8 { return i + 1; }
+        let stop = c == 46u8 or c == 33u8 or c == 63u8;
+        if stop and i + 1 < text.len and (text[i + 1] == 32u8 or text[i + 1] == 10u8) { return i + 1; }
+    }
+    return -1;
+}
+
+// stream the model's reply to chat, saying each sentence as soon as it is complete; the whole reply
+pub fn answer_aloud(chat: str) -> str uses Model, Speech, Alloc {
+    let s = chat_stream(chat);
+    var reply = "";
+    var waiting = "";
+    var piece = chat_stream_next(s);
+    while piece != "" {
+        reply = f"{reply}{piece}";
+        waiting = f"{waiting}{piece}";
+        var end = sentence_end(waiting);
+        while end > 0 {
+            let said = speak(waiting[0..end].trim());
+            waiting = waiting[end..waiting.len];
+            end = sentence_end(waiting);
+        }
+        piece = chat_stream_next(s);
+    }
+    if waiting.trim() != "" { let said = speak(waiting.trim()); }
+    return reply;
+}

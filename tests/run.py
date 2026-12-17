@@ -1163,6 +1163,39 @@ def _voice_checks():
 alongside(_voice_checks)
 
 
+def _voice_chat_checks():
+    """examples/voice_chat: a streamed reply is spoken a sentence at a time, as each sentence completes, and on
+    Linux and Windows CI the whole loop runs: speech to text, the model, and the reply spoken."""
+    port, tmp = 8797, tempfile.mkdtemp()
+    log, audit = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "audit.jsonl")
+    exe = os.path.join(tmp, "converse" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/voice/converse.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "voice chat: the test program builds", b.stderr[-1500:])
+    t = subprocess.run(VOWC + ["test", str(ROOT / "examples/voice_chat/talk.vow")], capture_output=True, text=True)
+    result(t.returncode == 0, "voice chat: sentence_end's examples hold", t.stdout[-300:] + t.stderr[-300:])
+    if not os.environ.get("CI"):
+        print("SKIP  voice chat: speaking (CI only: it would talk out loud)")
+        return
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_"))}
+    env.update(ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"http://127.0.0.1:{port}/v1/messages", VOW_AUDIT=audit)
+    try:
+        wait_port(port)
+        r = subprocess.run([exe], capture_output=True, text=True, env=env, timeout=120)
+        said = [json.loads(l)["detail"] for l in open(audit) if '"speak"' in l] if os.path.exists(audit) else []
+        result(r.stdout == "anth:First one. Second one! Third\n" and said == ["anth:First one.", "Second one!", "Third"],
+               "voice chat: the reply is spoken sentence by sentence as it streams", r.stdout + r.stderr[-300:] + repr(said))
+        if os.environ.get("CI") and (WINDOWS or shutil.which("pocketsphinx")):
+            r = subprocess.run([exe, "spoken"], capture_output=True, text=True, env=env, timeout=300)
+            heard = r.stdout.lower()
+            result(r.returncode == 0 and heard.startswith("anth:") and any(w in heard for w in ("one", "two", "three", "1", "2", "3")),
+                   "voice chat: speech becomes text, goes to the model, and the reply is spoken", r.stdout + r.stderr[-300:])
+    finally:
+        srv.kill()
+alongside(_voice_chat_checks)
+
+
 def _desktop_checks():
     """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
     queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps

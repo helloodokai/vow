@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v0.38
+
+Talking with a model by voice: speech in, a streamed reply spoken a sentence at a time.
+
+```
+import "talk" as talk;      // examples/voice_chat/talk.vow
+let reply = talk.answer_aloud(chat_add(chat, "user", transcribe(record_audio(5))));
+```
+
+- `examples/voice_chat` listens, transcribes on the device, sends only the text to the model, and speaks the reply
+  as each sentence of `chat_stream` completes, so the first words come before the reply is done. Its `talk.vow`
+  module (`sentence_end`, `answer_aloud`) is small enough to copy.
+- `speak` now asks first under `VOW_CONFIRM`, like every other desktop action.
+- CI streams a reply from a local fake model and checks each sentence is spoken in order as it arrives, and on
+  Linux and Windows runs the whole loop: spoken words to text, to the model, and the reply spoken.
+
 ## v0.37.1
 
 `--mcp` runs `fn main` as the loop, the way `--app` does. Before, `vowc run FILE --mcp` and `vowc build --mcp`

@@ -420,7 +420,8 @@ GROUPS = [
                 "transcribe takes any PCM WAV. macOS uses its own voice and recognizer and iOS the same; Windows uses "
                 "System.Speech; Linux needs espeak-ng to speak and pocketsphinx to listen (or whisper.cpp, with "
                 "VOW_WHISPER_MODEL naming its model file) and arecord to record. The system asks the person before the "
-                "first recording or recognition, and VOW_CONFIRM asks before every recording.", [
+                "first recording or recognition, and VOW_CONFIRM asks before each time it speaks or records. To talk with a "
+                "model, speak each sentence of a chat_stream reply as it completes (examples/voice_chat).", [
         ("speak(text)", "says text aloud and waits until it is said; false, with why on stderr, if there is no voice. "
          "At most 10000 bytes", ""),
         ("speech_wav(text)", "the spoken text as a WAV, \"\" (and why on stderr) if there is no voice", ""),

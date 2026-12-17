@@ -1,0 +1,11 @@
+// voice_chat's talk module against tests/net/fake_model.py, which streams the user's words back in 3-byte pieces
+import "../../examples/voice_chat/talk" as talk;
+
+fn main() uses Io, Alloc, Model, Speech {
+    if arg_count() > 1 and arg(1) == "spoken" {
+        let heard = transcribe(speech_wav("one two three"));
+        println(talk.answer_aloud(chat_add(chat_new(""), "user", heard)));
+    } else {
+        println(talk.answer_aloud(chat_add(chat_new(""), "user", "First one. Second one! Third")));
+    }
+}
