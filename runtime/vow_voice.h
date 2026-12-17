@@ -7,7 +7,7 @@
      iOS:     AVSpeechSynthesizer, SFSpeechRecognizer, AVAudioRecorder (runtime/vow_voice_apple.m)
      Windows: System.Speech, through PowerShell, and waveIn
      Linux:   espeak-ng; whisper.cpp when VOW_WHISPER_MODEL names a model, else pocketsphinx; arecord
-   Recording asks first under VOW_CONFIRM, and every call is logged under VOW_AUDIT. */
+   Speaking aloud and recording ask first under VOW_CONFIRM, and every call is logged under VOW_AUDIT. */
 #ifndef VOW_VOICE_H
 #define VOW_VOICE_H
 #if defined(VOW_VOICE) && !defined(VOW_WASM)
@@ -315,10 +315,11 @@ static VS_u8 vow_sp_out(VowArena *a, const char *p, size_t n, VOW_LOCP) {
     return r;
 }
 static bool vow_sp_speak(VS_u8 text, VOW_LOCP) {
-    char *t = vow_sp_text(text, "speak", vf_, vl_), why[300] = "";
+    char *t = vow_sp_text(text, "speak", vf_, vl_), why[300] = "", detail[120];
+    snprintf(detail, sizeof detail, "%.100s", t ? t : "");
+    if (!vow_dt_allow("speak", detail)) { free(t); vow_flush(); fprintf(stderr, "speak: declined\n"); return false; }
     bool ok = t && vow_sp_say(t, NULL, why);
     if (!ok) { vow_flush(); fprintf(stderr, "speak: %s\n", why); }
-    char detail[120]; snprintf(detail, sizeof detail, "%.100s", t ? t : "");
     free(t);
     return vow_dt_done("speak", detail, ok);
 }

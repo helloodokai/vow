@@ -1044,8 +1044,11 @@ let wav = speech_wav("Done");                     // the same words as a WAV
 ```
 
 - Nothing leaves the machine. The system asks before the first recording or recognition; VOW_CONFIRM asks before
-  every recording. Linux needs espeak-ng, pocketsphinx (or whisper.cpp with VOW_WHISPER_MODEL) and arecord.
+  each time it speaks or records. Linux needs espeak-ng, pocketsphinx (or whisper.cpp with VOW_WHISPER_MODEL) and arecord.
 - Test the pure parts with `example`s; see `examples/voice_note`.
+- Talking with a model: send `transcribe(record_audio(5))` with `chat_add`, then read the reply with
+  `chat_stream_next` and `speak` each sentence as soon as it ends, so the first words come before the reply is
+  done. Only text goes to the model. `examples/voice_chat/talk.vow` has `answer_aloud(chat)` to copy.
 
 ## Running later (Schedule)
 
@@ -1133,5 +1136,5 @@ camera preview (`camera_app`) and a page of ideas a local model grows, combines 
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
 and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
-while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), and a spoken note-taker (`voice_note`).
+while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), a spoken note-taker (`voice_note`), and a voice conversation with a model (`voice_chat`).
 `tests/ok/*.vow` show every feature with expected output.
