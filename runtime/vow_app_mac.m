@@ -255,6 +255,8 @@ void vow_app_push(const char *quoted, size_t n) {
         [wv.window performZoom:nil];
     } else if ([name isEqualToString:@"_vow/show"]) {
         showMain();
+    } else if ([name isEqualToString:@"_vow/close"] && vow_app_debug && getenv("VOW_APP_PROBE")) {
+        [wv.window performClose:nil];                            /* the tests' red button: probes only */
     }
 }
 
@@ -470,6 +472,7 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                   | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
+    self.window.releasedWhenClosed = NO;                         /* closing hides it: the menu bar item and the Dock icon bring it back */
     self.window.title = self.name;
     self.window.titlebarAppearsTransparent = YES;                /* one surface, like Notes or Photos */
     self.window.titleVisibility = NSWindowTitleHidden;
@@ -505,9 +508,9 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
             if (probeLoaded) return;                                 /* loaded: the probe runs as long as it needs */
             fprintf(stdout, "{\"probe_error\": \"the page did not load within 30 seconds\"}\n"); fflush(stdout); exit(1);
         });
-        return;
     }
     if ([chrome[@"menubar"] isKindOfClass:[NSDictionary class]]) [self menuBar:chrome[@"menubar"] store:store];
+    if (probe && *probe) return;
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
