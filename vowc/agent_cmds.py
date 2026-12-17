@@ -322,7 +322,9 @@ def fs_in_english(e):
         frozenset(modes), "reads and writes files")
     if not scopes:
         return what
-    where = ["paths given on the command line" if s == "args" else s for s in sorted(scopes)]
+    if scopes == {"picked"}:
+        return what.removesuffix(" files") + " only files you pick"
+    where = [{"args": "paths given on the command line", "picked": "what you pick"}.get(s, s) for s in sorted(scopes)]
     return f"{what} only under {' or '.join(where)}"
 
 
@@ -364,6 +366,8 @@ def effects_in_english(effs):
         elif e.split("(")[0] in ("Calendar", "Reminders", "Contacts"):
             what = {"Calendar": "the calendar", "Reminders": "reminders", "Contacts": "contacts"}[e.split("(")[0]]
             parts.append(("reads " if e.endswith("(read)") else "changes " if e.endswith("(write)") else "reads and changes ") + what)
+        elif e == "Overlay": parts.append("draws on top of the screen")
+        elif e == "Pick": parts.append("asks you to pick files")
         elif e == "Schedule(read)": parts.append("reads when it runs itself")
         elif e.startswith("Schedule"): parts.append("schedules itself to run later" + ("" if e.endswith("(write)") else " and reads when"))
         elif e == "Screen": parts.append("sees the screen and every window")

@@ -1,0 +1,34 @@
+// the overlay and the pickers, run under a display (Xvfb on Linux, the desktop on Windows)
+fn read_picked(path: str) -> str uses Fs(read, picked), Alloc { return read_file(path); }
+fn write_picked(path: str, text: str) uses Fs(write, picked) { write_file(path, text); }
+
+fn draw(shot: str) uses Io, Fs, Clock, Alloc, Overlay, Screen {
+    println(f"draw {overlay_box(100, 100, 240, 120, "hello")} {overlay_text(400, 300, "a note")}");
+    sleep_ms(1500);
+    write_file(shot, screen_shot("", 0));
+    println(f"clear {overlay_clear()}");
+    sleep_ms(1500);
+    write_file(f"{shot}.clear.png", screen_shot("", 0));
+}
+
+fn main() uses Io, Fs, Clock, Alloc, Overlay, Screen, Pick {
+    let mode = arg(1);
+    if mode == "draw" { draw(arg(2)); }
+    else if mode == "drawonly" { println(f"draw {overlay_box(100, 100, 240, 120, "hello")} {overlay_text(400, 300, "a note")} {overlay_clear()}"); }
+    else if mode == "outside" { println(read_picked(arg(2))); }
+    else if mode == "pick" {
+        let p = pick_file("Choose a file");
+        println(f"picked {p != ""}");
+        if p != "" { println(f"read {read_picked(p).trim()}"); }
+    } else if mode == "save" {
+        let p = pick_save("Save it", "out.txt");
+        println(f"saved {p != ""}");
+        if p != "" { write_picked(p, "written\n"); }
+    } else if mode == "folder" {
+        let d = pick_folder("Choose a folder");
+        println(f"folder {d != ""}");
+        if d != "" { println(f"inside {read_picked(f"{d}/in.txt").trim()}"); }
+    } else if mode == "badtext" {
+        let ok = overlay_text(1, 1, repeat("x", 300));
+    }
+}

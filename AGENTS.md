@@ -1001,6 +1001,27 @@ fn main() uses Ui, Model {
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
 
+## Drawing on the screen and picking files (Overlay, Pick)
+
+```
+fn point_at(x: i64, y: i64, w: i64, h: i64) -> bool uses Overlay {
+    return overlay_box(x, y, w, h, "click here");      // red box, label above; clicks pass through
+}
+let ok = overlay_text(40, 40, "Working on it");       // a note on a dark plate
+let gone = overlay_clear();
+
+fn count(path: str) -> i64 uses Fs(read, picked), Alloc { return read_file(path).words().len; }
+let p = pick_file("Choose a text file");              // Pick: "" if cancelled
+if p != "" { println(f"{count(p)} words"); }
+let to = pick_save("Save the report", "report.txt");  // Fs(write, picked) may write it
+let dir = pick_folder("Choose a folder");             // and everything inside it
+```
+
+- `Fs(read, picked)` and `Fs(write, picked)` reach only what the person chose in a picker, like `Fs(read, args)`
+  does for the command line: the program needs no wider file access.
+- The overlay never takes clicks or keys and goes when the program ends. Linux needs X11 for it and zenity or
+  kdialog for the dialogs. iOS apps cannot use Overlay (E0595). See `examples/word_count_pick`.
+
 ## Running later (Schedule)
 
 ```
@@ -1086,5 +1107,5 @@ camera preview (`camera_app`) and a page of ideas a local model grows, combines 
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
 and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
-while nothing else is (`nightly`).
+while nothing else is (`nightly`), and a word counter that reads only the file you pick (`word_count_pick`).
 `tests/ok/*.vow` show every feature with expected output.

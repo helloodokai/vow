@@ -17,10 +17,6 @@ static VS_u8 vow_sch_as(VowArena *a, VOW_LOCP) {
 }
 
 #if defined(VOW_SCHEDULE) && !defined(VOW_WASM) && !defined(VOW_IOS)
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
-
 enum { VOW_SCH_ONCE, VOW_SCH_DAILY, VOW_SCH_WEEKLY, VOW_SCH_EVERY, VOW_SCH_LOGIN };
 typedef struct { int kind, y, mo, d, h, mi, wday; int64_t secs; } VowWhen;     /* wday: 0 is Sunday */
 static const char *const vow_sch_days[] = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
@@ -50,18 +46,7 @@ static bool vow_sch_name_ok(VS_u8 s) {
 }
 /* this program's own path, and a name for it of [a-z0-9-] */
 static bool vow_sch_self(char exe[4096], char prog[64]) {
-    exe[0] = 0;
-#if defined(_WIN32)
-    wchar_t w[4096]; DWORD n = GetModuleFileNameW(NULL, w, 4096);
-    if (!n || n >= 4096 || !WideCharToMultiByte(CP_UTF8, 0, w, -1, exe, 4096, NULL, NULL)) return false;
-#elif defined(__APPLE__)
-    char raw[4096]; uint32_t sz = sizeof raw;
-    if (_NSGetExecutablePath(raw, &sz) != 0 || !realpath(raw, exe)) return false;
-#else
-    ssize_t n = readlink("/proc/self/exe", exe, 4095);
-    if (n <= 0) return false;
-    exe[n] = 0;
-#endif
+    if (!vow_dt_self(exe)) return false;
     const char *b = exe + strlen(exe);
     while (b > exe && b[-1] != '/' && b[-1] != '\\') b--;
     size_t k = 0;

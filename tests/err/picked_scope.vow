@@ -1,0 +1,3 @@
+// expect E0504 "picked"
+fn read_it(p: str) -> str uses Fs(read, chosen), Alloc { return read_file(p); }
+fn main() uses Fs, Alloc { let s = read_it("x"); }

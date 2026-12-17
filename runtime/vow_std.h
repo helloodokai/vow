@@ -1068,7 +1068,7 @@ static inline VS_u8 vow_real_path(VowArena *a, VS_u8 p, VOW_LOCP) {
     memcpy(s.ptr, r, (size_t)n); return s;
 }
 /* Fs("folder") / Fs(args): the real path of p must sit inside one of the scopes. scopes is a
-   \n-separated list; "*args" means any path given on the command line. A path that does not exist
+   \n-separated list; "*args" means any path given on the command line, "*picked" any the person picked. A path that does not exist
    yet is resolved through its nearest existing parent. */
 static size_t vow_span(const char *s, char c) { size_t n = 0; while (s[n] && s[n] != c) n++; return n; }
 /* length of the root a path starts with: "/" is 1, "C:/" is 3 (Windows), a relative path 0 */
@@ -1125,6 +1125,9 @@ static int vow_fs_inside(const char *real, const char *scope, VOW_LOCP) {
     return strncmp(real, s, n) == 0 && (real[n] == 0 || real[n] == '/');
 #endif
 }
+/* files and folders the person chose with pick_file, pick_folder or pick_save: what Fs(read, picked) reaches */
+static char *vow_picked[256];
+static int vow_npicked;
 static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
     char b[PATH_MAX], real[PATH_MAX];
     const char *path = vow_cpath(p, b, sizeof b, vf_, vl_);
@@ -1135,6 +1138,8 @@ static void vow_fs_check(VS_u8 p, const char *scopes, VOW_LOCP) {
         memcpy(one, sc, l); one[l] = 0;
         if (strcmp(one, "*args") == 0) {
             for (int i = 1; i < vow_argc; i++) if (vow_fs_inside(real, vow_argv[i], vf_, vl_)) return;
+        } else if (strcmp(one, "*picked") == 0) {
+            for (int i = 0; i < vow_npicked; i++) if (vow_fs_inside(real, vow_picked[i], vf_, vl_)) return;
         } else if (vow_fs_inside(real, one, vf_, vl_)) return;
         sc += l; if (*sc) sc++;
     }
@@ -1910,6 +1915,7 @@ static void vow_civil_text(int64_t secs, bool date_only, char out[24]) {
 #include "vow_pim.h"
 #include "vow_control.h"
 #include "vow_schedule.h"
+#include "vow_overlay.h"
 #endif
 
 /* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */

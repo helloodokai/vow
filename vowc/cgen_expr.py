@@ -88,7 +88,7 @@ class ExprGen:
                 continue
             if not scopes:
                 return ""
-            found += ["*args" if s == "args" else s.strip('"') for s in sorted(scopes)]
+            found += ["*" + s if s in ("args", "picked") else s.strip('"') for s in sorted(scopes)]
         esc = [s.replace("\\", "\\\\").replace('"', '\\"') for s in found]
         return "\\n".join(esc)
 

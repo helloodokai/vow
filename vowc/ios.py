@@ -175,6 +175,10 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     sdk = _sdk(simulator)
     if not sdk:
         return False
+    if "vow_ov_" in csrc:
+        print(json.dumps({"severity": "error", "code": "E0595", "msg": "iOS lets no app draw over others, so an iOS app cannot use "
+                          "Overlay", "fix": "draw in the app's own page instead"}), file=sys.stderr)
+        return False
     if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
         print(json.dumps({"severity": "error", "code": "E0594", "msg": "iOS decides itself when apps run in the background, so an iOS "
                           "app cannot use Schedule", "fix": "use timers while the app is open, or schedule the Mac, Windows or Linux build"}), file=sys.stderr)
