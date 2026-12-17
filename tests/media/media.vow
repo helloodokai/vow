@@ -1,0 +1,20 @@
+// where this device is and the person's photos; run by _media_checks
+fn main() uses Io, Alloc, Location, Photos {
+    let mode = arg(1);
+    if mode == "where" {
+        let p = location();
+        println(f"where {p.ok} {p.lat:.3} {p.lon:.3} {p.meters:.0}");
+    } else if mode == "list" {
+        let all = photos(10);
+        println(f"photos {json_len(all, "")}");
+        for i in 0..json_len(all, "") {
+            let id = json_str(all, f"{i}.id", "");
+            let data = photo_data(id);
+            println(f"{json_str(all, f"{i}.name", "")} {data.len} {json_str(all, f"{i}.taken", "").len}");
+        }
+    } else if mode == "data" {
+        println(f"data {photo_data(arg(2)).len}");
+    } else if mode == "limit" {
+        let all = photos(0);
+    }
+}

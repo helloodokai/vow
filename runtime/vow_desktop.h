@@ -109,6 +109,81 @@ static bool vow_dt_has_nul(VS_u8 s) { return memchr(s.ptr, 0, (size_t)s.len) != 
 
 /* ---------- running a helper program: an argument list, never a shell ---------- */
 typedef struct { char *p; size_t n, cap; } VowDtBuf;
+static void vow_dt_put(VowDtBuf *b, const void *p, size_t n) {
+    if (b->n + n + 1 > b->cap) {
+        size_t c = b->cap ? b->cap : 4096;
+        while (c < b->n + n + 1) c *= 2;
+        char *q = (char *)realloc(b->p, c); if (!q) return;
+        b->p = q; b->cap = c;
+    }
+    memcpy(b->p + b->n, p, n); b->n += n; b->p[b->n] = 0;
+}
+#ifdef _WIN32
+/* run a PowerShell script (given as -EncodedCommand, so nothing in it is quoted) with VOW_DT_FILE set, text on its
+   stdin and its stdout kept; -1 if it did not finish in time */
+static int vow_dt_ps(const char *script, const char *in, const char *wav, VowDtBuf *out, DWORD ms) {
+    int wn = MultiByteToWideChar(CP_UTF8, 0, script, -1, NULL, 0);
+    wchar_t *ws = (wchar_t *)calloc((size_t)wn, sizeof(wchar_t));
+    if (!ws) return -1;
+    MultiByteToWideChar(CP_UTF8, 0, script, -1, ws, wn);
+    const unsigned char *b = (const unsigned char *)ws; size_t bn = (size_t)(wn - 1) * 2;
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t cl = 120 + (bn + 2) / 3 * 4;
+    wchar_t *cmd = (wchar_t *)calloc(cl, sizeof(wchar_t));
+    if (!cmd) { free(ws); return -1; }
+    size_t k = (size_t)swprintf(cmd, cl, L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ");
+    for (size_t i = 0; i < bn; i += 3) {
+        unsigned v = (unsigned)b[i] << 16 | (i + 1 < bn ? (unsigned)b[i + 1] << 8 : 0) | (i + 2 < bn ? b[i + 2] : 0);
+        cmd[k++] = (wchar_t)A[v >> 18 & 63]; cmd[k++] = (wchar_t)A[v >> 12 & 63];
+        cmd[k++] = i + 1 < bn ? (wchar_t)A[v >> 6 & 63] : L'='; cmd[k++] = i + 2 < bn ? (wchar_t)A[v & 63] : L'=';
+    }
+    cmd[k] = 0; free(ws);
+    wchar_t ww[MAX_PATH] = L"";
+    if (wav) MultiByteToWideChar(CP_UTF8, 0, wav, -1, ww, MAX_PATH);
+    SetEnvironmentVariableW(L"VOW_DT_FILE", wav ? ww : NULL);
+    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+    HANDLE ir, iw, or_, ow;
+    if (!CreatePipe(&ir, &iw, &sa, 0)) { free(cmd); return -1; }
+    if (!CreatePipe(&or_, &ow, &sa, 0)) { CloseHandle(ir); CloseHandle(iw); free(cmd); return -1; }
+    SetHandleInformation(iw, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(or_, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si; PROCESS_INFORMATION pi; memset(&si, 0, sizeof si); memset(&pi, 0, sizeof pi);
+    si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES; si.hStdInput = ir; si.hStdOutput = ow; si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    BOOL started = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    CloseHandle(ir); CloseHandle(ow); free(cmd);
+    SetEnvironmentVariableW(L"VOW_DT_FILE", NULL);
+    if (!started) { CloseHandle(iw); CloseHandle(or_); return -1; }
+    DWORD put;
+    if (in && *in) WriteFile(iw, in, (DWORD)strlen(in), &put, NULL);
+    CloseHandle(iw);
+    DWORD start = GetTickCount(); int rc = -1;
+    for (;;) {
+        DWORD avail = 0;
+        while (PeekNamedPipe(or_, NULL, 0, NULL, &avail, NULL) && avail) {
+            char chunk[4096]; DWORD got = 0;
+            if (!ReadFile(or_, chunk, avail < sizeof chunk ? avail : sizeof chunk, &got, NULL) || !got) break;
+            vow_dt_put(out, chunk, got);
+        }
+        if (WaitForSingleObject(pi.hProcess, 20) == WAIT_OBJECT_0) {
+            DWORD avail2 = 0; char chunk[4096]; DWORD got = 0;
+            while (PeekNamedPipe(or_, NULL, 0, NULL, &avail2, NULL) && avail2 && ReadFile(or_, chunk, avail2 < sizeof chunk ? avail2 : sizeof chunk, &got, NULL) && got)
+                vow_dt_put(out, chunk, got);
+            DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code); rc = (int)code;
+            break;
+        }
+        if (GetTickCount() - start > ms) { TerminateProcess(pi.hProcess, 1); break; }
+    }
+    CloseHandle(or_); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return rc;
+}
+/* the script's last words: "ERR:why" on stdout when it fails */
+static bool vow_dt_ps_ok(int rc, VowDtBuf *out, const char *what, char *why) {
+    if (rc == 0) return true;
+    const char *e = out->p ? strstr(out->p, "ERR:") : NULL;
+    snprintf(why, 300, "%s%s", e ? "" : what, e ? e + 4 : (rc < 0 ? " (it did not finish)" : ""));
+    for (char *q = why; *q; q++) if (*q == '\r' || *q == '\n') *q = ' ';
+    return false;
+}
+#endif
 #if defined(__APPLE__) && !defined(VOW_IOS)
 #include <mach-o/dyld.h>
 #endif

@@ -1058,6 +1058,18 @@ let wav = speech_wav("Done");                     // the same words as a WAV
   `chat_stream_next` and `speak` each sentence as soon as it ends, so the first words come before the reply is
   done. Only text goes to the model. `examples/voice_chat/talk.vow` has `answer_aloud(chat)` to copy.
 
+## Location and photos (Location, Photos)
+
+```
+let here = location();                          // Place: ok, lat, lon, meters
+if here.ok { println(f"{here.lat:.4}, {here.lon:.4}"); }
+let list = photos(20);                          // JSON, newest first: [{"id", "name", "taken"}]
+let first = photo_data(json_str(list, "0.id", ""));   // its bytes; only ids photos() gives
+```
+
+- Both only read. macOS and iOS ask the person first; Windows and Linux read the Pictures folder.
+- `VOW_LOCATION="lat,lon"` fixes the answer for tests. See `examples/photo_day`.
+
 ## Running later (Schedule)
 
 ```
@@ -1144,5 +1156,5 @@ camera preview (`camera_app`) and a page of ideas a local model grows, combines 
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
 and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
-while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), a spoken note-taker (`voice_note`), and a voice conversation with a model (`voice_chat`).
+while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), a spoken note-taker (`voice_note`), a voice conversation with a model (`voice_chat`), and today's photos and where you are (`photo_day`).
 `tests/ok/*.vow` show every feature with expected output.

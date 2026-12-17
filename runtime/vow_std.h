@@ -1937,6 +1937,7 @@ static void vow_civil_text(int64_t secs, bool date_only, char out[24]) {
 #include "vow_schedule.h"
 #include "vow_overlay.h"
 #include "vow_voice.h"
+#include "vow_media.h"
 #endif
 
 /* ---------- time and dates (UTC): plain calendar maths, the same on every platform ---------- */

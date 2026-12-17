@@ -1,6 +1,30 @@
 # Changelog
 
 
+## v0.39
+
+Where the device is, and the person's photos. Both only read.
+
+```
+let here = location();                  // Location: a Place with ok, lat, lon, meters
+let newest = photos(20);                // Photos: JSON [{"id", "name", "taken"}], newest first
+let bytes = photo_data(json_str(newest, "0.id", ""));
+```
+
+- Two new effects, `Location` (`location`) and `Photos` (`photos`, `photo_data`). Review cards say "knows where
+  this device is" and "reads your photos".
+- macOS and iOS use CoreLocation and the Photos library (`photo_data` gives a JPEG, from iCloud if need be), with
+  the words the system shows when it asks. Windows uses its location service, Linux uses GeoClue, and both read
+  the Pictures folder.
+- `photo_data` reads only what `photos` can give: a path outside the Pictures folder, a `..` or a file that isn't
+  an image is refused. So `Photos` can't be used to read other files.
+- `VOW_LOCATION="lat,lon[,meters]"` fixes the answer, for tests and machines with no location service.
+- CI lists a Pictures folder newest first and reads each photo (Linux and Windows), refuses paths outside it,
+  checks the real location service fails cleanly, and checks macOS says why when Photos isn't allowed. The PowerShell
+  runner the voice functions use is now shared in `vow_desktop.h`.
+- Example: `examples/photo_day` shows where you are and the photos you took today.
+
+
 ## v0.38
 
 Talking with a model by voice: speech in, a streamed reply spoken a sentence at a time.

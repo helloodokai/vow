@@ -42,6 +42,8 @@ WEB_HINTS = {
     "Pick": "a page lets the person choose files with <input type=file>",
     "Speech": "a page speaks and listens through the browser's own speechSynthesis",
     "Microphone": "a page records through getUserMedia, which the browser asks about",
+    "Location": "a page asks the browser with navigator.geolocation",
+    "Photos": "a page lets the person choose photos with <input type=file accept=image/*>",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
