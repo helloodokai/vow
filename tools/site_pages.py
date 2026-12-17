@@ -38,6 +38,20 @@ SECTIONS = [
         ("guarantees.html", "Guarantees", "What Vow guarantees, and what it doesn't",
          "Exactly what the compiler and runtime check, what tests add, and the escape hatches: Proc, Ffi, main, desktop effects and --unchecked."),
     ]),
+    ("Language", [
+        ("basics.html", "Basics", "Basics: values, types and control flow",
+         "Vow's syntax and types in full: statements, let and var, numbers, text, casts, operators, if, loops, match, constants and integer overflow."),
+        ("functions.html", "Functions and contracts", "Functions and contracts",
+         "Function headers in full: parameters and mut, requires, ensures, old, examples, scenarios, generated tests, the mutation check and struct invariants."),
+        ("effects.html", "Effects", "Effects",
+         "What a function may touch, in its header: every effect, fine-grained scopes for files, databases and hosts, how effects are checked and enforced, and what main may do."),
+        ("data.html", "Data", "Data: structs, unions, lists and maps",
+         "Structs, invariants, unions and match, missing values without null, slices, arrays, lists, maps, generics, type names and function values."),
+        ("memory.html", "Memory and safety", "Memory and safety",
+         "How Vow manages memory with arenas, and what it checks at run time: bounds, overflow, aliasing, read-only text, panics and release builds."),
+        ("modules.html", "Modules and programs", "Modules and programs",
+         "Splitting a program across files with pub and import, aliases, the entry point, command-line arguments, exit codes and parallel loops."),
+    ]),
     ("Reference", [
         ("stdlib.html", "Library", "The library",
          "Every function in the Vow standard library, with its exact signature, effects and notes."),
@@ -49,9 +63,13 @@ SECTIONS = [
          "Answers to common questions and fixes for common problems when installing and using Vow."),
     ]),
 ]
+SECTIONS.append(("Showcase", [
+    ("built-with.html", "Built with Vow", "Built with Vow",
+     "Real apps written in Vow: Noson, Space, Creed, kin and Airlock. What each one is, and what its headers let it do."),
+]))
 PAGES = [p for _, ps in SECTIONS for p in ps]
-TOPNAV = [("install.html", "Install"), ("tutorial.html", "Tutorial"), ("language.html", "Language"),
-          ("cookbook.html", "Cookbook"), ("stdlib.html", "Library")]
+TOPNAV = [("start.html", "Learn"), ("basics.html", "Language"), ("cookbook.html", "Cookbook"),
+          ("stdlib.html", "Library"), ("built-with.html", "Built with Vow")]
 
 FAVICON = ("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20"
            "width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20"
@@ -75,7 +93,9 @@ def head(file, title, desc):
 <meta name="description" content="{H.escape(desc)}">
 <meta property="og:title" content="{t}">
 <meta property="og:description" content="{H.escape(desc)}">
-<meta name="theme-color" content="#0b0c0b">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{FAVICON}">
 <script>try{{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -90,8 +110,17 @@ def link(f, n, file):
     return f'<a href="{f}"{cur}>{n}</a>'
 
 
+def nav_pages(f):
+    """The pages a top-nav link stands for: Learn covers the first steps, Language the whole Language section."""
+    if f == "start.html":
+        return {"install.html", "start.html", "tutorial.html"}
+    if f == "basics.html":
+        return {p[0] for t, ps in SECTIONS if t == "Language" for p in ps}
+    return {f}
+
+
 def header(file):
-    nav = "".join(link(f, n, file) for f, n in TOPNAV)
+    nav = "".join(link(f, n, f if file in nav_pages(f) else None) for f, n in TOPNAV)
     menu = "" if file == "index.html" else \
         f'<button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false">{ICON["menu"]}</button>\n  '
     return f'''<a class="skip" href="#main">Skip to content</a>

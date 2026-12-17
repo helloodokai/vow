@@ -108,7 +108,7 @@ struct Bad  { me: Bad, }                        // E0230: would be infinite
 ## Types
 
 `bool i32 i64 u8 u32 u64 f32 f64 str ptr`, slices `[]T`, fixed arrays `[N]T`, `List[T]`, `Map[K, V]`
-(K = integer or str), `struct`, `union`. Integer literals are `i64`; float literals `f64`;
+(K = i64 or str), `struct`, `union`. Integer literals are `i64`; float literals `f64`;
 suffix `5i32`, `7u8` for others. No tuples: return a struct. A fixed array (stored or a literal) passes straight to a `[]T`
 parameter. Lengths are a field: `xs.len`, never `xs.len()`.
 
@@ -224,7 +224,7 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 - f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`, widths as in Python:
   `{n:05}`, `{s:>8}`, `{s:<8}`, `{x:8.2f}`. Quotes are allowed inside braces:
-  `f"{join(xs, ", ")}"`. A plain string may not span lines; use `\n`.
+  `f"{join(xs, ", ")}"`. Strings may span lines; `\n` works too.
 - Join with `a + b` or `s += x`, or an f-string. - Compare with `==`, `<`, `>=` ... (byte order, as `sort` uses). `b as str` turns a byte into text. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
   `s.replace(a, b)`, `s.to_upper()`, `s.find(x)` (-1 if absent), `s.starts_with(x)`, `s[i..j]`, `s[i]` is a `u8`.
 - Numbers: `is_i64(s)` then `parse_i64(s, default)`; `parse_f64(s, default)`.

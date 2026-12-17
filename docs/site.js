@@ -108,6 +108,19 @@
     window.addEventListener('scroll', spy, { passive: true }); spy();
   }
 
+  /* ---- copy buttons outside code blocks (the install line) ---- */
+  $$('button[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () { copyText(b.dataset.copy, b); });
+  });
+
+  /* ---- sections fade in as they scroll into view ---- */
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    $$('.reveal').forEach(function (el) { io.observe(el); });
+  } else { $$('.reveal').forEach(function (el) { el.classList.add('in'); }); }
+
   /* ---- site root: pages of older versions live under /vX.Y/ ---- */
   var path = location.pathname, vm = path.match(/^(.*\/)(v\d+\.\d+)\/[^\/]*$/);
   var root = vm ? vm[1] : path.replace(/[^\/]*$/, ''), here = vm ? vm[2] : null;
