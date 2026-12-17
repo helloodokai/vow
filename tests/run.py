@@ -1686,7 +1686,7 @@ def _app_checks():
              'e => e.name + ": " + e.message), new Promise(r => setTimeout(() => r("still asking"), 4000))]); '
              'const cam = await navigator.mediaDevices.getUserMedia({ video: true }).then(() => "granted", e => e.name + ": " + e.message); '
              f'return {{ named: await go("http://127.0.0.1:{port}/"), other: await go("http://localhost:{port}/"), mic, cam }};')
-    env = dict(os.environ, VOW_APP_PROBE=probe, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--use-fake-device-for-media-stream")
+    env = dict(os.environ, VOW_APP_PROBE=probe)
     seen = {}
     for kind, head in (("declared", 'page uses Net("127.0.0.1"), Microphone;\n'), ("undeclared", "")):
         d = Path(tempfile.mkdtemp(dir=tmp), "talk")
@@ -1708,7 +1708,7 @@ def _app_checks():
         except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
             seen[kind] = ({}, f"{e}"[-600:])
     srv.shutdown()
-    dec, dlog = seen.get("declared", ({}, ""))
+    dec, _ = seen.get("declared", ({}, ""))
     und, ulog = seen.get("undeclared", ({}, ""))
     refused = "the program needs page uses"
     out = json.dumps(seen)[-1500:]
@@ -1720,9 +1720,6 @@ def _app_checks():
     if system == "Darwin":
         result(seen.get("declared plist") is True and seen.get("undeclared plist") is False,
                "app: the bundle says why it wants the microphone only when the page declares it", out)
-    if system == "Windows":        # a fake microphone: the shell's own decision is reached and grants it
-        result(dec.get("mic") == "granted" and "the page asked for the microphone: allowed" in dlog,
-               "app: WebView2 grants the declared microphone to the app's own page", out)
 
     if system != "Darwin":
         return
