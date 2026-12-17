@@ -19,7 +19,8 @@
      "clipboard"  after clipboard_watch(), the clipboard now holds other text (text: the new text)
      "model"      a piece of a reply from chat_stream (id: the stream, text: the piece)
      "model_end"  that reply is complete (text: why, if it failed)
-     "shutdown"   Ctrl-C or SIGTERM: leave the loop
+     "call"       in an app, or under --mcp, with fn main: a page call or tools/call (id, name, text: the arguments)
+     "shutdown"   Ctrl-C or SIGTERM, or under --mcp stdin closed and every call answered: leave the loop
    Everything runs alongside; the program handles one event at a time, inside arena { } in its loop. */
 #include <fcntl.h>
 #ifndef _WIN32
@@ -619,8 +620,8 @@ static S_LoopEvent vow_ev(VowArena *a, VS_u8 kind, int64_t id, const char *t, si
     if (n) memcpy(e.text.ptr, t, n);
     return e;
 }
-#ifndef VOW_APP
-/* page calls exist only in an app (vowc build --app) */
+#ifndef VOW_CALLS
+/* page calls exist only in an app (vowc build --app), or under --mcp with fn main */
 static bool vow_no_page(const char *fn, VOW_LOCP) {
     char m[160]; snprintf(m, sizeof m, "%s: only an app (vowc build --app) has a page to answer", fn); vow_panic(m, vf_, vl_); return false;
 }
@@ -654,8 +655,16 @@ static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
             if (k) { S_LoopEvent e = vow_ev(a, k == 1 ? vow_lit("model") : vow_lit("model_end"), sid, "", 0, vf_, vl_); e.text = txt; return e; } }
         {   S_LoopEvent e = vow_ev(a, vow_lit(""), 0, "", 0, vf_, vl_);
             if (vow_job_take(a, &e.id, &e.kind, &e.text, &e.ok, &e.code, vf_, vl_)) return e;
-#ifdef VOW_APP
+#ifdef VOW_CALLS
             if (vow_app_take_call(a, &e.id, &e.name, &e.text, vf_, vl_)) { e.kind = vow_lit("call"); return e; }
+#endif
+#ifdef VOW_MCP_LOOP
+            if (vow_mcp_ended()) {           /* a loop that goes on after "shutdown" is ended here, not left spinning */
+                static bool told;
+                if (told) { vow_flush(); exit(0); }
+                told = true;
+                return vow_ev(a, vow_lit("shutdown"), 0, "", 0, vf_, vl_);
+            }
 #endif
         }
         int64_t now = vow_ev_now(), wake = now + 250;

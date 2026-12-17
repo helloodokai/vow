@@ -1435,6 +1435,38 @@ def _mcp_checks():
 alongside(_mcp_checks)
 
 
+def _mcp_loop_checks():
+    """--mcp with a fn main that takes events: main is the one loop. tools/call arrives as a "call" event, a timer
+    started for one answers it later, page_send goes out as notifications/message, and stdin closing is shutdown."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "loop" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/mcp/loop.vow"), "--mcp", "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "mcp loop: the server builds", b.stderr[-800:])
+    meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}
+    call = lambda i, name, args: {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args, "_meta": meta}}
+    msgs = [call(1, "later", {"ms": 150, "note": "n"}), call(2, "add", {"a": 2, "b": 3}), call(3, "add", {"a": 2}),
+            call(4, "nope", {}), {"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {"_meta": meta}}]
+    try:
+        r = subprocess.run([exe], input="".join(json.dumps(m) + "\n" for m in msgs), capture_output=True, text=True, timeout=30)
+        lines = [json.loads(x) for x in r.stdout.splitlines()]
+    except (subprocess.TimeoutExpired, ValueError) as e:
+        return result(False, "mcp loop: tool calls go through main's loop", str(e))
+    got = {x["id"]: x for x in lines if "id" in x}
+    notes = [x for x in lines if x.get("method") == "notifications/message"]
+    text = lambda x: x.get("result", {}).get("content", [{}])[0].get("text")
+    order = [x.get("id", x.get("params", {}).get("data")) for x in lines]
+    result(r.returncode == 0 and text(got.get(1, {})) == "waited" and text(got.get(2, {})) == "5"
+           and text(got.get(3, {})) == "Invalid arguments for tool add: missing argument b" and got[3]["result"]["isError"]
+           and got.get(4, {}).get("error", {}).get("code") == -32602 and len(got.get(5, {}).get("result", {}).get("tools", [])) == 2
+           and notes == [{"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "info", "logger": "page_send", "data": d}}
+                         for d in ("started 1", "timer for 1")]
+           and order.index("timer for 1") < order.index(1) and "bye" in r.stderr,
+           "mcp loop: tool calls go through main's loop; a timer answers later; page_send is a notification; stdin closing is shutdown",
+           r.stdout[-800:] + r.stderr[-300:])
+alongside(_mcp_loop_checks)
+
+
 def _app_checks():
     """vowc --app: a native window whose page calls the program's pub functions, and the Camera effect."""
     tmp = tempfile.mkdtemp()
