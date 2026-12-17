@@ -205,6 +205,7 @@ For anything with steps (functions that change a `mut` value, or several functio
 together) write a scenario at the top level. `check` works only inside one; `vowc test` runs it:
 
 ```
+// defined elsewhere: open, deposit, withdraw (an account's functions)
 example "deposits and withdrawals" {
     var acct = open("ada");
     deposit(acct, 50);
@@ -422,6 +423,10 @@ utc_time("2026-07-01 09:00");           // local to UTC; a time a clock change s
 pow_f64(2.0, 10.0);                     // 1024.0
 stdin_line();                           // one line of input, "" at end of input (then stdin_eof() is true)
 ```
+
+JSON (pure):
+
+```
 let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"; also json_i64, json_f64, json_bool,
 // json_has, json_len (-1 if missing or not JSON), json_keys, json_raw (the value as JSON), json_valid (check first!)
 let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
@@ -569,6 +574,7 @@ Conversations and tools. A conversation is JSON text you keep in a `var`: store 
 replay it. `chat_turn` returns a `ModelTurn`; `t.chat` is the conversation with the reply added.
 
 ```
+// defined elsewhere: weather_for (your own function that looks the weather up)
 let tools = list_of([tool("weather", "Current weather for a city", "city: str")]);
 var c = chat_new("You help travellers. Use tools when they help.");
 c = chat_add(c, "user", "Do I need a coat in Paris?");

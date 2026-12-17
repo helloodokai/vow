@@ -381,7 +381,7 @@ def _site_checks():
     (tmp / "ui").mkdir()
     (tmp / "ui" / "index.html").write_text("<p>page</p>")       # for data-app samples
     failed = []
-    for n in ("tutorial.html", "cookbook.html", "language.html"):
+    for n in sorted(pages):
         for attrs, body in re.findall(r'<pre class="vow" (data-file="[^"]+"[^>]*)>(.*?)</pre>', pages[n], re.S):
             name = re.search(r'data-file="([^"]+)"', attrs).group(1)
             code = _H.unescape(re.sub(r'<span class="codelabel">.*?</span>', "", body))
@@ -391,10 +391,51 @@ def _site_checks():
             t = subprocess.run(VOWC + ["test", str(tmp / name)], capture_output=True, text=True)
             if r.returncode or r.stderr.strip() or t.returncode:
                 failed.append(f"{n} {name}: {r.stderr[:200]}{t.stdout[-200:]}")
-    result(not failed, "every program in the tutorial, cookbook and language tour checks and passes its examples", "; ".join(failed))
+    result(not failed, "every whole program on the docs pages checks and passes its examples", "; ".join(failed))
 
 
 alongside(_site_checks)
+
+
+def _doc_snippet_checks():
+    """tools/doc_check.py: the docs call only functions that exist, name only effects and codes that exist, and
+    use Vow syntax. Then proof it catches each kind of drift, on a made-up file."""
+    r = subprocess.run([sys.executable, str(ROOT / "tools/doc_check.py")], capture_output=True, text=True)
+    result(r.returncode == 0, "every Vow snippet in README, AGENTS.md, the spec and docs/ matches the compiler",
+           r.stdout[-1500:] + r.stderr[-500:])
+    sys.path.insert(0, str(ROOT / "tools"))
+    import doc_check
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "AGENTS.md").write_text("""Calls:
+
+```
+fn ok(n: i64, f: fn(i64) -> i64) -> i64 { return f(n) + abs(n); }
+let s = read_file_fast("a.txt");
+fn bad() uses Io, Teleport { if a && b { println("x"); } }
+```
+
+See E9999, not E0501; E0001–E0099 is a range.
+
+```
+// defined elsewhere: helper
+let x = helper(2);
+```
+
+```
+unclosed
+""", encoding="utf-8")
+    got = sorted(m for _, _, m in doc_check.problems(tmp))
+    want = sorted(["calls read_file_fast(), which is not a library function and is not defined here",
+                   "names the effect Teleport, which does not exist", "'&&' is not Vow syntax: write 'and'",
+                   "mentions E9999, which is not a diagnostic vowc has"])
+    odd = [m for m in got if "odd number" in m]
+    result([m for m in got if "odd number" not in m] == want and len(odd) == 1,
+           "tools/doc_check.py catches a missing function, a made-up effect, non-Vow syntax, a made-up code and a broken fence",
+           "\n".join(got))
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+alongside(_doc_snippet_checks)
 
 
 def _wrapper_checks():
