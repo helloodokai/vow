@@ -215,12 +215,15 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="E0595"><h3 id="e0595-draws-over-other-apps-which-ios-does-not-allow"><span class="code">E0595</span> Draws over other apps, which iOS does not allow</h3>
 <p>With --target ios, the program uses Overlay. iOS lets no app draw on top of other apps.</p><p><b>Fix.</b> Draw in the app&#x27;s own page instead, and keep overlay_box and overlay_text in the desktop build.</p>
 </div>
+<div class="err" id="E0597"><h3 id="e0597-holds-a-realtime-voice-conversation-which-ios-builds-c"><span class="code">E0597</span> Holds a realtime voice conversation, which iOS builds cannot do yet</h3>
+<p>With --target ios, the program calls realtime_open. The realtime conversation needs a WebSocket client, and Vow has none on iOS yet.</p><p><b>Fix.</b> Keep the realtime conversation in the desktop build, or on iOS talk in turns: record_audio, transcribe, chat_stream and speak.</p>
+</div>
 <div class="err" id="E0596"><h3 id="e0596-sends-on-the-network-but-may-only-read"><span class="code">E0596</span> Sends on the network, but may only read</h3>
 <p>The function declares Net(read) (or Net(read, &quot;host&quot;)), which allows GET and HEAD only, and it calls something that sends: http_post, http_request with another method, a socket, a server, or a function that declares Net(write).</p><p><b>Fix.</b> If sending is meant, widen on purpose: Net(write, &quot;host&quot;) or plain Net (vowc fix does Net(read -&gt; Net(write). Otherwise fetch with GET. A method computed at run time is checked then, and refused the same way.</p>
 <pre class="vow"><span class="codelabel">Instead of</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_post(u, &quot;text/plain&quot;, &quot;&quot;); }</pre>
 <pre class="vow"><span class="codelabel">Write</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_get(u); }</pre>
 </div>
-<div class="err" id="E0597"><h3 id="e0597-a-page-declaration-that-cannot-be-kept"><span class="code">E0597</span> A page declaration that cannot be kept</h3>
+<div class="err" id="E0598"><h3 id="e0598-a-page-declaration-that-cannot-be-kept"><span class="code">E0598</span> A page declaration that cannot be kept</h3>
 <p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the hosts it may connect to, Microphone and Camera. Anything else, plain Net (anywhere), Net(read, ...) or a second page line is refused.</p><p><b>Fix.</b> Name each host: page uses Net(&quot;api.openai.com&quot;), Microphone; and keep to one page line.</p>
 <pre class="vow"><span class="codelabel">Instead of</span>page uses Net, Microphone;</pre>
 <pre class="vow"><span class="codelabel">Write</span>page uses Net(&quot;api.openai.com&quot;), Microphone;</pre>

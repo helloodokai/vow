@@ -29,6 +29,8 @@ GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}
 # for a result whether it worked (ok) and the HTTP status (code)
 STRUCTS["LoopEvent"] = [("kind", STR), ("id", I64), ("name", STR), ("text", STR), ("ok", BOOL), ("code", I64)]
 STRUCTS["Place"] = [("ok", BOOL), ("lat", F64), ("lon", F64), ("meters", F64)]
+# realtime_next: "heard" (what the person said), "reply" (words of the spoken reply), "done", "timeout" or "closed" (text: why)
+STRUCTS["RealtimeEvent"] = [("kind", STR), ("text", STR)]
 STRUCTS["StreamPiece"] = [("text", STR), ("done", BOOL), ("error", STR), ("thinking", BOOL)]
 
 A = {"Alloc"}
@@ -218,6 +220,11 @@ STD = {
     "chat_stream_next": ([I64], STR, {"Model", "Alloc"}, "vow_chat_stream_next"),
     "chat_stream_poll": ([I64], StructT("StreamPiece"), {"Model", "Alloc"}, "vow_chat_stream_poll"),
     "chat_stream_stop": ([I64], None, {"Model"}, "vow_chat_stream_stop"),
+    "realtime_open":  ([STR], I64, {"Model", "Speech"}, "vow_live_open"),
+    "realtime_listen": ([I64], BOOL, {"Model", "Microphone"}, "vow_live_listen"),
+    "realtime_say":   ([I64, STR], BOOL, {"Model"}, "vow_live_say"),
+    "realtime_next":  ([I64, I64], StructT("RealtimeEvent"), {"Model", "Alloc"}, "vow_live_next"),
+    "realtime_close": ([I64], None, {"Model"}, "vow_live_close"),
     "chat_search":  ([STR, BOOL], STR, A, "vow_chat_search"),
     "chat_think":   ([STR, BOOL], STR, A, "vow_chat_think"),
     "tool":         ([STR, STR, STR], STR, A, "vow_tool"),

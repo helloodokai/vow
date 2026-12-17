@@ -1042,7 +1042,7 @@ pub fn realtime_key() -> str uses Secret, Net("api.openai.com"), Alloc {
 - `Microphone` and `Camera` let the page's `getUserMedia` have that device. The shell grants it only for the
   app's own page; an undeclared device is refused at once with `NotAllowedError` naming what to declare. On
   macOS and iOS the bundle gets the microphone or camera prompt text only when declared.
-- Plain `Net`, `Net(read, ...)`, any other effect, or a second `page` line is E0597.
+- Plain `Net`, `Net(read, ...)`, any other effect, or a second `page` line is E0598.
 - The review card shows it: `page | its page talks only to api.openai.com; its page listens through the microphone | main.vow:1`.
 - macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK with media streams and WebRTC on only when
   declared). This is what WebRTC voice needs: echo cancellation and barge-in come with the web view.
@@ -1086,6 +1086,35 @@ let wav = speech_wav("Done");                     // the same words as a WAV
 - Talking with a model: send `transcribe(record_audio(5))` with `chat_add`, then read the reply with
   `chat_stream_next` and `speak` each sentence as soon as it ends, so the first words come before the reply is
   done. Only text goes to the model. `examples/voice_chat/talk.vow` has `answer_aloud(chat)` to copy.
+
+## Realtime voice conversations (Model, Speech, Microphone)
+
+Speech to speech with a realtime model: the microphone streams to it and its spoken reply plays as it arrives.
+
+```
+fn main() uses Io, Alloc, Model, Speech, Microphone {
+    let talk = realtime_open("You are brief.");   // connects; replies are spoken aloud (Model, Speech)
+    let ok = realtime_listen(talk);               // streams the microphone (Microphone); false if there is none
+    let typed = realtime_say(talk, "Hello");      // or send text, as if spoken
+    var going = true;
+    while going {
+        let ev = realtime_next(talk, 60000);      // RealtimeEvent: kind, text
+        if ev.kind == "heard" { println(f"you: {ev.text}"); }
+        else if ev.kind == "reply" { print(ev.text); }            // the reply's words, as they are spoken
+        else if ev.kind == "done" { println(""); }                // one reply finished
+        else if ev.kind == "closed" { eprintln(ev.text); going = false; }   // text: why ("" if it just ended)
+    }                                                              // "timeout": nothing within ms
+    realtime_close(talk);
+}
+```
+
+- The sound itself leaves the machine (unlike Speech), so a function with Model and Microphone gets the review card
+  "may send what it hears to AI models". Use `record_audio` + `transcribe` if only the words should go.
+- `VOW_REALTIME_URL` (ws:// or wss://) picks the service; the default is OpenAI's `gpt-realtime` with
+  `OPENAI_API_KEY`. A server on this machine needs no key.
+- Tests: `VOW_MODEL_CASSETTE` with `VOW_MODEL_MODE=record` keeps the words of a conversation; with the cassette
+  alone it replays with no network, microphone or speakers, then says "closed". Typed `realtime_say` text must match.
+- Not on iOS yet (E0597). See `examples/realtime`.
 
 ## Location and photos (Location, Photos)
 
@@ -1185,5 +1214,5 @@ camera preview (`camera_app`) and a page of ideas a local model grows, combines 
 clipboard watcher that notifies you of copied links (`clipwatch`), and an app that asks the model several
 questions at once and fills in each answer as it arrives (`ask_app`), and a week's agenda from the calendar
 and reminders (`agenda`), a helper that asks a model about what is on screen (`screen_helper`), and a nightly copy that runs
-while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), a spoken note-taker (`voice_note`), a voice conversation with a model (`voice_chat`), and today's photos and where you are (`photo_day`).
+while nothing else is (`nightly`), a word counter that reads only the file you pick (`word_count_pick`), a spoken note-taker (`voice_note`), a voice conversation with a model (`voice_chat`), a live speech-to-speech conversation (`realtime`), and today's photos and where you are (`photo_day`).
 `tests/ok/*.vow` show every feature with expected output.

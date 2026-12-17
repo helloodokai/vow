@@ -66,7 +66,7 @@ def page_reach(pages, d):
     if not pages:
         return PageReach()
     for extra in pages[1:]:
-        d.err("E0597", extra, "a program has one page declaration; put every host and device in the first",
+        d.err("E0598", extra, "a program has one page declaration; put every host and device in the first",
               None)
     p = pages[0]
     hosts, mic, camera = [], False, False
@@ -75,10 +75,10 @@ def page_reach(pages, d):
         args = eff_args(e) or ()
         if base == "Net":
             if not args:
-                d.err("E0597", tok, "page uses Net needs the hosts the page may connect to, like Net(\"api.openai.com\"); "
+                d.err("E0598", tok, "page uses Net needs the hosts the page may connect to, like Net(\"api.openai.com\"); "
                                     "a page that may reach anywhere is not allowed")
             elif any(a in ("read", "write") for a in args):
-                d.err("E0597", tok, "a page's network is named by host only; read and write do not apply to it")
+                d.err("E0598", tok, "a page's network is named by host only; read and write do not apply to it")
             else:
                 hosts += [a for a in args if a not in hosts]
         elif base == "Microphone" and not args:
@@ -86,5 +86,5 @@ def page_reach(pages, d):
         elif base == "Camera" and not args:
             camera = True
         else:
-            d.err("E0597", tok, f"a page may use Net(\"host\", ...), Microphone and Camera, not {e}")
+            d.err("E0598", tok, f"a page may use Net(\"host\", ...), Microphone and Camera, not {e}")
     return PageReach(tuple(hosts), mic, camera, p.file, p.line)

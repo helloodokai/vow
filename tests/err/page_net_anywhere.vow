@@ -1,4 +1,4 @@
-// expect E0597 "needs the hosts"
+// expect E0598 "needs the hosts"
 page uses Net, Microphone;
 
 pub fn f() -> i64 {
