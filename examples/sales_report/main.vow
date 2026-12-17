@@ -23,6 +23,8 @@ fn problem(email: str, sku: str, qty: i64) -> str uses Alloc
   example problem("ada@example.com", "PEN-01", 3) == ""
   example problem("x", "PEN-01", 3) == "bad email"
   example problem("ada@example.com", "PEN-01", 0) == "bad qty"
+  example problem("ada@example.com", "PEN-01", 1) == ""
+  example problem("ada@example.com", "pen01", 3) == "bad sku"
 {
     if not valid_email(email) { return "bad email"; }
     if not valid_sku(sku) { return "bad sku"; }
@@ -33,6 +35,9 @@ fn problem(email: str, sku: str, qty: i64) -> str uses Alloc
 fn money(pence: i64) -> str uses Alloc
   example money(1599) == "15.99"
   example money(5) == "0.05"
+  example money(1510) == "15.10"
+  example money(10050) == "100.50"
+  example money(1005) == "10.05"
 {
     let p = pence % 100;
     if p < 10 { return f"{pence / 100}.0{p}"; }

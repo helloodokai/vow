@@ -22,7 +22,7 @@ SECTIONS = [
         ("install.html", "Install", "Install Vow",
          "Install vowc on macOS, Linux or Windows, check it works, and set up your editor and agent."),
         ("start.html", "The idea in 5 minutes", "Start here",
-         "The whole idea of Vow in plain words: a function header you can trust without reading the body."),
+         "The whole idea of Vow in plain words: a function header that says what the body may do, checked by the compiler."),
         ("tutorial.html", "Tutorial", "Tutorial: build a real program",
          "Build a command-line expense tracker in Vow step by step: structs, examples, files, effects, tests and a release build."),
     ]),
@@ -35,6 +35,8 @@ SECTIONS = [
          "Why Vow is built for AI agents to write and people to review, and where it fits."),
         ("trust.html", "Trust and policy", "Trust and policy",
          "vow.policy, the OS sandbox on macOS, Linux and Windows, permission diffs, test strength and system maps: how to run code you did not read."),
+        ("guarantees.html", "Guarantees", "What Vow guarantees, and what it doesn't",
+         "Exactly what the compiler and runtime check, what tests add, and the escape hatches: Proc, Ffi, main, desktop effects and --unchecked."),
     ]),
     ("Reference", [
         ("stdlib.html", "Library", "The library",

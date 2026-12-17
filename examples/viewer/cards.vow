@@ -41,11 +41,11 @@ fn effect_english(e: str) -> str uses Alloc
     if e == "Net" { return "network access (any host)"; }
     if starts_with(e, "Net(") { return f"network only to {replace(e[4..e.len - 1], "\"", "")}"; }
     if e == "Io" { return "terminal input and output"; }
-    if e == "Proc" { return "runs other programs"; }
+    if e == "Proc" { return "runs other programs, which can do anything you can"; }
     if e == "Clock" { return "reads the clock"; }
     if e == "Rand" { return "randomness"; }
     if e == "Par" { return "parallel execution"; }
-    if e == "Ffi" { return "calls C code"; }
+    if e == "Ffi" { return "calls C code, which can do anything you can"; }
     if e == "Model" { return "calls AI models"; }
     if e == "Ui" { return "user interface"; }
     return e;

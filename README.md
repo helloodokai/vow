@@ -82,13 +82,23 @@ vowc run main.vow      build and run
 `vowc build main.vow -o app --release` makes a fast binary. `vowc doc WORD` looks up any
 library function. `vowc review main.vow` gives one plain-English line per function.
 
+## What it guarantees
+
+Effects are checked when compiling, and their folder, host and table limits again while running.
+Contracts are checked while running, in every build except `--release --unchecked`, and `vowc test`
+fails on any no test reached and warns on each small change to a body that no test notices. Nothing is
+proven. Other programs (`Proc`) and C code (`Ffi`) can do anything you can unless a `vow.policy`
+sandbox holds them, and the review card says which. The full list, escape hatches included:
+[What Vow guarantees, and what it doesn't](https://helloodokai.github.io/vow/guarantees.html).
+
 ## Learn more
 
 - [Website](https://helloodokai.github.io/vow/): a guided tour
 - [AGENTS.md](AGENTS.md): the whole language on one page
+- [What Vow guarantees](docs/guarantees.html), and what it doesn't
 - [examples/](examples): working programs to copy
 - [The spec](vow-language-spec.md) and the [changelog](CHANGELOG.md)
-- [bench/](bench): speed against Rust (faster on four of six programs)
+- [bench/](bench): speed against Rust, reproduced by `sh bench/run.sh`: on par on numeric code, about 8 times faster on allocation, 1.5 times slower on collections
 
 Run the tests with `python3 tests/run.py`.
 

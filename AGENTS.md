@@ -8,23 +8,25 @@ The full spec is `vow-language-spec.md`; this guide is what you need day to day.
 
 Two Vow programs in `tools/` help you explain your work to a human:
 
-- `vowc run tools/explain.vow -- yourfile.vow` prints, for every function, what it may do, what it must be given, what it promises and how many examples prove it. Run it on your file before asking a human to review; it shows them exactly the card they will judge you by.
+- `vowc run tools/explain.vow -- yourfile.vow` prints, for every function, what it may do, what it must be given, what it promises and how many examples test it. Run it on your file before asking a human to review; it shows them exactly the card they will judge you by.
 - `vowc run tools/highlight.vow -- yourfile.vow` renders Vow source as colourised HTML for docs and messages.
 - `vowc run examples/viewer/main.vow -- yourfolder` serves the folder's Vow code on http://127.0.0.1:8095, highlighted, with each function's review card beside it.
 
 ```
 vowc check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
 vowc fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
-vowc test main.vow         # runs every `example` clause
-vowc run main.vow -- args  # build and run (debug: overflow and bounds checks on)
+vowc test main.vow         # runs every example, then warns (W0610) on each change to a body no test notices
+vowc run main.vow -- args  # build and run (debug: overflow checks on; bounds checks are on in every build)
 vowc build main.vow -o app --release
 vowc doc [word]           # every library function with its exact signature and effects
 vowc doc E0501            # what an error code means and how to fix it
 vowc new NAME              # start a project folder
 ```
 
-Always: write, `vowc check`, `vowc fix` when errors carry a fix, repeat, then `vowc test`.
-Never guess a library function: run `vowc doc word` first.
+Always: write, `vowc check`, `vowc fix` when errors carry a fix, repeat, then `vowc test`. Treat each W0610
+from `vowc test` as a missing example: add one at the boundary it names, or an `ensures` that says what the
+result is, until the header pins the body down. Never guess a library function: run `vowc doc word` first.
+What the compiler and runtime hold a program to, and where they don't, is in `docs/guarantees.html`.
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
@@ -54,7 +56,7 @@ Never guess a library function: run `vowc doc word` first.
    No `++`; use `i += 1`. No `?:`; `if` gives a value: `let x = if c { a } else { b };` (one expression per
    branch, `else` required). `match` is a statement only, and `==` does not compare unions outside `example`
    clauses: use `match`. Loops have `break` and `continue`.
-6. **Integers don't silently overflow** (debug builds stop). Use `wrap_add/wrap_sub/wrap_mul` for hashes.
+6. **Integer overflow stops debug builds** (`vowc run`, `vowc test`); `--release` builds wrap. Use `wrap_add/wrap_sub/wrap_mul` for hashes.
 7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
 8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate (servers!),
    wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape, except through
@@ -188,10 +190,12 @@ assumptions. `vowc test` holds contracts to two more rules, and fails when eithe
 `requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
 contract is missing a `requires`, sometimes the body is wrong.
 
-`vowc test --strength` makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
+`vowc test` then makes small deliberate changes to function bodies (`<` to `<=`, `and` to `or`,
 `+` to `-`, a number off by one, a dropped `not`) and reruns the tests for each. Every change that
-still passes is printed as `missed`: behaviour no example pins down. Add an example at that boundary.
-`vowc review FILES --strength` puts the count on each review card.
+still passes is a W0610 warning naming the function, line and change: behaviour no example pins down.
+Add an example at that boundary. They are warnings, not failures, since some changes no test can tell
+apart. `vowc test --strength` lists them by function, worst first; `vowc review FILES --strength` puts the
+count on each review card.
 Examples may compare structs, unions (`route(x) == Route.Page(2)`), arrays, lists and slices (made of numbers, bools and text) with `==`:
 `example evens(5) == list_of([0, 2, 4])`, `example span([3, 9]) == Range { lo: 3, hi: 9, }`.
 `ensures` can use `old(x)`, a number, bool or text as it was when the call began:
@@ -757,7 +761,9 @@ without an alias still works and brings names in flat, as before.
 ## Review cards
 
 `vowc review FILES...` prints one line per function: its signature, what it may do in plain
-English (enforced: the compiler and the runtime refuse anything else), its contract counts, and
+English (enforced: the compiler and the runtime refuse anything else, except inside other programs
+(`Proc`) and C code (`Ffi`), which can do anything you can unless vow.policy's sandbox holds them; the card
+says which), its contract counts, and
 what tests did with those contracts. `main` shows what it actually does (it is the entry point
 and may use any effect). Read these before reading any body:
 
@@ -768,7 +774,8 @@ clip(x, lo, hi) -> i64 | pure | 1 requires, 2 ensures, 3 examples | tested: 103 
 dist2(a, b) -> f64 | pure | 1 ensures | tested: 100 calls (generated) | bound on purpose: ensures #1 | geometry.vow:4
 ```
 
-Effects and contracts are both enforced at run time in every build; the card adds whether tests
+Effects are checked when compiling, and their folder, host and table limits again while running;
+contracts are checked while running, in every build. Neither is proven. The card adds whether tests
 backed the contracts up, from the `NAME.tested.json` the last `vowc test` wrote:
 `tested: N calls (examples, scenarios, generated)`; `untested: requires #1` (no test reached it, so
 `vowc test` fails), `untested: changed since the last vowc test`, or `untested: no vowc test record`;
@@ -797,7 +804,10 @@ the policy yourself, that is the person's decision. `vowc review main.vow --base
 changed in what the program may do since a git ref, policy lines included.
 
 The OS sandbox cannot see host names or tables: with Net the network is on (Vow checks hosts), and with
-Db the working folder is writable. Ui programs run without it. Linux runs without it for now.
+Db the working folder is writable. A policy allowing a desktop effect (Ui, Clipboard, Notify, Open, Calendar,
+Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location, Photos) runs
+without it, and so does an `--app` build; main's review card says so. Linux needs kernel 5.13 or later for
+the file part (Landlock).
 
 ## vowc map (a system of services)
 

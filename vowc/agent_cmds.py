@@ -346,7 +346,28 @@ def net_in_english(e):
     return "network only to " + ", ".join(a for a in e[4:-1].split(",") if a in hosts) + ro
 
 
-def effects_in_english(effs):
+def sandbox_in_english(pol):
+    """What the vow.policy OS sandbox leaves a program it runs (Proc) or C code (Ffi) able to do, or None when
+    nothing holds them: no vow.policy, or one allowing a desktop effect, which runs without the OS sandbox."""
+    from .policy import sandbox_profile
+    from .types import eff_base
+    if pol is None or sandbox_profile(pol.sandbox_effects()) is None:
+        return None
+    effs = pol.sandbox_effects()
+    files = [fs_in_english(e) for e in sorted(effs) if eff_base(e) == "Fs"] or ["no files but the system's own"]
+    net = "the network, any host" if {eff_base(e) for e in effs} & {"Net", "Model", "Mcp"} else "no network"
+    return ", ".join(files + [net])
+
+
+def desktop_in_policy(pol):
+    """The desktop effects vow.policy allows: each one takes the OS sandbox away."""
+    from .policy import DESKTOP
+    from .types import eff_base
+    return sorted({eff_base(e) for e in pol.sandbox_effects()} & DESKTOP) if pol is not None else []
+
+
+def effects_in_english(effs, sandbox=None):
+    """sandbox: what the vow.policy OS sandbox holds the program to (sandbox_in_english), None with no OS sandbox."""
     from .types import satisfies
     effs = {e.replace("*", "") for e in effs}
     effs = {e for e in effs if not any(o != e and satisfies(e, {o}) for o in effs)}   # drop what a wider one covers
@@ -360,12 +381,14 @@ def effects_in_english(effs):
         elif e.split("(")[0] == "Db": parts.append(db_in_english(e))
         elif e.split("(")[0] == "Net": parts.append(net_in_english(e))
         elif e == "Io": parts.append("terminal input and output")
-        elif e == "Proc": parts.append("runs other programs")
+        elif e == "Proc": parts.append("runs other programs, " + (f"which the vow.policy sandbox holds to: {sandbox}" if sandbox
+                                                                   else "which can do anything you can"))
         elif e == "Env": parts.append("reads environment variables")
         elif e == "Clock": parts.append("reads the clock")
         elif e == "Rand": parts.append("randomness")
         elif e == "Par": parts.append("parallel execution")
-        elif e == "Ffi": parts.append("calls C code")
+        elif e == "Ffi": parts.append("calls C code, " + (f"which the vow.policy sandbox holds to: {sandbox}" if sandbox
+                                                             else "which can do anything you can"))
         elif e == "Model": parts.append("calls AI models")
         elif e == "Mcp": parts.append("calls tools on MCP servers")
         elif e == "Secret": parts.append("reads secrets (each can only be sent to its own host)")
@@ -435,25 +458,31 @@ def review(files, base=None, strength=False):
     return 0
 
 
-def fn_effects(r):
-    """What a function may do, in plain English; for main, what it actually does."""
+def fn_effects(r, pol=None):
+    """What a function may do, in plain English; for main, what it actually does, and whether the
+    vow.policy OS sandbox holds the program."""
     from .types import satisfies
     effs = r["uses"]
     if r["name"] == "main" and r.get("used"):
         # what main actually does, each effect in the form main declares it (Net* -> Net("host"))
         effs = [next((d for d in r["declared"] if satisfies(u, {d})), u.replace("*", "")) for u in r["used"]]
-    return effects_in_english(set(effs))
+    parts = effects_in_english(set(effs), sandbox_in_english(pol))
+    if r["name"] == "main" and pol is not None:
+        desk = desktop_in_policy(pol)
+        parts.append("runs without the OS sandbox, since vow.policy allows " + ", ".join(desk)
+                     + " (vow.policy still holds every function)" if desk else "runs inside the vow.policy OS sandbox (an --app build does not, yet)")
+    return parts
 
 
 def permissions(ck):
     """name -> what it may do: every function, every C library, every vow.policy line."""
     from .driver import manifest
-    out = {f"fn {r['name']}": "; ".join(fn_effects(r)) for r in manifest(ck) if not r["extern"]}
-    out.update({f"link {lib}": "loads C library code, which vowc cannot check" for _, lib in getattr(ck, "links", [])})
+    pol = getattr(ck, "policy", None)
+    out = {f"fn {r['name']}": "; ".join(fn_effects(r, pol)) for r in manifest(ck) if not r["extern"]}
+    out.update({f"link {lib}": link_in_english(pol) for _, lib in getattr(ck, "links", [])})
     page = getattr(ck, "page", None)
     if page is not None and page.in_english():
         out["page"] = page.in_english()
-    pol = getattr(ck, "policy", None)
     if pol is not None:
         out.update({"policy allow " + e + (f' in "{f}"' if f else ""): "" for e, f in pol.entries})
         out.update({f'policy allow link "{lib}"': "" for lib in pol.links})
@@ -507,6 +536,12 @@ def permission_diff(old, new):
     return lines
 
 
+def link_in_english(pol):
+    box = sandbox_in_english(pol)
+    return "loads C library code, which vowc cannot check and " + (f"which the vow.policy sandbox holds to: {box}" if box
+                                                                   else "which can do anything you can")
+
+
 def secrets_reached(sig):
     """Every (name, host) secret this function reads, itself or through the functions it calls."""
     seen, todo, out = set(), [sig] if sig else [], []
@@ -538,6 +573,7 @@ def review_cards(ck, caught=None, rec=None):
     from .driver import manifest
     from .tested import status
     decls = {f.name: f for f in ck.fn_decls}
+    pol = getattr(ck, "policy", None)
     cards = []
     for r in manifest(ck):
         head = r["name"] + "(" + ", ".join(p["name"] for p in r["params"]) + ")"
@@ -546,7 +582,7 @@ def review_cards(ck, caught=None, rec=None):
         if r["extern"]:
             cards.append(f"{head} | extern (C) | {r['file']}:{r['line']}")
             continue
-        parts = fn_effects(r)
+        parts = fn_effects(r, pol)
         named = secrets_reached(ck.fns.get(r["name"]))
         if named:
             said = "; ".join("secrets named at run time, each only to the host it was first used with" if n == "*"
@@ -580,5 +616,5 @@ def review_cards(ck, caught=None, rec=None):
         cards.append(f"page | {page.in_english()} | {page.file}:{page.line}")
     for kind, lib in getattr(ck, "links", []):
         name = f"framework {lib}" if kind == "framework" else lib
-        cards.append(f"link {name} | loads C library code, which vowc cannot check")
+        cards.append(f"link {name} | {link_in_english(pol)}")
     return cards
