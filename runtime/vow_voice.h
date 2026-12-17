@@ -196,7 +196,7 @@ static bool vow_sp_ps_ok(int rc, VowDtBuf *out, const char *what, char *why) {
 }
 static bool vow_sp_say(const char *text, const char *wav, char *why) {
     static const char s[] =
-        "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Speech; "
+        "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { Add-Type -AssemblyName System.Speech; "
         "[Console]::InputEncoding = [Text.Encoding]::UTF8; $t = [Console]::In.ReadToEnd(); "
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
         "if ($env:VOW_SP_WAV) { $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, "
@@ -210,12 +210,13 @@ static bool vow_sp_say(const char *text, const char *wav, char *why) {
 }
 static bool vow_sp_hear(const char *wav, VowDtBuf *text, char *why) {
     static const char s[] =
-        "$ErrorActionPreference = 'Stop'; try { Add-Type -AssemblyName System.Speech; "
+        "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { Add-Type -AssemblyName System.Speech; "
         "if (-not [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers().Count) { "
         "throw 'no speech recognizer is installed (Settings > Time & language > Speech)' }; "
         "$r = New-Object System.Speech.Recognition.SpeechRecognitionEngine; "
         "$r.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar)); $r.SetInputToWaveFile($env:VOW_SP_WAV); "
-        "$o = @(); while ($true) { $x = $r.Recognize(); if (-not $x) { break }; $o += $x.Text }; $r.Dispose(); "
+        "$o = @(); $n = 0; while ($true) { try { $x = $r.Recognize() } catch { if ($n -eq 0) { throw }; break }; "
+        "$n++; if (-not $x) { break }; $o += $x.Text }; $r.Dispose(); "      /* the end of the file throws, not null */
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write(($o -join ' ')) } "
         "catch { [Console]::Out.Write('ERR:' + $_.Exception.Message); exit 2 }";
     VowDtBuf out = {0};
