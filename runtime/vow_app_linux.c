@@ -356,16 +356,19 @@ static void probe_done(GObject *o, GAsyncResult *res, gpointer unused) {
     fflush(stdout);
     _exit(err ? 1 : 0);
 }
+static guint probe_timer;     /* the page must load within 30 seconds; the probe itself may take longer */
 static void on_load(WebKitWebView *v, WebKitLoadEvent e, gpointer unused) {
     (void)unused;
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (e != WEBKIT_LOAD_FINISHED || !probe || !*probe) return;
+    if (probe_timer) { g_source_remove(probe_timer); probe_timer = 0; }
     char *body = g_strdup_printf("return JSON.stringify(await (async () => { %s })());", probe);
     webkit_web_view_call_async_javascript_function(v, body, -1, NULL, NULL, NULL, NULL, probe_done, NULL);
     g_free(body);
 }
 static gboolean probe_timeout(gpointer unused) {
     (void)unused;
+    probe_timer = 0;
     printf("{\"probe_error\": \"the page did not load within 30 seconds\"}\n");
     fflush(stdout);
     _exit(1);
@@ -446,7 +449,7 @@ int vow_app_run(const char *name) {
     g_signal_connect(window, "destroy", G_CALLBACK(on_destroy), NULL);
     g_signal_connect(window, "key-press-event", G_CALLBACK(on_key), NULL);
     webkit_web_view_load_uri(web, "vow://app/");
-    if (probe && *probe) g_timeout_add_seconds(30, probe_timeout, NULL);
+    if (probe && *probe) probe_timer = g_timeout_add_seconds(30, probe_timeout, NULL);
     gtk_widget_show_all(window);
     gtk_main();
     fflush(stdout);

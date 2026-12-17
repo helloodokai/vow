@@ -1649,7 +1649,7 @@ PAGE_RTC_PROBE = PAGE_RTC_TRY + r"""
   const child = attrs => new Promise(r => {
     const g = document.createElement("iframe");
     for (const k in attrs) g.setAttribute(k, attrs[k]);
-    const t = setTimeout(() => r(["no answer", ""]), 15000);
+    const t = setTimeout(() => r(["no answer", ""]), 12000);
     addEventListener("message", e => { if (e.source === g.contentWindow) { clearTimeout(t); r(e.data); } });
     document.body.appendChild(g);
   });
