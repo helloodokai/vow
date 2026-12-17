@@ -372,17 +372,22 @@ static void *vow_live_main(void *p) {
         bool stop = L->stop;
         VowMB t = L->out; L->out = out; out = t;                      /* take the queue, hand back an empty one */
         pthread_mutex_unlock(&L->mu);
-        bool ok = true;
+        /* what has arrived first: a model that answers and hangs up while the microphone still has sound to send
+           would otherwise lose its answer to the failed send */
+        int r = 0;
+        while (!stop && (r = vow_wsc_recv(&L->w, 0, &msg)) > 0) vow_live_server(L, &a, msg.p, msg.n);
+        bool ok = r == 0;
         for (size_t at = 0; ok && at + 4 <= out.n;) {
             uint32_t len; memcpy(&len, out.p + at, 4);
             ok = vow_wsc_send(&L->w, out.p + at + 4, len); at += 4 + (size_t)len;
         }
         out.n = 0;
         if (stop) break;
-        int r = ok ? vow_wsc_recv(&L->w, 20, &msg) : -1;
+        if (ok) r = vow_wsc_recv(&L->w, 20, &msg);
+        else if (r == 0) while ((r = vow_wsc_recv(&L->w, 200, &msg)) > 0) vow_live_server(L, &a, msg.p, msg.n);   /* the send failed: what is left */
         if (r > 0) vow_live_server(L, &a, msg.p, msg.n);
-        if (r < 0) {
-            if (!ok) vow_wsc_shut(&L->w);
+        if (r < 0 || !ok) {
+            if (r >= 0) vow_wsc_shut(&L->w);                      /* recv shuts the connection when it ends it */
             pthread_mutex_lock(&L->mu);
             if (!L->stop) snprintf(L->why, sizeof L->why, "the connection to the model ended");
             L->ended = true; pthread_cond_broadcast(&L->cv);
