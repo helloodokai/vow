@@ -1,6 +1,23 @@
 # Changelog
 
 
+
+## v0.45
+
+The docs are held to the compiler.
+
+- `tools/doc_check.py` (run by `tests/run.py`) reads every Vow snippet in README.md, AGENTS.md, the spec and
+  every docs page. Each may only call library functions that exist, or functions defined on the same page (a
+  snippet that leans on the reader's own functions says so in a `// defined elsewhere:` line), name effects
+  that exist and use Vow syntax (no `&&`, `||`, `!x`, `++`; the errors page shows wrong code on purpose, so
+  only its names are checked). Every diagnostic code the docs mention must exist, and a Markdown file with an
+  unclosed code block fails.
+- Every whole program on every docs page (not only the tutorial, cookbook and language tour) is compiled and its
+  examples run.
+- It found and fixed: a missing code fence in AGENTS.md that turned the rest of the file inside out on GitHub
+  (and in every project `vowc new` made), and the spec's E0311 and E0410, two rules about declaring `Alloc` that
+  went away when `Alloc` became inferred.
+
 ## v0.43.1
 
 - macOS: a menu bar app no longer crashes when its window is closed and opened again. The window was made in code,

@@ -143,7 +143,7 @@ For slices, writing an element depends on whether the *binding* is writable, not
 - a sub-slice `a[i..j]` of a writable slice
 - a function that returns a slice
 
-String literals are never writable. Writing through a binding that isn't writable is error E0310. A function may return a slice only if it `uses Alloc` (E0311).
+String literals are never writable. Writing through a binding that isn't writable is error E0310.
 
 ## 6. Memory model
 
@@ -151,12 +151,12 @@ String literals are never writable. Writing through a binding that isn't writabl
 Scalars, structs, arrays, unions and slice headers live on the stack. Slice contents live in static memory (string literals) or in the arena. Nothing is ever freed one item at a time. There are no destructors.
 
 ### 6.2 The arena
-A function that `uses Alloc` gets a hidden first C parameter, `VowArena *arena`, and passes it on to every callee that `uses Alloc`. `main` creates the arena. `make(T, n)` takes `n * sizeof(T)` bytes from the arena, aligned to 16 bytes and zeroed. Its type is `[]T`. If `n < 0`, it traps.
+`Alloc` is worked out by the compiler, never written: a function that makes a slice, list, map or new text, or calls one that does, uses it. Such a function gets a hidden first C parameter, `VowArena *arena`, and passes it on to every callee that `uses Alloc`. `main` creates the arena. `make(T, n)` takes `n * sizeof(T)` bytes from the arena, aligned to 16 bytes and zeroed. Its type is `[]T`. If `n < 0`, it traps.
 
 The arena is a linked list of chunks. The first chunk is 1 MiB, and each new chunk is twice the size of the last (or big enough for the request, if that's larger). Allocation means rounding up the bump pointer and comparing it with the end of the chunk.
 
 ### 6.3 `arena { ... }` blocks
-An `arena` block records the arena position on entry (`vow_arena_mark`) and restores it on exit (`vow_arena_reset`). That includes every early exit: the code generator emits the reset before any `return`, `break` or `continue` that leaves the block. Nested arena blocks reset in reverse order. An arena block is only allowed in a function that `uses Alloc` (E0410).
+An `arena` block records the arena position on entry (`vow_arena_mark`) and restores it on exit (`vow_arena_reset`). That includes every early exit: the code generator emits the reset before any `return`, `break` or `continue` that leaves the block. Nested arena blocks reset in reverse order.
 
 ### 6.4 Escape rule (E0420)
 A value "carries a slice" if it is a slice, or a struct, array or union that contains one at any depth. Inside an `arena` block:
@@ -363,8 +363,8 @@ The `fix` field is present whenever there is a mechanical fix. Fix kinds:
 | E0001–E0099 | Lexical (bad character, unterminated string, bad literal) |
 | E0100–E0199 | Syntax: E0101 unexpected token, E0102 chained comparison |
 | E0200–E0299 | Names and types: E0201 unknown name, E0202 type mismatch, E0203 wrong argument count, E0204 not callable, E0205 unknown field, E0206 duplicate definition, E0207 missing return, E0230 recursive struct |
-| E0300–E0399 | Mutability: E0301 assign to `let`, E0310 write through read-only slice, E0311 slice return without Alloc |
-| E0400–E0499 | Memory: E0410 arena block without Alloc, E0420 slice escapes arena block |
+| E0300–E0399 | Mutability: E0301 assign to `let`, E0310 write through read-only slice |
+| E0400–E0499 | Memory: E0420 slice escapes arena block |
 | E0500–E0599 | Effects, par and contracts: E0501, W0502, E0520–E0523, E0530, E0540, E0596 |
 | E0600–E0699 | Match: E0601 non-exhaustive, E0602 unknown variant, E0603 wrong payload count |
 | E0700–E0799 | Aliasing: E0701 |
