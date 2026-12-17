@@ -25,8 +25,8 @@ engine, for every frame, declared host or not.
 - `examples/live_voice` streams the microphone to OpenAI Realtime over a WebSocket (24 kHz PCM from an AudioWorklet)
   and plays the reply as it comes; the web view's echo cancellation still lets you talk over it. CI runs its page
   against an echo server standing in for OpenAI.
-
-||||||| a4cc7bc
+- realtime: the conversation's thread reads what has arrived before it sends. A model that answered and hung up
+  while the microphone still had sound queued lost its answer to the failed send (a flaky macOS test).
 
 ## v0.42
 
