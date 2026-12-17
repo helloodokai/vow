@@ -522,7 +522,7 @@ fn main() uses Io, Ffi { ... }
 
 ### 20.4 Maps: `Map[K, V]`
 
-- Create a map with `map(K, V)`. `K` is any integer type or `str`; `V` is any type.
+- Create a map with `map(K, V)`. `K` is `i64` or `str` (or a named type over one); `V` is any type.
 - Methods: `set get get_or has remove clear keys values`, plus `m.len` and `for k in m`, which visits keys in insertion order.
 - `get` on a missing key stops the program and tells the reader to use `has` or `get_or`.
 - The map uses open addressing over an insertion-ordered entry array, and remembers the last key it found. `m.set(k, m.get_or(k, 0) + 1)` therefore costs one hash lookup, not two.

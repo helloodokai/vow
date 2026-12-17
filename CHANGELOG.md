@@ -2,6 +2,21 @@
 
 
 
+## v0.46
+
+A new docs site.
+
+- A Language guide of six new pages, each with runnable programs that the test suite compiles and tests:
+  Basics, Functions and contracts, Effects, Data, Memory and safety, and Modules and programs. Every
+  output and error shown on them was produced by the compiler.
+- Built with Vow: Noson, Space, Creed, kin and Airlock, each with a screenshot and lines from its own
+  `vowc review`.
+- A new look: a dark hero with an install line, a compile-time example, speed as bars, icons on the
+  feature cards, framed code blocks with their file name, callouts with icons, styled tables, a footer
+  with every section, a social preview image, and a nav row on phones.
+- Doc fixes the new pages turned up: map keys are `i64` or `str` (not any integer); plain strings may span
+  lines; E0002 means no closing quote before the end of the file.
+
 ## v0.45
 
 The docs are held to the compiler.
