@@ -32,6 +32,8 @@ USAGE = """usage:
                                        on each deliberate change to a body no test noticed (--strength: per function)
   vowc review   FILES... [--strength]   one card per function: what it may do, in plain English, and
                                         whether tests reached its contracts
+  vowc review   FILES... --base REF [--markdown]   what changed since git REF: power, promises, and bodies
+                                        that changed under the same header (--markdown: a PR comment)
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
@@ -487,7 +489,7 @@ def main(argv=None):
         return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
     if cmd == "review":
         from .agent_cmds import review
-        return review(files, base, "--strength" in flags)
+        return review(files, base, "--strength" in flags, "--markdown" in flags)
     d = Diags()
     ck = front_end(files, d, web=web)
     app = "--app" in flags and cmd in ("build", "run", "check")

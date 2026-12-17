@@ -42,6 +42,11 @@ jobs:
           VOW_CC: ${{ runner.os == 'Linux' && 'gcc' || '' }}   # gcc on Linux, clang on the Mac: two compilers catch more
           VOW_TEST_IOS: ${{ steps.ios.outputs.run }}   # the Mac also runs an app in the iOS Simulator
           VOW_TEST_SCHEDULE: "1"   # adds, runs and removes a real launchd agent or systemd timer
+      - if: runner.os == 'Linux' && github.event_name == 'pull_request'   # after the suite: the review action, as users run it (no comment)
+        uses: ./review-action
+        with:
+          files: examples/csvstats/main.vow
+          post: "false"
 
   windows:
     runs-on: windows-latest

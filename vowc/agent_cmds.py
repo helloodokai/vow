@@ -2,7 +2,7 @@
 `vowc new NAME` (a ready-to-build project folder) and `vowc review FILES`
 (one review card per function: what it may do, at a glance)."""
 import os
-import sys
+import re, sys
 
 from .stdlib import STD
 
@@ -422,10 +422,12 @@ def effects_in_english(effs, sandbox=None):
     return parts
 
 
-def review(files, base=None, strength=False):
+def review(files, base=None, strength=False, markdown=False):
     """`vowc review FILES` — one review card per function, so a person can audit
     what every function may do without reading any body.
-    `--base REF` instead shows only what changed in what the program may do since git REF."""
+    `--base REF` instead shows what changed since git REF: in what the program may do, in each function's
+    promises (requires, ensures, examples), and each body that changed under the same header.
+    `--markdown` writes that as a pull request comment."""
     from .driver import front_end
     from .diag import Diags
     d = Diags()
@@ -435,11 +437,12 @@ def review(files, base=None, strength=False):
             print(x.pretty(), file=sys.stderr)
         return 1
     if base is not None:
-        old = old_permissions(files, base)
+        old = at_ref(files, base, lambda c: (permissions(c), headers(c)))
         if old is None:
             return 1
-        lines = permission_diff(old, permissions(ck))
-        print("\n".join(lines) if lines else f"no change in what the program may do since {base}")
+        from .tested import load
+        now = (permissions(ck), headers(ck))
+        print(change_report(base, old, now, ck, load(files), markdown))
         return 0
     caught = None
     if strength:
@@ -489,8 +492,9 @@ def permissions(ck):
     return out
 
 
-def old_permissions(files, ref):
-    """permissions() of the same entry file at git ref, checked out into a scratch folder."""
+def at_ref(files, ref, take):
+    """take(checker) of the same entry file at git ref, checked out into a scratch folder; ({}, {}) when the
+    file did not exist there; None (and why, on stderr) when it cannot be read or does not compile."""
     import subprocess, tempfile
     from pathlib import Path
     from .driver import front_end
@@ -512,13 +516,99 @@ def old_permissions(files, ref):
             tf.extractall(tmp, filter="data") if hasattr(tarfile, "data_filter") else tf.extractall(tmp)
         old = [str(Path(tmp) / Path(f).resolve().relative_to(root)) for f in files]
         if not Path(old[0]).exists():
-            return {}
+            return {}, {}
         d = Diags()
         ck = front_end(old, d)
         if ck is None:
             print(f"vowc review --base: the program at {ref} does not compile", file=sys.stderr)
             return None
-        return permissions(ck)
+        return take(ck)
+
+
+def headers(ck):
+    """fn name -> what a reviewer reads: its signature and promises, and a fingerprint of its body
+    (the syntax tree without positions, so moving or reformatting a function is not a change)."""
+    import hashlib
+    out = {}
+    for f in ck.fn_decls:
+        if getattr(f, "extern", None):
+            continue
+        sig = f.sig
+        out[f.name] = {"sig": "(" + ", ".join(f"{'mut ' if m else ''}{n}: {t}" for n, t, m in sig.params) + ")"
+                              + (f" -> {sig.ret}" if sig.ret else ""),
+                       "requires": [c.text for c in f.requires], "ensures": [c.text for c in f.ensures],
+                       "examples": [c.text for c in f.examples],
+                       "body": hashlib.sha256(repr(f.body).encode()).hexdigest(),
+                       "untestable": bool(getattr(f, "sig", None) and _untestable(f))}
+    return out
+
+
+def _untestable(f):
+    from .tested import untestable
+    return f.name != "main" and bool(untestable(f))
+
+
+def promise_diff(old, new):
+    """Per function present in both: what was added to (+) or taken from (-) its signature and contracts."""
+    lines = []
+    for k in sorted(set(old) & set(new)):
+        a, b = old[k], new[k]
+        if a["sig"] != b["sig"]:
+            lines.append(f"~ fn {k}{b['sig']}: was {k}{a['sig']}")
+        for kind in ("requires", "ensures", "example"):
+            was, now = a[kind if kind != "example" else "examples"], b[kind if kind != "example" else "examples"]
+            lines += [f"- fn {k} {kind} {t}" for t in was if t not in now]
+            lines += [f"+ fn {k} {kind} {t}" for t in now if t not in was]
+    return lines
+
+
+def body_changes(old, new):
+    """(name, checked): functions whose body changed under an unchanged header, and new functions;
+    checked is False when nothing in the header (no ensures, no example) would notice a wrong body."""
+    out = []
+    for k in sorted(new):
+        b, a = new[k], old.get(k)
+        same_header = a is not None and all(a[x] == b[x] for x in ("sig", "requires", "ensures", "examples"))
+        if (same_header and a["body"] != b["body"]) or (a is None and k != "main"):
+            out.append((k, a is None, bool(b["ensures"] or b["examples"]) or b["untestable"]))
+    return out
+
+
+def change_report(base, old, now, ck, rec, markdown=False):
+    """Everything a pull request changes that a reviewer should read, since git ref base."""
+    (old_power, old_heads), (power, heads) = old, now
+    if re.fullmatch(r"[0-9a-f]{40}", base):     # a commit, as a pull request's base is: short, as git shows it
+        base = base[:12]
+    pw, pr = permission_diff(old_power, power), promise_diff(old_heads, heads)
+    bodies = body_changes(old_heads, heads)
+    quiet = [k for k, new, checked in bodies if not new and not checked]
+    unchecked_new = [k for k, new, checked in bodies if new and not checked]
+    changed_body = [k for k, new, checked in bodies if not new and checked]
+    touched = {k for k, *_ in bodies} | {l.split()[2].split("(")[0] for l in pr} \
+        | {l.split()[2].rstrip(":") for l in pw if l.split()[1] == "fn"}
+    cards = [c for c in review_cards(ck, None, rec) if c.split("(")[0] in touched]
+    stale = [c.split("(")[0] for c in cards if "changed since the last vowc test" in c or "untested:" in c]
+    body = [f"fn {k}: body changed, header the same; its ensures and examples are what check it" for k in changed_body]
+    body += [f"fn {k}: body changed, and nothing in its header checks it (no ensures, no examples): read the body"
+             for k in quiet]
+    body += [f"fn {k}: new, and nothing in its header checks it (no ensures, no examples): read the body"
+             for k in unchecked_new]
+    if not markdown:
+        lines = pw + pr + body
+        if stale:
+            lines.append("tests: " + ", ".join(sorted(set(stale))) + " not reached by the last vowc test; run it again")
+        return "\n".join(lines) if lines else f"no change in what the program may do or promises since {base}"
+    out = ["<!-- vowc-review -->", f"### Vow review since `{base}`", ""]
+    if not (pw or pr or body):
+        return "\n".join(out + [f"No change in what the program may do or promises since `{base}`."])
+    for title, lines in (("What it may do", pw), ("What it promises", pr), ("Bodies to read", body)):
+        if lines:
+            out += [f"**{title}**", "", "```diff" if title != "Bodies to read" else "```", *lines, "```", ""]
+    if stale:
+        out += ["Not reached by the last `vowc test`: " + ", ".join(f"`{s}`" for s in sorted(set(stale))), ""]
+    if cards:
+        out += ["<details><summary>Review cards of what changed</summary>", "", "```", *cards, "```", "</details>"]
+    return "\n".join(out)
 
 
 def permission_diff(old, new):

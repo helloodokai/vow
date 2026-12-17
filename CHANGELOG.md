@@ -1,6 +1,20 @@
 # Changelog
 
 
+## v0.44
+
+Review a pull request by its headers.
+
+- `vowc review FILES --base REF` now shows, besides what the program may do, what each function promises:
+  each requires, ensures and example added (`+`) or taken away (`-`), and signature changes. Then the bodies:
+  a body that changed under the same header (its ensures and examples are what check it), and a changed or new
+  body that nothing in its header checks, which the person should read. Moving or reformatting a function is not
+  a change. A last line names changed functions the last `vowc test` didn't reach.
+- `--markdown` writes it as a pull request comment, with the review cards of what changed.
+- `review-action/`: a GitHub Action (`uses: helloodokai/vow/review-action@v0.44.0`) that runs `vowc test`, then
+  posts that comment on each pull request and updates it on every push. It runs on `pull_request`, so pull
+  requests from forks never get a token that can write. See Trust and policy in the docs.
+
 ## v0.43
 
 An app's page has no WebRTC. v0.41 let a page with `page uses Net("host")` open a call, guarded by a script, but a
