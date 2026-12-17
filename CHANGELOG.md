@@ -1,7 +1,7 @@
 # Changelog
 
 
-## v0.35
+## v0.36
 
 `Net(read)`: a function that may only read from the network. GET and HEAD, nothing that sends.
 
