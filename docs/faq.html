@@ -40,6 +40,7 @@
   <a href="cookbook.html">Cookbook</a>
   <a href="why-agents.html">Why agents</a>
   <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
   <h5>Reference</h5>
   <a href="stdlib.html">Library</a>
   <a href="tooling.html">The vowc command</a>
@@ -101,7 +102,7 @@
 <section>
 <h2 id="about-vow">About Vow</h2>
 <h3 id="is-it-fast">Is it fast?</h3>
-<p>It compiles through C at <code>-O3</code>. On the benchmark set it beats Rust on four of six programs, most of all on allocation-heavy work. See the <a href="index.html#fast-enough-that-review-is-the-only-cost">benchmarks</a>.</p>
+<p>It compiles through C at <code>-O3</code>. Against Rust it is on par on numeric code (within 7% either way), about 8 times faster on allocation-heavy work, and about 1.5 times slower on lists, maps and sorting. See the <a href="index.html#fast-enough-that-review-is-the-only-cost">benchmarks</a>; <code>sh bench/run.sh</code> reproduces them.</p>
 <h3 id="where-does-it-run">Where does it run?</h3>
 <p>macOS, Linux and Windows build native programs; <code>--web</code> builds the same program for a browser. The OS sandbox from <code>vow.policy</code> works on all three.</p>
 <h3 id="can-i-use-c-libraries">Can I use C libraries?</h3>
@@ -117,7 +118,7 @@
 </div>
 <footer class="site"><div class="foot-in">
   <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
-  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>

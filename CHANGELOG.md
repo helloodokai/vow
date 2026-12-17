@@ -1,7 +1,7 @@
 # Changelog
 
 
-## v0.42
+## v0.43
 
 An app's page has no WebRTC. v0.41 let a page with `page uses Net("host")` open a call, guarded by a script, but a
 call's media goes to whatever address its offer and answer name and no Content Security Policy covers it. A hostile
@@ -25,6 +25,33 @@ engine, for every frame, declared host or not.
 - `examples/live_voice` streams the microphone to OpenAI Realtime over a WebSocket (24 kHz PCM from an AudioWorklet)
   and plays the reply as it comes; the web view's echo cancellation still lets you talk over it. CI runs its page
   against an echo server standing in for OpenAI.
+
+||||||| a4cc7bc
+
+## v0.42
+
+Vow's claims now match exactly what it enforces.
+
+- Review cards no longer understate the escape hatches. `Proc` reads `runs other programs, which can do
+  anything you can`, and `Ffi` and `link` read the same for C code, unless the `vow.policy` OS sandbox holds the
+  program, in which case the card says what it holds them to (`reads files only under "data", no network`).
+  With a `vow.policy`, main's card says whether the program runs inside the OS sandbox or without it because the
+  policy allows a desktop effect. `vowc manifest` has the same words in a `may` field, and MCP tool descriptions
+  use them too. `tools/explain.vow` and the viewer say the same.
+- `vowc test` now runs the mutation check every time: small deliberate changes to each body (`<` to `<=`, `+` to
+  `-`, a number off by one, `and` to `or`), rerunning the tests for each. Each change no test notices is a W0610
+  warning naming the function, line and change, with what to do:
+  "fn money line 38: changing < to <= kept every test passing; add an example or an ensures that tells them apart".
+  Warnings, not failures: some changes no test can tell apart. On the 40 programs in `examples/` and the six in
+  `bench/` it adds a median of about 0.05 seconds and at most 6, so the full pass is the default; `--strength`
+  still prints the per-function table.
+- New page: [What Vow guarantees, and what it doesn't](https://helloodokai.github.io/vow/guarantees.html), linked
+  from the README and AGENTS.md. README, AGENTS.md, the spec and the docs were checked for wording that implied
+  proof; contracts are checked, not proven, and integer overflow is checked in debug builds only.
+- Speed claims: `sh bench/run.sh` now prints the machine, compiler versions and exact flags (Vow with `--release`,
+  never `--unchecked`) with the table, and `bench/README.md` has the latest run. A fresh run on an M3 Max did not
+  hold up "faster on four of six": Vow is on par with Rust on numeric code (0.96 to 1.07), about 8 times faster on
+  binary_trees and 1.5 times slower on collections. The README, the FAQ, the home page and the spec say that now.
 
 ## v0.41
 

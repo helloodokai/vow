@@ -235,6 +235,13 @@ CODES = [
      "The runtime still keeps it a stand-in and sends it only to the host it is first used with.",
      "Write both as literals when they are known. Leave them computed only when the program learns its services as it runs.",
      "secret(key_name, host)", "secret(\"STRIPE_KEY\", \"api.stripe.com\")"),
+    ("W0610", "A change to the body that no test notices",
+     "vowc test makes small deliberate changes to each function body (`<` to `<=`, `+` to `-`, a number off by one, "
+     "`and` to `or`) and reruns the tests for each. This change kept every example, scenario and generated input passing, "
+     "so nothing pins down that part of the behaviour. A warning, not a failure: some changes cannot be told apart by any test.",
+     "Add an example at the boundary the change moved, or an ensures that says what the result is. "
+     "vowc test --strength lists every change by function.",
+     "fn grade(score: i64) -> str\n  example grade(95) == \"A\"", "fn grade(score: i64) -> str\n  example grade(95) == \"A\"\n  example grade(90) == \"A\"\n  example grade(89) == \"B\""),
     ("W0580", "MCP tool without a description",
      "A pub function served as an MCP tool has no comment, so the agent calling it gets no description.",
      "Put a // comment right above the function saying what it does.",

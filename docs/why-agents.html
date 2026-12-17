@@ -40,6 +40,7 @@
   <a href="cookbook.html">Cookbook</a>
   <a href="why-agents.html" aria-current="page">Why agents</a>
   <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
   <h5>Reference</h5>
   <a href="stdlib.html">Library</a>
   <a href="tooling.html">The vowc command</a>
@@ -70,7 +71,7 @@
   <h2 class="section-title" id="what-a-language-owes-an-agent-and-a-reviewer">What a language owes an agent, and a reviewer.</h2>
   <div class="grid2">
     <div class="card"><div class="k">01 &middot; the spec sits in the code</div><h3 id="contracts-travel-with-the-function">Contracts travel with the function</h3><p><code>requires</code>, <code>ensures</code> and <code>example</code> clauses live in the header. The compiler checks them and runs the examples as tests, so intent cannot drift from behaviour.</p></div>
-    <div class="card"><div class="k">02 &middot; effects in every signature</div><h3 id="permissions-not-prose">Permissions, not prose</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> is a guarantee, not a comment. A read-only function cannot write; a one-host function cannot phone home elsewhere, and the runtime enforces the host list.</p></div>
+    <div class="card"><div class="k">02 &middot; effects in every signature</div><h3 id="permissions-not-prose">Permissions, not prose</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> is checked, not a comment. A read-only function cannot write; a one-host function cannot phone home elsewhere, and the runtime enforces the host list. The exceptions, <code>Proc</code> and <code>Ffi</code>, say so on the card: see <a href="guarantees.html">what Vow guarantees</a>.</p></div>
     <div class="card"><div class="k">03 &middot; one way to write anything</div><h3 id="small-regular-grammar">Small, regular grammar</h3><p>No <code>++</code>, no ternary, no operator overloading, statements end in <code>;</code>, blocks always use braces. A diff that looks small is a behaviour change that is small, which makes generated patches legible.</p></div>
     <div class="card"><div class="k">04 &middot; everything you need is nearby</div><h3 id="no-hidden-action-at-a-distance">No hidden action at a distance</h3><p>No hidden globals, no macros that rewrite code, no runtime monkey patching. Modules expose only <code>pub</code> declarations, so what you see in a file is all that file can do.</p></div>
     <div class="card"><div class="k">05 &middot; clear errors, quick fixes</div><h3 id="errors-as-data-fixes-attached">Errors as data, fixes attached</h3><p>Diagnostics are JSON lines with a machine-applicable <code>fix</code> where one exists, and <code>vowc fix</code> applies them and re-checks. An agent repairs its own work in a tight loop instead of guessing at prose error messages.</p></div>
@@ -119,7 +120,7 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
   </div>
   <h3 class="sub" id="what-is-not-built-yet">What is not built yet</h3>
   <ul>
-    <li>Contracts are checked at run time in every build, and <code>vowc test</code> fails on any it never reached; nothing is proven statically yet.</li>
+    <li>Contracts are checked at run time in every build except <code>--release --unchecked</code>, and <code>vowc test</code> fails on any it never reached; nothing is proven statically yet. <a href="guarantees.html">What Vow guarantees</a> lists the rest.</li>
     <li>The collections runtime (lists, maps, sort) is about 1.5 times slower than Rust's standard library.</li>
     <li>The language is young: the standard library is deliberately small and the ecosystem is this repository.</li>
   </ul>
@@ -151,7 +152,7 @@ main() | reads the clock; reads the database; reads files; terminal input and ou
 </div>
 <footer class="site"><div class="foot-in">
   <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
-  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>
