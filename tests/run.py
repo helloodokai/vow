@@ -1547,8 +1547,10 @@ PAGE_MIC_PROBE = """
                                new Promise(r => setTimeout(() => r("no answer"), 8000))]);
   const md = navigator.mediaDevices, proto = typeof MediaDevices === "function" && MediaDevices.prototype.getUserMedia;
   const raw = c => proto ? t(proto.call(md, c)) : Promise.resolve("no media capture in this web view");
+  let call = "made";
+  try { new RTCPeerConnection().close(); } catch (e) { call = e.name + ": " + e.message; }
   return { guarded: await t(md.getUserMedia({ audio: true })), mic: await raw({ audio: true }), cam: await raw({ video: true }),
-           webrtc: typeof RTCRtpSender, capture: typeof MediaDevices };"""
+           webrtc: typeof RTCRtpSender, capture: typeof MediaDevices, call };"""
 
 
 def _page_checks(system, tmp):
@@ -1589,7 +1591,7 @@ def _page_checks(system, tmp):
            "app: page uses Net(host): the page reaches that host (https, wss) and the CSP refuses any other", out)
     result(und.get("named") == "failed" and "https://example.com" in und.get("blocked", []),
            "app: without page uses, the page reaches no host at all", out)
-    result(dec.get("call") == "NotAllowedError" and und.get("call") in ("NotAllowedError", "made"),
+    result(dec.get("call") == "NotAllowedError" and und.get("call") in ("NotAllowedError", "ReferenceError"),
            "app: a page's call may not name its own STUN or TURN servers", out)
     if system == "Darwin":
         result(builds["declared"][1] is True and builds["undeclared"][1] is False,
@@ -1609,6 +1611,11 @@ def _page_checks(system, tmp):
            "app: without page uses Microphone the page never gets the microphone, even past its guard", out)
     result(not dec.get("cam", "").startswith("granted") and "microphone: allowed" not in ulog,
            "app: a page never gets the camera", out)
+    if dec.get("webrtc") != "function":        # e.g. Ubuntu's WebKitGTK, built without WebRTC: a call says so and what to do
+        result(dec.get("call", "").startswith("NotSupportedError") and "WebSocket" in dec.get("call", ""),
+               "app: a web view without WebRTC says so and points at a WebSocket to the host", out)
+    else:
+        result(dec.get("call") == "made", "app: with page uses Net(host) the page can open a call", out)
     if dec.get("capture") != "function":       # a web view built without media streams: it must say so, not fail silently
         result(dec.get("guarded", "").startswith("NotSupportedError") and "record_audio" in dec.get("guarded", ""),
                "app: a web view with no media capture says so and points at record_audio", out)
