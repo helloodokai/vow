@@ -175,6 +175,10 @@ CODES = [
      "With --target ios, the program uses Overlay. iOS lets no app draw on top of other apps.",
      "Draw in the app's own page instead, and keep overlay_box and overlay_text in the desktop build.",
      "", ""),
+    ("E0597", "Holds a realtime voice conversation, which iOS builds cannot do yet",
+     "With --target ios, the program calls realtime_open. The realtime conversation needs a WebSocket client, and Vow has none on iOS yet.",
+     "Keep the realtime conversation in the desktop build, or on iOS talk in turns: record_audio, transcribe, chat_stream and speak.",
+     "", ""),
     ("E0596", "Sends on the network, but may only read",
      "The function declares Net(read) (or Net(read, \"host\")), which allows GET and HEAD only, and it calls something "
      "that sends: http_post, http_request with another method, a socket, a server, or a function that declares Net(write).",

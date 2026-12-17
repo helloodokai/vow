@@ -354,6 +354,8 @@ def effects_in_english(effs):
     for e in sorted(effs):
         if e == "Alloc":
             continue
+        if e == "Microphone" and "Model" in effs:     # realtime_listen: the sound itself leaves the machine
+            parts.append("listens through the microphone and may send what it hears to AI models"); continue
         if e.split("(")[0] == "Fs": parts.append(fs_in_english(e))
         elif e.split("(")[0] == "Db": parts.append(db_in_english(e))
         elif e.split("(")[0] == "Net": parts.append(net_in_english(e))

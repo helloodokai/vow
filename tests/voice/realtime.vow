@@ -1,0 +1,32 @@
+// realtime: a conversation replayed from tests/voice/realtime.cassette, or live against tests/net/fake_realtime.py.
+// Prints what it heard, the reply as it streamed in, and how the conversation ended.
+fn main() uses Io, Alloc, Model, Speech, Microphone {
+    if arg_count() > 1 and arg(1) == "long" {
+        let t = realtime_open("x".repeat(100001));
+    }
+    let talk = realtime_open("You are brief. Answer in a few words.");
+    if arg_count() > 1 and arg(1) == "listen" { println(f"listen {realtime_listen(talk)}"); }
+    if arg_count() > 1 and arg(1) == "wrong" {
+        println(f"said {realtime_say(talk, "Say goodbye")}");
+    } else {
+        println(f"said {realtime_say(talk, "Say hello")}");
+    }
+    var reply = "";
+    var going = true;
+    while going {
+        let ev = realtime_next(talk, 10000);
+        if ev.kind == "reply" {
+            reply = f"{reply}{ev.text}";
+        } else if ev.kind == "heard" {
+            println(f"heard {ev.text}");
+        } else if ev.kind == "done" {
+            println(f"reply {reply}");
+            reply = "";
+        } else {
+            println(f"{ev.kind} {ev.text}");
+            going = false;
+        }
+    }
+    realtime_close(talk);
+    println(f"after {realtime_say(talk, "more")}");
+}

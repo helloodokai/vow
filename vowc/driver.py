@@ -191,7 +191,7 @@ def pim_usage(csrc, shown):
         keys["NSContactsUsageDescription"] = f"{shown} uses your contacts."
     if "vow_sp_transcribe(" in csrc:
         keys["NSSpeechRecognitionUsageDescription"] = f"{shown} turns speech into text, on this device only."
-    if "vow_sp_record(" in csrc or "const bool vow_app_mic = true;" in csrc:
+    if "vow_sp_record(" in csrc or "vow_live_listen(" in csrc or "const bool vow_app_mic = true;" in csrc:
         keys["NSMicrophoneUsageDescription"] = f"{shown} records from the microphone."
     if "vow_loc_here(" in csrc:
         keys["NSLocationWhenInUseUsageDescription"] = keys["NSLocationUsageDescription"] = f"{shown} uses where this device is."
@@ -248,6 +248,12 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
         if "-DVOW_IOS" in extra or (not cross and platform.system() == "Darwin"):
             cmd += [str(RUNTIME / "vow_voice_apple.m"), "-fobjc-arc", "-framework", "Foundation", "-framework", "AVFoundation",
                     "-framework", "Speech"]
+        elif not cross and platform.system() == "Windows":
+            cmd += ["-lwinmm"]
+    if "vow_live_" in csrc:                    # a live voice conversation with a realtime model (runtime/vow_live.h)
+        cmd.append("-DVOW_LIVE")
+        if not cross and platform.system() == "Darwin":
+            cmd += ["-framework", "AudioToolbox", "-framework", "CoreFoundation"]
         elif not cross and platform.system() == "Windows":
             cmd += ["-lwinmm"]
     if "vow_loc_here" in csrc or "vow_photo" in csrc:   # where this device is, and photos (runtime/vow_media.h)
