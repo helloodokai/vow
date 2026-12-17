@@ -377,6 +377,8 @@ def effects_in_english(effs):
             parts.append(("reads " if e.endswith("(read)") else "changes " if e.endswith("(write)") else "reads and changes ") + what)
         elif e == "Overlay": parts.append("draws on top of the screen")
         elif e == "Pick": parts.append("asks you to pick files")
+        elif e == "Speech": parts.append("speaks, and turns speech into text, on this device")
+        elif e == "Microphone": parts.append("listens through the microphone")
         elif e == "Schedule(read)": parts.append("reads when it runs itself")
         elif e.startswith("Schedule"): parts.append("schedules itself to run later" + ("" if e.endswith("(write)") else " and reads when"))
         elif e == "Screen": parts.append("sees the screen and every window")

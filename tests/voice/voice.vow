@@ -1,0 +1,21 @@
+// speech and the microphone; run by _voice_checks
+fn main() uses Io, Alloc, Speech, Microphone {
+    let mode = arg(1);
+    if mode == "wav" {
+        let w = speech_wav("one two three four five");
+        println(f"wav {w.len > 8000} {w[0..4] == "RIFF"} {w.len % 2 == 0}");
+    } else if mode == "roundtrip" {
+        let w = speech_wav("one two three four five");
+        println(f"wav {w.len > 8000}");
+        println(f"heard {transcribe(w).to_lower()}");
+    } else if mode == "record" {
+        let r = record_audio(1);
+        println(f"recorded {r.len}");
+    } else if mode == "notwav" {
+        let t = transcribe("not a wav at all");
+    } else if mode == "long" {
+        let ok = speak(repeat("a", 10001));
+    } else if mode == "seconds" {
+        let r = record_audio(0);
+    }
+}

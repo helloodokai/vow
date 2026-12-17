@@ -811,6 +811,13 @@ def _control_checks():
         r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
                            capture_output=True, text=True)
         result(r.returncode != 0 and "E0595" in r.stderr, "overlay: an iOS app cannot draw over others (E0595)", r.stderr[-300:])
+        (d / "main.vow").write_text("pub fn hear(w: str) -> str uses Speech, Alloc { return transcribe(w); }\n"
+                                    "pub fn rec() -> str uses Microphone, Alloc { return record_audio(2); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios-simulator", "-o", str(d / "v.app")],
+                           capture_output=True, text=True)
+        info = (d / "v.app" / "Info.plist").read_bytes() if (d / "v.app" / "Info.plist").exists() else b""
+        result(r.returncode == 0 and b"NSMicrophoneUsageDescription" in info and b"NSSpeechRecognitionUsageDescription" in info,
+               "voice: an iOS app can speak, listen and record, and says why it asks", r.stderr[-300:])
     x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
     mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
     if not (x11 or WINDOWS or mac):
@@ -1076,9 +1083,11 @@ def _overlay_checks():
         time.sleep(1.5)
         subprocess.run(["xdotool", "windowactivate", "--sync", win[0]], capture_output=True, timeout=10)
         subprocess.run(["xdotool", "windowfocus", "--sync", win[0]], capture_output=True, timeout=10)
-        if select_all:
-            subprocess.run(["xdotool", "key", "--window", win[0], "ctrl+a"])
-        subprocess.run(["xdotool", "type", "--delay", "40", text])
+        # paste the path in one go: typed key by key, GTK's autocomplete races the keys
+        subprocess.run(["xclip", "-selection", "clipboard"], input=text, text=True, timeout=10)
+        subprocess.run(["xdotool", "key", "ctrl+l"] if not select_all else ["true"])
+        time.sleep(0.5)
+        subprocess.run(["xdotool", "key", "ctrl+a", "ctrl+v"])
         time.sleep(1)
         subprocess.run(["xdotool", "key", "Delete"])       # drop any completion GTK filled in after the cursor
         subprocess.run(["xdotool", "key", "Return"])
@@ -1112,6 +1121,46 @@ def _overlay_checks():
         got = open(save_to, encoding="utf-8").read() if os.path.exists(save_to) else ""
         result(o == "saved true\n" and got == "written\n", "pick: the person picks where to save and Fs(write, picked) writes it", f"{o}{e[-400:]}{got!r} [{saw}]")
 alongside(_overlay_checks)
+
+
+def _voice_checks():
+    """Speech and the microphone. Everywhere: bad input stops the program. Where the system has a voice (macOS
+    say, Windows System.Speech, Linux espeak-ng): text becomes a 16 kHz WAV. Where it can also listen (Linux
+    pocketsphinx, Windows with a recognizer): that WAV turns back into words. With no microphone (CI), record_audio
+    gives "" and says why, without hanging. macOS can't grant speech recognition in CI, so there it must say so."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "voice" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/voice/voice.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "voice: the test program builds", b.stderr[-1500:])
+
+    def go(*args):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=600, cwd=tmp)
+    for mode, words in (("notwav", "not a PCM WAV"), ("long", "at most 10000 bytes"), ("seconds", "seconds is 1 to 600")):
+        r = go(mode)
+        result(r.returncode == 101 and words in r.stderr, f"voice: {mode} stops the program", r.stderr[-300:])
+    if not (sys.platform == "darwin" or WINDOWS or shutil.which("espeak-ng")):
+        print("SKIP  voice: speaking and listening (needs espeak-ng)")
+        return
+    r = go("wav")
+    result(r.stdout == "wav true true true\n", "voice: speech_wav makes a 16 kHz WAV of the words", r.stdout + r.stderr[-400:])
+    if not os.environ.get("CI"):
+        print("SKIP  voice: listening and recording (CI only: it asks for the microphone and speech recognition)")
+        return
+    r = go("roundtrip")
+    heard = r.stdout.split("heard ", 1)[-1] if "heard " in r.stdout else ""
+    if sys.platform == "darwin":
+        result(r.returncode == 0 and "transcribe:" in r.stderr, "voice: macOS says why it can't listen when speech recognition isn't allowed",
+               r.stdout + r.stderr[-400:])
+    elif WINDOWS and "no speech recognizer" in r.stderr:
+        print("SKIP  voice: this Windows has no speech recognizer installed")
+    else:
+        got = [w for w, d in (("one", "1"), ("two", "2"), ("three", "3"), ("four", "4"), ("five", "5")) if w in heard or d in heard]
+        result(r.returncode == 0 and len(got) >= 2, "voice: transcribe turns the spoken WAV back into its words", r.stdout + r.stderr[-400:])
+    r = go("record")
+    result(r.returncode == 0 and (r.stdout == "recorded 0\n" and "record_audio:" in r.stderr or r.stdout.startswith("recorded ") and r.stdout != "recorded 0\n"),
+           "voice: record_audio records, or says why it can't, without hanging", r.stdout + r.stderr[-400:])
+alongside(_voice_checks)
 
 
 def _desktop_checks():

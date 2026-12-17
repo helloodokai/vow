@@ -1,0 +1,26 @@
+// voice_note: records a few seconds, turns them into text on this device, and adds a dated line to notes.txt.
+// Nothing is sent anywhere: the review card says "listens through the microphone" and "on this device".
+//   vowc run main.vow -- 5
+
+// one line for the notes file; empty speech gives no line
+fn note_line(day: str, words: str) -> str uses Alloc
+  ensures result == "" or result.ends_with("\n")
+  example note_line("2026-12-17", "buy milk") == "2026-12-17 buy milk\n"
+  example note_line("2026-12-17", "  ") == ""
+{
+    let w = words.trim();
+    if w == "" { return ""; }
+    return f"{day} {w}\n";
+}
+
+fn main() uses Io, Alloc, Clock, Microphone, Speech, Fs(write, ".") {
+    var seconds = 5;
+    if arg_count() > 1 { seconds = parse_i64(arg(1), 5); }
+    println(f"listening for {seconds} seconds...");
+    let audio = record_audio(seconds);
+    if audio == "" { return; }
+    let line = note_line(today_utc(), transcribe(audio));
+    if line == "" { println("heard nothing"); return; }
+    append_file("notes.txt", line);
+    print(line);
+}
