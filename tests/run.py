@@ -1703,11 +1703,12 @@ def _page_checks(system, tmp):
     rtc = {k: probe(k, PAGE_RTC_PROBE.replace("GATHER", gather)) for k in builds}
     out = json.dumps({k: v[0] for k, v in rtc.items()}) + "".join(v[1][-300:] for v in rtc.values())
     realms = ("blank", "index", "srcdoc", "sandboxed", "js", "worker")
-    # a realm the engine never makes answers "no answer"; Windows: Chromium keeps the constructor in other realms, so
-    # there it must reach nothing (tried in CI)
+    # a realm the engine never makes answers "no answer"; WebView2 runs the page's guard in every frame, so there a
+    # realm says why (Chromium keeps the real constructor underneath: a call that got that far must reach nothing)
     def fine(v):
-        return v in ("absent", "no answer") or (system == "Windows" and (v == "constructed" and gather == "false"
-                                                                          or str(v).startswith("no connection")))
+        v = str(v)
+        return (v in ("absent", "no answer") or (v.startswith("NotSupportedError") and "no WebRTC" in v)
+                or (system == "Windows" and (v == "constructed" and gather == "false" or v.startswith("no connection"))))
     for kind, (got, _) in rtc.items():
         say = "WebSocket" if kind == "declared" else "realtime_open"
         result(got.get("main", "").startswith("NotSupportedError") and say in got.get("main", "")
