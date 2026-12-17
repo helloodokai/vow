@@ -165,6 +165,12 @@ r = subprocess.run(VOWC + ["test", str(_gaps), "--strength"], capture_output=Tru
 result(r.returncode == 0 and "missed gaps.vow:18  `>=` became `>`" in r.stdout
        and "missed gaps.vow:17" not in r.stdout and "2 of 4 caught  fn grade" in r.stdout,
        "vowc test --strength", r.stdout[-600:] + r.stderr[-300:])
+r = subprocess.run(VOWC + ["test", str(_gaps)], capture_output=True, text=True, cwd=_gaps.parent)
+_w = [json.loads(l) for l in r.stderr.splitlines() if l.startswith('{"severity": "warning", "code": "W0610"')]
+result(r.returncode == 0 and any(w["line"] == 18 and w["msg"] == "fn grade line 18: changing `>=` to `>` kept every test passing; "
+                                 "add an example or an ensures that tells them apart" for w in _w)
+       and not any(w["line"] == 17 for w in _w) and "3 of 5 deliberate changes to function bodies caught by tests" in r.stdout,
+       "vowc test warns (W0610) on each change no test notices", r.stdout[-400:] + r.stderr[-600:])
 r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
 result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
 
@@ -2139,6 +2145,33 @@ if shutil.which("curl"):
                r.stdout + r.stderr[-300:])
     _srv.shutdown()
     shutil.rmtree(_tmp, ignore_errors=True)
+
+# review cards are honest about escape hatches: Proc and Ffi can do anything unless the vow.policy sandbox holds
+# them, and desktop effects take the OS sandbox away
+_tmp = Path(tempfile.mkdtemp())
+(_tmp / "main.vow").write_text('fn ls() -> str uses Proc, Alloc { return run("ls"); }\n'
+                               'fn main() uses Io, Proc, Alloc { println(ls()); }\n')
+for _allow, _want in (
+        (None, ["ls() -> str | runs other programs, which can do anything you can |",
+                "main() | terminal input and output; runs other programs, which can do anything you can |"]),
+        ('allow Io;\nallow Proc;\nallow Fs(read, "data");\n',
+         ['ls() -> str | runs other programs, which the vow.policy sandbox holds to: reads files only under "data", no network |',
+          "; runs inside the vow.policy OS sandbox (an --app build does not, yet) |"]),
+        ("allow Io;\nallow Proc;\nallow Notify;\n",
+         ["ls() -> str | runs other programs, which can do anything you can |",
+          "runs without the OS sandbox, since vow.policy allows Notify (vow.policy still holds every function) |"])):
+    if _allow:
+        (_tmp / "vow.policy").write_text(_allow)
+    r = subprocess.run(VOWC + ["review", "main.vow"], cwd=_tmp, capture_output=True, text=True)
+    m = subprocess.run(VOWC + ["manifest", "main.vow"], cwd=_tmp, capture_output=True, text=True)
+    result(all(w in r.stdout for w in _want) and _want[0].split(" | ")[1].removesuffix(" |") in json.loads(m.stdout)[0]["may"],
+           f"review card for Proc {'with ' + _allow.splitlines()[-1] if _allow else 'with no vow.policy'}", r.stdout + r.stderr[-300:])
+(_tmp / "main.vow").write_text('extern fn abs(x: i32) -> i32;\nfn pos(x: i32) -> i32 uses Ffi { return abs(x); }\n'
+                               'fn main() uses Io, Ffi { println(f"{pos(-3i32)}"); }\n')
+(_tmp / "vow.policy").unlink()
+r = subprocess.run(VOWC + ["review", "main.vow"], cwd=_tmp, capture_output=True, text=True)
+result("pos(x) -> i32 | calls C code, which can do anything you can |" in r.stdout, "review card for Ffi", r.stdout + r.stderr[-300:])
+shutil.rmtree(_tmp, ignore_errors=True)
 
 # apps/airlock: an MCP session over stdin, with no network and no token, in a scratch copy
 _tmp = Path(tempfile.mkdtemp())

@@ -40,6 +40,7 @@
   <a href="cookbook.html">Cookbook</a>
   <a href="why-agents.html">Why agents</a>
   <a href="trust.html" aria-current="page">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
   <h5>Reference</h5>
   <a href="stdlib.html">Library</a>
   <a href="tooling.html">The vowc command</a>
@@ -96,11 +97,10 @@ allow Db("cards");</pre>
 
 <section>
 <h2 id="tests-that-check-themselves">Tests that check themselves</h2>
-<p><code>vowc test</code> runs every example, then throws 100 generated inputs at each pure function with an <code>ensures</code> and shows the first input that breaks it. <code>--strength</code> makes small deliberate mistakes in each function and reports the ones no test notices:</p>
-<pre class="plain"><span class="codelabel">vowc test main.vow --strength</span>    missed main.vow:23  `or` became `and`
-    missed main.vow:24  `0` became `1`
-strength: 19 of 34 deliberate changes caught (55%); each miss is behaviour no example pins down</pre>
-<p>Each miss is a gap to hand back to the agent: "add an example that pins down line 23". <code>vowc review --strength</code> puts the score on every card.</p>
+<p><code>vowc test</code> runs every example, then throws 100 generated inputs at each pure function with an <code>ensures</code> and shows the first input that breaks it. Then it makes small deliberate mistakes in each function and warns about each one no test notices:</p>
+<pre class="plain"><span class="codelabel">vowc test main.vow</span>{"severity": "warning", "code": "W0610", "file": "main.vow", "line": 23, "col": 0, "msg": "fn parse_line line 23: changing `or` to `and` kept every test passing; add an example or an ensures that tells them apart"}
+19 of 34 deliberate changes to function bodies caught by tests</pre>
+<p>Each warning is a gap to hand back to the agent: "add an example that pins down line 23". They are warnings, not failures, because some changes cannot be told apart by any test. <code>vowc test --strength</code> lists them by function, worst first, and <code>vowc review --strength</code> puts the score on every card.</p>
 <p>Contracts are enforced in every build, release too: a broken <code>requires</code> or <code>ensures</code> stops the program. <code>vowc test</code> also fails on two kinds of empty promise: a contract no test ever reached, and an <code>ensures</code> that only bounds the result (<code>result &gt;= lo and result &lt;= hi</code> lets a body that always returns <code>lo</code> pass) unless the author wrote <code>ensures at least</code> to say a bound is all there is. Review cards show which contracts tests reached and how often.</p>
 </section>
 
@@ -153,14 +153,14 @@ github_issues(repo) -&gt; Answer | reads environment variables; network only to 
 <div class="cta-row"><a class="btn pri" href="tooling.html">See every command</a><a class="btn sec" href="language.html">The language tour</a></div>
 </section>
 <!-- /page -->
-<nav class="pager" aria-label="Pages"><a class="prev" href="why-agents.html"><span>Previous</span>Why agents</a><a class="next" href="stdlib.html"><span>Next</span>Library</a></nav>
+<nav class="pager" aria-label="Pages"><a class="prev" href="why-agents.html"><span>Previous</span>Why agents</a><a class="next" href="guarantees.html"><span>Next</span>Guarantees</a></nav>
 <a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/trust.html">Edit this page on GitHub</a>
 </main>
 <nav class="toc" aria-label="On this page"></nav>
 </div>
 <footer class="site"><div class="foot-in">
   <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
-  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>

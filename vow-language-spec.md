@@ -2,12 +2,12 @@
 
 **Audience:** an AI coding model that will build the compiler. Read section 18 (Rules for the implementer) before writing any code.
 
-**What Vow is:** a small, statically typed, compiled language. Every program becomes one C file, which `clang` compiles for Apple Silicon. People own the function *headers* (effects, contracts, examples). Models write the *bodies*. The compiler checks that each side kept its promise.
+**What Vow is:** a small, statically typed, compiled language. Every program becomes one C file, which `clang` compiles for Apple Silicon. People own the function *headers* (effects, contracts, examples). Models write the *bodies*. The compiler checks the body against the effects; contracts are checked while the program runs and by `vowc test`. Nothing is proven: `docs/guarantees.html` lists exactly what is checked and the escape hatches (`Proc`, `Ffi`, `main`, desktop effects, `--unchecked`).
 
 ## 0. Goals, in priority order
 
 1. **Buildable:** a mid-tier model can build the whole compiler from this document, one milestone at a time, without any design decisions of its own.
-2. **Fast:** on the benchmark suite in §15, compiled Vow runs as fast as or faster than equivalent optimised Rust on an Apple Silicon Mac.
+2. **Fast:** on the benchmark suite in §15, compiled Vow aims to run on par with equivalent optimised Rust on an Apple Silicon Mac. The latest measured numbers, and the one command that reproduces them, are in `bench/README.md`.
 3. **Reviewable:** you can judge a function by reading its header.
 
 If two goals conflict, the lower number wins.
@@ -412,10 +412,11 @@ Test layout:
 | `mandelbrot` | 16,000 | `par for`, bit manipulation, output |
 | `fannkuch` | 12 | small arrays, integer work |
 | `binary_trees` | 21 | allocation: arena and indices against `Box` |
+| `collections` | 0 | lists, maps and sort against Rust's standard library |
 
-**Rust baselines** live in `bench/rust/`. They use the same algorithm and idiomatic safe Rust, with `Box` for trees and `rayon` for parallel loops. Build them with `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"` and `RUSTFLAGS="-C target-cpu=native"`.
+**Rust baselines** live in `bench/rust/`. They use the same algorithm and idiomatic safe Rust, with `Box` for trees and `std::thread` for parallel loops (single files, no crates). Build them with `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"` and `RUSTFLAGS="-C target-cpu=native"`.
 
-**Measuring:** `hyperfine --warmup 3 --runs 10`. Outputs must match byte for byte.
+**Measuring:** `sh bench/run.sh` builds both, checks the outputs match byte for byte, and prints the best of three wall-clock runs with the machine, compiler versions and flags. Vow is built with `--release` only, never `--unchecked`.
 
 **Pass criteria (M8):**
 - every program is within 1.05× of Rust;
@@ -424,7 +425,7 @@ Test layout:
 
 ## 16. Where the speed comes from
 
-Clang and rustc share the LLVM optimiser, so on plain numeric loops you should expect parity, not a win. Vow is faster because of what it leaves out and what it can prove:
+Clang and rustc share the LLVM optimiser, so on plain numeric loops you should expect parity, not a win. Where Vow is faster, it is because of what it leaves out and what it can prove:
 
 1. **Arena allocation.** Allocation is a bump of a pointer. Resetting an `arena` block frees millions of nodes with one store. There is no `malloc`, `free` or `Drop` code.
 2. **The whole program is one translation unit.** Clang sees every call and can inline across "modules" without needing LTO.

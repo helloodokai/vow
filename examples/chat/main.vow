@@ -13,6 +13,10 @@ fn parse_line(msg: str) -> Line
   example parse_line("ada|hello there") == Line { name: "ada", text: "hello there", }
   example parse_line("no bar") == Line { name: "", text: "", }
   example parse_line("|hi") == Line { name: "", text: "", }
+  example parse_line("a|b") == Line { name: "a", text: "b", }
+  example parse_line("a| ") == Line { name: "", text: "", }
+  example parse_line("abcdefghijklmnopqrstuvwx|hi") == Line { name: "abcdefghijklmnopqrstuvwx", text: "hi", }
+  example parse_line("abcdefghijklmnopqrstuvwxy|hi") == Line { name: "", text: "", }
 {
     let bar = msg.find("|");
     if bar <= 0 { return Line { name: "", text: "", }; }

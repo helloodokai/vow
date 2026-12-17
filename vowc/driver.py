@@ -28,7 +28,8 @@ USAGE = """usage:
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
   vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
-  vowc test     FILES... [--strength]   fails on a contract no test reached; writes NAME.tested.json
+  vowc test     FILES... [--strength]   fails on a contract no test reached; writes NAME.tested.json; warns (W0610)
+                                       on each deliberate change to a body no test noticed (--strength: per function)
   vowc review   FILES... [--strength]   one card per function: what it may do, in plain English, and
                                         whether tests reached its contracts
   vowc manifest FILES...
@@ -314,6 +315,9 @@ def manifest(ck):
             "examples": [c.text for c in f.examples],
             "limits": {k: n for k, (n, _) in getattr(f, "limits", {}).items()},
         })
+    from .agent_cmds import fn_effects
+    for r in out:
+        r["may"] = fn_effects(r, getattr(ck, "policy", None))    # in plain words, as the review card says it
     return out
 
 
@@ -365,6 +369,22 @@ def strength(ck, emit_c):
     pct = f" ({100 * caught // len(runs)}%)" if runs else ""
     print(f"strength: {caught} of {len(runs)} deliberate changes caught{pct}; each miss is behaviour no example pins down")
     return 0
+
+
+def survivors(ck, pretty):
+    """Part of every vowc test: each deliberate change to a body that no test noticed is a W0610 warning naming
+    the change and its line. Warnings, not failures: some changes cannot be told apart by any example."""
+    runs = strength_run(ck) or []
+    d = Diags()
+    for fn, file, line, what, ok in runs:
+        if not ok:
+            change = re.sub(r"^(`.*`) became (`.*`)$", r"changing \1 to \2", what)
+            d.warn("W0610", (file, line, 0), f"fn {fn} line {line}: {change} kept every test passing; "
+                   "add an example or an ensures that tells them apart")
+    report(d, pretty)
+    if runs:
+        caught = sum(r[-1] for r in runs)
+        print(f"{caught} of {len(runs)} deliberate changes to function bodies caught by tests")
 
 
 def test(ck, entry, emit_c):
@@ -500,7 +520,10 @@ def main(argv=None):
     if cmd == "test" and "--strength" in flags:
         return strength(ck, emit_c)
     if cmd == "test":
-        return test(ck, files[0], emit_c)
+        code = test(ck, files[0], emit_c)
+        if code == 0:
+            survivors(ck, pretty)
+        return code
     csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None), unchecked=unchecked).program()
     if app:
         from . import app as P

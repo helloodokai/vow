@@ -98,15 +98,15 @@ github_issues(repo) -> Answer | reads environment variables; network only to api
 <section>
   <div class="eyebrow">Speed</div>
   <h2 id="fast-enough-that-review-is-the-only-cost">Fast enough that review is the only cost.</h2>
-  <p class="section-sub">Vow compiles through C at -O3. Against Rust built with fat LTO on an Apple Silicon Mac, best of three runs, outputs matched byte for byte:</p>
+  <p class="section-sub">Vow compiles through C at -O3. On par with Rust on numeric code, faster on allocation, slower on collections. One run on an M3 Max (macOS 27.0.1): Vow built with <code>--release</code> (contracts and bounds checks on), Apple clang 21.0.0; Rust 1.88.0 with <code>-C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -C lto=fat</code>. Best of three runs, outputs matched byte for byte. <code>sh bench/run.sh</code> reproduces it.</p>
   <table class="dtable">
     <tr><th>Program</th><th>Vow (s)</th><th>Rust (s)</th><th>Vow &divide; Rust</th></tr>
-    <tr><td class="nm">binary_trees</td><td>1.30</td><td>7.92</td><td class="code">0.16</td></tr>
-    <tr><td class="nm">mandelbrot</td><td>1.07</td><td>1.21</td><td class="code">0.89</td></tr>
-    <tr><td class="nm">nbody</td><td>1.15</td><td>1.21</td><td class="code">0.95</td></tr>
-    <tr><td class="nm">spectral</td><td>0.10</td><td>0.10</td><td class="code">0.99</td></tr>
-    <tr><td class="nm">fannkuch</td><td>23.00</td><td>21.12</td><td>1.09</td></tr>
-    <tr><td class="nm">collections</td><td>0.28</td><td>0.19</td><td>1.50</td></tr>
+    <tr><td class="nm">binary_trees</td><td>1.29</td><td>10.85</td><td class="code">0.12</td></tr>
+    <tr><td class="nm">nbody</td><td>1.16</td><td>1.21</td><td class="code">0.96</td></tr>
+    <tr><td class="nm">mandelbrot</td><td>1.08</td><td>1.09</td><td class="code">0.99</td></tr>
+    <tr><td class="nm">fannkuch</td><td>22.18</td><td>21.24</td><td>1.04</td></tr>
+    <tr><td class="nm">spectral</td><td>0.10</td><td>0.09</td><td>1.07</td></tr>
+    <tr><td class="nm">collections</td><td>0.31</td><td>0.20</td><td>1.53</td></tr>
   </table>
 </section>
 
@@ -133,7 +133,7 @@ github_issues(repo) -> Answer | reads environment variables; network only to api
 </main>
 <footer class="site"><div class="foot-in">
   <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
-  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
 </div></footer>
 <script src="site.js"></script>
 </body>

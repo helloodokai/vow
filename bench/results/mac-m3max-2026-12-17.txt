@@ -1,0 +1,12 @@
+machine: Darwin arm64 27.0.1 Apple M3 Max (36 GB)
+vowc:    v0.41.0; vowc build --release (contracts and bounds checks on, no --unchecked)
+C:       Apple clang version 21.0.0 (clang-2100.5.3.3)
+rustc:   rustc 1.88.0 (6b00bc388 2025-06-23) -C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -C lto=fat
+timing:  best of 3 wall-clock runs each; ratio = vow / rust, below 1 means Vow is faster
+program        arg             vow_s     rust_s    ratio  output
+nbody          50000000        1.159      1.212     0.96  match
+spectral       5500            0.101      0.094     1.07  match
+mandelbrot     16000           1.078      1.091     0.99  match
+fannkuch       12             22.179     21.238     1.04  match
+binary_trees   21              1.286     10.854     0.12  match
+collections    0               0.310      0.202     1.53  match

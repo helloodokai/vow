@@ -15,8 +15,8 @@ fn eff_english(e: str) uses Io {
     if e == "Clock" { write_bytes("reads the clock"); return; }
     if e == "Rand" { write_bytes("uses randomness"); return; }
     if e == "Par" { write_bytes("runs code in parallel"); return; }
-    if e == "Proc" { write_bytes("runs other programs"); return; }
-    if e == "Ffi" { write_bytes("calls C code"); return; }
+    if e == "Proc" { write_bytes("runs other programs, which can do anything you can"); return; }
+    if e == "Ffi" { write_bytes("calls C code, which can do anything you can"); return; }
     if e == "Ui" { write_bytes("opens a user interface"); return; }
     if e == "Model" { write_bytes("calls an AI model"); return; }
     if e == "Alloc" { write_bytes("allocates memory"); return; }

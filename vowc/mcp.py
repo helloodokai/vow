@@ -95,10 +95,10 @@ def zero_src(ck, t, seen=()):
     return f"({v} as {alias})" if alias else v
 
 
-def describe(f):
-    from .agent_cmds import effects_in_english
+def describe(f, pol=None):
+    from .agent_cmds import effects_in_english, sandbox_in_english
     parts = [f.doc] if getattr(f, "doc", "") else []
-    effs = effects_in_english(set(f.sig.uses))
+    effs = effects_in_english(set(f.sig.uses), sandbox_in_english(pol))
     parts.append("Effects: " + ("none (pure)" if effs in (["pure"], ["allocates; otherwise pure"]) else "; ".join(effs)) + ".")
     if f.requires:
         parts.append("Needs: " + "; ".join(c.text for c in f.requires) + ".")
@@ -109,7 +109,7 @@ def describe(f):
 
 def tool_entry(ck, f):
     props = {n: schema(ck, t) for n, t, _ in f.sig.params}
-    entry = {"name": f.name, "description": describe(f),
+    entry = {"name": f.name, "description": describe(f, getattr(ck, "policy", None)),
              "inputSchema": {"type": "object", "properties": props, "required": list(props)}}
     if isinstance(f.sig.ret, StructT):
         entry["outputSchema"] = schema(ck, f.sig.ret)
