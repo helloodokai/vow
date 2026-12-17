@@ -1,6 +1,13 @@
 # Changelog
 
 
+## v0.33.1
+
+- `--app` windows no longer show Apple's Writing Tools button on text fields. WebKit ignores the page's
+  `writingsuggestions`, `spellcheck` and `autocorrect` for it, so the runtime turns it off on the web view
+  itself (macOS 15+, iOS 18+). Windows and Linux web views have no such button.
+
+
 ## v0.33
 
 Running later, while the program is closed. A new effect, `Schedule`, with `(read)` or `(write)`. A program only
