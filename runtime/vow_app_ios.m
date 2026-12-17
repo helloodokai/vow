@@ -466,6 +466,7 @@ static NSString *insetsJS(UIEdgeInsets e) {
     cfg.allowsInlineMediaPlayback = YES;
     cfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;   /* window.open after an await still opens; the rule above decides where */
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    if (@available(iOS 18.0, *)) cfg.writingToolsBehavior = UIWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
     self.web = iosWeb = [[WKWebView alloc] initWithFrame:UIScreen.mainScreen.bounds configuration:cfg];
     self.web.navigationDelegate = self.bridge;
     self.web.UIDelegate = self.bridge;

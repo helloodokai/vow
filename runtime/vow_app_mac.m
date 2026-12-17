@@ -367,6 +367,7 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     cfg.websiteDataStore = store;                                /* no cookies or storage outlive the run */
     cfg.preferences.elementFullscreenEnabled = YES;
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    if (@available(macOS 15.0, *)) cfg.writingToolsBehavior = NSWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
     WKWebView *web = [[VowWebView alloc] initWithFrame:frame configuration:cfg];
     web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     web.navigationDelegate = self.bridge;
