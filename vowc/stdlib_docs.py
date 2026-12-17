@@ -429,6 +429,28 @@ GROUPS = [
          "if wav is not a PCM WAV of at most 64 MiB", ""),
         ("record_audio(seconds)", "seconds (1 to 600) from the microphone as a WAV, \"\" (and why on stderr) if it can't record", ""),
     ]),
+    ("Realtime voice conversations", "Talk with a realtime model, speech to speech: the microphone streams to the model "
+     "and its spoken reply plays as it arrives, with no turn-taking code. Unlike Speech, the sound leaves the machine, "
+     "so the review card says so. It goes to an OpenAI-compatible realtime endpoint over a WebSocket: "
+     "VOW_REALTIME_URL (ws:// or wss://), else wss://api.openai.com/v1/realtime?model=gpt-realtime with "
+     "OPENAI_API_KEY; a server on this machine needs no key. Audio is 24 kHz mono 16-bit: AudioQueue on macOS, "
+     "waveIn and waveOut on Windows, arecord and aplay on Linux. While the reply plays the microphone is not sent, "
+     "so the model does not hear itself. Replay works like every model call: VOW_MODEL_CASSETTE with "
+     "VOW_MODEL_MODE=record keeps the conversation's words (not its sound) under its instructions; with the cassette "
+     "alone it replays with no network, microphone or speakers, and ends with \"closed\". VOW_CONFIRM asks before a "
+     "conversation starts and before the microphone streams. Not on iOS yet (E0597). See examples/realtime.", [
+        ("realtime_open(instructions)", "starts a conversation with the model, which follows instructions (at most "
+         "100000 bytes); its replies are spoken aloud. A handle for the others, even when it could not connect: the "
+         "first realtime_next then says \"closed\" and why", ""),
+        ("realtime_listen(talk)", "streams the microphone to the model, which answers when you stop talking; false "
+         "(why on stderr) if there is no microphone", ""),
+        ("realtime_say(talk, text)", "sends typed text as if spoken and asks for a reply; false if the conversation "
+         "has ended", ""),
+        ("realtime_next(talk, ms)", "the next RealtimeEvent, waiting up to ms: kind \"heard\" (text: what the person "
+         "said), \"reply\" (text: the next words of the spoken reply), \"done\" (a reply is finished), \"timeout\", "
+         "or \"closed\" (text: why, \"\" if it simply ended)", ""),
+        ("realtime_close(talk)", "ends the conversation, the microphone and the sound", ""),
+    ]),
     ("Location and photos", "Location knows where this device is; Photos reads the person's photos. Both only read. "
                 "macOS and iOS use CoreLocation and the Photos library, and ask the person first. Windows uses its "
                 "location service and the Pictures folder; Linux uses GeoClue (geoclue-2-demo) and the Pictures folder "

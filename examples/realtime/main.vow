@@ -1,0 +1,41 @@
+// realtime: talk with a model, speech to speech. What you say streams to the model and its spoken reply plays as
+// it arrives; the words of both show here. Say goodbye to stop. Unlike examples/voice_chat, your voice itself
+// goes to the model, not just the words.
+//   OPENAI_API_KEY=... vowc run main.vow
+
+// true when what the person said ends the conversation
+fn is_goodbye(heard: str) -> bool
+  example is_goodbye("OK, goodbye!")
+  example is_goodbye("Bye now")
+  example not is_goodbye("Tell me about bees")
+{
+    let t = heard.to_lower();
+    return t.contains("goodbye") or t.starts_with("bye");
+}
+
+fn main() uses Io, Alloc, Model, Speech, Microphone {
+    let talk = realtime_open("You are a friendly voice assistant. Answer in one to three short spoken sentences, no lists.");
+    if not realtime_listen(talk) {
+        realtime_close(talk);
+        return;
+    }
+    println("Listening. Say goodbye to stop.");
+    var leaving = false;
+    var going = true;
+    while going {
+        let ev = realtime_next(talk, 60000);
+        if ev.kind == "heard" {
+            println(f"you: {ev.text}");
+            leaving = is_goodbye(ev.text);
+        } else if ev.kind == "reply" {
+            print(ev.text);
+        } else if ev.kind == "done" {
+            println("");
+            going = not leaving;
+        } else if ev.kind == "closed" {
+            if ev.text != "" { eprintln(ev.text); }
+            going = false;
+        }
+    }
+    realtime_close(talk);
+}

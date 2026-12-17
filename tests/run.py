@@ -811,6 +811,10 @@ def _control_checks():
         r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
                            capture_output=True, text=True)
         result(r.returncode != 0 and "E0595" in r.stderr, "overlay: an iOS app cannot draw over others (E0595)", r.stderr[-300:])
+        (d / "main.vow").write_text("pub fn talk() -> i64 uses Model, Speech { return realtime_open(\"hi\"); }\nfn main() uses Ui { }\n")
+        r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios", "--simulator", "-o", str(d / "x.app")],
+                           capture_output=True, text=True)
+        result(r.returncode != 0 and "E0597" in r.stderr, "realtime: an iOS app says it cannot hold a realtime conversation yet (E0597)", r.stderr[-300:])
         (d / "main.vow").write_text("pub fn hear(w: str) -> str uses Speech, Alloc { return transcribe(w); }\n"
                                     "pub fn rec() -> str uses Microphone, Alloc { return record_audio(2); }\nfn main() uses Ui { }\n")
         r = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios-simulator", "-o", str(d / "v.app")],
@@ -1194,6 +1198,62 @@ def _voice_chat_checks():
     finally:
         srv.kill()
 alongside(_voice_chat_checks)
+
+
+def _realtime_checks():
+    """Realtime voice conversations. Everywhere: a recorded conversation replays with no network, microphone or
+    speakers, waits for the program to type what was typed, and bad input stops the program. Live against
+    tests/net/fake_realtime.py: the key, the instructions and the typed text arrive, the reply's words stream back,
+    and recording it replays the same. In CI also with sound and the microphone, which must not hang or change the words."""
+    port, tmp = 8802, tempfile.mkdtemp()
+    log = os.path.join(tmp, "log.jsonl")
+    exe = os.path.join(tmp, "realtime" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/voice/realtime.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "realtime: the test program builds", b.stderr[-1500:])
+    env0 = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "VOW_REALTIME", "OPENAI_", "ANTHROPIC_"))}
+
+    def go(*args, **env):
+        return subprocess.run([exe, *args], capture_output=True, text=True, timeout=120, cwd=tmp, env={**env0, **env})
+    cas = str(ROOT / "tests/voice/realtime.cassette")
+    want = "said true\nreply Hello there!\nheard How are you?\nreply Fine.\nclosed \nafter false\n"
+    r = go(VOW_MODEL_CASSETTE=cas)
+    result(r.stdout == want, "realtime: a recorded conversation replays with no network, microphone or speakers", r.stdout + r.stderr[-400:])
+    r = go("listen", VOW_MODEL_CASSETTE=cas)
+    result(r.stdout == "listen true\n" + want, "realtime: listening in a replay uses no microphone", r.stdout + r.stderr[-400:])
+    r = go("wrong", VOW_MODEL_CASSETTE=cas)
+    result(r.stdout == 'said true\nclosed realtime_say: the recording said "Say hello" here, not "Say goodbye"\nafter false\n',
+           "realtime: a replay stops where the program types something other than the recording", r.stdout + r.stderr[-400:])
+    r = go("long")
+    result(r.returncode == 101 and "at most 100000 bytes" in r.stderr, "realtime: instructions too long stop the program", r.stderr[-300:])
+    r = go(VOW_REALTIME_URL="wss://api.example.invalid/v1/realtime")
+    result("closed set OPENAI_API_KEY" in r.stdout, "realtime: with no key it says how to get one, and does not connect", r.stdout + r.stderr[-300:])
+    ci = bool(os.environ.get("CI"))
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_realtime.py"), str(port), log] + (["sound"] if ci else []))
+    live = {"OPENAI_API_KEY": "k", "VOW_REALTIME_URL": f"ws://127.0.0.1:{port}/v1/realtime?model=test"}
+    want_live = want.replace("closed \n", "closed the connection to the model ended\n")
+    try:
+        wait_port(port)
+        r = go(**live)
+        logged = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
+        result(r.stdout == want_live and {"path": "/v1/realtime?model=test", "auth": "Bearer k"} in logged
+               and {"instructions": "You are brief. Answer in a few words.", "rate": 24000} in logged and {"said": "Say hello"} in logged,
+               "realtime: live, the key, instructions and typed text reach the model and its reply streams back"
+               + (" (with sound)" if ci else ""), r.stdout + r.stderr[-400:] + repr(logged))
+        rec = os.path.join(tmp, "rec.cassette")
+        go(VOW_MODEL_CASSETTE=rec, VOW_MODEL_MODE="record", **live)
+        r = go(VOW_MODEL_CASSETTE=rec)
+        result(r.stdout == want, "realtime: a recorded live conversation replays the same", r.stdout + r.stderr[-400:])
+        if not ci:
+            print("SKIP  realtime: with the microphone (CI only: it would listen)")
+            return
+        r = go("listen", **live)
+        first, _, rest = r.stdout.partition("\n")
+        result(r.returncode == 0 and first in ("listen true", "listen false") and rest == want_live,
+               "realtime: with the microphone streaming it does not hang, and the words still come", r.stdout + r.stderr[-400:])
+    finally:
+        srv.kill()
+alongside(_realtime_checks)
 
 
 def _media_checks():

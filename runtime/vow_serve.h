@@ -897,56 +897,55 @@ static bool vow_wsc_fill(VowWsc *w, int ms) {
     return true;
 }
 #endif
-static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
-    char hu[4096];
-    if (!vow_ws_as_http(url, hu, sizeof hu)) vow_panic("ws_connect: the URL must start with ws:// or wss://", vf_, vl_);
-    vow_check_host(hu, strlen(hu), hosts, vf_, vl_);
-#ifdef VOW_IOS
-    return -1;                                   /* not on iOS yet: ws_connect says it could not connect */
-#endif
+/* open a WebSocket to hu (its http:// or https:// form), sending header (one "Name: value" line) if not NULL */
+static bool vow_wsc_open(const char *hu, const char *header, VowWsc *wp) {
     VowWsc w; memset(&w, 0, sizeof w);
     const char *p = strstr(hu, "://") + 3;
     const char *slash = strchr(p, '/');
     char hostport[300]; size_t hpl = slash ? (size_t)(slash - p) : strlen(p);
-    if (hpl >= sizeof hostport) return -1;
+    if (hpl >= sizeof hostport) return false;
     memcpy(hostport, p, hpl); hostport[hpl] = 0;
     const char *path = slash ? slash : "/";
 #ifdef _WIN32
     URL_COMPONENTS uc; memset(&uc, 0, sizeof uc); uc.dwStructSize = sizeof uc;
-    wchar_t whost[300], wpath[4096], wurl[4096];
+    wchar_t whost[300], wpath[4096], wextra[4096], wurl[4096], whdr[4096];
     MultiByteToWideChar(CP_UTF8, 0, hu, -1, wurl, 4096);
     uc.lpszHostName = whost; uc.dwHostNameLength = 300; uc.lpszUrlPath = wpath; uc.dwUrlPathLength = 4096;
-    if (!WinHttpCrackUrl(wurl, 0, 0, &uc)) return -1;
+    uc.lpszExtraInfo = wextra; uc.dwExtraInfoLength = 4096;
+    if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || wcslen(wpath) + wcslen(wextra) >= 4096) return false;
+    wcscat(wpath, wextra);                                   /* the query: ?model=... */
+    if (header) MultiByteToWideChar(CP_UTF8, 0, header, -1, whdr, 4096);
     w.ses = WinHttpOpen(L"vow", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!w.ses) return -1;
+    if (!w.ses) return false;
     WinHttpSetTimeouts(w.ses, 10000, 10000, 10000, 0);
     w.con = WinHttpConnect(w.ses, whost, uc.nPort, 0);
     w.req = w.con ? WinHttpOpenRequest(w.con, L"GET", wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                        uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : NULL;
     if (!w.req || !WinHttpSetOption(w.req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0) ||
-        !WinHttpSendRequest(w.req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, NULL, 0, 0, 0) || !WinHttpReceiveResponse(w.req, NULL)) {
-        if (w.req) WinHttpCloseHandle(w.req); if (w.con) WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1;
+        !WinHttpSendRequest(w.req, header ? whdr : WINHTTP_NO_ADDITIONAL_HEADERS, header ? (DWORD)-1L : 0, NULL, 0, 0, 0) ||
+        !WinHttpReceiveResponse(w.req, NULL)) {
+        if (w.req) WinHttpCloseHandle(w.req); if (w.con) WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return false;
     }
     w.ws = WinHttpWebSocketCompleteUpgrade(w.req, 0);
     WinHttpCloseHandle(w.req); w.req = NULL;
-    if (!w.ws) { WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1; }
+    if (!w.ws) { WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return false; }
     DWORD forever = 0; WinHttpSetOption(w.ws, WINHTTP_OPTION_RECEIVE_TIMEOUT, &forever, sizeof forever);
     w.rx = (VowWscRx *)calloc(1, sizeof *w.rx);
-    if (!w.rx) { WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1; }
+    if (!w.rx) { WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return false; }
     w.rx->ws = w.ws; pthread_mutex_init(&w.rx->mu, NULL); pthread_cond_init(&w.rx->cv, NULL);
     if (pthread_create(&w.rx->th, NULL, vow_wsc_rx_main, w.rx) != 0) {
-        free(w.rx); WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return -1;
+        free(w.rx); WinHttpCloseHandle(w.ws); WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return false;
     }
     (void)path;
 #else
-    if (vow_curl_load()) return -1;
+    if (vow_curl_load()) return false;
     if (!vow_cu_send) {
         *(void **)(&vow_cu_send) = dlsym(vow_cu.h, "curl_easy_send");
         *(void **)(&vow_cu_recv) = dlsym(vow_cu.h, "curl_easy_recv");
-        if (!vow_cu_send || !vow_cu_recv) return -1;
+        if (!vow_cu_send || !vow_cu_recv) return false;
     }
     w.cu = vow_cu.init();
-    if (!w.cu) return -1;
+    if (!w.cu) return false;
     char base[400]; snprintf(base, sizeof base, "%.*s%s/", (int)(p - hu), hu, hostport);
     vow_cu.setopt(w.cu, VC_URL, base);
     vow_cu.setopt(w.cu, VC_PROTOCOLS, 3L);
@@ -955,12 +954,12 @@ static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
     vow_cu.setopt(w.cu, VC_CONNECTTIMEOUT, 10L);
     vow_cu.setopt(w.cu, VC_NOSIGNAL, 1L);
     int sock = -1;                                 /* curl_socket_t */
-    if (vow_cu.perform(w.cu) || vow_cu.getinfo(w.cu, VC_INFO_ACTIVESOCKET, &sock) || sock < 0) { vow_cu.cleanup(w.cu); return -1; }
+    if (vow_cu.perform(w.cu) || vow_cu.getinfo(w.cu, VC_INFO_ACTIVESOCKET, &sock) || sock < 0) { vow_cu.cleanup(w.cu); return false; }
     w.sock = sock;
-    uint8_t rk[16]; char key[32]; vow_os_random(rk, 16, vf_, vl_); vow_b64_raw(rk, 16, key);
+    uint8_t rk[16]; char key[32]; vow_os_random(rk, 16, "ws", 0); vow_b64_raw(rk, 16, key);
     VowMB rq = {0};
     vmb_printf(&rq, "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
-                    "Sec-WebSocket-Version: 13\r\nUser-Agent: vow\r\n\r\n", path, hostport, key);
+                    "Sec-WebSocket-Version: 13\r\nUser-Agent: vow\r\n%s%s\r\n", path, hostport, key, header ? header : "", header ? "\r\n" : "");
     bool ok = vow_wsc_write(&w, rq.p, rq.n); vmb_free(&rq);
     int64_t until = vow_http_now_ms() + 10000;
     const char *end = NULL;
@@ -972,11 +971,23 @@ static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
     char want[32]; vow_ws_accept_key(key, strlen(key), want);
     size_t vl; const char *acc = end ? vow_find_hdr(w.in.p, (size_t)(end - w.in.p), "Sec-WebSocket-Accept", &vl) : NULL;
     if (!ok || !end || w.in.n < 12 || memcmp(w.in.p, "HTTP/1.1 101", 12) != 0 || !acc || vl != strlen(want) || memcmp(acc, want, vl) != 0) {
-        vow_cu.cleanup(w.cu); vmb_free(&w.in); return -1;
+        vow_cu.cleanup(w.cu); vmb_free(&w.in); return false;
     }
     vmb_drop(&w.in, (size_t)(end - w.in.p));
 #endif
     w.open = true;
+    *wp = w;
+    return true;
+}
+static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
+    char hu[4096];
+    if (!vow_ws_as_http(url, hu, sizeof hu)) vow_panic("ws_connect: the URL must start with ws:// or wss://", vf_, vl_);
+    vow_check_host(hu, strlen(hu), hosts, vf_, vl_);
+#ifdef VOW_IOS
+    return -1;                                   /* not on iOS yet: ws_connect says it could not connect */
+#endif
+    VowWsc w;
+    if (!vow_wsc_open(hu, NULL, &w)) return -1;
     w.id = VOW_WSC_BASE + (int64_t)vow_wsc_n + 1;
     vow_wsc = (VowWsc *)realloc(vow_wsc, (vow_wsc_n + 1) * sizeof *vow_wsc);
     vow_wsc[vow_wsc_n++] = w;
@@ -994,12 +1005,10 @@ static void vow_wsc_shut(VowWsc *w) {
 #endif
     vmb_free(&w->in); vmb_free(&w->frag); w->open = false;
 }
-/* the next message from a WebSocket you connected to: kind "ws_message", "ws_close", or "timeout" after ms */
-static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
-    VowWsc *w = vow_wsc_find(id);
-    if (!w) return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_);
+/* the next whole message into msg (replacing what it held), waiting up to ms: 1 a message, 0 none yet,
+   -1 the connection has ended (and is shut) */
+static int vow_wsc_recv(VowWsc *w, int64_t ms, VowMB *msg) {
     if (ms < 0) ms = 0;
-    vow_flush();
 #ifdef _WIN32
     VowWscRx *r = w->rx;
     struct timespec until; clock_gettime(CLOCK_REALTIME, &until);
@@ -1009,33 +1018,33 @@ static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
     while (!r->q.n && !r->closed && pthread_cond_timedwait(&r->cv, &r->mu, &until) == 0) {}
     if (r->q.n) {
         uint32_t n; memcpy(&n, r->q.p, 4);
-        S_HttpEvent ev = vow_wsc_event(a, "ws_message", id, r->q.p + 4, n, vf_, vl_);
+        msg->n = 0; vmb_put(msg, r->q.p + 4, n);
         memmove(r->q.p, r->q.p + 4 + n, r->q.n - 4 - n); r->q.n -= 4 + (size_t)n;
-        pthread_mutex_unlock(&r->mu); return ev;
+        pthread_mutex_unlock(&r->mu); return 1;
     }
     bool closed = r->closed;
     pthread_mutex_unlock(&r->mu);
-    if (closed) { vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
-    return vow_wsc_event(a, "timeout", id, NULL, 0, vf_, vl_);
+    if (closed) { vow_wsc_shut(w); return -1; }
+    return 0;
 #else
     int64_t until = vow_http_now_ms() + ms;
     for (;;) {
         int op; bool fin; const uint8_t *pl; size_t pn, used;
         int r = vow_ws_parse((const uint8_t *)w->in.p, w->in.n, false, 8 << 20, &op, &fin, &pl, &pn, &used, NULL);
         if (r < 0) { VowMB o = {0}; vow_ws_close_with(&o, -r, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
-                     vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
+                     vow_wsc_shut(w); return -1; }
         if (r == 1) {
             VowMB o = {0};
             if (op == 9) { vow_ws_frame(&o, 10, pl, pn, true); vow_wsc_write(w, o.p, o.n); }
             else if (op == 8) { vow_ws_close_with(&o, 1000, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
-                                vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
+                                vow_wsc_shut(w); return -1; }
             else if (op == 0 || op == 1 || op == 2) {
                 if (op) w->frag_op = op;
                 vmb_put(&w->frag, pl, pn);
                 if (fin) {
                     vmb_drop(&w->in, used); vmb_free(&o);
-                    S_HttpEvent ev = vow_wsc_event(a, "ws_message", id, w->frag.p, w->frag.n, vf_, vl_);
-                    w->frag.n = 0; w->frag_op = 0; return ev;
+                    msg->n = 0; vmb_put(msg, w->frag.p, w->frag.n);
+                    w->frag.n = 0; w->frag_op = 0; return 1;
                 }
             }
             vmb_free(&o);
@@ -1043,22 +1052,43 @@ static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
             continue;
         }
         int64_t left = until - vow_http_now_ms();
-        if (left <= 0) return vow_wsc_event(a, "timeout", id, NULL, 0, vf_, vl_);
-        if (!vow_wsc_fill(w, (int)(left > 1000 ? 1000 : left))) { vow_wsc_shut(w); return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_); }
+        if (left <= 0) return 0;
+        if (!vow_wsc_fill(w, (int)(left > 1000 ? 1000 : left))) { vow_wsc_shut(w); return -1; }
     }
 #endif
+}
+/* send one text message */
+static bool vow_wsc_send(VowWsc *w, const void *p, size_t n) {
+#ifdef _WIN32
+    return WinHttpWebSocketSend(w->ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)p, (DWORD)n) == 0;
+#else
+    VowMB o = {0}; vow_ws_frame(&o, 1, p, n, true);
+    bool ok = vow_wsc_write(w, o.p, o.n); vmb_free(&o); return ok;
+#endif
+}
+/* say goodbye and close */
+static void vow_wsc_close(VowWsc *w) {
+#ifndef _WIN32
+    VowMB o = {0}; vow_ws_close_with(&o, 1000, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
+#endif
+    vow_wsc_shut(w);
+}
+/* the next message from a WebSocket you connected to: kind "ws_message", "ws_close", or "timeout" after ms */
+static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
+    VowWsc *w = vow_wsc_find(id);
+    if (!w) return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_);
+    vow_flush();
+    VowMB msg = {0};
+    int r = vow_wsc_recv(w, ms, &msg);
+    S_HttpEvent ev = vow_wsc_event(a, r > 0 ? "ws_message" : r < 0 ? "ws_close" : "timeout", id, msg.p, r > 0 ? msg.n : 0, vf_, vl_);
+    vmb_free(&msg);
+    return ev;
 }
 static bool vow_ws_send(int64_t id, VS_u8 text, VOW_LOCP) {
     (void)vf_; (void)vl_;
     if (id >= VOW_WSC_BASE) {
         VowWsc *w = vow_wsc_find(id);
-        if (!w) return false;
-#ifdef _WIN32
-        return WinHttpWebSocketSend(w->ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)text.ptr, (DWORD)text.len) == 0;
-#else
-        VowMB o = {0}; vow_ws_frame(&o, 1, text.ptr, (size_t)text.len, true);
-        bool ok = vow_wsc_write(w, o.p, o.n); vmb_free(&o); return ok;
-#endif
+        return w && vow_wsc_send(w, text.ptr, (size_t)text.len);
     }
     VowConn *c = vow_srv_find(id);
     if (!c || c->state != VC_WS) return false;
@@ -1072,12 +1102,7 @@ static void vow_ws_close(int64_t id, VOW_LOCP) {
     (void)vf_; (void)vl_;
     if (id >= VOW_WSC_BASE) {
         VowWsc *w = vow_wsc_find(id);
-        if (w) {
-#ifndef _WIN32
-            VowMB o = {0}; vow_ws_close_with(&o, 1000, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
-#endif
-            vow_wsc_shut(w);
-        }
+        if (w) vow_wsc_close(w);
         return;
     }
     VowConn *c = vow_srv_find(id);
