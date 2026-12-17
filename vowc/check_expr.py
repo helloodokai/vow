@@ -855,6 +855,10 @@ class ExprMixin:
             return ret
 
         effects = BUILTIN_EFFECTS.get(name, set())
+        if name in ("http_request", "http_send", "http_start") and args and isinstance(args[0], A.Str):
+            m = args[0].val.decode() if isinstance(args[0].val, bytes) else args[0].val
+            if m not in ("GET", "HEAD"):      # a method that sends: Net(read) cannot; a computed one is checked at run time
+                effects = {"Net*(write)" if x == "Net*" else x for x in effects}
         if name == "run_call":    # it runs whichever pub fn the page called, so it may do anything one of them may
             effects = effects | {u for g in self.fns.values() if getattr(g.decl, "pub", False) and g.name != "main"
                                  for u in g.uses}

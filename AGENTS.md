@@ -33,6 +33,9 @@ Never guess a library function: run `vowc doc word` first.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
    Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
+   `Net(read)` and `Net(read, "a.com")` only read: GET and HEAD. `Net(write, "a.com")` may send too, like
+   `Net("a.com")`. Sending from a `Net(read)` function is E0596 (`vowc fix` widens it to `Net(write`); a method
+   computed at run time is refused then. Review cards say `network only to a.com (reading only)`.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
    file outside them, and a function with a folder limit may only call functions limited the same way.
