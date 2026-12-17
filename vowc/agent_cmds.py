@@ -336,6 +336,16 @@ def db_in_english(e):
     return what + (" only in tables " + ", ".join(t.strip('"') for t in sorted(tables)) if tables else "")
 
 
+def net_in_english(e):
+    """Net, Net("a.com"), Net(read, "a.com", "b.com"): where it may reach, and "(reading only)" for Net(read)."""
+    from .types import scope_parts
+    modes, hosts = scope_parts(e)
+    ro = " (reading only)" if "write" not in modes else ""
+    if not hosts:
+        return "network access (any host" + (", reading only)" if ro else ")")
+    return "network only to " + ", ".join(a for a in e[4:-1].split(",") if a in hosts) + ro
+
+
 def effects_in_english(effs):
     from .types import satisfies
     effs = {e.replace("*", "") for e in effs}
@@ -346,8 +356,7 @@ def effects_in_english(effs):
             continue
         if e.split("(")[0] == "Fs": parts.append(fs_in_english(e))
         elif e.split("(")[0] == "Db": parts.append(db_in_english(e))
-        elif e == "Net": parts.append("network access (any host)")
-        elif e.startswith("Net("): parts.append("network only to " + e[4:-1])
+        elif e.split("(")[0] == "Net": parts.append(net_in_english(e))
         elif e == "Io": parts.append("terminal input and output")
         elif e == "Proc": parts.append("runs other programs")
         elif e == "Env": parts.append("reads environment variables")

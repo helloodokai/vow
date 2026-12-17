@@ -33,6 +33,9 @@ Never guess a library function: run `vowc doc word` first.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
    Plain `Fs`/`Db`/`Net` still means unrestricted. `uses Net("a.com", "b.com")` allows several hosts.
+   `Net(read)` and `Net(read, "a.com")` only read: GET and HEAD. `Net(write, "a.com")` may send too, like
+   `Net("a.com")`. Sending from a `Net(read)` function is E0596 (`vowc fix` widens it to `Net(write`); a method
+   computed at run time is refused then. Review cards say `network only to a.com (reading only)`.
    File access can be limited to folders: `Fs(read, "data")`, `Fs(write, "out", "logs")`, or
    `Fs(read, args)` for only the paths given on the command line. The runtime stops (exit 101) on any
    file outside them, and a function with a folder limit may only call functions limited the same way.
@@ -401,7 +404,7 @@ that comes from a user with `re_valid(p)` first. `zip_names` leaves
 out names that could escape a folder. `read_file`/`write_file` keep bytes exactly, so they read and write
 .gz and .zip files. csv_parse skips blank lines. See `examples/sales_report`.
 
-Dates (pure, except today_utc and now_utc, which read the clock; now_utc() is "2026-12-14 09:05:31"):
+Dates (pure, except today_utc, now_utc and the local-time three, which read the clock; now_utc() is "2026-12-14 09:05:31"):
 
 ```
 let t = today_utc();                    // "2026-12-14" (Clock)
@@ -409,6 +412,9 @@ let d = date_days("2026-12-14");        // days since 1970-01-01
 let s = date_from_days(20801);          // "2026-12-14"
 let s2 = date_add_days(t, 30);          // "2027-01-13"
 let w = date_weekday(t);                 // 0=Sunday..6=Saturday
+now_local();                            // "2026-12-14 09:05:31" on this machine's clock (Clock)
+local_time("2026-07-01 08:00");         // UTC to local, with that date's zone rules: "2026-07-01 09:00" in London
+utc_time("2026-07-01 09:00");           // local to UTC; a time a clock change skips or repeats gets mktime's answer
 pow_f64(2.0, 10.0);                     // 1024.0
 stdin_line();                           // one line of input, "" at end of input (then stdin_eof() is true)
 ```
@@ -934,6 +940,9 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
   `notify(title, body) -> bool` (`Notify`), `open_url(url)`, `open_file(path)`, `open_app(name)` (`Open`, all `-> bool`).
   macOS, Windows, Linux and iOS (no `open_file`/`open_app` on iOS). Linux needs wl-clipboard or xclip,
   notify-send, xdg-open and gtk-launch.
+- On macOS a program inside an .app bundle (an `--app` build, or a binary in `X.app/Contents/MacOS`, even started
+  by launchd) notifies as that app: its name and icon, and a click opens it. The first time macOS asks the person
+  and `notify` waits up to a minute. Other programs notify through osascript.
 - `open_url` takes only http, https and mailto (never a mailto that attaches files). `open_file` opens documents
   and folders, never programs or scripts. `open_app` takes a plain name, never a path. Refusals give false
   and say why on stderr.
@@ -1044,13 +1053,14 @@ let wav = speech_wav("Done");                     // the same words as a WAV
 fn install(file: str) -> bool uses Schedule(write), Alloc {
     return schedule_add("nightly", "daily 02:00", list_of(["copy", file]));   // runs: ./this-program copy FILE
 }
-let mine = schedules();            // Schedule(read): [{name, when, args}]
+let mine = schedules();            // Schedule(read): [{name, when, args, dir}]
 let ok = schedule_remove("nightly");
 if scheduled_as() == "nightly" { ... }   // this run was started by that schedule ("" by hand)
 ```
 
 - `when`: "2026-12-24 09:00" (once, local time), "daily 09:00", "weekly mon 09:00", "every 15m", "every 2h", "login".
 - A program only ever schedules itself, with the arguments it gives; it cannot schedule another command.
+- Each run starts in the folder `schedule_add` was called from (`dir`), so relative paths like `app.db` still work.
 - It runs while the program is closed: a launchd agent on macOS (output in `~/Library/Logs/vow`), a systemd user
   timer on Linux, a Task Scheduler task on Windows. Build with `vowc build` first; a `vowc run` build is refused.
 - `VOW_AUDIT` logs each change; `VOW_CONFIRM=1` asks first. iOS apps cannot (E0594); use timers while open.

@@ -215,7 +215,7 @@ def eff_args(e):
     return tuple(e[e.index("(") + 1:-1].split(",")) if "(" in e else None
 
 FS_MODES = ("read", "write")
-SCOPE_MODES = {"Fs": FS_MODES, "Db": FS_MODES, "Net": (), "Clipboard": FS_MODES, "Calendar": FS_MODES, "Reminders": FS_MODES, "Contacts": FS_MODES, "Schedule": FS_MODES,
+SCOPE_MODES = {"Fs": FS_MODES, "Db": FS_MODES, "Net": FS_MODES, "Clipboard": FS_MODES, "Calendar": FS_MODES, "Reminders": FS_MODES, "Contacts": FS_MODES, "Schedule": FS_MODES,
                "Screen": (), "Control": ()}     # Screen and Control are scoped to named apps
 
 
@@ -225,7 +225,10 @@ def scope_parts(e):
     Library calls require 'X*...': any scope, which the runtime then enforces."""
     allm = SCOPE_MODES[eff_base(e)]
     args = eff_args(e) or ()
-    return {a for a in args if a in allm} or set(allm), {a for a in args if a not in allm}
+    modes = {a for a in args if a in allm} or set(allm)
+    if eff_base(e) == "Net" and "write" in modes:
+        modes.add("read")       # Net(write) may send, and reading comes with it; Net(read) is GET and HEAD only
+    return modes, {a for a in args if a not in allm}
 
 
 fs_parts = scope_parts

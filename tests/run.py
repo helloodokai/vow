@@ -888,7 +888,8 @@ def _schedule_checks():
     r = go("--vow-scheduled=nightly|daily 09:00", "ran", out)
     got = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
     result(got == "nightly ran 3\n", "schedule: a scheduled run knows its name, and its own arguments are unchanged", got + r.stderr[-300:])
-    os.path.exists(out) and os.remove(out)
+    for f in (out, os.path.join(tmp, "here.txt")):
+        os.path.exists(f) and os.remove(f)
     r = go("--vow-scheduled=once|2001-01-01 09:00", "ran", out)
     result(r.returncode == 0 and not os.path.exists(out), "schedule: a dated run on another day does nothing", r.stderr[-300:])
     if os.environ.get("VOW_TEST_SCHEDULE") != "1":
@@ -896,8 +897,8 @@ def _schedule_checks():
         return
     r = go("add", "vowtest", "daily 03:00", out)
     lst = go("list")
-    result(r.stdout == "add true\n" and lst.stdout == f"vowtest | daily 03:00 | {out}\ncount 1\n",
-           "schedule: a daily schedule is added and listed with its arguments", r.stdout + r.stderr[-400:] + lst.stdout + lst.stderr[-300:])
+    result(r.stdout == "add true\n" and lst.stdout == f"vowtest | daily 03:00 | {out} | {os.path.realpath(tmp)}\ncount 1\n",
+           "schedule: a daily schedule is added and listed with its arguments and folder", r.stdout + r.stderr[-400:] + lst.stdout + lst.stderr[-300:])
     if sys.platform == "darwin":
         run = ["launchctl", "kickstart", f"gui/{os.getuid()}/dev.vow.sched.vowtest"]
     elif WINDOWS:
@@ -911,6 +912,9 @@ def _schedule_checks():
         time.sleep(0.5)
     got = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
     result(got == "vowtest ran 3\n", "schedule: the system runs it, and the run knows its name", got + k.stdout[-200:] + k.stderr[-300:])
+    here = os.path.join(tmp, "here.txt")
+    result(os.path.exists(here) and open(here, encoding="utf-8").read() == "vowtest",
+           "schedule: the run starts in the folder it was scheduled from", here)
     r = go("remove", "vowtest")
     lst = go("list")
     result(r.stdout == "remove true false\n" and lst.stdout == "count 0\n", "schedule: removing it leaves none", r.stdout + r.stderr[-300:] + lst.stdout)
@@ -925,6 +929,73 @@ def _schedule_checks():
            "schedule: login, every 15m and weekly schedules are added, listed and removed",
            r.stdout + r.stderr[-200:] + r2.stdout + r2.stderr[-200:] + r3.stdout + r3.stderr[-200:] + lst.stdout)
 alongside(_schedule_checks)
+
+
+def _net_read_checks():
+    """Net(read) may only read: a method computed at run time is refused unless it is GET or HEAD, and review cards
+    say "(reading only)". The literal cases are tests/err/net_read_*.vow."""
+    src = ROOT / "tests/net/read_only.vow"
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "readonly" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(src), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "net: the Net(read) test program builds", b.stderr[-1500:])
+    class _Say(http.server.BaseHTTPRequestHandler):      # answers with the method it was sent
+        def _say(self):
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            body = self.command.encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+        do_GET = do_POST = _say
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Say)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/x"
+    try:
+        go = lambda *a: subprocess.run([exe, *a], capture_output=True, text=True, timeout=60)
+        g, p, w = go("GET", url), go("POST", url), go("post", url)
+    finally:
+        srv.shutdown()
+    result(g.returncode == 0 and "GET" in g.stdout, "net: Net(read) can GET", g.stdout[-200:] + g.stderr[-300:])
+    result(p.returncode == 101 and "may only read" in p.stderr and "POST" not in g.stderr,
+           "net: Net(read) refuses a computed POST at run time", p.stdout[-200:] + p.stderr[-300:])
+    result(w.returncode == 0 and "POST" in w.stdout, "net: Net(write) can POST", w.stdout[-200:] + w.stderr[-300:])
+    r = subprocess.run(VOWC + ["review", str(src)], capture_output=True, text=True)
+    result("fetch(u) -> str | network only to example.com, api.example.com (reading only) |" in r.stdout
+           and "post(u) -> str | network only to 127.0.0.1 |" in r.stdout,
+           "net: review cards say (reading only)", r.stdout[-600:] + r.stderr[-300:])
+alongside(_net_read_checks)
+
+
+def _zone_checks():
+    """local_time and utc_time follow the zone's rules for the date, not today's offset: with TZ=Europe/London, a
+    summer and a winter date and both clock-change days. Windows reads its own zone setting, not TZ, so there the
+    shape checks in tests/ok/now_local.vow are what runs."""
+    if WINDOWS:
+        print("SKIP  time: TZ=Europe/London conversions (Windows uses its own zone setting)")
+        return
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "zones")
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/time/zones.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "time: the zone test program builds", b.stderr[-1500:])
+    r = subprocess.run([exe], capture_output=True, text=True, timeout=60, env={**os.environ, "TZ": "Europe/London"})
+    want = ("local 2026-07-01 08:00 -> 2026-07-01 09:00\nlocal 2026-01-15 08:00:30 -> 2026-01-15 08:00:30\n"
+            "local 2026-03-29 00:59 -> 2026-03-29 00:59\nlocal 2026-03-29 01:00 -> 2026-03-29 02:00\n"
+            "local 2026-10-25 00:30 -> 2026-10-25 01:30\nlocal 2026-10-25 01:30 -> 2026-10-25 01:30\n"
+            "local 2026-07-01 -> 2026-07-01\n"
+            "utc 2026-07-01 09:00 -> 2026-07-01 08:00\nutc 2026-01-15 09:00:30 -> 2026-01-15 09:00:30\n"
+            "utc 2026-03-29 00:59 -> 2026-03-29 00:59\nutc 2026-03-29 03:00 -> 2026-03-29 02:00\n"
+            "utc 2026-10-25 00:30 -> 2026-10-24 23:30\nutc 2026-10-25 02:00 -> 2026-10-25 02:00\n"
+            "utc 2026-01-15 -> 2026-01-15\n")
+    lines = r.stdout[len(want):].splitlines()
+    result(r.returncode == 0 and r.stdout.startswith(want), "time: local_time and utc_time follow London's clock changes",
+           r.stdout + r.stderr[-300:])
+    # the system picks for a time the clock skips or passes twice; either reading is an answer
+    result(lines[:1] in (["skipped 2026-03-29 00:30"], ["skipped 2026-03-29 01:30"])
+           and lines[1:] in (["twice 2026-10-25 00:30"], ["twice 2026-10-25 01:30"]),
+           "time: a skipped or repeated local time gets one of its two readings", r.stdout)
+alongside(_zone_checks)
 
 
 def _png_pixels(path):

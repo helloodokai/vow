@@ -596,7 +596,14 @@ class Checker(ExprMixin):
                     shown = eff.replace("*", "")
                     msg = f"fn {f.name} calls {callee}, which uses {shown}, but {f.name} does not declare {shown}"
                     narrower = sorted(u for u in sig.uses if eff_base(u) == eff_base(eff))
-                    if narrower:    # a deliberate limit: widening it is the reviewer's call, not an automatic fix
+                    reads = [(u, t) for u, t in f.uses if eff_base(u) == "Net" and "write" not in scope_parts(u)[0]]
+                    widened = {u.replace("Net(read", "Net(write", 1) for u in sig.uses}
+                    if eff_base(eff) == "Net" and reads and satisfies(eff, widened):
+                        u, t = reads[0]
+                        self.d.err("E0596", where, f"fn {f.name} calls {callee}, which sends on the network, but {f.name} "
+                                   f"declares {u}: it may only read (GET and HEAD)",
+                                   {"kind": "rename", "line": t.line, "col": t.col, "old": "Net(read", "new": "Net(write", "search": True})
+                    elif narrower:    # a deliberate limit: widening it is the reviewer's call, not an automatic fix
                         self.d.err("E0501", where, msg, f"{f.name} is limited to {', '.join(narrower)}: narrow {callee} "
                                    f"to fit inside that, or widen {f.name} on purpose")
                     else:
@@ -606,6 +613,8 @@ class Checker(ExprMixin):
                     continue  # inferred; declaring it is allowed and never needed
                 if any(satisfies(u, {eff}) for u in self.used):
                     continue  # e.g. declared `Fs` covers a used `Fs(read)`
+                if eff_base(eff) == "Net" and any(eff_base(u) == "Net" for u in self.used):
+                    continue  # used, but to send: E0596 says so
                 self.d.warn("W0502", f, f"fn {f.name} declares {eff} but never uses it")
         if self.web and getattr(f, "scenario", None) is None:
             for eff, (where, callee) in sorted(self.used.items()):

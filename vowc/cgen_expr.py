@@ -40,14 +40,21 @@ class ExprGen:
         pol = getattr(fn, "policy_uses", None)
         return pol if pol is not None else [u for u, _ in fn.uses]
 
-    def net_hosts(self):
-        """Comma-separated Net allow-list (host or host/path); "" means any host."""
+    def net_hosts(self, send=False):
+        """Comma-separated Net allow-list (host or host/path, "*" for any host, "!" before an entry that may only
+        read); "" means any host, sending too. send: for calls that always send, which Net(read) never reaches."""
+        from .types import scope_parts
         found = []
         for u in self.fn_uses():
-            if u == "Net":
+            if u.split("(")[0] != "Net":
+                continue
+            modes, hosts = scope_parts(u)
+            ro = "write" not in modes
+            if send and ro:
+                continue
+            if not hosts and not ro:
                 return ""
-            if u.startswith("Net("):
-                found += u[4:-1].split(",")
+            found += [("!" if ro else "") + h for h in sorted(hosts) or ["*"]]
         return ",".join(found)
 
     def app_scope(self, base):
@@ -741,7 +748,7 @@ class ExprGen:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
             if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "http_start", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "mcp_connect"):
-                args.append(f'"{self.net_hosts()}"')
+                args.append(f'"{self.net_hosts(send=n in ("http_post", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "mcp_connect"))}"')
             if cfn.startswith("vow_ctl_") and n != "screen_size":
                 args.append(f'"{self.app_scope("Screen" if "Screen*" in eff else "Control")}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None

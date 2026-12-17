@@ -121,6 +121,8 @@ GROUPS = [
     ]),
     ("HTTP client", "Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. "
                     "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "
+                    "and Net(read) or Net(read, \"host\") to reading (GET and HEAD; anything else is E0596, or refused at "
+                    "run time when the method is computed), "
                     "and a redirect to another host never carries your headers. A failure is a value, not a crash: "
                     "check r.ok, or r.error for why there was no response.", [
         B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }", "",
@@ -256,10 +258,16 @@ GROUPS = [
         ("db_changes(db)", "rows changed by the last db_exec", ""),
         ("db_close(db)", "", ""),
     ]),
-    ("Dates and time", "Dates are UTC text like 2026-12-14; the calendar maths is pure.", [
+    ("Dates and time", "Dates are UTC text like 2026-12-14; the calendar maths is pure. now_local, local_time and "
+                "utc_time use this machine's time zone and its rules for that date, daylight saving included.", [
         B("now_ns() -> i64", "Clock", "monotonic nanoseconds, for timing"),
         ("today_utc()", "2026-12-14", ""),
         ("now_utc()", "2026-12-14 09:05:31", ""),
+        ("now_local()", "the same, on this machine's clock: 2026-12-14 09:05:31", ""),
+        ("local_time(utc)", "a UTC time on this machine's clock: \"2026-07-01 08:00\" is \"2026-07-01 09:00\" in London. "
+         "Seconds optional, same shape back; a date alone comes back unchanged", ""),
+        ("utc_time(local)", "the reverse. A local time a clock change skips or repeats gets the system's usual answer "
+         "(mktime with tm_isdst -1; Windows' own conversion)", ""),
         ("sleep_ms(ms)", "pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause", ""),
         ("date_days(date)", "days since 1970-01-01", 'date_days("1970-01-02") == 1'),
         ("date_from_days(days)", "", 'date_from_days(0) == "1970-01-01"'),
@@ -426,12 +434,14 @@ GROUPS = [
                 "those arguments, and scheduled_as() says which schedule started it. macOS uses a launchd agent (output in "
                 "~/Library/Logs/vow), Linux a systemd user timer, Windows a Task Scheduler task in its Vow folder. "
                 "VOW_AUDIT logs each change and VOW_CONFIRM=1 asks first. Build the program with vowc build first: a vowc run "
-                "build is deleted when it ends, so it is refused. iOS apps cannot (E0594).", [
+                "build is deleted when it ends, so it is refused. Each run starts in the folder schedule_add was called from "
+                "(its real path), so relative paths mean the same as when it was added. iOS apps cannot (E0594).", [
         ("schedule_add(name, when, args)", "runs this program with args at when: \"2026-12-24 09:00\" (once, local time), "
          "\"daily 09:00\", \"weekly mon 09:00\", \"every 15m\", \"every 2h\" or \"login\"; name is a-z, 0-9 and -, and "
          "adding the same name again replaces it. False, with why on stderr, if the system would not take it", ""),
         ("schedule_remove(name)", "removes this program's schedule called name; false if there was none", ""),
-        ("schedules()", "this program's schedules as JSON: [{name, when, args}]", ""),
+        ("schedules()", "this program's schedules as JSON: [{name, when, args, dir}]; dir is the folder each run "
+         "starts in", ""),
         ("scheduled_as()", "the name of the schedule that started this run, \"\" when started by hand. A label, not proof: "
          "anyone can start the program the same way", ""),
     ]),
@@ -493,7 +503,10 @@ GROUPS = [
         ("clipboard_write(text)", "puts text on the clipboard; false if declined or it could not", ""),
         ("clipboard_watch()", "from now on, next_event gives kind \"clipboard\" with the new text whenever it changes", ""),
         ("notify(title, body)", "shows a system notification; false if declined, notifications are off, or there is no "
-         "desktop. iOS asks the person the first time", ""),
+         "desktop. iOS asks the person the first time. On macOS, a program inside an .app bundle (an --app build, or "
+         "a binary in Something.app/Contents/MacOS, even when launchd starts it) posts as that app, with its name and "
+         "icon, and clicking it opens the app; the first time macOS asks the person and notify waits up to a minute for "
+         "the answer. Other programs show through osascript", ""),
         ("open_url(url)", "opens an http, https or mailto link in the person's browser or mail app. Anything else, and "
          "mailto links that attach files, are refused (false, with why on stderr)", ""),
         ("open_file(path)", "opens a document or folder with its usual app. Never a program, script or installer: those "

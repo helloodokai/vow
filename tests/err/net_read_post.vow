@@ -1,0 +1,8 @@
+// expect E0596 "may only read"
+fn save(u: str) -> str uses Net(read, "api.example.com"), Alloc {
+    return http_post(u, "text/plain", "hello");
+}
+
+fn main() uses Io, Net, Alloc {
+    println(save("https://api.example.com/x"));
+}

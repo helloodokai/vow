@@ -1,7 +1,7 @@
 # Changelog
 
 
-## v0.35
+## v0.37
 
 Speech and the microphone, all on the device.
 
@@ -22,6 +22,38 @@ let ok = speak("Done");
   builds an iOS app that speaks, listens and records. Web pages get E0550.
 - Example: `examples/voice_note` records a few seconds and adds what was said to notes.txt.
 
+## v0.36
+
+`Net(read)`: a function that may only read from the network. GET and HEAD, nothing that sends.
+
+```
+fn inbox(token: str) -> str uses Net(read, "gmail.googleapis.com"), Secret, Alloc { ... }
+```
+
+- `Net(read)` and `Net(read, "host", ...)` allow `http_get`, `http_get_all`, and `http_request`, `http_send`,
+  `http_start` and `http_all` with GET or HEAD. `Net(write, ...)` may send too, the same as `Net` or `Net("host")`.
+  A `Net(read)` function can be called from a `Net` one, not the other way round.
+- Sending from a `Net(read)` function is E0596: `http_post`, sockets, servers, a literal method other than GET or
+  HEAD, or a call to a `Net(write)` function. `vowc fix` widens it to `Net(write, ...)`. A method computed at run
+  time is refused then (exit 101), like a host outside the list, and so is a 307 or 308 redirect that would resend
+  a POST to a read-only host.
+- Review cards: `network only to gmail.googleapis.com (reading only)`, or `network access (any host, reading only)`.
+  Several hosts are now joined with ", ".
+
+
+## v0.34.1
+
+- Scheduled runs start in the folder `schedule_add` was called from (its real path), so relative paths like
+  `app.db` mean the same as when the schedule was added. launchd gets `WorkingDirectory`, the systemd service
+  `WorkingDirectory=`, the Task Scheduler action its working directory. `schedules()` gives it as `dir`.
+- On macOS, `notify` from a program inside an .app bundle comes from that app: its name and icon, and a click
+  opens it. That holds for a `--app` build and for a binary in `X.app/Contents/MacOS` started straight by launchd.
+  It goes through UNUserNotificationCenter; the first time macOS asks the person, and `notify` waits up to a
+  minute for the answer. Other programs still use osascript. Windows and Linux are unchanged.
+- Local time. `now_local()` is `now_utc()` on this machine's clock. `local_time(utc)` and `utc_time(local)`
+  convert "YYYY-MM-DD HH:MM" (seconds optional) with the zone's rules for that date, so a time across a
+  daylight-saving change is right. A date alone comes back unchanged. A local time a clock change skips or
+  repeats gets the system's usual answer (mktime with tm_isdst -1; Windows' own conversion). All use `Clock`.
 
 ## v0.34
 
