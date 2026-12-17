@@ -981,7 +981,7 @@ def _overlay_checks():
            "overlay: a box is drawn on top of the screen and overlay_clear takes it away", r.stdout + r.stderr[-400:] + f" seen={seen} gone={gone}")
     pick_in = os.path.join(tmp, "in.txt")
     open(pick_in, "w").write("chosen\n")
-    save_to = os.path.join(tmp, "saved.txt")
+    save_to = os.path.join(tmp, "zq-saved.txt")       # no other file starts zq, so autocomplete offers nothing
 
     def drive(title, text, select_all, enter_only=False):
         """Do what a person would: wait for the dialog, type the path, press Return. Says what it saw."""
