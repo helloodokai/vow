@@ -1588,8 +1588,110 @@ def _mcp_loop_checks():
 alongside(_mcp_loop_checks)
 
 
+PAGE_NET_PROBE = """
+  const blocked = [];
+  document.addEventListener("securitypolicyviolation", e => blocked.push(e.blockedURI.replace(/\\/$/, "")));
+  const go = u => fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => "reached", e => "failed");
+  const ws = u => new Promise(r => { try { const s = new WebSocket(u); s.onopen = () => { s.close(); r("open"); };
+    s.onerror = () => r("error"); setTimeout(() => r("timeout"), 8000); } catch (e) { r("refused"); } });
+  const named = await go("https://example.com/"), other = await go("https://example.org/");
+  const wsNamed = await ws("wss://example.com/"), wsOther = await ws("wss://example.org/");
+  let call = "made";
+  try { new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.example.org" }] }).close(); } catch (e) { call = e.name; }
+  await new Promise(r => setTimeout(r, 300));
+  return { named, other, wsNamed, wsOther, blocked, call };"""
+
+# The shell's own decision is reached through MediaDevices.prototype, past the page's guard; a fake device stands in
+PAGE_MIC_PROBE = """
+  const t = p => Promise.race([p.then(s => { s.getTracks().forEach(x => x.stop()); return "granted"; }, e => e.name + ": " + e.message),
+                               new Promise(r => setTimeout(() => r("no answer"), 8000))]);
+  const md = navigator.mediaDevices, proto = typeof MediaDevices === "function" && MediaDevices.prototype.getUserMedia;
+  const raw = c => proto ? t(proto.call(md, c)) : Promise.resolve("no media capture in this web view");
+  let call = "made";
+  try { new RTCPeerConnection().close(); } catch (e) { call = e.name + ": " + e.message; }
+  return { guarded: await t(md.getUserMedia({ audio: true })), mic: await raw({ audio: true }), cam: await raw({ video: true }),
+           webrtc: typeof RTCRtpSender, capture: typeof MediaDevices, call };"""
+
+
+def _page_checks(system, tmp):
+    """page uses Net("host"), Microphone in a real app web view: the named host is reachable, any other is refused by
+    the page's CSP, and getUserMedia has the microphone only when declared. The microphone half runs in CI only (a fake
+    device there; never a prompt or a real microphone on someone's machine)."""
+    builds = {}
+    for kind, head in (("declared", 'page uses Net("example.com"), Microphone;\n'), ("undeclared", "")):
+        d = Path(tempfile.mkdtemp(dir=tmp), "talk")
+        (d / "ui").mkdir(parents=True)
+        (d / "ui" / "index.html").write_text("<p>talk</p>")
+        (d / "main.vow").write_text(head + "pub fn f() -> i64 { return 1; }\n")
+        out = Path(tmp, f"Talk{kind}.app") if system == "Darwin" else Path(tmp, f"talk-{kind}" + (".exe" if WINDOWS else ""))
+        b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(out)], capture_output=True, text=True)
+        if b.returncode:
+            result(False, f"app: the {kind} page builds", b.stderr[-800:])
+            return
+        if system == "Darwin":
+            info = plistlib.loads((out / "Contents/Info.plist").read_bytes())
+            builds[kind] = (out / "Contents/MacOS" / info["CFBundleExecutable"], "NSMicrophoneUsageDescription" in info)
+        else:
+            builds[kind] = (out, None)
+
+    def probe(kind, js, **env):
+        try:
+            p = subprocess.run([str(builds[kind][0])], env=dict(os.environ, VOW_APP_PROBE=js, **env),
+                               capture_output=True, text=True, timeout=90)
+            return json.loads(p.stdout.strip().splitlines()[-1]), p.stderr[-1500:]
+        except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+            return {}, f"{e}"[-1500:]
+
+    dec, dlog = probe("declared", PAGE_NET_PROBE)
+    und, ulog = probe("undeclared", PAGE_NET_PROBE)
+    out = json.dumps([dec, und]) + dlog[-300:] + ulog[-300:]
+    result(dec.get("named") == "reached" and "https://example.com" not in dec.get("blocked", ["?"])
+           and "https://example.org" in dec.get("blocked", []) and dec.get("other") == "failed"
+           and "wss://example.com" not in dec.get("blocked", ["?"]) and "wss://example.org" in dec.get("blocked", []),
+           "app: page uses Net(host): the page reaches that host (https, wss) and the CSP refuses any other", out)
+    result(und.get("named") == "failed" and "https://example.com" in und.get("blocked", []),
+           "app: without page uses, the page reaches no host at all", out)
+    result(dec.get("call") == "NotAllowedError" and und.get("call") in ("NotAllowedError", "ReferenceError"),
+           "app: a page's call may not name its own STUN or TURN servers", out)
+    if system == "Darwin":
+        result(builds["declared"][1] is True and builds["undeclared"][1] is False,
+               "app: the bundle says why it wants the microphone only when the page declares it", str(builds))
+
+    if not os.environ.get("CI"):
+        print("SKIP  app: page uses Microphone runs in CI only (a fake microphone there; no prompt on this machine)")
+        return
+    dec, dlog = probe("declared", PAGE_MIC_PROBE, VOW_APP_FAKE_MIC="1")
+    und, ulog = probe("undeclared", PAGE_MIC_PROBE, VOW_APP_FAKE_MIC="1")
+    out = json.dumps([dec, und]) + "\n" + dlog[-600:] + "\n" + ulog[-600:]
+    print(f"INFO  app web view on {system}: media capture {dec.get('capture')}, WebRTC {dec.get('webrtc')}"
+          + (f", WebKitGTK {subprocess.run(['pkg-config', '--modversion', 'webkit2gtk-4.1'], capture_output=True, text=True).stdout.strip()}"
+             if system == "Linux" else ""))
+    result(und.get("guarded", "").startswith("NotAllowedError") and "page uses Microphone" in und.get("guarded", "")
+           and not und.get("mic", "").startswith("granted") and "microphone: allowed" not in ulog,
+           "app: without page uses Microphone the page never gets the microphone, even past its guard", out)
+    result(not dec.get("cam", "").startswith("granted") and "microphone: allowed" not in ulog,
+           "app: a page never gets the camera", out)
+    if dec.get("webrtc") != "function":        # e.g. Ubuntu's WebKitGTK, built without WebRTC: a call says so and what to do
+        result(dec.get("call", "").startswith("NotSupportedError") and "WebSocket" in dec.get("call", ""),
+               "app: a web view without WebRTC says so and points at a WebSocket to the host", out)
+    else:
+        result(dec.get("call") == "made", "app: with page uses Net(host) the page can open a call", out)
+    if dec.get("capture") != "function":       # a web view built without media streams: it must say so, not fail silently
+        result(dec.get("guarded", "").startswith("NotSupportedError") and "record_audio" in dec.get("guarded", ""),
+               "app: a web view with no media capture says so and points at record_audio", out)
+    else:
+        result(dec.get("mic") == "granted" and dec.get("guarded") == "granted" and "the page asked for the microphone: allowed" in dlog,
+               "app: with page uses Microphone the shell grants the microphone to the app's own page", out)
+
+
 def _app_checks():
     """vowc --app: a native window whose page calls the program's pub functions, and the Camera effect."""
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td, "main.vow")
+        f.write_text('page uses Net("api.openai.com"), Microphone;\npub fn f() -> i64 { return 1; }\n')
+        rv = subprocess.run(VOWC + ["review", str(f)], capture_output=True, text=True)
+    result("page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | " in rv.stdout,
+           "app: the review card says what the page reaches", rv.stdout + rv.stderr[-300:])
     tmp = tempfile.mkdtemp()
     cam = ROOT / "examples/camera_app/main.vow"
     c = subprocess.run(VOWC + ["check", str(cam), "--app"], capture_output=True, text=True)
@@ -1597,6 +1699,18 @@ def _app_checks():
     con = ROOT / "examples/prism/main.vow"
     c = subprocess.run(VOWC + ["check", str(con), "--app"], capture_output=True, text=True)
     result(c.returncode == 0 and c.stderr.strip() == "", "app: the prism example checks as an app", c.stderr[-400:])
+    lv = ROOT / "examples/live_voice/main.vow"
+    c = subprocess.run(VOWC + ["check", str(lv), "--app"], capture_output=True, text=True)
+    result(c.returncode == 0 and c.stderr.strip() == "", "app: the live voice example checks as an app", c.stderr[-400:])
+    c = subprocess.run(VOWC + ["check", str(lv), "--web"], capture_output=True, text=True)
+    result(c.returncode != 0 and "E0550" in c.stderr and "page uses" in c.stderr,
+           "app: page uses in a web build is E0550", c.stderr[-400:])
+    with tempfile.TemporaryDirectory() as td:
+        Path(td, "main.vow").write_text('page uses Net("api.openai.com"), Microphone;\npub fn f() -> i64 { return 1; }\n')
+        Path(td, "vow.policy").write_text("allow Io;\n")
+        c = subprocess.run(VOWC + ["check", str(Path(td, "main.vow"))], capture_output=True, text=True)
+    result(c.returncode != 0 and c.stderr.count("E0560") == 2 and "page uses Microphone" in c.stderr,
+           "app: page uses must fit vow.policy (E0560)", c.stderr[-400:])
 
     def check(src, *flags, ui=True):
         d = tempfile.mkdtemp(dir=tmp)
@@ -1726,6 +1840,9 @@ def _app_checks():
         got = []
     result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:]),
            "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
+
+    # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
+    _page_checks(system, tmp)
 
     if system != "Darwin":
         return

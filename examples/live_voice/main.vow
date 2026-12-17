@@ -1,0 +1,26 @@
+// Talk with a realtime model, live, from an app's page: the page makes a WebRTC call to OpenAI Realtime, so the
+// web view does the echo cancellation and you can talk over the reply. The real key stays in the program: the
+// page asks for a short-lived one through vow.call_key(). Build: vowc build main.vow --app. Needs OPENAI_API_KEY.
+
+// The page may talk to this one host and use the microphone; nothing else. The review card says so.
+page uses Net("api.openai.com"), Microphone;
+
+// what the page asks OpenAI for: the session's model and voice
+fn session(model: str, voice: str) -> str uses Alloc
+  requires model.len > 0 and voice.len > 0
+  example session("gpt-realtime", "marin") == "{\"session\":{\"type\":\"realtime\",\"model\":\"gpt-realtime\",\"audio\":{\"output\":{\"voice\":\"marin\"}}}}"
+{
+    return f"{{\"session\":{{\"type\":\"realtime\",\"model\":{json_quote(model)},\"audio\":{{\"output\":{{\"voice\":{json_quote(voice)}}}}}}}}}";
+}
+
+// A key for one call, good for a minute; "" when there is no OPENAI_API_KEY or OpenAI says no.
+pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
+    if not has_secret("OPENAI_API_KEY") {
+        return "";
+    }
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let r = http_request("POST", "https://api.openai.com/v1/realtime/client_secrets",
+                         list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]),
+                         session("gpt-realtime", "marin"));
+    return json_str(r.body, "value", "");
+}

@@ -1018,6 +1018,38 @@ fn main() uses Ui, Model {
   When stdin closes, `next_event` gives `"shutdown"` once every call has its answer; a loop that asks again after
   that ends the program. Without `fn main` (or with one that never takes events) `--mcp` is as before.
 
+## What the page may reach (page uses)
+
+An app's page reaches only its own files. To let it talk to one service or use the microphone, say so once, at
+the top of the program:
+
+```
+page uses Net("api.openai.com"), Microphone;
+
+// A short-lived key for the page's Realtime call; the real key never leaves the program.
+pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let r = http_request("POST", "https://api.openai.com/v1/realtime/client_secrets",
+                         list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]),
+                         "{\"session\":{\"type\":\"realtime\",\"model\":\"gpt-realtime\"}}");
+    return json_str(r.body, "value", "");
+}
+```
+
+- `Net("host")` names the one host the page may connect to (fetch, WebSocket, a WebRTC call's offer), over https
+  and wss only; it becomes the page's CSP `connect-src`. A path narrows it: `Net("api.openai.com/v1/realtime")`.
+  Every other host is blocked; anything else the page needs goes through a `pub fn` it calls.
+- `Microphone` lets the page's `getUserMedia` have the microphone, for the app's own page only. Without it the
+  page gets `NotAllowedError` naming what to declare. The page never gets the camera (use `camera_start`). On macOS
+  and iOS the bundle gets the microphone prompt text only when declared.
+- A call (`RTCPeerConnection`) needs the host declared and may not name its own STUN or TURN servers.
+- Plain `Net`, a second host, a wildcard, an address, `localhost`, a port, `Net(read, ...)`, any other effect, or a
+  second `page` line is E0598. It must fit `vow.policy` (E0560); with `--web` it is E0550.
+- The review card shows it: `page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | main.vow:1`.
+- macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK). A web view built without media capture or
+  WebRTC (some Linux builds) answers `NotSupportedError` saying what to use instead (`record_audio` in the
+  program, or a WebSocket to the host). See `examples/live_voice`.
+
 ## Drawing on the screen and picking files (Overlay, Pick)
 
 ```

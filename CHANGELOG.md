@@ -1,6 +1,30 @@
 # Changelog
 
 
+## v0.41
+
+`page uses`: an app's page can talk to one named service and use the microphone, and nothing more. Enough for
+live voice with OpenAI Realtime over WebRTC, with the real key kept in the program.
+
+```
+page uses Net("api.openai.com"), Microphone;
+```
+
+- `Net("host")` adds that one host, and only it, to the page's CSP `connect-src` (`https://host wss://host`). On
+  Windows, https to that host is the only request not answered inside the process. Plain `Net`, a second host,
+  wildcards, addresses, `localhost`, ports, `Net(read, ...)`, other effects or a second `page` line are E0598; the
+  line must fit `vow.policy` (E0560) and is E0550 in a `--web` build.
+- `Microphone` lets the page's `getUserMedia` have the microphone, granted only for the app's own page: WKWebView's
+  media capture delegate on macOS and iOS, WebView2's PermissionRequested on Windows, WebKitGTK's permission-request
+  on Linux (media streams switched on only when declared, WebRTC only with a host). An undeclared microphone is
+  refused with `NotAllowedError` saying what to declare; the camera is always refused; every decision is a line on
+  stderr. The microphone prompt text goes in the macOS and iOS bundle only when declared. Before, a Windows page
+  could ask WebView2 for the microphone and get its own prompt.
+- A call (`RTCPeerConnection`) needs the host and may not name STUN or TURN servers. A web view without media
+  capture or WebRTC (some Linux builds of WebKitGTK) answers `NotSupportedError` saying what to do instead.
+- Review cards: `page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | main.vow:6`.
+- Example: `examples/live_voice` talks with a realtime model from the page.
+
 ## v0.40
 
 Realtime voice: talk with a model speech to speech. The microphone streams to it and its spoken reply plays as it

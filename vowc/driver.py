@@ -59,7 +59,7 @@ def import_path(spec, from_file):
 def front_end(paths, d, web=False, extra=None):
     """extra: (name, source, patch) for generated code (vowc --mcp); patch(items) runs before checking."""
     from .policy import load as load_policy
-    items, links, done = [], [], set()
+    items, links, done, pages = [], [], set(), []
     policy = load_policy(paths[0], d) if paths else None
     mod_aliases = {}
     queue = [(Path(p), None) for p in paths]
@@ -85,6 +85,8 @@ def front_end(paths, d, web=False, extra=None):
                     d.err("E0560", it, f'link {it.lib} loads C code that vowc cannot check; vow.policy needs allow link "{it.lib}";')
                 if (it.kind, it.lib) not in links:
                     links.append((it.kind, it.lib))
+            elif isinstance(it, A.Page):
+                pages.append(it)
             else:
                 items.append(it)
     for name, src, patch in extra or ():
@@ -98,6 +100,8 @@ def front_end(paths, d, web=False, extra=None):
     ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
     ck.run()
     ck.links = links
+    from .page import page_reach
+    ck.page = page_reach(pages, d, policy, web)
     ck.files = sorted(done)
     if d.has_errors:
         return None
@@ -187,7 +191,7 @@ def pim_usage(csrc, shown):
         keys["NSContactsUsageDescription"] = f"{shown} uses your contacts."
     if "vow_sp_transcribe(" in csrc:
         keys["NSSpeechRecognitionUsageDescription"] = f"{shown} turns speech into text, on this device only."
-    if "vow_sp_record(" in csrc or "vow_live_listen(" in csrc:
+    if "vow_sp_record(" in csrc or "vow_live_listen(" in csrc or "const bool vow_app_mic = true;" in csrc:
         keys["NSMicrophoneUsageDescription"] = f"{shown} records from the microphone."
     if "vow_loc_here(" in csrc:
         keys["NSLocationWhenInUseUsageDescription"] = keys["NSLocationUsageDescription"] = f"{shown} uses where this device is."

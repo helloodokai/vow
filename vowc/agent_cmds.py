@@ -450,6 +450,9 @@ def permissions(ck):
     from .driver import manifest
     out = {f"fn {r['name']}": "; ".join(fn_effects(r)) for r in manifest(ck) if not r["extern"]}
     out.update({f"link {lib}": "loads C library code, which vowc cannot check" for _, lib in getattr(ck, "links", [])})
+    page = getattr(ck, "page", None)
+    if page is not None and page.in_english():
+        out["page"] = page.in_english()
     pol = getattr(ck, "policy", None)
     if pol is not None:
         out.update({"policy allow " + e + (f' in "{f}"' if f else ""): "" for e, f in pol.entries})
@@ -572,6 +575,9 @@ def review_cards(ck, caught=None, rec=None):
             card += " | " + part
         card += f" | {r['file']}:{r['line']}"
         cards.append(card)
+    page = getattr(ck, "page", None)
+    if page is not None and page.in_english():
+        cards.append(f"page | {page.in_english()} | {page.file}:{page.line}")
     for kind, lib in getattr(ck, "links", []):
         name = f"framework {lib}" if kind == "framework" else lib
         cards.append(f"link {name} | loads C library code, which vowc cannot check")

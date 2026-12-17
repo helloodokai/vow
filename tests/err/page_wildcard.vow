@@ -1,0 +1,6 @@
+// expect E0598 "wildcard"
+page uses Net("*.openai.com");
+
+pub fn f() -> i64 {
+    return 1;
+}
