@@ -800,8 +800,10 @@ allow link "sqlite3";                               // each C library by name
 ```
 
 If E0560 says a function uses more than the policy allows, narrow the function's `uses`; never widen
-the policy yourself, that is the person's decision. `vowc review main.vow --base main` shows only what
-changed in what the program may do since a git ref, policy lines included.
+the policy yourself, that is the person's decision. `vowc review main.vow --base main` shows what
+changed since a git ref: what the program may do (policy lines included), what each function promises, and
+which bodies changed under the same header. A body that changed with no ensures or example to check it is
+flagged for the person to read, so give changed functions an example that pins the new behaviour.
 
 The OS sandbox cannot see host names or tables: with Net the network is on (Vow checks hosts), and with
 Db the working folder is writable. A policy allowing a desktop effect (Ui, Clipboard, Notify, Open, Calendar,

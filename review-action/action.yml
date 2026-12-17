@@ -1,0 +1,56 @@
+name: Vow review
+description: >
+  Posts what a pull request changes in a Vow program, read from its headers: what it may do, what it
+  promises, and which bodies changed under the same header. One comment, updated on every push.
+inputs:
+  files:
+    description: The program's entry file (and any others vowc needs), space separated, e.g. "main.vow"
+    required: true
+  base:
+    description: The git ref to compare with. Defaults to the pull request's base commit.
+    default: ""
+  test:
+    description: Run vowc test first, so the cards say what the tests reached on this commit ("true" or "false")
+    default: "true"
+  post:
+    description: Post (or update) the comment on the pull request ("true" or "false"). It always goes in the job summary.
+    default: "true"
+  github-token:
+    description: Token that may comment on pull requests (needs pull-requests write)
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        FILES: ${{ inputs.files }}
+        BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+        TEST: ${{ inputs.test }}
+        POST: ${{ inputs.post }}
+        PR: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        VOW: ${{ github.action_path }}/..
+      run: |
+        set -euo pipefail
+        read -ra files <<< "$FILES"
+        if [ -z "$BASE" ]; then echo "vow review: no base: run it on pull_request, or set base" >&2; exit 1; fi
+        if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+          echo "vow review: $BASE is not in this checkout; use actions/checkout with fetch-depth: 0" >&2; exit 1
+        fi
+        vowc() { PYTHONPATH="$VOW" python3 -m vowc "$@"; }
+        out="$RUNNER_TEMP/vow-review.md"
+        if [ "$TEST" = "true" ]; then
+          vowc test "${files[@]}" > "$RUNNER_TEMP/vow-test.txt" 2>&1 || echo "vow review: vowc test failed; the cards say what it reached" >&2
+        fi
+        vowc review "${files[@]}" --base "$BASE" --markdown > "$out"
+        cat "$out" >> "$GITHUB_STEP_SUMMARY"
+        if [ "$POST" = "true" ] && [ -n "$PR" ]; then
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+                 -q '.[] | select(.body | startswith("<!-- vowc-review -->")) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$out" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$out" > /dev/null
+          fi
+        fi

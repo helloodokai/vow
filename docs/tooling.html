@@ -102,7 +102,8 @@ $ vowc review main.vow    # one line per function, for the person</pre>
 <table class="dtable">
 <tr><th>Command</th><th>What it does</th></tr>
 <tr><td class="code">vowc review FILES</td><td>One card per function: signature, what it may do in plain English, timeouts, contract counts, and whether tests reached the contracts</td></tr>
-<tr><td class="code">vowc review FILES --base main</td><td>Only what changed in what the program may do since a git ref, policy lines included</td></tr>
+<tr><td class="code">vowc review FILES --base main</td><td>What changed since a git ref: what the program may do (policy lines included), what each function promises, and which bodies changed under the same header</td></tr>
+<tr><td class="code">vowc review FILES --base main --markdown</td><td>The same as a pull request comment, with the cards of what changed; <a href="trust.html#permission-diff">the review action</a> posts it</td></tr>
 <tr><td class="code">vowc review FILES --strength</td><td>Adds how many deliberate mistakes the tests catch to each card</td></tr>
 <tr><td class="code">vowc map DIRS [-o map.html]</td><td>One picture of a system of services from their policies; checks <code>system.policy</code> data rules</td></tr>
 <tr><td class="code">vowc manifest FILES</td><td>Every function's header as JSON, for your own tools</td></tr>

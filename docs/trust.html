@@ -92,7 +92,30 @@ allow Db("cards");</pre>
 <pre class="plain"><span class="codelabel">vowc review main.vow --base main</span>~ fn main: was reads and writes files; terminal input and output; now reads and writes files; terminal input and output; network only to api.example.com/v1/refunds
 + fn refund: network only to api.example.com/v1/refunds
 ~ fn sync: was reads files only under "cache"; now reads and writes files only under "cache"</pre>
-<p>A 400-line change becomes three lines: what the program can now do that it couldn't before. If those are fine, the rest is the compiler's job. Changes to <code>vow.policy</code> show up here too.</p>
+<p>A 400-line change becomes three lines: what the program can now do that it couldn't before. Changes to <code>vow.policy</code> show up here too.</p>
+<p>Then what it promises, and the bodies worth reading:</p>
+<pre class="plain"><span class="codelabel">vowc review main.vow --base main</span>+ fn total example total([1]) == 1
+- fn total ensures result == sum(xs)
+fn twice: body changed, header the same; its ensures and examples are what check it
+fn scale: body changed, and nothing in its header checks it (no ensures, no examples): read the body
+tests: total not reached by the last vowc test; run it again</pre>
+<p>A contract taken away is the line to stop at: the header now promises less. A body that changed under the same header is fine when its ensures and examples pin it down; when nothing does, the report says to read it. Moving or reformatting a function is not a change.</p>
+<p>To get this on every pull request, add the review action. It runs <code>vowc test</code>, then posts the report and the cards of what changed as one comment, updated on each push:</p>
+<pre class="plain"><span class="codelabel">.github/workflows/vow-review.yml</span>on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: helloodokai/vow/review-action@v0.44.0
+        with:
+          files: main.vow</pre>
+<p>It runs on <code>pull_request</code>, not <code>pull_request_target</code>, so a pull request from a fork never runs with a token that can write; there the comment is skipped and the report is still in the job summary.</p>
 </section>
 
 <section>
