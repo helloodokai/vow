@@ -584,8 +584,9 @@ GROUPS = [
                                 "have the microphone, granted for the app's own page alone; never the camera. A page has no "
                                 "WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP "
                                 "covers, so the shell turns it off in the engine, in every frame (WebKit on macOS, iOS and "
-                                "Linux); WebView2's Chromium cannot remove it, so there it reaches no address (no UDP, every "
-                                "TCP connection through a proxy that answers nothing). Stream to the host over a WebSocket "
+                                "Linux); WebView2's Chromium cannot remove it, so there the page's script replaces it in every "
+                                "frame, and underneath it reaches no address (no UDP, every TCP connection through a "
+                                "proxy that answers nothing). Stream to the host over a WebSocket "
                                 "instead. The review card says so: \"its page talks only to api.openai.com (https and wss, "
                                 "no WebRTC); its page listens through the microphone\". Plain Net, a second host, a wildcard, an address, localhost, a port, "
                                 "Net(read, ...) or any other effect is E0598; with --web it is E0550.", [

@@ -12,7 +12,8 @@ engine, for every frame, declared host or not.
 - macOS and iOS: WebKit's own PeerConnectionEnabled switch, for every frame of the view. A WebKit without the switch
   would leave the page that way out, so the app does not open and says why.
 - Linux: WebKitGTK's `enable-webrtc` is always false (Ubuntu's WebKitGTK has no WebRTC at all).
-- Windows: Chromium cannot remove `RTCPeerConnection`, so a call gets no address to reach. WebView2 starts with UDP
+- Windows: Chromium cannot remove `RTCPeerConnection`. The page's script replaces it in every frame (WebView2 runs
+  it in each, empty iframes included), and underneath a call gets no address to reach. WebView2 starts with UDP
   off for WebRTC and every TCP connection through a proxy at 127.0.0.1:1 that answers nothing; the declared host
   alone goes direct, and `<-loopback>` takes away Chromium's own exception for this machine.
 - The page's `RTCPeerConnection` throws `NotSupportedError` saying to stream to the host over a WebSocket (or, with

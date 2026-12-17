@@ -1043,8 +1043,8 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
   and iOS the bundle gets the microphone prompt text only when declared.
 - A page has no WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP covers.
   The shell turns it off in the engine for every frame (WebKit on macOS, iOS and Linux). WebView2's Chromium cannot
-  remove it, so on Windows a call gets no address to reach: no UDP, and every TCP connection goes through a proxy
-  that answers nothing. `RTCPeerConnection` throws `NotSupportedError`; stream audio to the host over a WebSocket.
+  remove it, so on Windows the page's script replaces it in every frame (WebView2 runs it in each), and underneath
+  a call gets no address to reach: no UDP, and every TCP connection goes through a proxy that answers nothing. `RTCPeerConnection` throws `NotSupportedError`; stream audio to the host over a WebSocket.
 - Plain `Net`, a second host, a wildcard, an address, `localhost`, a port, `Net(read, ...)`, any other effect, or a
   second `page` line is E0598. It must fit `vow.policy` (E0560); with `--web` it is E0550.
 - The review card shows it: `page | its page talks only to api.openai.com (https and wss, no WebRTC); its page listens through the microphone | main.vow:1`.
