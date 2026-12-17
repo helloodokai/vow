@@ -1009,6 +1009,7 @@ def _overlay_checks():
             subprocess.run(["xdotool", "key", "--window", win[0], "ctrl+a"])
         subprocess.run(["xdotool", "type", "--delay", "40", text])
         time.sleep(1)
+        subprocess.run(["xdotool", "key", "Delete"])       # drop any completion GTK filled in after the cursor
         subprocess.run(["xdotool", "key", "Return"])
         return "sent to " + win[0]
 
