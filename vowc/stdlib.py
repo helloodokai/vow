@@ -91,6 +91,11 @@ STD = {
     "pick_file":     ([STR], STR, A | {"Pick"}, "vow_pick_file"),
     "pick_folder":   ([STR], STR, A | {"Pick"}, "vow_pick_folder"),
     "pick_save":     ([STR, STR], STR, A | {"Pick"}, "vow_pick_save"),
+    # ---- speech on this device, and the microphone (WAVs are 16 kHz mono 16-bit)
+    "speak":         ([STR], BOOL, {"Speech"}, "vow_sp_speak"),
+    "speech_wav":    ([STR], STR, A | {"Speech"}, "vow_sp_wav"),
+    "transcribe":    ([STR], STR, A | {"Speech"}, "vow_sp_transcribe"),
+    "record_audio":  ([I64], STR, A | {"Microphone"}, "vow_sp_record"),
     # ---- running later, while the program is closed (launchd, systemd timers, Task Scheduler); only ever itself
     "schedule_add":    ([STR, STR, ListT(STR)], BOOL, {"Schedule(write)"}, "vow_sch_add"),
     "schedule_remove": ([STR], BOOL, {"Schedule(write)"}, "vow_sch_remove"),

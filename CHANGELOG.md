@@ -1,6 +1,27 @@
 # Changelog
 
 
+## v0.37
+
+Speech and the microphone, all on the device.
+
+```
+fn hear(seconds: i64) -> str uses Microphone, Speech, Alloc { return transcribe(record_audio(seconds)); }
+let ok = speak("Done");
+```
+
+- Two new effects: `Speech` (`speak`, `speech_wav`, `transcribe`) and `Microphone` (`record_audio`). Review cards
+  say "speaks, and turns speech into text, on this device" and "listens through the microphone".
+- Nothing is sent anywhere. macOS and iOS use their own voice and recognizer, with on-device recognition required.
+  Windows uses System.Speech and waveIn. Linux uses espeak-ng, pocketsphinx (or whisper.cpp when
+  `VOW_WHISPER_MODEL` names a model) and arecord.
+- WAVs come back 16 kHz, mono and 16-bit, and `transcribe` takes any PCM WAV.
+- Command-line programs and apps carry the words macOS and iOS show when they ask for the microphone or speech
+  recognition. `VOW_CONFIRM` asks before every recording, and `VOW_AUDIT` logs each call.
+- CI turns text into a WAV and back into its words (Linux), checks recording fails cleanly with no microphone, and
+  builds an iOS app that speaks, listens and records. Web pages get E0550.
+- Example: `examples/voice_note` records a few seconds and adds what was said to notes.txt.
+
 ## v0.36
 
 `Net(read)`: a function that may only read from the network. GET and HEAD, nothing that sends.
@@ -33,7 +54,6 @@ fn inbox(token: str) -> str uses Net(read, "gmail.googleapis.com"), Secret, Allo
   convert "YYYY-MM-DD HH:MM" (seconds optional) with the zone's rules for that date, so a time across a
   daylight-saving change is right. A date alone comes back unchanged. A local time a clock change skips or
   repeats gets the system's usual answer (mktime with tm_isdst -1; Windows' own conversion). All use `Clock`.
-
 
 ## v0.34
 

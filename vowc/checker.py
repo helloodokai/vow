@@ -40,6 +40,8 @@ WEB_HINTS = {
     "Schedule": "a page cannot run itself later; schedule the native build",
     "Overlay": "a page draws in itself; it cannot draw over other apps",
     "Pick": "a page lets the person choose files with <input type=file>",
+    "Speech": "a page speaks and listens through the browser's own speechSynthesis",
+    "Microphone": "a page records through getUserMedia, which the browser asks about",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
