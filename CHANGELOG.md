@@ -1,6 +1,22 @@
 # Changelog
 
 
+## v0.37.1
+
+`--mcp` runs `fn main` as the loop, the way `--app` does. Before, `vowc run FILE --mcp` and `vowc build --mcp`
+skipped main, so work a tool call started in the background never landed anywhere.
+
+- When the file's `fn main` calls `next_event`, each `tools/call` is a `"call"` event (id, name, the arguments as
+  text). `run_call(id)` runs the pub fn and answers the JSON-RPC request; `reply` and `reply_error` work too.
+  `http_start`, `ask_start` and timers land in the same loop. An unknown tool or bad arguments are refused before
+  main sees them.
+- `page_send(text)` goes out on stdout as an MCP log message:
+  `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","logger":"page_send","data":TEXT}}`.
+  The server says `"logging":{}` in its capabilities.
+- When stdin closes, `next_event` gives `"shutdown"` once every call that came in has its answer. A loop that asks
+  for another event after that ends the program.
+- Without `fn main`, or with one that never takes events, `--mcp` is unchanged. Mac, Linux and Windows.
+
 ## v0.37
 
 Speech and the microphone, all on the device.

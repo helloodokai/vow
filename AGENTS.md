@@ -640,7 +640,8 @@ vowc build tools.vow --mcp -o tools        # a stdio MCP server; vowc run tools.
 claude mcp add notes -- /full/path/to/tools  # Claude Code. Claude Desktop: "command": "/full/path/to/tools"
 ```
 
-- Every `pub fn` of that file (not `main`, not imported files) is a tool named after the function. Parameters are
+- Every `pub fn` of that file (not `main`, not imported files) is a tool named after the function. With a
+  `fn main` that takes events, main is the server's loop (see "Apps with a main loop" below). Parameters are
   `str`, numbers, `bool`, structs of those and `List[...]` of those; the return is any of those or nothing.
   A struct result is also sent as structured JSON (other results, lists too, come as text: a list as its JSON).
   No `mut` parameters (E0580).
@@ -1009,6 +1010,13 @@ fn main() uses Ui, Model {
   answers as the pub fn would return it (JSON for structs and lists); `reply_error(id, why)` rejects the
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
+- The same loop runs under `--mcp` (`vowc run main.vow --mcp`, `vowc build --mcp`) when the file's `fn main`
+  calls `next_event`: each `tools/call` is a `"call"` event, `run_call`/`reply`/`reply_error` answer its
+  JSON-RPC request, and background work (`http_start`, `ask_start`, timers) lands in that loop as it does in the
+  app. Calls with an unknown tool or bad arguments are refused before main sees them. `page_send(text)` goes out
+  as an MCP log message, `{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","logger":"page_send","data":TEXT}}`.
+  When stdin closes, `next_event` gives `"shutdown"` once every call has its answer; a loop that asks again after
+  that ends the program. Without `fn main` (or with one that never takes events) `--mcp` is as before.
 
 ## Drawing on the screen and picking files (Overlay, Pick)
 
