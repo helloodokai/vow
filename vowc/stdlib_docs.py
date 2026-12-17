@@ -397,6 +397,22 @@ GROUPS = [
          "setting; on Linux the person must be in the video group. false if access is off, there is no camera, or this is not an app. The page draws the frames with vowCamera.preview(canvas)", ""),
         ("camera_stop()", "closes the camera; the light goes off", ""),
     ]),
+    ("Drawing on the screen and picking files", "Overlay draws on top of every app: boxes with a label and notes, in a "
+                "see-through window that every click passes through, so it can point at things but never take input. It "
+                "goes when the program ends. Coordinates are the screen's own, as with Screen and Control. Pick shows the "
+                "system's own open, folder and save dialogs. What the person picks is remembered, and Fs(read, picked) or "
+                "Fs(write, picked) reaches only that (and what is inside a picked folder), so a program needs no wider file "
+                "access to work on a file someone chose. Linux needs an X11 session for the overlay and zenity or kdialog "
+                "for the dialogs. iOS apps cannot use Overlay (E0595).", [
+        ("overlay_box(x, y, width, height, label)", "draws a red box on top of the screen with label above it (\"\" for "
+         "none); false, with why on stderr, if there is no display to draw on", ""),
+        ("overlay_text(x, y, text)", "shows text on a dark plate at x, y; at most 200 bytes", ""),
+        ("overlay_clear()", "takes everything drawn away", ""),
+        ("pick_file(title)", "the file the person chooses, \"\" if they cancel", ""),
+        ("pick_folder(title)", "the folder the person chooses, \"\" if they cancel; Fs(read, picked) reaches what is inside", ""),
+        ("pick_save(title, name)", "where the person chooses to save, starting from name; \"\" if they cancel. The system "
+         "asks before replacing a file", ""),
+    ]),
     ("Running later", "A program can schedule itself to run while it is closed: at a time, every day or week, every "
                 "few minutes, or at login. It only ever schedules itself (its own file, with the arguments it gives), never "
                 "another command. Schedule(write) adds and removes, Schedule(read) lists. Each run starts the program with "

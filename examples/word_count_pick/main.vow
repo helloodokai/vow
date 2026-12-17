@@ -1,0 +1,36 @@
+// word_count_pick: asks you for a file, counts its words, and saves the counts where you choose.
+// It can read and write only the files you pick: no wider file access is needed.
+//   vowc run main.vow
+
+// the n most common words, one "word count" per line
+fn top_words(text: str, n: i64) -> str uses Alloc
+  requires n > 0
+  example top_words("a b a", 1) == "a 2\n"
+  example top_words("", 3) == ""
+{
+    var counts = map(str, i64);
+    for w in text.to_lower().words() { counts.set(w, counts.get_or(w, 0) + 1); }
+    var words = list(str);
+    for w in counts { words.push(w); }
+    var out = "";
+    var shown = 0;
+    while shown < n and shown < words.len {
+        var best = 0;
+        for i in 0..words.len {
+            if counts.get(words[i]) > counts.get(words[best]) { best = i; }
+        }
+        out = f"{out}{words[best]} {counts.get(words[best])}\n";
+        counts.set(words[best], -1);
+        shown += 1;
+    }
+    return out;
+}
+
+fn main() uses Io, Alloc, Pick, Fs(read, picked), Fs(write, picked) {
+    let from = pick_file("Choose a text file to count");
+    if from == "" { println("nothing chosen"); return; }
+    let counts = top_words(read_file(from), 20);
+    print(counts);
+    let to = pick_save("Save the counts", "counts.txt");
+    if to != "" { write_file(to, counts); println(f"saved to {to}"); }
+}

@@ -221,6 +221,14 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
     cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross) + ["-lm"]
     if "vow_db_" in csrc:
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
+    if "vow_ov_" in csrc or "vow_pick_" in csrc:  # the overlay and pickers (runtime/vow_overlay.h)
+        cmd.append("-DVOW_OVERLAY")
+        if "-DVOW_IOS" in extra:
+            pass
+        elif not cross and platform.system() == "Darwin":
+            cmd += [str(RUNTIME / "vow_overlay_mac.m"), "-fobjc-arc", "-framework", "AppKit"]
+        elif not cross and platform.system() == "Windows":
+            cmd += ["-lole32", "-lgdi32", "-luuid"]
     if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
         cmd.append("-DVOW_SCHEDULE")           # running later (runtime/vow_schedule.h)
     if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)

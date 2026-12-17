@@ -38,6 +38,8 @@ WEB_HINTS = {
     "Screen": "a page cannot see the screen or other apps; keep this in the native build",
     "Control": "a page cannot control the computer; keep this in the native build",
     "Schedule": "a page cannot run itself later; schedule the native build",
+    "Overlay": "a page draws in itself; it cannot draw over other apps",
+    "Pick": "a page lets the person choose files with <input type=file>",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 
@@ -398,9 +400,9 @@ class Checker(ExprMixin):
                        {"kind": "rename", "line": tok.line, "col": tok.col, "old": base, "new": s} if s else None)
             return
         a = eff_args(eff)
-        if base == "Fs" and a is not None and not all(x in ("read", "write", "args") or x.startswith('"') for x in a):
-            self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line) '
-                       'and "folder" scopes')
+        if base == "Fs" and a is not None and not all(x in ("read", "write", "args", "picked") or x.startswith('"') for x in a):
+            self.d.err("E0504", tok, 'effect Fs takes read, write, args (paths given on the command line), '
+                       'picked (files the person chose with pick_file, pick_folder or pick_save) and "folder" scopes')
         elif base == "Db" and a is not None and not all(x in ("read", "write") or x.startswith('"') for x in a):
             self.d.err("E0504", tok, 'effect Db takes read, write and "table" names')
         elif base in RW_EFFECTS and a is not None and not all(x in ("read", "write") for x in a):

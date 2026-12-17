@@ -31,7 +31,7 @@ jobs:
             echo "run=1" >> "$GITHUB_OUTPUT"
           fi
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev xvfb xclip xterm xdotool libxtst6 libxss1
+        run: sudo apt-get update && sudo apt-get install -y build-essential clang libsqlite3-dev libwebkit2gtk-4.1-dev xvfb xclip xterm xdotool libxtst6 libxss1 libxext6 zenity
       - if: runner.os == 'Linux'   # a systemd user manager, as a desktop login has, for the schedule tests
         run: |
           sudo loginctl enable-linger "$USER"

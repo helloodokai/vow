@@ -1,7 +1,7 @@
 # Changelog
 
 
-## v0.33.2
+## v0.34.1
 
 - Scheduled runs start in the folder `schedule_add` was called from (its real path), so relative paths like
   `app.db` mean the same as when the schedule was added. launchd gets `WorkingDirectory`, the systemd service
@@ -14,6 +14,29 @@
   convert "YYYY-MM-DD HH:MM" (seconds optional) with the zone's rules for that date, so a time across a
   daylight-saving change is right. A date alone comes back unchanged. A local time a clock change skips or
   repeats gets the system's usual answer (mktime with tm_isdst -1; Windows' own conversion). All use `Clock`.
+
+
+## v0.34
+
+Drawing on top of the screen, and the system's file dialogs, with a new file scope so a program can work on a file
+the person picks without wider file access.
+
+```
+fn count(path: str) -> i64 uses Fs(read, picked), Alloc { return read_file(path).words().len; }
+let p = pick_file("Choose a text file");          // Pick; "" if cancelled
+let ok = overlay_box(120, 80, 300, 40, "here");    // Overlay; clicks pass through
+```
+
+- Two new effects: `Overlay` (`overlay_box`, `overlay_text`, `overlay_clear`) and `Pick` (`pick_file`, `pick_folder`,
+  `pick_save`).
+- `Fs(read, picked)` and `Fs(write, picked)` reach only what was picked, and what's inside a picked folder.
+- The overlay is a see-through window that every click passes through, run in a helper copy of the program so it
+  works from a plain command-line program. It's an NSWindow on macOS, a layered window on Windows, and a shaped X11
+  window on Linux (no compositor needed).
+- Dialogs: NSOpenPanel and NSSavePanel, the Windows file dialog, and zenity or kdialog on Linux.
+- CI draws a box, checks a screenshot for it, clears it, and drives the open and save dialogs as a person would on
+  Linux and Windows. iOS apps get E0595 for Overlay, and web pages E0550.
+- Example: `examples/word_count_pick` counts words in a file you pick and saves the counts where you choose.
 
 
 ## v0.33.1

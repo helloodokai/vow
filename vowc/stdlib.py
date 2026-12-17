@@ -83,6 +83,14 @@ STD = {
     "reminder_done":   ([STR], BOOL, {"Reminders(write)"}, "vow_reminder_done"),
     "contacts_find":   ([STR], STR, A | {"Contacts(read)"}, "vow_contacts_find"),
     "contact_add":     ([STR, STR, STR], STR, A | {"Contacts(write)"}, "vow_contact_add"),
+    # ---- drawing on top of the screen (a see-through window that clicks pass through)
+    "overlay_box":   ([I64, I64, I64, I64, STR], BOOL, {"Overlay"}, "vow_ov_box"),
+    "overlay_text":  ([I64, I64, STR], BOOL, {"Overlay"}, "vow_ov_text"),
+    "overlay_clear": ([], BOOL, {"Overlay"}, "vow_ov_clear"),
+    # ---- the person picks files; Fs(read, picked) and Fs(write, picked) reach only those
+    "pick_file":     ([STR], STR, A | {"Pick"}, "vow_pick_file"),
+    "pick_folder":   ([STR], STR, A | {"Pick"}, "vow_pick_folder"),
+    "pick_save":     ([STR, STR], STR, A | {"Pick"}, "vow_pick_save"),
     # ---- running later, while the program is closed (launchd, systemd timers, Task Scheduler); only ever itself
     "schedule_add":    ([STR, STR, ListT(STR)], BOOL, {"Schedule(write)"}, "vow_sch_add"),
     "schedule_remove": ([STR], BOOL, {"Schedule(write)"}, "vow_sch_remove"),
