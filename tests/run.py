@@ -2349,6 +2349,61 @@ try:
 finally:
     shutil.rmtree(_tmp, ignore_errors=True)
 
+# vowc review --base REF: what each function promises, and bodies that changed under the same header
+_tmp = tempfile.mkdtemp()
+try:
+    _git = ["git", "-C", _tmp, "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", _tmp], check=True)
+    _src = """fn total(xs: []i64) -> i64
+  requires xs.len > 0
+  example total([3, 4]) == 7
+{
+    var t = 0;
+    for x in xs { t += x; }
+    return t;
+}
+
+fn scale(n: i64) -> i64 { return n * 2; }
+
+fn twice(n: i64) -> i64
+  example twice(2) == 4
+{
+    return n + n;
+}
+
+fn main() uses Io {
+    let a = [1, 2];
+    println(f"{total(a)} {scale(3)} {twice(1)}");
+}
+"""
+    Path(_tmp, "main.vow").write_text(_src)
+    subprocess.run(_git + ["add", "-A"], check=True)
+    subprocess.run(_git + ["commit", "-qm", "base"], check=True)
+    # moved and reformatted, but the same: not a change
+    Path(_tmp, "main.vow").write_text("\n\n" + _src.replace("{ return n * 2; }", "{\n    return n * 2;\n}"))
+    r = subprocess.run(VOWC + ["review", "main.vow", "--base", "HEAD"], cwd=_tmp, capture_output=True, text=True)
+    result(r.stdout == "no change in what the program may do or promises since HEAD\n",
+           "vowc review --base: moving or reformatting a function is not a change", r.stdout + r.stderr[-300:])
+    Path(_tmp, "main.vow").write_text(_src.replace("example total([3, 4]) == 7", "example total([3, 4]) == 7\n  example total([1]) == 1")
+                                      .replace("n * 2", "n * 3").replace("n + n", "n * 2")
+                                      .replace("fn main()", "fn half(n: i64) -> i64 { return n / 2; }\n\nfn main()"))
+    r = subprocess.run(VOWC + ["review", "main.vow", "--base", "HEAD"], cwd=_tmp, capture_output=True, text=True)
+    want = ["+ fn total example total([1]) == 1",
+            "fn twice: body changed, header the same; its ensures and examples are what check it",
+            "fn scale: body changed, and nothing in its header checks it (no ensures, no examples): read the body",
+            "fn half: new, and nothing in its header checks it (no ensures, no examples): read the body",
+            "tests: total not reached by the last vowc test; run it again"]
+    result(r.stdout.splitlines() == want, "vowc review --base: promises, changed bodies, unchecked bodies, stale tests",
+           r.stdout + r.stderr[-300:])
+    subprocess.run(VOWC + ["test", "main.vow"], cwd=_tmp, capture_output=True, text=True)
+    r = subprocess.run(VOWC + ["review", "main.vow", "--base", "HEAD", "--markdown"], cwd=_tmp, capture_output=True, text=True)
+    result(r.stdout.startswith("<!-- vowc-review -->\n### Vow review since `HEAD`") and "**What it promises**" in r.stdout
+           and "**Bodies to read**" in r.stdout and "Not reached by the last" not in r.stdout
+           and "total(xs) -> i64 | pure" in r.stdout and "tested:" in r.stdout,
+           "vowc review --base --markdown: a pull request comment, with the cards of what changed", r.stdout[-800:] + r.stderr[-300:])
+finally:
+    shutil.rmtree(_tmp, ignore_errors=True)
+
 # tests/trap: debug runs that must stop (exit 101) with the words on the first line: // trap "words"
 for f in sorted((ROOT / "tests/trap").glob("*.vow")):
     words = f.read_text(encoding="utf-8").splitlines()[0].split("trap", 1)[1].strip().strip('"')
