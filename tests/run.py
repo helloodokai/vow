@@ -945,7 +945,7 @@ def _overlay_checks():
     overlay text stops the program. Under X11 (Xvfb) and on Windows: a box and a note are drawn on top of the screen,
     seen in a screenshot, and gone after overlay_clear; a file is picked and read, and a save is picked and written,
     with the dialog driven as a person would (xdotool, or SendKeys). The Mac draws only in CI."""
-    tmp = tempfile.mkdtemp()
+    tmp = os.path.realpath(tempfile.mkdtemp())      # Windows: the long path, not RUNNER~1
     exe = os.path.join(tmp, "ov" + (".exe" if WINDOWS else ""))
     b = subprocess.run(VOWC + ["build", str(ROOT / "tests/overlay/ov.vow"), "-o", exe], capture_output=True, text=True)
     if b.returncode:
@@ -1023,6 +1023,13 @@ def _overlay_checks():
                 return o, e, "; ".join(saw)
             except subprocess.TimeoutExpired:
                 pass
+        if WINDOWS:                         # what is on screen for this program, to say why
+            ps = ("Add-Type -AssemblyName UIAutomationClient; $A = [System.Windows.Automation.AutomationElement]; "
+                  f"$c = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, {p.pid}); "
+                  "$A::RootElement.FindAll('Descendants', $c) | Select-Object -First 30 | "
+                  "% { $_.Current.ControlType.ProgrammaticName + ' ' + $_.Current.Name }")
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
+            saw.append(" | ".join(r.stdout.split("\n")))
         p.kill()
         o, e = p.communicate()
         return o, e, "; ".join(saw)
