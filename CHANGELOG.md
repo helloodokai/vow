@@ -1,6 +1,35 @@
 # Changelog
 
 
+## v0.40
+
+Realtime voice: talk with a model speech to speech. The microphone streams to it and its spoken reply plays as it
+arrives, instead of the record, transcribe, chat_stream, speak loop.
+
+```
+let talk = realtime_open("You are brief.");     // Model, Speech: replies are spoken aloud
+let ok = realtime_listen(talk);                 // Microphone: streams to the model
+let ev = realtime_next(talk, 60000);            // RealtimeEvent: "heard", "reply", "done", "timeout", "closed"
+```
+
+- Five functions: `realtime_open`, `realtime_listen`, `realtime_say` (typed text), `realtime_next` and
+  `realtime_close`. One thread per conversation owns the WebSocket; the model's turn-taking decides when you have
+  stopped talking. The microphone is not sent while a reply plays, so the model does not hear itself.
+- Any OpenAI-compatible realtime endpoint: `VOW_REALTIME_URL`, else OpenAI's `gpt-realtime` with `OPENAI_API_KEY`.
+  The WebSocket client (`ws_connect`'s, libcurl on macOS and Linux, WinHTTP on Windows) now sends a header, so no
+  new dependency.
+- Sound both ways is 24 kHz mono 16-bit: AudioQueue on macOS, waveIn and waveOut on Windows, arecord and aplay on
+  Linux. With no speakers the words still come; with no microphone `realtime_listen` says why.
+- Review cards: a function with both Model and Microphone "may send what it hears to AI models".
+- `VOW_MODEL_CASSETTE` records and replays a conversation's words, with no network, microphone or speakers, so CI
+  tests it with no key. Replay waits for the program to type what was typed.
+- iOS builds stop with E0597: Vow has no WebSocket client there yet.
+- CI replays a conversation, runs one live against a stand-in realtime server (key, instructions and typed text
+  arrive, the reply streams back, recording it replays the same), and with sound and the microphone on, checks
+  nothing hangs.
+- Example: `examples/realtime`.
+
+
 ## v0.39
 
 Where the device is, and the person's photos. Both only read.
