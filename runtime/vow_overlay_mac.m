@@ -49,6 +49,7 @@ int vow_ov_mac_child(void) {
         if (!main) { printf("error: no screen\n"); fflush(stdout); return 1; }
         NSWindow *w = [[NSWindow alloc] initWithContentRect:main.frame styleMask:NSWindowStyleMaskBorderless
                                                     backing:NSBackingStoreBuffered defer:NO screen:main];
+        w.releasedWhenClosed = NO;                           /* ARC owns it, not -close */
         w.opaque = NO; w.backgroundColor = NSColor.clearColor; w.hasShadow = NO;
         w.ignoresMouseEvents = YES;                          /* every click passes through */
         w.level = NSScreenSaverWindowLevel;

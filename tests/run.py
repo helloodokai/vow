@@ -1923,7 +1923,7 @@ def _app_checks():
         exe = Path(tmp, "Loop.app/Contents/MacOS/Loop")
     probe = ('const heard = []; vow.on(t => heard.push(t)); const late = vow.slow("x"); const sum = await vow.add(2, 3); '
              'const bad = await vow.add(-1, 1).then(() => "ran", e => String(e.message)); const l = await late; '
-             'await new Promise(r => setTimeout(r, 100)); return [sum, l, heard, bad];')
+             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad];')
     try:
         p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90) \
             if b.returncode == 0 else b
@@ -1953,10 +1953,15 @@ def _app_checks():
     shutil.copy(ROOT / "examples/camera_app/icon.png", d / "ui" / "icon.png")
     app = Path(tmp, "Chrome.app")
     b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(app)], capture_output=True, text=True)
+    # the window closed with its red button, then brought back by vowWindow.show() (twice): it must not be freed
+    probe = ('const f = await vow.f(); const close = () => window.webkit.messageHandlers.vow.postMessage({name: "_vow/close", args: ""}); '
+             'const wait = () => new Promise(r => setTimeout(r, 300)); '
+             'for (let i = 0; i < 2; i++) { await close(); await wait(); await vowWindow.show(); await wait(); } return [f, typeof vowWindow.show];')
     p = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
-                       env=dict(os.environ, VOW_APP_PROBE="return [await vow.f(), typeof vowWindow.show]")) if b.returncode == 0 else b
-    result(b.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function"]'],
-           "app: with a menu bar item the page loads and calls Vow", p.stdout[-300:] + p.stderr[-500:])
+                       env=dict(os.environ, VOW_APP_PROBE=probe)) if b.returncode == 0 else b
+    result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function"]'],
+           "app: with a menu bar item the page loads and calls Vow, and the window closes and opens again",
+           f"exit {p.returncode}: " + p.stdout[-300:] + p.stderr[-500:])
 
 
 alongside(_app_checks)
