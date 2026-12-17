@@ -121,6 +121,8 @@ GROUPS = [
     ]),
     ("HTTP client", "Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. "
                     "Net(\"host\") limits a function to named hosts: the runtime refuses any other, on every redirect too, "
+                    "and Net(read) or Net(read, \"host\") to reading (GET and HEAD; anything else is E0596, or refused at "
+                    "run time when the method is computed), "
                     "and a redirect to another host never carries your headers. A failure is a value, not a crash: "
                     "check r.ok, or r.error for why there was no response.", [
         B("struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }", "",

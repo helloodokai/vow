@@ -190,6 +190,8 @@ The built-in effects are:
 
 The library adds more, listed with each function by `vowc doc`; among them `Fs`, `Net`, `Db`, `Model`, and for the desktop `Clipboard(read)`, `Clipboard(write)`, `Notify` (system notifications) and `Open` (links, documents and apps), and for personal data `Calendar`, `Reminders` and `Contacts`, each with `(read)` or `(write)`, `Schedule` with `(read)` or `(write)` for running the program itself later, `Overlay` for drawing on top of the screen, `Pick` for the system's file dialogs (with `Fs(read, picked)` reaching only what was picked), and `Screen` and `Control` for seeing the screen and driving the mouse and keyboard, each optionally scoped to named apps (`Control("Notes")`).
 
+`Net` can be limited to hosts (`Net("api.x.com")`, `Net("api.x.com/v1")`) and to reading: `Net(read)` and `Net(read, "api.x.com")` allow GET and HEAD only. `Net(write, ...)` may send too, the same as plain `Net` or `Net("host")`, so a `Net(read)` function can be called from a `Net` one but not the other way round. Sending from a `Net(read)` function is E0596: `http_post`, sockets, servers, `http_request` with a literal method other than GET or HEAD, or a call to a function that declares `Net(write)`. A method computed at run time is checked then, and refused (exit 101) the same way as a host outside the list.
+
 A function's `uses` set must include every effect of every function it calls, built-ins included (§10). A function with no `uses` clause is **pure**: it has no effects, and the same inputs always give the same output. `main` has every effect implicitly. If an effect is missing, the compiler reports E0501 with the fix `add "uses X" to fn f`. Declaring an effect the function never uses is warning W0502. There is no effect polymorphism.
 
 ### 8.2 `par for`
@@ -361,7 +363,7 @@ The `fix` field is present whenever there is a mechanical fix. Fix kinds:
 | E0200–E0299 | Names and types: E0201 unknown name, E0202 type mismatch, E0203 wrong argument count, E0204 not callable, E0205 unknown field, E0206 duplicate definition, E0207 missing return, E0230 recursive struct |
 | E0300–E0399 | Mutability: E0301 assign to `let`, E0310 write through read-only slice, E0311 slice return without Alloc |
 | E0400–E0499 | Memory: E0410 arena block without Alloc, E0420 slice escapes arena block |
-| E0500–E0599 | Effects, par and contracts: E0501, W0502, E0520–E0523, E0530, E0540 |
+| E0500–E0599 | Effects, par and contracts: E0501, W0502, E0520–E0523, E0530, E0540, E0596 |
 | E0600–E0699 | Match: E0601 non-exhaustive, E0602 unknown variant, E0603 wrong payload count |
 | E0700–E0799 | Aliasing: E0701 |
 

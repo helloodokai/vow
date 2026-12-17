@@ -924,6 +924,42 @@ def _schedule_checks():
 alongside(_schedule_checks)
 
 
+def _net_read_checks():
+    """Net(read) may only read: a method computed at run time is refused unless it is GET or HEAD, and review cards
+    say "(reading only)". The literal cases are tests/err/net_read_*.vow."""
+    src = ROOT / "tests/net/read_only.vow"
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "readonly" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(src), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "net: the Net(read) test program builds", b.stderr[-1500:])
+    class _Say(http.server.BaseHTTPRequestHandler):      # answers with the method it was sent
+        def _say(self):
+            n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
+            body = self.command.encode()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+        do_GET = do_POST = _say
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Say)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/x"
+    try:
+        go = lambda *a: subprocess.run([exe, *a], capture_output=True, text=True, timeout=60)
+        g, p, w = go("GET", url), go("POST", url), go("post", url)
+    finally:
+        srv.shutdown()
+    result(g.returncode == 0 and "GET" in g.stdout, "net: Net(read) can GET", g.stdout[-200:] + g.stderr[-300:])
+    result(p.returncode == 101 and "may only read" in p.stderr and "POST" not in g.stderr,
+           "net: Net(read) refuses a computed POST at run time", p.stdout[-200:] + p.stderr[-300:])
+    result(w.returncode == 0 and "POST" in w.stdout, "net: Net(write) can POST", w.stdout[-200:] + w.stderr[-300:])
+    r = subprocess.run(VOWC + ["review", str(src)], capture_output=True, text=True)
+    result("fetch(u) -> str | network only to example.com, api.example.com (reading only) |" in r.stdout
+           and "post(u) -> str | network only to 127.0.0.1 |" in r.stdout,
+           "net: review cards say (reading only)", r.stdout[-600:] + r.stderr[-300:])
+alongside(_net_read_checks)
+
+
 def _zone_checks():
     """local_time and utc_time follow the zone's rules for the date, not today's offset: with TZ=Europe/London, a
     summer and a winter date and both clock-change days. Windows reads its own zone setting, not TZ, so there the

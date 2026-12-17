@@ -327,7 +327,14 @@ static void vow_http_prep(VowHttpJob *J, VS_u8 method, VS_u8 url, VowList *heade
         if (method.ptr[i] < 'A' || method.ptr[i] > 'Z') vow_panic("http: method must be GET, POST, PUT, PATCH, DELETE or HEAD", vf_, vl_);
         J->m[i] = (char)method.ptr[i];
     }
-    vow_check_host((const char *)url.ptr, (size_t)url.len, hosts, vf_, vl_);
+    const char *why;
+    int grant = vow_url_grant((const char *)url.ptr, (size_t)url.len, hosts, &why);
+    if (!grant) vow_panic(why, vf_, vl_);
+    if (grant == 1 && !vow_method_reads(J->m)) {
+        char m[200]; snprintf(m, sizeof m, "http: %s is sending, and this function may only read from that host "
+                                           "(uses Net(read, ...): GET and HEAD); declare Net(write, ...) to send", J->m);
+        vow_panic(m, vf_, vl_);
+    }
     if (memchr(url.ptr, 0, (size_t)url.len) || memchr(url.ptr, '\n', (size_t)url.len) || memchr(url.ptr, '\r', (size_t)url.len))
         vow_panic("http: a URL may not contain line breaks", vf_, vl_);
     int nh = headers ? (int)headers->len : 0;
@@ -390,7 +397,10 @@ static void vow_http_run_(VowHttpJob *J) {
         char next[4096]; vow_url_resolve(J->cur, r->loc, next, sizeof next);
         char s1[8], h1[512], s2[8], h2[512];
         if (!vow_url_split(next, s2, sizeof s2, h2, sizeof h2, NULL)) { snprintf(r->err, sizeof r->err, "redirect to a URL that is not http or https"); break; }
-        const char *why = vow_host_problem(next, strlen(next), J->hosts);
+        const char *why;
+        int grant = vow_url_grant(next, strlen(next), J->hosts, &why);
+        bool keeps = r->status == 307 || r->status == 308;      /* these resend the same method */
+        if (grant == 1 && keeps && !vow_method_reads(J->m)) why = "this function may only read from that host (Net(read))";
         if (why) { snprintf(r->err, sizeof r->err, "redirect to %.200s refused: %s", next, why); break; }
         vow_url_split(J->cur, s1, sizeof s1, h1, sizeof h1, NULL);
         if (strcasecmp(h1, h2) || (!strcmp(s1, "https") && !strcmp(s2, "http"))) {

@@ -169,13 +169,13 @@
       <tr id="fn-local_addresses"><td class="code">local_addresses() -&gt; List[str]</td><td>Env</td><td>this machine&#x27;s IPv4 addresses on its networks, like [&quot;192.168.1.20&quot;]; no loopback, no commands, so it works on iOS too</td></tr>
   </table>
   <h3 class="sub" id="http-client">HTTP client</h3>
-  <p>Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. Net(&quot;host&quot;) limits a function to named hosts: the runtime refuses any other, on every redirect too, and a redirect to another host never carries your headers. A failure is a value, not a crash: check r.ok, or r.error for why there was no response.</p>
+  <p>Requests run in-process over TLS with certificates checked, connections reused and gzip decoded. Net(&quot;host&quot;) limits a function to named hosts: the runtime refuses any other, on every redirect too, and Net(read) or Net(read, &quot;host&quot;) to reading (GET and HEAD; anything else is E0596, or refused at run time when the method is computed), and a redirect to another host never carries your headers. A failure is a value, not a crash: check r.ok, or r.error for why there was no response.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr id="fn-}"><td class="code">struct HttpResponse { status: i64, ok: bool, body: str, headers: str, error: str, ms: i64, }</td><td>pure</td><td>status is 0 and error says why when no response came; ok means a 2xx status; ms is how long the request took, redirects and retries included; read a header with http_header(r.headers, name)</td></tr>
       <tr id="fn-http_request"><td class="code">http_request(method: str, url: str, headers: List[str], body: str) -&gt; HttpResponse</td><td>Net</td><td>any method; headers are &quot;Name: value&quot; texts; body &quot;&quot; for none. GET and HEAD are retried when the function says retries N</td></tr>
       <tr id="fn-f"><td class="code">fn f() -&gt; T uses Net(&quot;host&quot;) timeout N retries N { ... }</td><td>pure</td><td>header clauses: every request in the function gives up after N seconds (default 30) and GET/HEAD are retried N times after a timeout, refused connection, 408, 429 or 5xx</td></tr>
       <tr id="fn-http_get"><td class="code">http_get(url: str) -&gt; str</td><td>Net</td><td>just the body, whatever the status; a failure is reported on stderr</td></tr>
-      <tr id="fn-http_post"><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Net</td><td>just the body; never retried</td></tr>
+      <tr id="fn-http_post"><td class="code">http_post(url: str, content_type: str, body: str) -&gt; str</td><td>Net*(write)</td><td>just the body; never retried</td></tr>
       <tr id="fn-http_send"><td class="code">http_send(method: str, url: str, headers: List[str], body: str) -&gt; str</td><td>Net</td><td>just the body; http_request also gives the status</td></tr>
       <tr id="fn-http_get_all"><td class="code">http_get_all(urls: List[str]) -&gt; List[HttpResponse]</td><td>Net</td><td>fetches every URL at once (up to 16 side by side) and returns the responses in the same order. Every URL is checked against Net(...) before any is sent, so one refused host stops the program with nothing sent. The function&#x27;s timeout and retries apply to each request</td></tr>
       <tr><td class="code">struct HttpRequest { method: str, url: str, headers: List[str], body: str, }</td><td>pure</td><td>one request for http_all: HttpRequest { method: &quot;GET&quot;, url: u, headers: list(str), body: &quot;&quot;, }</td></tr>
@@ -184,23 +184,23 @@
   <h3 class="sub" id="sockets">Sockets</h3>
   <p>Raw TCP. Sockets are i64 handles; -1 means failure.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr id="fn-tcp_listen"><td class="code">tcp_listen(port: i64) -&gt; i64</td><td>Net</td><td>a listening socket, or -1</td></tr>
-      <tr id="fn-tcp_accept"><td class="code">tcp_accept(sock: i64) -&gt; i64</td><td>Net</td><td>the next connection</td></tr>
-      <tr id="fn-tcp_connect"><td class="code">tcp_connect(host: str, port: i64) -&gt; i64</td><td>Net</td><td>a socket, or -1</td></tr>
-      <tr id="fn-sock_read"><td class="code">sock_read(sock: i64) -&gt; str</td><td>Net</td><td>what has arrived; &quot;&quot; when closed</td></tr>
-      <tr id="fn-sock_write"><td class="code">sock_write(sock: i64, data: str) -&gt; bool</td><td>Net</td><td></td></tr>
-      <tr id="fn-sock_close"><td class="code">sock_close(sock: i64)</td><td>Net</td><td></td></tr>
+      <tr id="fn-tcp_listen"><td class="code">tcp_listen(port: i64) -&gt; i64</td><td>Net*(write)</td><td>a listening socket, or -1</td></tr>
+      <tr id="fn-tcp_accept"><td class="code">tcp_accept(sock: i64) -&gt; i64</td><td>Net*(write)</td><td>the next connection</td></tr>
+      <tr id="fn-tcp_connect"><td class="code">tcp_connect(host: str, port: i64) -&gt; i64</td><td>Net*(write)</td><td>a socket, or -1</td></tr>
+      <tr id="fn-sock_read"><td class="code">sock_read(sock: i64) -&gt; str</td><td>Net*(write)</td><td>what has arrived; &quot;&quot; when closed</td></tr>
+      <tr id="fn-sock_write"><td class="code">sock_write(sock: i64, data: str) -&gt; bool</td><td>Net*(write)</td><td></td></tr>
+      <tr id="fn-sock_close"><td class="code">sock_close(sock: i64)</td><td>Net*(write)</td><td></td></tr>
   </table>
   <h3 class="sub" id="http-server">HTTP server</h3>
   <p>One loop answers everything. http_next waits for the next HttpEvent while the runtime handles every connection side by side: keep-alive, pipelining, chunked bodies, 100-continue, timeouts for slow clients and size limits (VOW_HTTP_MAX_BODY, default 10 MiB; VOW_HTTP_MAX_CONNS, default 4096). Any method token works, QUERY included. Smuggling tricks (Content-Length with Transfer-Encoding, folded headers, a missing Host) get 400. SIGTERM or Ctrl-C finishes what is in flight, then http_next returns kind &quot;shutdown&quot;. Put TLS in front (a load balancer or reverse proxy).</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
-      <tr id="fn-http_listen"><td class="code">http_listen(port: i64) -&gt; i64</td><td>Net</td><td>the server, or -1 if the port is taken; one per program. Net(&quot;127.0.0.1&quot;) listens on that address only</td></tr>
+      <tr id="fn-http_listen"><td class="code">http_listen(port: i64) -&gt; i64</td><td>Net*(write)</td><td>the server, or -1 if the port is taken; one per program. Net(&quot;127.0.0.1&quot;) listens on that address only</td></tr>
       <tr><td class="code">struct HttpEvent { kind: str, id: i64, method: str, path: str, query: str, headers: str, body: str, remote: str, }</td><td>pure</td><td>kind is &quot;request&quot;, &quot;ws_message&quot;, &quot;ws_close&quot;, &quot;shutdown&quot; or, from ws_next, &quot;timeout&quot;. path has no query; query is the text after ?; read a header with http_header(ev.headers, name); remote is the client&#x27;s IP address. For WebSocket events path is the path it connected to</td></tr>
-      <tr id="fn-http_next"><td class="code">http_next(server: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event (request, ws_message, ws_close, model, model_end, shutdown); call it inside arena { } in the loop</td></tr>
-      <tr id="fn-http_respond"><td class="code">http_respond(id: i64, status: i64, headers: List[str], body: str) -&gt; bool</td><td>Net</td><td>answers a request: headers are &quot;Name: value&quot; texts (Content-Length and Connection are set for you; a header with a line break is dropped). false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([&quot;Location: /new&quot;]), &quot;&quot;)</td></tr>
-      <tr id="fn-http_stream_start"><td class="code">http_stream_start(id: i64, status: i64, headers: List[str]) -&gt; bool</td><td>Net</td><td>starts a response sent in pieces (chunked)</td></tr>
-      <tr id="fn-http_stream_send"><td class="code">http_stream_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends one piece now; false if the client has gone</td></tr>
-      <tr id="fn-http_stream_end"><td class="code">http_stream_end(id: i64) -&gt; bool</td><td>Net</td><td>finishes the response</td></tr>
+      <tr id="fn-http_next"><td class="code">http_next(server: i64) -&gt; HttpEvent</td><td>Net*(write)</td><td>the next event (request, ws_message, ws_close, model, model_end, shutdown); call it inside arena { } in the loop</td></tr>
+      <tr id="fn-http_respond"><td class="code">http_respond(id: i64, status: i64, headers: List[str], body: str) -&gt; bool</td><td>Net*(write)</td><td>answers a request: headers are &quot;Name: value&quot; texts (Content-Length and Connection are set for you; a header with a line break is dropped). false if the client has gone. A redirect: http_respond(ev.id, 302, list_of([&quot;Location: /new&quot;]), &quot;&quot;)</td></tr>
+      <tr id="fn-http_stream_start"><td class="code">http_stream_start(id: i64, status: i64, headers: List[str]) -&gt; bool</td><td>Net*(write)</td><td>starts a response sent in pieces (chunked)</td></tr>
+      <tr id="fn-http_stream_send"><td class="code">http_stream_send(id: i64, text: str) -&gt; bool</td><td>Net*(write)</td><td>sends one piece now; false if the client has gone</td></tr>
+      <tr id="fn-http_stream_end"><td class="code">http_stream_end(id: i64) -&gt; bool</td><td>Net*(write)</td><td>finishes the response</td></tr>
       <tr id="fn-sse_event"><td class="code">sse_event(data: str) -&gt; str</td><td>pure</td><td>one server-sent event; send it with http_stream_send under Content-Type: text/event-stream<br><span class="ex">sse_event(&quot;a
 b&quot;) == &quot;data: a
 data: b
@@ -209,19 +209,19 @@ data: b
       <tr id="fn-path_match"><td class="code">path_match(pattern: str, path: str) -&gt; bool</td><td>pure</td><td>whether a path fits a route like /bookmarks/:id; a trailing slash does not matter; /static/* matches the rest<br><span class="ex">path_match(&quot;/bookmarks/:id&quot;, &quot;/bookmarks/7&quot;)</span></td></tr>
       <tr id="fn-path_param"><td class="code">path_param(pattern: str, path: str, name: str) -&gt; str</td><td>pure</td><td>one :part of a matching path, &quot;&quot; if it does not match<br><span class="ex">path_param(&quot;/users/:id/posts&quot;, &quot;/users/42/posts&quot;, &quot;id&quot;) == &quot;42&quot;</span></td></tr>
       <tr id="fn-query_value"><td class="code">query_value(query: str, name: str, default: str) -&gt; str</td><td>pure</td><td>one value from a query string or form body, decoded<br><span class="ex">query_value(&quot;q=red+shoes&amp;page=2&quot;, &quot;q&quot;, &quot;&quot;) == &quot;red shoes&quot;</span></td></tr>
-      <tr id="fn-ws_accept"><td class="code">ws_accept(id: i64) -&gt; bool</td><td>Net</td><td>turns a request into a WebSocket; its messages then arrive from http_next as kind &quot;ws_message&quot; with the same id. false (and a 400 sent) if it was not a WebSocket request</td></tr>
-      <tr id="fn-ws_send"><td class="code">ws_send(id: i64, text: str) -&gt; bool</td><td>Net</td><td>sends a text message on a WebSocket, accepted or connected; false if it has gone</td></tr>
-      <tr id="fn-ws_close"><td class="code">ws_close(id: i64)</td><td>Net</td><td>closes a WebSocket</td></tr>
-      <tr id="fn-ws_connect"><td class="code">ws_connect(url: str) -&gt; i64</td><td>Net</td><td>a WebSocket to ws:// or wss:// (checked against Net(...)), or -1</td></tr>
-      <tr id="fn-ws_next"><td class="code">ws_next(ws: i64, ms: i64) -&gt; HttpEvent</td><td>Net</td><td>the next event on a WebSocket you connected to: kind &quot;ws_message&quot;, &quot;ws_close&quot;, or &quot;timeout&quot; after ms</td></tr>
-      <tr id="fn-http_read"><td class="code">http_read(sock: i64) -&gt; str</td><td>Net</td><td></td></tr>
+      <tr id="fn-ws_accept"><td class="code">ws_accept(id: i64) -&gt; bool</td><td>Net*(write)</td><td>turns a request into a WebSocket; its messages then arrive from http_next as kind &quot;ws_message&quot; with the same id. false (and a 400 sent) if it was not a WebSocket request</td></tr>
+      <tr id="fn-ws_send"><td class="code">ws_send(id: i64, text: str) -&gt; bool</td><td>Net*(write)</td><td>sends a text message on a WebSocket, accepted or connected; false if it has gone</td></tr>
+      <tr id="fn-ws_close"><td class="code">ws_close(id: i64)</td><td>Net*(write)</td><td>closes a WebSocket</td></tr>
+      <tr id="fn-ws_connect"><td class="code">ws_connect(url: str) -&gt; i64</td><td>Net*(write)</td><td>a WebSocket to ws:// or wss:// (checked against Net(...)), or -1</td></tr>
+      <tr id="fn-ws_next"><td class="code">ws_next(ws: i64, ms: i64) -&gt; HttpEvent</td><td>Net*(write)</td><td>the next event on a WebSocket you connected to: kind &quot;ws_message&quot;, &quot;ws_close&quot;, or &quot;timeout&quot; after ms</td></tr>
+      <tr id="fn-http_read"><td class="code">http_read(sock: i64) -&gt; str</td><td>Net*(write)</td><td></td></tr>
       <tr id="fn-http_method"><td class="code">http_method(request: str) -&gt; str</td><td>pure</td><td><br><span class="ex">http_method(&quot;GET / HTTP/1.1\r\n\r\n&quot;) == &quot;GET&quot;</span></td></tr>
       <tr id="fn-http_path"><td class="code">http_path(request: str) -&gt; str</td><td>pure</td><td><br><span class="ex">http_path(&quot;GET /a?b=1 HTTP/1.1\r\n\r\n&quot;) == &quot;/a?b=1&quot;</span></td></tr>
       <tr id="fn-http_header"><td class="code">http_header(request: str, name: str) -&gt; str</td><td>pure</td><td>&quot;&quot; if absent; the name ignores case<br><span class="ex">http_header(&quot;GET / HTTP/1.1\r\nX-Id: 7\r\n\r\n&quot;, &quot;x-id&quot;) == &quot;7&quot;</span></td></tr>
       <tr id="fn-http_body"><td class="code">http_body(request: str) -&gt; str</td><td>pure</td><td></td></tr>
-      <tr id="fn-http_reply"><td class="code">http_reply(sock: i64, status: i64, text: str)</td><td>Net</td><td>text/plain</td></tr>
-      <tr id="fn-http_reply_json"><td class="code">http_reply_json(sock: i64, status: i64, json: str)</td><td>Net</td><td>application/json</td></tr>
-      <tr id="fn-http_reply_html"><td class="code">http_reply_html(sock: i64, status: i64, html: str)</td><td>Net</td><td>text/html</td></tr>
+      <tr id="fn-http_reply"><td class="code">http_reply(sock: i64, status: i64, text: str)</td><td>Net*(write)</td><td>text/plain</td></tr>
+      <tr id="fn-http_reply_json"><td class="code">http_reply_json(sock: i64, status: i64, json: str)</td><td>Net*(write)</td><td>application/json</td></tr>
+      <tr id="fn-http_reply_html"><td class="code">http_reply_html(sock: i64, status: i64, html: str)</td><td>Net*(write)</td><td>text/html</td></tr>
   </table>
   <h3 class="sub" id="json">JSON</h3>
   <p>Paths like user.name and items.0.id reach nested values; missing values give the default.</p>
@@ -360,7 +360,7 @@ data: b
   <p>Model Context Protocol, both ways. Serve: vowc build tools.vow --mcp -o tools makes every pub fn of that file a tool (its // comment is the description, its types the schema, its effects the read-only hint; requires lines are checked on every call and a panic is that call&#x27;s error). Call: start or connect to another server and give its tools to chat_turn. The Mcp effect marks every function that calls tools on a server; what those tools can do is up to the server.</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr id="fn-mcp_start"><td class="code">mcp_start(command: str) -&gt; i64</td><td>Proc</td><td>start an MCP server on stdio and open it; the command runs through the shell (/bin/sh, cmd.exe on Windows), so quote a path with spaces with shell_quote; a number for the other calls; stops the program if it cannot start or does not answer</td></tr>
-      <tr id="fn-mcp_connect"><td class="code">mcp_connect(url: str) -&gt; i64</td><td>Net</td><td>open an MCP server over HTTP (Streamable HTTP); the host must be in the function&#x27;s uses Net(...); stops the program if the server does not answer</td></tr>
+      <tr id="fn-mcp_connect"><td class="code">mcp_connect(url: str) -&gt; i64</td><td>Net*(write)</td><td>open an MCP server over HTTP (Streamable HTTP); the host must be in the function&#x27;s uses Net(...); stops the program if the server does not answer</td></tr>
       <tr id="fn-mcp_tools"><td class="code">mcp_tools(server: i64) -&gt; List[str]</td><td>Mcp</td><td>the server&#x27;s tools in the form chat_turn takes: each one JSON text with name, description and input_schema (names a model API refuses, with . or /, have them made into _); stops the program if the server fails</td></tr>
       <tr id="fn-mcp_call"><td class="code">mcp_call(server: i64, name: str, args: str) -&gt; McpResult</td><td>Mcp</td><td>call a tool with a JSON object of arguments (a ToolCall&#x27;s input); never stops the program. McpResult: r.ok (bool) is false when the tool or the server failed, r.text is the text (or why), r.data the structured result as JSON (&quot;&quot; if none)</td></tr>
       <tr id="fn-mcp_close"><td class="code">mcp_close(server: i64)</td><td>Mcp</td><td>stop a server mcp_start began (it gets 2 seconds to finish), or forget an HTTP one</td></tr>

@@ -1,0 +1,8 @@
+// expect E0596 "may only read"
+fn remove(u: str) -> i64 uses Net(read), Alloc {
+    return http_request("DELETE", u, list(str), "").status;
+}
+
+fn main() uses Io, Net, Alloc {
+    println(f"{remove("https://api.example.com/x")}");
+}

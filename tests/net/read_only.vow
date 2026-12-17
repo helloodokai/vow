@@ -1,0 +1,14 @@
+// Net(read): GET and HEAD only. The method here is computed, so the runtime checks it
+fn fetch(u: str) -> str uses Net(read, "example.com", "api.example.com"), Alloc { return http_get(u); }
+
+fn call(m: str, u: str) -> str uses Net(read, "127.0.0.1"), Alloc { return http_send(m, u, list(str), ""); }
+
+fn post(u: str) -> str uses Net(write, "127.0.0.1"), Alloc { return http_post(u, "text/plain", "x"); }
+
+fn main() uses Io, Net, Alloc {
+    if arg(1) == "post" {
+        println(post(arg(2)));
+    } else {
+        println(call(arg(1), arg(2)));
+    }
+}

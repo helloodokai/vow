@@ -109,6 +109,11 @@ def plan_round(text, fixes):
         i = starts[line - 1] + col - 1
         if kind in ("rename", "change_binding"):
             old, new = f["old"], f["new"]
+            if text[i:i + len(old)] != old and f.get("search"):      # somewhere on that line: the first one
+                end = text.find("\n", starts[line - 1])
+                j = text.find(old, starts[line - 1], end if end >= 0 else len(text))
+                if j >= 0:
+                    i, col = j, j - starts[line - 1] + 1
             if text[i:i + len(old)] != old:
                 skipped.append(f"{x.file}:{line}:{col}: source changed, did not apply")
                 continue

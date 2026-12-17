@@ -175,6 +175,13 @@ CODES = [
      "With --target ios, the program uses Overlay. iOS lets no app draw on top of other apps.",
      "Draw in the app's own page instead, and keep overlay_box and overlay_text in the desktop build.",
      "", ""),
+    ("E0596", "Sends on the network, but may only read",
+     "The function declares Net(read) (or Net(read, \"host\")), which allows GET and HEAD only, and it calls something "
+     "that sends: http_post, http_request with another method, a socket, a server, or a function that declares Net(write).",
+     "If sending is meant, widen on purpose: Net(write, \"host\") or plain Net (vowc fix does Net(read -> Net(write). "
+     "Otherwise fetch with GET. A method computed at run time is checked then, and refused the same way.",
+     'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_post(u, "text/plain", ""); }',
+     'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_get(u); }'),
     ("E0601", "Match does not cover every case",
      "A match on a union leaves variants out.",
      "Add the missing arms, or a final _ => { } arm.",

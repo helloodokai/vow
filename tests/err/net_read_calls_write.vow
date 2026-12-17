@@ -1,0 +1,12 @@
+// expect E0596 "sends on the network"
+fn send(u: str) -> str uses Net(write, "api.example.com"), Alloc {
+    return http_post(u, "text/plain", "hello");
+}
+
+fn look(u: str) -> str uses Net(read, "api.example.com"), Alloc {
+    return send(u);
+}
+
+fn main() uses Io, Net, Alloc {
+    println(look("https://api.example.com/x"));
+}

@@ -1331,49 +1331,69 @@ static inline bool vow_sock_write(int64_t fd, VS_u8 s, VOW_LOCP) {
 static inline void vow_sock_close(int64_t fd, VOW_LOCP) { if (fd >= 0) VOW_CLOSESOCK(fd); }
 /* fine-grained Net: hosts is a comma-separated allow-list of host or host/path; "" or NULL = unrestricted.
    path is the URL's path ("/v1/x?a=b"), or NULL for a raw connection, which only a bare host entry permits. */
-static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts) {
-    const char *h = hosts;
+/* The allow-list is entries joined by commas: "host" or "host/path"; "*" is any host; a leading "!" marks an entry
+   that may only read (Net(read): GET and HEAD). 0: not allowed; 1: allowed to read; 2: allowed to send too. */
+static int vow_host_grant(const char *host, size_t hl, const char *path, size_t pl, const char *hosts) {
+    const char *h = hosts; int best = 0;
     while (*h) {
         const char *c = strchr(h, ',');
         size_t l = c ? (size_t)(c - h) : strlen(h);
-        const char *slash = memchr(h, '/', l);
-        size_t entry_host = slash ? (size_t)(slash - h) : l;
-        if (entry_host == hl && strncasecmp(h, host, hl) == 0) {
-            if (!slash) return true;
-            size_t el = l - entry_host;          /* "/v1" */
-            while (el > 1 && slash[el - 1] == '/') el--;
-            if (path && pl >= el && memcmp(path, slash, el) == 0 &&
-                (pl == el || path[el] == '/' || path[el] == '?' || path[el] == '#')) return true;
+        const char *e = h; size_t el0 = l; int grant = 2;
+        if (el0 && *e == '!') { e++; el0--; grant = 1; }
+        const char *slash = memchr(e, '/', el0);
+        size_t entry_host = slash ? (size_t)(slash - e) : el0;
+        bool hit = false;
+        if (el0 == 1 && *e == '*') hit = true;
+        else if (entry_host == hl && strncasecmp(e, host, hl) == 0) {
+            if (!slash) hit = true;
+            else {
+                size_t el = el0 - entry_host;          /* "/v1" */
+                while (el > 1 && slash[el - 1] == '/') el--;
+                hit = path && pl >= el && memcmp(path, slash, el) == 0 &&
+                      (pl == el || path[el] == '/' || path[el] == '?' || path[el] == '#');
+            }
         }
+        if (hit && grant > best) best = grant;
         h += l; if (*h == ',') h++;
     }
-    return false;
+    return best;
 }
-/* why url is not allowed by the allow-list, or NULL if it is */
-static const char *vow_host_problem(const char *url, size_t ulen, const char *hosts) {
+static bool vow_host_allowed(const char *host, size_t hl, const char *path, size_t pl, const char *hosts) {
+    return vow_host_grant(host, hl, path, pl, hosts) > 0;
+}
+/* how far url is allowed (as vow_host_grant), with why in *why when it is not */
+static int vow_url_grant(const char *url, size_t ulen, const char *hosts, const char **why) {
+    *why = NULL;
     const char *p = url;
     while (p < url + ulen && *p == ' ') p++;
     if ((size_t)(url + ulen - p) > 7 && strncmp(p, "http://", 7) == 0) p += 7;
     else if ((size_t)(url + ulen - p) > 8 && strncmp(p, "https://", 8) == 0) p += 8;
-    else return "URL must start with http:// or https://";
-    if (!hosts || !*hosts) return NULL;
+    else { *why = "URL must start with http:// or https://"; return 0; }
+    if (!hosts || !*hosts) return 2;
     const char *e = p;
     while (e < url + ulen && *e && *e != '/' && *e != ':' && *e != '?' && *e != '\\' && *e != '#') e++;
     size_t hl = (size_t)(e - p);
     char host[256];
-    if (hl == 0 || hl >= sizeof host) return "URL has no host";
+    if (hl == 0 || hl >= sizeof host) { *why = "URL has no host"; return 0; }
     memcpy(host, p, hl); host[hl] = 0;
-    if (memchr(host, '@', hl)) return "URL may not carry a user name or password";
+    if (memchr(host, '@', hl)) { *why = "URL may not carry a user name or password"; return 0; }
     const char *path = e;
     while (path < url + ulen && *path == ':') { path++; while (path < url + ulen && *path >= '0' && *path <= '9') path++; }
     size_t pl = (size_t)(url + ulen - path);
     if (pl == 0) { path = "/"; pl = 1; }
     if (*path != '/') { path = "/"; pl = 1; }
     for (size_t i = 0; i + 2 < pl; i++)
-        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.') return "URL path may not contain /..";
-    if (!vow_host_allowed(host, hl, path, pl, hosts)) return "URL not permitted by this function's uses Net(...) allow-list";
-    return NULL;
+        if (path[i] == '/' && path[i + 1] == '.' && path[i + 2] == '.') { *why = "URL path may not contain /.."; return 0; }
+    int g = vow_host_grant(host, hl, path, pl, hosts);
+    if (!g) *why = "URL not permitted by this function's uses Net(...) allow-list";
+    return g;
 }
+/* why url is not allowed by the allow-list, or NULL if it is */
+static const char *vow_host_problem(const char *url, size_t ulen, const char *hosts) {
+    const char *why; vow_url_grant(url, ulen, hosts, &why); return why;
+}
+/* a method that only reads: what Net(read) allows */
+static bool vow_method_reads(const char *m) { return !strcmp(m, "GET") || !strcmp(m, "HEAD"); }
 static void vow_check_host(const char *url, size_t ulen, const char *hosts, const char *vf_, int vl_) {
     const char *why = vow_host_problem(url, ulen, hosts);
     if (why) vow_panic(why, vf_, vl_);
