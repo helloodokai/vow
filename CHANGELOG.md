@@ -22,7 +22,6 @@ page uses Net("api.openai.com"), Microphone;
   could ask WebView2 for the microphone and get its own prompt.
 - A call (`RTCPeerConnection`) needs the host and may not name STUN or TURN servers. A web view without media
   capture or WebRTC (some Linux builds of WebKitGTK) answers `NotSupportedError` saying what to do instead.
-- Windows ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` from outside, so no switch can skip those checks.
 - Review cards: `page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | main.vow:6`.
 - Example: `examples/live_voice` talks with a realtime model from the page.
 

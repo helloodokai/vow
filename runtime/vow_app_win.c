@@ -455,6 +455,35 @@ HANDLER(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
     return S_OK;
 })
 
+/* ---------- VOW_APP_FAKE_MIC (debug builds only): Chromium's stand-in microphone ----------
+   The runtime is started directly, not through Microsoft's loader, so it takes browser switches only as options:
+   --use-fake-device-for-media-stream lets tests reach the permission decision on a machine with no microphone. */
+static HRESULT STDMETHODCALLTYPE opt_qi(ICoreWebView2EnvironmentOptions *This, REFIID riid, void **out) {
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_ICoreWebView2EnvironmentOptions)) { *out = This; return S_OK; }
+    *out = NULL; return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE opt_ref(ICoreWebView2EnvironmentOptions *This) { (void)This; return 1; }
+static HRESULT opt_str(LPCWSTR v, LPWSTR *out) {
+    size_t n = (wcslen(v) + 1) * sizeof(wchar_t);
+    *out = (LPWSTR)CoTaskMemAlloc(n);
+    if (!*out) return E_OUTOFMEMORY;
+    memcpy(*out, v, n);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE opt_args(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) {
+    (void)This; return opt_str(L"--use-fake-device-for-media-stream", v);
+}
+static HRESULT STDMETHODCALLTYPE opt_empty(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) { (void)This; return opt_str(L"", v); }
+static HRESULT STDMETHODCALLTYPE opt_version(ICoreWebView2EnvironmentOptions *This, LPWSTR *v) {
+    (void)This; return opt_str(L"86.0.616.0", v);                 /* the oldest runtime these calls need */
+}
+static HRESULT STDMETHODCALLTYPE opt_put(ICoreWebView2EnvironmentOptions *This, LPCWSTR v) { (void)This; (void)v; return S_OK; }
+static HRESULT STDMETHODCALLTYPE opt_sso(ICoreWebView2EnvironmentOptions *This, BOOL *v) { (void)This; *v = FALSE; return S_OK; }
+static HRESULT STDMETHODCALLTYPE opt_put_sso(ICoreWebView2EnvironmentOptions *This, BOOL v) { (void)This; (void)v; return S_OK; }
+static ICoreWebView2EnvironmentOptionsVtbl env_options_vtbl = {
+    opt_qi, opt_ref, opt_ref, opt_args, opt_put, opt_empty, opt_put, opt_version, opt_put, opt_sso, opt_put_sso };
+static ICoreWebView2EnvironmentOptions env_options = { &env_options_vtbl };
+
 /* ---------- finding WebView2: the registry first, then its usual folder ---------- */
 typedef HRESULT (STDMETHODCALLTYPE *CreateEnvFn)(BOOL, int, LPCWSTR, IUnknown *, ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler *);
 #if defined(_M_ARM64) || defined(__aarch64__)
@@ -582,11 +611,7 @@ int vow_app_run(const char *name) {
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);                                    /* a data folder for this run only */
     _snwprintf(data_dir, MAX_PATH, L"%lsvow-app-%lu", tmp, (unsigned long)GetCurrentProcessId());
-    /* no browser switches from outside (one could skip the permission check below); VOW_APP_FAKE_MIC (debug builds
-       only) gives the page Chromium's stand-in microphone, so tests reach the decision on a machine with none */
-    SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-                            vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? L"--use-fake-device-for-media-stream" : NULL);
-    HRESULT hr = create(TRUE, 0, data_dir, NULL, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
+    HRESULT hr = create(TRUE, 0, data_dir, vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? (IUnknown *)&env_options : NULL, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
     if (FAILED(hr)) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)hr); return 1; }
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     UINT_PTR probe_timer = probe && *probe ? SetTimer(NULL, 0, 60000, NULL) : 0;
