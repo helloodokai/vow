@@ -1026,7 +1026,7 @@ the top of the program:
 ```
 page uses Net("api.openai.com"), Microphone;
 
-// A short-lived key for the page's Realtime call; the real key never leaves the program.
+// A short-lived key for the page's Realtime WebSocket; the real key never leaves the program.
 pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
     let key = secret("OPENAI_API_KEY", "api.openai.com");
     let r = http_request("POST", "https://api.openai.com/v1/realtime/client_secrets",
@@ -1036,19 +1036,21 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
 }
 ```
 
-- `Net("host")` names the one host the page may connect to (fetch, WebSocket, a WebRTC call's offer), over https
-  and wss only; it becomes the page's CSP `connect-src`. A path narrows it: `Net("api.openai.com/v1/realtime")`.
+- `Net("host")` names the one host the page may connect to (fetch, WebSocket), over https and wss only; it becomes the page's CSP `connect-src`. A path narrows it: `Net("api.openai.com/v1/realtime")`.
   Every other host is blocked; anything else the page needs goes through a `pub fn` it calls.
 - `Microphone` lets the page's `getUserMedia` have the microphone, for the app's own page only. Without it the
   page gets `NotAllowedError` naming what to declare. The page never gets the camera (use `camera_start`). On macOS
   and iOS the bundle gets the microphone prompt text only when declared.
-- A call (`RTCPeerConnection`) needs the host declared and may not name its own STUN or TURN servers.
+- A page has no WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP covers.
+  The shell turns it off in the engine for every frame (WebKit on macOS, iOS and Linux). WebView2's Chromium cannot
+  remove it, so on Windows a call gets no address to reach: no UDP, and every TCP connection goes through a proxy
+  that answers nothing. `RTCPeerConnection` throws `NotSupportedError`; stream audio to the host over a WebSocket.
 - Plain `Net`, a second host, a wildcard, an address, `localhost`, a port, `Net(read, ...)`, any other effect, or a
   second `page` line is E0598. It must fit `vow.policy` (E0560); with `--web` it is E0550.
-- The review card shows it: `page | its page talks only to api.openai.com (https and wss); its page listens through the microphone | main.vow:1`.
-- macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK). A web view built without media capture or
-  WebRTC (some Linux builds) answers `NotSupportedError` saying what to use instead (`record_audio` in the
-  program, or a WebSocket to the host). See `examples/live_voice`.
+- The review card shows it: `page | its page talks only to api.openai.com (https and wss, no WebRTC); its page listens through the microphone | main.vow:1`.
+- macOS and iOS (WKWebView), Windows (WebView2), Linux (WebKitGTK). A web view built without media capture
+  (some Linux builds) answers `NotSupportedError` saying to use `record_audio` in the program. See
+  `examples/live_voice`: the microphone to OpenAI Realtime over a WebSocket.
 
 ## Drawing on the screen and picking files (Overlay, Pick)
 

@@ -419,7 +419,7 @@ int vow_app_run(const char *name) {
     webkit_settings_set_enable_fullscreen(s, TRUE);
     webkit_settings_set_enable_media_stream(s, vow_app_mic);   /* page uses Microphone */
 #if WEBKIT_CHECK_VERSION(2, 38, 0)
-    webkit_settings_set_enable_webrtc(s, vow_app_host[0] != 0);   /* a call needs the named host to answer its offer */
+    webkit_settings_set_enable_webrtc(s, FALSE);   /* never: a call's media goes where its SDP says, past the CSP */
 #endif
     /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, so tests reach the decision with no microphone */
     if (vow_app_debug && getenv("VOW_APP_FAKE_MIC")) webkit_settings_set_enable_mock_capture_devices(s, TRUE);

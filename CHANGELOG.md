@@ -1,6 +1,30 @@
 # Changelog
 
 
+## v0.42
+
+An app's page has no WebRTC. v0.41 let a page with `page uses Net("host")` open a call, guarded by a script, but a
+call's media goes to whatever address its offer and answer name and no Content Security Policy covers it. A hostile
+page could write its own SDP, or take a fresh `RTCPeerConnection` from an empty iframe, and send the microphone
+anywhere. That broke the promise that the `page` line says everything the page can reach, so WebRTC is now off in the
+engine, for every frame, declared host or not.
+
+- macOS and iOS: WebKit's own PeerConnectionEnabled switch, for every frame of the view. A WebKit without the switch
+  would leave the page that way out, so the app does not open and says why.
+- Linux: WebKitGTK's `enable-webrtc` is always false (Ubuntu's WebKitGTK has no WebRTC at all).
+- Windows: Chromium cannot remove `RTCPeerConnection`, so a call gets no address to reach. WebView2 starts with UDP
+  off for WebRTC and every TCP connection through a proxy at 127.0.0.1:1 that answers nothing; the declared host
+  alone goes direct, and `<-loopback>` takes away Chromium's own exception for this machine.
+- The page's `RTCPeerConnection` throws `NotSupportedError` saying to stream to the host over a WebSocket (or, with
+  no host, to use `realtime_open` in the program). The CSP adds `child-src 'none'` beside `frame-src 'none'`.
+- Tests: a hostile page tries the constructor, a STUN server, and a constructor from an empty, `srcdoc`, sandboxed and
+  `javascript:` iframe, a worker and a popup, then connects two of whatever it finds with SDP of its own. No realm
+  connects, and the CSP holds in each. Every OS in CI.
+- Review cards: `page | its page talks only to api.openai.com (https and wss, no WebRTC); ...`.
+- `examples/live_voice` streams the microphone to OpenAI Realtime over a WebSocket (24 kHz PCM from an AudioWorklet)
+  and plays the reply as it comes; the web view's echo cancellation still lets you talk over it. CI runs its page
+  against an echo server standing in for OpenAI.
+
 ## v0.41
 
 `page uses`: an app's page can talk to one named service and use the microphone, and nothing more. Enough for

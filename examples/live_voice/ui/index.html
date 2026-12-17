@@ -10,43 +10,91 @@
 <button id="go">Start talking</button>
 <p id="state"></p>
 <p id="said"></p>
-<audio id="out" autoplay></audio>
 <script>
 const go = document.getElementById("go"), state = document.getElementById("state"), said = document.getElementById("said");
-let pc = null;
 
-function stop() {
-  if (pc) { pc.getSenders().forEach(s => s.track && s.track.stop()); pc.close(); pc = null; }
-  go.textContent = "Start talking";
-}
+const base64 = buf => {
+  const b = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+// A conversation over one WebSocket to the host page uses Net names: the microphone goes up as PCM, the reply comes
+// back as PCM and plays at once. The web view's echo cancellation keeps the reply out of the microphone, so you can
+// talk over it; when you do, the model stops and so does what was still to play.
+const talk = {
+  ws: null, ctx: null, mic: null, next: 0, playing: [], sent: 0, heard: 0,
+
+  async connect(url, protocols) {
+    this.ws = new WebSocket(url, protocols);
+    await new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = () => no(new Error("the connection failed")); });
+    this.ws.onmessage = e => this.hear(e.data);
+    this.ws.onclose = () => this.stop();
+    this.ctx = new AudioContext();
+    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    await this.ctx.audioWorklet.addModule("mic.js");
+    const pcm = new AudioWorkletNode(this.ctx, "mic"), quiet = new GainNode(this.ctx, { gain: 0 });
+    pcm.port.onmessage = e => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      this.ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: base64(e.data) }));
+      this.sent++;
+    };
+    this.ctx.createMediaStreamSource(this.mic).connect(pcm).connect(quiet).connect(this.ctx.destination);
+    await this.ctx.resume();
+  },
+
+  hear(text) {
+    let m;
+    try { m = JSON.parse(text); } catch (e) { return; }
+    this.heard++;
+    if (m.type === "response.output_audio.delta") this.play(m.delta);
+    else if (m.type === "input_audio_buffer.speech_started") this.hush();
+    else if (m.type === "response.output_audio_transcript.done") said.textContent = m.transcript;
+    else if (m.type === "error") state.textContent = m.error && m.error.message || "the model said no";
+  },
+
+  play(b64) {
+    const raw = atob(b64), pcm = new Int16Array(raw.length >> 1);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = raw.charCodeAt(2 * i) | raw.charCodeAt(2 * i + 1) << 8;
+    const buf = this.ctx.createBuffer(1, pcm.length, 24000), ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 0x8000;
+    const src = new AudioBufferSourceNode(this.ctx, { buffer: buf });
+    src.connect(this.ctx.destination);
+    this.next = Math.max(this.next, this.ctx.currentTime);
+    src.start(this.next);
+    this.next += buf.duration;
+    this.playing.push(src);
+    src.onended = () => this.playing.splice(this.playing.indexOf(src), 1);
+  },
+
+  hush() {
+    this.playing.forEach(s => s.stop());
+    this.playing = [];
+    this.next = 0;
+  },
+
+  stop() {
+    if (this.mic) this.mic.getTracks().forEach(t => t.stop());
+    if (this.ctx) this.ctx.close();
+    if (this.ws && this.ws.readyState < WebSocket.CLOSING) this.ws.close();
+    this.ws = this.ctx = this.mic = null;
+    go.textContent = "Start talking";
+  },
+};
 
 async function start() {
   const key = await vow.call_key();
   if (!key) { state.textContent = "No key: set OPENAI_API_KEY and open the app again."; return; }
   try {
-    pc = new RTCPeerConnection();
-    pc.ontrack = e => { document.getElementById("out").srcObject = e.streams[0]; };
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-    pc.addTrack(mic.getTracks()[0]);
-    const events = pc.createDataChannel("oai-events");
-    events.onmessage = e => {
-      const m = JSON.parse(e.data);
-      if (m.type === "response.output_audio_transcript.done") said.textContent = m.transcript;
-    };
-    await pc.setLocalDescription(await pc.createOffer());
-    const r = await fetch("https://api.openai.com/v1/realtime/calls", {
-      method: "POST", body: pc.localDescription.sdp,
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/sdp" },
-    });
-    if (!r.ok) throw new Error(`OpenAI said ${r.status}`);
-    await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
+    await talk.connect("wss://api.openai.com/v1/realtime?model=gpt-realtime", ["realtime", `openai-insecure-api-key.${key}`]);
     state.textContent = "Listening. Talk whenever you like.";
     go.textContent = "Stop";
   } catch (e) {
-    stop();
-    state.textContent = e.message;     // says what is missing: the microphone, WebRTC, or the network
+    talk.stop();
+    state.textContent = e.message;     // says what is missing: the microphone or the network
   }
 }
 
-go.onclick = () => pc ? (stop(), state.textContent = "") : start();
+go.onclick = () => talk.ws ? (talk.stop(), state.textContent = "") : start();
 </script>

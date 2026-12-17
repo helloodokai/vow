@@ -118,7 +118,7 @@ static NSString *CSP;                    /* nothing but the app's own files, and
 static void makeCSP(void) {
     CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
                                      @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
-                                     @"worker-src vow: blob:; frame-src 'none'; object-src 'none'",
+                                     @"worker-src vow: blob:; frame-src 'none'; child-src 'none'; object-src 'none'",
                                      vow_app_connect[0] ? " " : "", vow_app_connect];
 }
 
@@ -194,6 +194,19 @@ static NSString *mimeFor(NSString *ext) {
 @end
 
 /* ---------- the web view ---------- */
+/* An app's page has no WebRTC, in any frame. A call goes to whatever address its SDP names and no CSP covers it, so
+   page uses Net could not hold it to one host; a script guard is no answer either, since an empty iframe brings a fresh
+   RTCPeerConnection. This is WebKit's own switch, for every frame of the view. A WebKit without it would leave the page
+   that way out, so the app does not open. */
+static void noPeerConnections(WKPreferences *p) {
+    SEL off = NSSelectorFromString(@"_setPeerConnectionEnabled:"), state = NSSelectorFromString(@"_peerConnectionEnabled");
+    if ([p respondsToSelector:off]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, off, NO);
+    if (![p respondsToSelector:state] || ((BOOL (*)(id, SEL))objc_msgSend)(p, state)) {
+        fprintf(stderr, "vow: this WebKit cannot turn WebRTC off for the app's page, so the app does not open\n");
+        exit(1);
+    }
+}
+
 /* Remembers the last mouse down, so a page that asks to move the window (data-vow-drag) a moment later can
    start the drag from it, while the button is still held. */
 static NSEvent *lastDown;
@@ -382,6 +395,7 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     [cfg.userContentController addUserScript:js];
     cfg.websiteDataStore = store;                                /* no cookies or storage outlive the run */
     cfg.preferences.elementFullscreenEnabled = YES;
+    noPeerConnections(cfg.preferences);
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     if (@available(macOS 15.0, *)) cfg.writingToolsBehavior = NSWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
     /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, so tests reach the decision with no microphone */

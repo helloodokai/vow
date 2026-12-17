@@ -54,7 +54,7 @@ static char *vow_app_csp(const char *self) {   /* the app's own origin, and the 
     if (!csp) { fprintf(stderr, "vow: out of memory\n"); exit(1); }
     snprintf(csp, n, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
              "img-src %s data: blob:; media-src %s blob: mediastream:; font-src %s data:; connect-src %s%s%s; worker-src %s blob:; "
-             "frame-src 'none'; object-src 'none'", self, self, self, self, self, self, self,
+             "frame-src 'none'; child-src 'none'; object-src 'none'", self, self, self, self, self, self, self,
              vow_app_connect[0] ? " " : "", vow_app_connect, self);
     return csp;
 }
