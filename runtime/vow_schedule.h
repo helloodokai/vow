@@ -4,7 +4,8 @@
 
    When: "2026-12-24 09:00" (once, local time), "daily 09:00", "weekly mon 09:00", "every 15m" or "every 2h", "login".
    Each run starts the program with "--vow-scheduled=NAME|WHEN" first, which vow_rt.h takes off (scheduled_as says
-   NAME). macOS: a launchd agent in ~/Library/LaunchAgents (output to ~/Library/Logs/vow); Linux: a systemd user
+   NAME). The run starts in the folder schedule_add was called from (its real path), so relative paths mean the same.
+   macOS: a launchd agent in ~/Library/LaunchAgents (output to ~/Library/Logs/vow); Linux: a systemd user
    service and timer in ~/.config/systemd/user; Windows: a task in Task Scheduler's Vow folder. VOW_AUDIT logs each
    change and VOW_CONFIRM=1 asks first, like the other desktop actions. iOS refuses at build time (E0594). */
 #ifndef VOW_SCHEDULE_H
@@ -73,6 +74,17 @@ static bool vow_sch_self(char exe[4096], char prog[64]) {
     prog[k] = 0;
     return k > 0;
 }
+/* the folder this program is working in, as a real path */
+static bool vow_sch_cwd(char dir[4096]) {
+    dir[0] = 0;
+#if defined(_WIN32)
+    wchar_t w[4096]; DWORD n = GetCurrentDirectoryW(4096, w);
+    return n && n < 4096 && WideCharToMultiByte(CP_UTF8, 0, w, -1, dir, 4096, NULL, NULL);
+#else
+    char raw[4096];
+    return getcwd(raw, sizeof raw) && realpath(raw, dir);
+#endif
+}
 static void vow_sch_x(VowMB *b, const char *s) {                 /* XML text */
     for (; *s; s++) {
         if (*s == '&') vmb_str(b, "&amp;"); else if (*s == '<') vmb_str(b, "&lt;"); else if (*s == '>') vmb_str(b, "&gt;");
@@ -89,8 +101,9 @@ static void vow_sch_unx(char *s) {                                /* XML text ba
     }
     *o = 0;
 }
-/* one schedule's JSON from its words: the marker ("--vow-scheduled=NAME|WHEN"), then the program's arguments */
-static void vow_sch_entry(VowMB *b, int *count, char **words, int n) {
+/* one schedule's JSON from its words: the marker ("--vow-scheduled=NAME|WHEN"), then the program's arguments; dir is
+   the folder it starts in ("" if not recorded) */
+static void vow_sch_entry(VowMB *b, int *count, char **words, int n, const char *dir) {
     static const char tag[] = "--vow-scheduled=";
     if (n < 1 || strncmp(words[0], tag, sizeof tag - 1)) return;
     const char *m = words[0] + sizeof tag - 1, *bar = strchr(m, '|');
@@ -99,7 +112,8 @@ static void vow_sch_entry(VowMB *b, int *count, char **words, int n) {
     VS_u8 nm = { (uint8_t *)m, (int64_t)(bar - m) }, wh = { (uint8_t *)bar + 1, (int64_t)strlen(bar + 1) };
     vmb_str(b, "{\"name\":"); vmb_q(b, nm); vmb_str(b, ",\"when\":"); vmb_q(b, wh); vmb_str(b, ",\"args\":[");
     for (int i = 1; i < n; i++) { VS_u8 a = { (uint8_t *)words[i], (int64_t)strlen(words[i]) }; if (i > 1) vmb_str(b, ","); vmb_q(b, a); }
-    vmb_str(b, "]}");
+    VS_u8 d = { (uint8_t *)dir, (int64_t)strlen(dir) };
+    vmb_str(b, "],\"dir\":"); vmb_q(b, d); vmb_str(b, "}");
 }
 static bool vow_sch_write(const char *path, const char *data, size_t n) {
     char tmp[4200]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -124,7 +138,7 @@ static char *vow_sch_read(const char *path) {
     return s;
 }
 
-static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, char **words, int n, char *why);
+static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, const char *cwd, char **words, int n, char *why);
 static int vow_sch_del(const char *prog, const char *name, char *why);              /* 1 removed, 0 none, -1 failed */
 static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why);
 
@@ -141,7 +155,7 @@ static int vow_sch_launchctl(const char *verb, const char *what) {
     const char *argv[] = { "/bin/launchctl", verb, dom, *what == '/' ? what : NULL, NULL };
     return vow_dt_run(argv, NULL, 0, NULL, 15000, false);
 }
-static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, char **words, int n, char *why) {
+static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, const char *cwd, char **words, int n, char *why) {
     char dir[4096], file[4096], label[200], logs[4096];
     vow_sch_mac_paths(prog, name, dir, file, label);
     mkdir(dir, 0755);
@@ -153,7 +167,7 @@ static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, co
                 "  <key>Label</key><string>"); vow_sch_x(&b, label); vmb_str(&b, "</string>\n");
     vmb_str(&b, "  <key>ProgramArguments</key>\n  <array>\n    <string>"); vow_sch_x(&b, exe); vmb_str(&b, "</string>\n");
     for (int i = 0; i < n; i++) { vmb_str(&b, "    <string>"); vow_sch_x(&b, words[i]); vmb_str(&b, "</string>\n"); }
-    vmb_str(&b, "  </array>\n");
+    vmb_str(&b, "  </array>\n  <key>WorkingDirectory</key><string>"); vow_sch_x(&b, cwd); vmb_str(&b, "</string>\n");
     if (w->kind == VOW_SCH_LOGIN) vmb_str(&b, "  <key>RunAtLoad</key><true/>\n");
     else if (w->kind == VOW_SCH_EVERY) { snprintf(num, sizeof num, "  <key>StartInterval</key><integer>%lld</integer>\n", (long long)w->secs); vmb_str(&b, num); }
     else {
@@ -194,14 +208,16 @@ static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why) {
         if (strncmp(e->d_name, pre, strlen(pre)) || n < 7 || strcmp(e->d_name + n - 6, ".plist")) continue;
         snprintf(file, sizeof file, "%s/%s", dir, e->d_name);
         char *s = vow_sch_read(file);
+        char *wd = s ? strstr(s, "<key>WorkingDirectory</key><string>") : NULL, *we = wd ? strstr(wd, "</string>") : NULL;
         char *a = s ? strstr(s, "<key>ProgramArguments</key>") : NULL, *end = a ? strstr(a, "</array>") : NULL;
+        if (we) { *we = 0; wd += 35; vow_sch_unx(wd); } else wd = "";      /* after the array, so found before it is cut up */
         char *words[64]; int k = 0;
         for (char *p = a; p && p < end && k < 64; ) {
             char *o = strstr(p, "<string>"); if (!o || o > end) break;
             o += 8; char *c = strstr(o, "</string>"); if (!c) break;
             *c = 0; vow_sch_unx(o); words[k++] = o; p = c + 9;
         }
-        if (k > 1) vow_sch_entry(json, count, words + 1, k - 1);
+        if (k > 1) vow_sch_entry(json, count, words + 1, k - 1, wd);
         free(s);
     }
     closedir(d);
@@ -263,7 +279,7 @@ static void vow_sch_winq(VowMB *b, const char *s) {
     vmb_str(b, "\"");
 }
 static void vow_sch_stamp(VowMB *b, int y, int mo, int d, int h, int mi) { char t[40]; snprintf(t, sizeof t, "%04d-%02d-%02dT%02d:%02d:00", y, mo, d, h, mi); vmb_str(b, t); }
-static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, char **words, int n, char *why) {
+static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, const char *cwd, char **words, int n, char *why) {
     time_t now = time(NULL); struct tm lt; localtime_s(&lt, &now);
     VowMB b = {0}, args = {0};
     for (int i = 0; i < n; i++) { if (i) vmb_str(&args, " "); vow_sch_winq(&args, words[i]); }
@@ -290,7 +306,8 @@ static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, co
     vmb_str(&b, "  </Triggers>\n  <Settings><StartWhenAvailable>true</StartWhenAvailable><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
                 "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"
                 "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>\n  <Actions><Exec><Command>");
-    vow_sch_x(&b, exe); vmb_str(&b, "</Command><Arguments>"); vow_sch_x(&b, args.p); vmb_str(&b, "</Arguments></Exec></Actions>\n</Task>\n");
+    vow_sch_x(&b, exe); vmb_str(&b, "</Command><Arguments>"); vow_sch_x(&b, args.p);
+    vmb_str(&b, "</Arguments><WorkingDirectory>"); vow_sch_x(&b, cwd); vmb_str(&b, "</WorkingDirectory></Exec></Actions>\n</Task>\n");
     vmb_put(&b, "", 1); free(args.p);
     wchar_t *xw = vow_sch_w(b.p); free(b.p);
     wchar_t tmp[MAX_PATH], file[MAX_PATH + 64];
@@ -333,6 +350,8 @@ static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why) {
             if (vow_sch_tasks(cmd, &x) == 0) {
                 vmb_put(&x, "", 1);
                 char *a = strstr(x.p, "<Arguments>"), *e = a ? strstr(a, "</Arguments>") : NULL;
+                char *wd = strstr(x.p, "<WorkingDirectory>"), *we = wd ? strstr(wd, "</WorkingDirectory>") : NULL;
+                if (we) { *we = 0; wd += 18; vow_sch_unx(wd); } else wd = "";
                 if (a && e) {
                     *e = 0; vow_sch_unx(a + 11);
                     wchar_t *wa = vow_sch_w(a + 11); int argc = 0;
@@ -342,7 +361,7 @@ static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why) {
                         int un = WideCharToMultiByte(CP_UTF8, 0, av[i], -1, NULL, 0, NULL, NULL);
                         words[nw] = (char *)malloc((size_t)un); WideCharToMultiByte(CP_UTF8, 0, av[i], -1, words[nw], un, NULL, NULL); nw++;
                     }
-                    vow_sch_entry(json, count, words, nw);
+                    vow_sch_entry(json, count, words, nw, wd);
                     for (int i = 0; i < nw; i++) free(words[i]);
                     if (av) LocalFree(av);
                     free(wa);
@@ -380,7 +399,7 @@ static void vow_sch_sq(VowMB *b, const char *s) {                /* one ExecStar
     }
     vmb_str(b, "\"");
 }
-static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, char **words, int n, char *why) {
+static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, const char *exe, const char *cwd, char **words, int n, char *why) {
     char dir[4096], base[4096], svc[4200], tim[4200], unit[300], num[200];
     vow_sch_unit(prog, name, dir, base);
     snprintf(svc, sizeof svc, "%s.service", base); snprintf(tim, sizeof tim, "%s.timer", base);
@@ -394,6 +413,8 @@ static bool vow_sch_put(const char *prog, const char *name, const VowWhen *w, co
     vmb_str(&s, "[Unit]\nDescription=Vow: scheduled run "); vmb_str(&s, name); vmb_str(&s, " of "); vmb_str(&s, prog);
     vmb_str(&s, "\n\n[Service]\nType=oneshot\nExecStart="); vow_sch_sq(&s, exe);
     for (int i = 0; i < n; i++) { vmb_str(&s, " "); vow_sch_sq(&s, words[i]); }
+    vmb_str(&s, "\nWorkingDirectory=");
+    for (const char *c = cwd; *c; c++) { if (*c == '%') vmb_str(&s, "%%"); else vmb_put(&s, c, 1); }
     vmb_str(&s, "\n");
     if (w->kind == VOW_SCH_LOGIN) vmb_str(&s, "\n[Install]\nWantedBy=default.target\n");
     bool ok = vow_sch_write(svc, s.p, s.n);
@@ -444,7 +465,11 @@ static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why) {
         if (strncmp(e->d_name, pre, strlen(pre)) || n < 9 || strcmp(e->d_name + n - 8, ".service")) continue;
         snprintf(file, sizeof file, "%s/%s", dir, e->d_name);
         char *s = vow_sch_read(file), *x = s ? strstr(s, "\nExecStart=") : NULL;
-        char *words[64]; int k = 0;
+        char *words[64], *wd = s ? strstr(s, "\nWorkingDirectory=") : NULL; int k = 0;
+        if (wd) {                                                 /* before ExecStart's words are taken apart in place */
+            wd += 18; char *nl = strchr(wd, '\n'); if (nl) *nl = 0;
+            char *o = wd; for (char *p = wd; *p; p++) { *o++ = *p; if (*p == '%' && p[1] == '%') p++; } *o = 0;
+        } else wd = "";
         if (x) {                                                  /* the words, as vow_sch_sq wrote them */
             char *p = x + 11, *o = p;
             while (*p && *p != '\n' && k < 64) {
@@ -460,7 +485,7 @@ static bool vow_sch_each(const char *prog, VowMB *json, int *count, char *why) {
                 *o++ = 0;
             }
         }
-        if (k > 1) vow_sch_entry(json, count, words + 1, k - 1);
+        if (k > 1) vow_sch_entry(json, count, words + 1, k - 1, wd);
         free(s);
     }
     closedir(d);
@@ -485,10 +510,11 @@ static bool vow_sch_add(VS_u8 name, VS_u8 when, VowList *args, VOW_LOCP) {
         if (av[i].len > 1000 || vow_dt_has_nul(av[i]) || memchr(av[i].ptr, '\n', (size_t)av[i].len) || memchr(av[i].ptr, '\r', (size_t)av[i].len))
             vow_panic("schedule_add: each argument is one line of at most 1000 bytes", vf_, vl_);
     }
-    char *nm = vow_dt_cstr(name), exe[4096], prog[64], why[300] = "", detail[200];
+    char *nm = vow_dt_cstr(name), exe[4096], prog[64], cwd[4096], why[300] = "", detail[200];
     snprintf(detail, sizeof detail, "%s: %s", nm, wh);
     bool ok = false;
     if (!vow_sch_self(exe, prog)) snprintf(why, sizeof why, "could not find this program's own file");
+    else if (!vow_sch_cwd(cwd)) snprintf(why, sizeof why, "could not find the folder this program is working in");
     else if (!strncmp(prog, "vow-prog", 8)) snprintf(why, sizeof why, "this is a vowc run build, which is deleted when it ends; "
                                                                       "vowc build it and schedule that program");
     else if (w.kind == VOW_SCH_ONCE) {
@@ -502,7 +528,7 @@ static bool vow_sch_add(VS_u8 name, VS_u8 when, VowList *args, VOW_LOCP) {
         char *words[21]; int n = 0;
         words[n++] = marker;
         for (int64_t i = 0; i < args->len; i++) words[n++] = vow_dt_cstr(av[i]);
-        ok = vow_sch_put(prog, nm, &w, exe, words, n, why);
+        ok = vow_sch_put(prog, nm, &w, exe, cwd, words, n, why);
         for (int i = 0; i < n; i++) free(words[i]);
         if (!ok) { vow_flush(); fprintf(stderr, "schedule_add: %s\n", why); }
         vow_dt_done("schedule_add", detail, ok);

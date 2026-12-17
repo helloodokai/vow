@@ -60,6 +60,9 @@ STD = {
     # time and dates (pure calendar maths; today_utc reads the clock)
     "today_utc":    ([], STR, A | {"Clock"}, "vow_today_utc"),
     "now_utc":      ([], STR, A | {"Clock"}, "vow_now_utc"),
+    "now_local":    ([], STR, A | {"Clock"}, "vow_now_local"),
+    "local_time":   ([STR], STR, A | {"Clock"}, "vow_local_time"),   # the machine's zone rules: what a reviewer should see
+    "utc_time":     ([STR], STR, A | {"Clock"}, "vow_utc_time"),
     "sleep_ms":     ([I64], None, {"Clock"}, "vow_sleep_ms"),
     # devices: only an app (vowc build --app) has a camera; its frames go straight to the page as vow://app/_vow/camera
     "camera_start": ([I64, I64], BOOL, {"Camera"}, "vow_camera_start"),

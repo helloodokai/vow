@@ -232,6 +232,9 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
                     "-framework", "ScreenCaptureKit", "-framework", "CoreGraphics"]
         elif not cross and platform.system() == "Windows":
             cmd += ["-lole32", "-loleaut32", "-lgdi32"]
+    if "vow_notify(" in csrc and "-DVOW_IOS" not in extra and not cross and platform.system() == "Darwin":
+        cmd += [str(RUNTIME / "vow_notify_mac.m"), "-DVOW_NOTIFY_MAC", "-fobjc-arc",   # notify from inside an .app comes from that app
+                "-framework", "Foundation", "-framework", "UserNotifications", "-framework", "CoreServices"]
     for kind, lib in links:
         cmd += ["-framework", lib] if kind == "framework" else ["-l" + lib]
     cmd += list(extra)

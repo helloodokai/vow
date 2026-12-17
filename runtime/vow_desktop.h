@@ -215,6 +215,11 @@ static wchar_t *vow_dt_wide(const char *s, int n) {
 }
 #endif
 
+/* ---------- macOS, inside an .app: in vow_notify_mac.m (1 posted, 0 not, -1 not in a bundle) ---------- */
+#ifdef VOW_NOTIFY_MAC
+int vow_mac_notify(const char *title, const char *body);
+#endif
+
 /* ---------- iOS: in vow_app_ios.m ---------- */
 #ifdef VOW_IOS
 char *vow_app_clip_get(size_t *n);
@@ -357,6 +362,10 @@ static bool vow_dt_notify(const char *title, const char *body) {
     return Shell_NotifyIconW(NIM_MODIFY, &nd) != 0;
 #elif defined(__APPLE__)
     (void)hinted;
+#ifdef VOW_NOTIFY_MAC
+    int r = vow_mac_notify(title, body);         /* inside an .app: from that app (runtime/vow_notify_mac.m) */
+    if (r >= 0) return r == 1;
+#endif
     const char *argv[] = { "/usr/bin/osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
                            "-e", "end run", title, body, NULL };
     return vow_dt_run(argv, NULL, 0, NULL, 10000, false) == 0;

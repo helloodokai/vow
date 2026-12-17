@@ -15,6 +15,7 @@ VOW_JS("write") void vow_js_write(int fd, const void *p, size_t n);
 VOW_JS("exit") __attribute__((noreturn)) void vow_js_exit(int code);
 VOW_JS("now_ms") double vow_js_now_ms(void);
 VOW_JS("time") double vow_js_time(void);
+VOW_JS("tz_offset") double vow_js_tz_offset(double secs);         /* the page's zone at that moment: seconds east of UTC */
 VOW_JS("fmt_f64") int vow_js_fmt_f64(double v, int g, int digits, char *out, int cap);
 VOW_JS("parse_f64") double vow_js_parse_f64(const char *s, int *used);
 VOW_JS("take") void vow_js_take(void *dst);                       /* copy the last result of the calls below */

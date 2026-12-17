@@ -1,0 +1,16 @@
+// local_time and utc_time, run with TZ=Europe/London (tests/run.py): summer, winter and both clock-change days
+fn main() uses Io, Clock, Alloc {
+    let utc = ["2026-07-01 08:00", "2026-01-15 08:00:30", "2026-03-29 00:59", "2026-03-29 01:00",
+               "2026-10-25 00:30", "2026-10-25 01:30", "2026-07-01"];
+    for t in utc {
+        println(f"local {t} -> {local_time(t)}");
+    }
+    let local = ["2026-07-01 09:00", "2026-01-15 09:00:30", "2026-03-29 00:59", "2026-03-29 03:00",
+                 "2026-10-25 00:30", "2026-10-25 02:00", "2026-01-15"];
+    for t in local {
+        println(f"utc {t} -> {utc_time(t)}");
+    }
+    // a time the clock skips, and one it passes twice: the system picks
+    println(f"skipped {utc_time("2026-03-29 01:30")}");
+    println(f"twice {utc_time("2026-10-25 01:30")}");
+}

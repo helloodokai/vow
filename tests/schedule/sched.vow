@@ -7,6 +7,8 @@ fn main() uses Io, Fs, Alloc, Schedule {
     let by = scheduled_as();
     if by != "" {
         // started by the schedule: arg(1) is still the program's own first argument
+        // it starts in the folder it was scheduled from, so a relative path lands there
+        write_file("here.txt", by);
         write_file(arg(2), f"{by} {arg(1)} {arg_count()}\n");
         return;
     }
@@ -16,7 +18,7 @@ fn main() uses Io, Fs, Alloc, Schedule {
     } else if mode == "list" {
         let all = schedules();
         for i in 0..json_len(all, "") {
-            println(f"{json_str(all, f"{i}.name", "")} | {json_str(all, f"{i}.when", "")} | {json_str(all, f"{i}.args.1", "")}");
+            println(f"{json_str(all, f"{i}.name", "")} | {json_str(all, f"{i}.when", "")} | {json_str(all, f"{i}.args.1", "")} | {json_str(all, f"{i}.dir", "")}");
         }
         println(f"count {json_len(all, "")}");
     } else if mode == "remove" {
