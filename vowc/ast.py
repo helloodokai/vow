@@ -73,6 +73,7 @@ Clause = node("Clause", "kind e text")
 Fn = node("Fn", "name params ret uses requires ensures examples body extern")  # extern: None|'c'|'rt'
 Import = node("Import", "path")
 Link = node("Link", "kind lib")                  # kind: 'link' | 'framework'
+Page = node("Page", "uses")                      # page uses Net("host"), Microphone;  what an app's page may reach
 Struct = node("Struct", "name fields")             # fields: [(name, tyx)]
 Union = node("Union", "name variants")             # variants: [(name, [tyx])]
 Const = node("Const", "name tyx value")

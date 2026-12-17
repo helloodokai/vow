@@ -182,6 +182,13 @@ class Parser:
                 n.alias = self.ident().text
             self.expect(";")
             return n
+        if t.kind == "id" and t.text == "page" and self.peek(1).text == "uses":
+            self.next(); self.next()
+            uses = [self.effect(self.peek())]
+            while self.accept(","):
+                uses.append(self.effect(self.peek()))
+            self.expect(";")
+            return A.Page(uses, at=t)
         if t.kind == "id" and t.text in ("link", "framework") and self.peek(1).kind == "str":
             self.next()
             lib = self.next().val.decode()

@@ -1,0 +1,6 @@
+// expect E0598 "one host"
+page uses Net("api.openai.com", "api.anthropic.com");
+
+pub fn f() -> i64 {
+    return 1;
+}

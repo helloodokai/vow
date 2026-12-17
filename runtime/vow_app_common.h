@@ -27,19 +27,38 @@ extern const VowAppFile vow_app_files[]; /* ui/, embedded by vowc build */
 extern const unsigned long vow_app_nfiles;
 extern const unsigned char vow_app_icon[];
 extern const unsigned long vow_app_icon_len;
+extern const char vow_app_host[];        /* page uses Net("host"): that host (with any path), or "" */
+extern const char vow_app_connect[];     /* the same as CSP sources: "https://host wss://host", or "" */
+extern const bool vow_app_mic;          /* page uses Microphone */
+bool vow_app_media_ok(bool own_page, bool audio, bool video);   /* the one decision, in vow_mcp.h */
 
 /* ---------- the shell provides ---------- */
 typedef void (*VowUiFn)(void *arg);
 static void vow_app_post_ui(VowUiFn fn, void *arg);     /* run fn(arg) soon on the window's thread */
 
 /* ---------- the page ---------- */
-static char *vow_app_csp(const char *self) {             /* nothing but the app's own origin */
-    static char csp[1024];
-    snprintf(csp, sizeof csp, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
-             "img-src %s data: blob:; media-src %s blob:; font-src %s data:; connect-src %s; worker-src %s blob:; "
-             "frame-src 'none'; object-src 'none'", self, self, self, self, self, self, self, self);
+/* A request for https on page uses Net's host, which goes to the network as itself (Windows answers every other
+   request in the process). The same match as the CSP's: a host alone allows any path, a path that one path or,
+   ending in /, what is under it. */
+static inline bool vow_app_to_host(const char *uri) {
+    size_t n = strlen(vow_app_host);
+    if (!n || strncmp(uri, "https://", 8) || strncmp(uri + 8, vow_app_host, n)) return false;
+    char c = uri[8 + n];
+    bool path = strchr(vow_app_host, '/') != NULL;
+    return c == 0 || c == '?' || c == '#' || (!path && c == '/') || vow_app_host[n - 1] == '/';
+}
+
+static char *vow_app_csp(const char *self) {   /* the app's own origin, and the host page uses Net names */
+    size_t n = 8 * strlen(self) + strlen(vow_app_connect) + 400;
+    char *csp = (char *)malloc(n);
+    if (!csp) { fprintf(stderr, "vow: out of memory\n"); exit(1); }
+    snprintf(csp, n, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
+             "img-src %s data: blob:; media-src %s blob: mediastream:; font-src %s data:; connect-src %s%s%s; worker-src %s blob:; "
+             "frame-src 'none'; object-src 'none'", self, self, self, self, self, self, self,
+             vow_app_connect[0] ? " " : "", vow_app_connect, self);
     return csp;
 }
+
 
 static const char *vow_app_mime(const char *path) {
     static const char *m[][2] = {{"html", "text/html"}, {"htm", "text/html"}, {"css", "text/css"}, {"js", "text/javascript"},

@@ -5,7 +5,8 @@
  *
  * The page lives at https://app.vow.localhost/, a name that never leaves the machine. Every request the page makes,
  * to any address, is answered in this process: its own files from ui/, camera frames, and 403 for anything
- * else, so nothing reaches the network. On top of that a Content Security Policy allows only that origin.
+ * else, so nothing reaches the network; the one exception is https to the host the program names with
+ * page uses Net("host"). On top of that a Content Security Policy allows only that origin and that host.
  * vow.NAME(...) in the page posts a message; it runs on the Vow thread (vow_app_common.h) and the answer comes
  * back as a message with the same id. The camera is Media Foundation, frames as BMP.
  * Compiled with the program's C by vowc, never on its own.
@@ -173,7 +174,7 @@ void vow_app_camera_stop(void) {
 static HRESULT respond(ICoreWebView2WebResourceRequestedEventArgs *args, int status, const char *type,
                        unsigned char *body, size_t len, const char *xk, const char *xv) {
     IStream *st = len ? SHCreateMemStream(body, (UINT)len) : NULL;     /* an empty stream never finishes; none does */
-    char head[2048];
+    char head[8192];                                   /* the CSP grows with the hosts page uses Net names */
     snprintf(head, sizeof head, "Content-Type: %s\r\nContent-Security-Policy: %s\r\nCache-Control: no-store\r\n"
              "X-Content-Type-Options: nosniff%s%s%s%s", type, csp, xk ? "\r\n" : "", xk ? xk : "", xk ? ": " : "", xk ? xv : "");
     wchar_t *wh = wide(head, strlen(head));
@@ -220,7 +221,8 @@ HANDLER(ICoreWebView2WebResourceRequestedEventHandler,
     uint64_t after;
     char rel[1024];
     snprintf(stage, sizeof stage, "answering a request for %.100s", uri ? uri : "(none)");
-    if (!path) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);          /* the network: never */
+    if (!path && uri && vow_app_to_host(uri)) {}                                /* page uses Net's host: to the network */
+    else if (!path) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);     /* any other address: never */
     else if (vow_app_is_frame(path, &after)) {
         FrameJob *j = (FrameJob *)calloc(1, sizeof *j);
         if (j && SUCCEEDED(ICoreWebView2WebResourceRequestedEventArgs_GetDeferral(args, &j->def))) {
@@ -328,6 +330,22 @@ HANDLER(ICoreWebView2NavigationStartingEventHandler,
     CoTaskMemFree(uri);
     return S_OK;
 })
+/* the microphone: only when page uses Microphone declares it, only for the app's own page; every other permission is refused */
+HANDLER(ICoreWebView2PermissionRequestedEventHandler,
+        (ICoreWebView2PermissionRequestedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2PermissionRequestedEventArgs *args), {
+    (void)This; (void)sender;
+    LPWSTR uri = NULL;
+    COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+    ICoreWebView2PermissionRequestedEventArgs_get_Uri(args, &uri);
+    ICoreWebView2PermissionRequestedEventArgs_get_PermissionKind(args, &kind);
+    bool own = uri && !wcsncmp(uri, ORIGIN L"/", wcslen(ORIGIN) + 1);
+    bool audio = kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, video = kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA;
+    bool ok = (audio || video) && vow_app_media_ok(own, audio, video);
+    if (!audio && !video) fprintf(stderr, "vow: the page asked for permission %d: refused\n", (int)kind);
+    ICoreWebView2PermissionRequestedEventArgs_put_State(args, ok ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
+    CoTaskMemFree(uri);
+    return S_OK;
+})
 HANDLER(ICoreWebView2NewWindowRequestedEventHandler,
         (ICoreWebView2NewWindowRequestedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2NewWindowRequestedEventArgs *args), {
     (void)This; (void)sender;
@@ -415,6 +433,7 @@ HANDLER(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
     ICoreWebView2_add_WebMessageReceived(webview, &ICoreWebView2WebMessageReceivedEventHandler_obj, &tok);
     ICoreWebView2_add_NavigationStarting(webview, &ICoreWebView2NavigationStartingEventHandler_obj, &tok);
     ICoreWebView2_add_NewWindowRequested(webview, &ICoreWebView2NewWindowRequestedEventHandler_obj, &tok);
+    ICoreWebView2_add_PermissionRequested(webview, &ICoreWebView2PermissionRequestedEventHandler_obj, &tok);
     ICoreWebView2_add_NavigationCompleted(webview, &ICoreWebView2NavigationCompletedEventHandler_obj, &tok);
     wchar_t *js = wide(vow_app_js, strlen(vow_app_js));
     if (js) ICoreWebView2_AddScriptToExecuteOnDocumentCreated(webview, js, NULL);
@@ -563,6 +582,10 @@ int vow_app_run(const char *name) {
     wchar_t tmp[MAX_PATH];
     GetTempPathW(MAX_PATH, tmp);                                    /* a data folder for this run only */
     _snwprintf(data_dir, MAX_PATH, L"%lsvow-app-%lu", tmp, (unsigned long)GetCurrentProcessId());
+    /* no browser switches from outside (one could skip the permission check below); VOW_APP_FAKE_MIC (debug builds
+       only) gives the page Chromium's stand-in microphone, so tests reach the decision on a machine with none */
+    SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                            vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? L"--use-fake-device-for-media-stream" : NULL);
     HRESULT hr = create(TRUE, 0, data_dir, NULL, &ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler_obj);
     if (FAILED(hr)) { fprintf(stderr, "cannot start WebView2 (0x%08lx)\n", (unsigned long)hr); return 1; }
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;

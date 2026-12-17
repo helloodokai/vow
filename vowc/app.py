@@ -108,7 +108,7 @@ def page_js(ck, tools):
             '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
             PAGE_HELPERS.rstrip("\n"),
             "})();"]
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" + ck.page.guard_js()
 
 
 def embedded(app):

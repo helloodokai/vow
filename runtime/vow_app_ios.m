@@ -266,9 +266,15 @@ void vow_app_camera_stop(void) {
 }
 
 /* ---------- the page ---------- */
-static NSString *const CSP = @"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
-                             @"img-src vow: data: blob:; media-src vow: blob:; font-src vow: data:; connect-src vow:; "
-                             @"worker-src vow: blob:; frame-src 'none'; object-src 'none'";
+extern const char vow_app_connect[];     /* page uses Net("host"): "https://host wss://host", or "" */
+bool vow_app_media_ok(bool own_page, bool audio, bool video);
+static NSString *CSP;                    /* nothing but the app's own files, and the host page uses Net names */
+static void makeCSP(void) {
+    CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
+                                     @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
+                                     @"worker-src vow: blob:; frame-src 'none'; object-src 'none'",
+                                     vow_app_connect[0] ? " " : "", vow_app_connect];
+}
 
 static NSString *mimeFor(NSString *ext) {
     NSDictionary *m = @{@"html": @"text/html", @"htm": @"text/html", @"css": @"text/css", @"js": @"text/javascript",
@@ -412,6 +418,14 @@ void vow_app_push(const char *quoted, size_t n) {
     return nil;
 }
 
+/* the microphone: only when page uses Microphone declares it, only for the app's own page; never the camera */
+- (void)webView:(WKWebView *)wv requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin initiatedByFrame:(WKFrameInfo *)frame
+           type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision))decide API_AVAILABLE(ios(15.0)) {
+    bool own = [origin.protocol isEqualToString:@"vow"] && [origin.host isEqualToString:@"app"];
+    bool audio = type == WKMediaCaptureTypeMicrophone || type == WKMediaCaptureTypeCameraAndMicrophone;
+    bool video = type == WKMediaCaptureTypeCamera || type == WKMediaCaptureTypeCameraAndMicrophone;
+    decide(vow_app_media_ok(own, audio, video) ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
+}
 /* alert, confirm and prompt as the system's own */
 - (void)webView:(WKWebView *)wv runJavaScriptAlertPanelWithMessage:(NSString *)m initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(void))done {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:m preferredStyle:UIAlertControllerStyleAlert];
@@ -517,6 +531,7 @@ static NSString *insetsJS(UIEdgeInsets e) {
 int vow_app_run(const char *name) {
     @autoreleasepool {
         vowq = dispatch_queue_create("dev.vow.app", DISPATCH_QUEUE_SERIAL);
+        makeCSP();
         dispatch_set_target_queue(vowq, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
         camq = dispatch_queue_create("dev.vow.camera", DISPATCH_QUEUE_SERIAL);
         camCond = [[NSCondition alloc] init];

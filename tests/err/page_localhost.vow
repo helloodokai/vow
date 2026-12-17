@@ -1,0 +1,6 @@
+// expect E0598 "this computer or an address"
+page uses Net("localhost"), Microphone;
+
+pub fn f() -> i64 {
+    return 1;
+}
