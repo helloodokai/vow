@@ -59,7 +59,7 @@ def resource_uses(svc, names):
             for t in sorted(tables) or ["*"]:
                 out.append(("table " + t.strip('"') if t != "*" else "any table", "/".join(sorted(modes))))
         elif base == "Net":
-            for h in eff_args(e) or ["*"]:
+            for h in scope_parts(e)[1] or ["*"]:
                 host, _, path = h.partition("/")
                 peer = next((n for n in names if host == n or host.startswith(n + ".")), None)
                 if peer and peer != svc.name:
@@ -126,7 +126,7 @@ def load_services(dirs):
             if shared:
                 c.types = sorted({m for f in shared for m in re.findall(r"^pub struct (\w+)", Path(f).read_text(encoding="utf-8"), re.M)})
             for f in s.ck.fn_decls:
-                hosts = [h for e, _ in getattr(f, "uses", []) if eff_base(e) == "Net" for h in (eff_args(e) or ["*"])]
+                hosts = [h for e, _ in getattr(f, "uses", []) if eff_base(e) == "Net" for h in (scope_parts(e)[1] or ["*"])]
                 if any(h == "*" or h.split("/")[0] == c.peer or h.split("/")[0].startswith(c.peer + ".") for h in hosts):
                     c.timeouts.append((f.name, getattr(f, "limits", {}).get("timeout", (None,))[0]))
     return services

@@ -20,7 +20,7 @@ USAGE = ("usage: vowc deploy systemd|cron|container|lambda main.vow [--every WHE
 def profile(ck, files):
     """What main does, in the terms a deploy needs."""
     from .driver import manifest
-    from .types import satisfies
+    from .types import satisfies, scope_parts
     from .agent_cmds import secrets_reached
     row = next(r for r in manifest(ck) if r["name"] == "main")
     used = [next((d for d in row["declared"] if satisfies(u, {d})), u.replace("*", "")) for u in row["used"]]
@@ -28,8 +28,8 @@ def profile(ck, files):
     hosts = []
     for u in used:
         if u.startswith("Net("):
-            hosts += [h.strip().strip('"') for h in u[4:-1].split(",") if h.strip()]
-    any_host = "Net" in bases and (not hosts or any(u == "Net" for u in used))
+            hosts += [h.strip().strip('"') for h in u[4:-1].split(",") if h.strip() and h.strip() not in ("read", "write")]
+    any_host = "Net" in bases and (not hosts or any(u == "Net" or not scope_parts(u)[1] for u in used if u.startswith("Net")))
     src = "\n".join(Path(f).read_text(encoding="utf-8") for f in files)
     secrets = secrets_reached(ck.fns.get("main"))
     calls_out = any(f + "(" in src for f in ("http_get", "http_post", "http_request", "http_all", "http_get_all",
