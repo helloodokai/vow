@@ -65,7 +65,7 @@ SECTIONS = [
 ]
 SECTIONS.append(("Showcase", [
     ("built-with.html", "Built with Vow", "Built with Vow",
-     "Real apps written in Vow: Noson, Space, Creed, kin and Airlock. What each one is, and what its headers let it do."),
+     "Real apps written in Vow: Noson, Space, Creed, kin, Altar and Airlock. What each one is, and what its headers let it do."),
 ]))
 PAGES = [p for _, ps in SECTIONS for p in ps]
 TOPNAV = [("start.html", "Learn"), ("basics.html", "Language"), ("cookbook.html", "Cookbook"),
