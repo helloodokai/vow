@@ -26,6 +26,8 @@ class H(BaseHTTPRequestHandler):
                                 "body": body}) + "\n")
         if "slow me" in json.dumps(body):                      # outlasts a function's timeout clause
             time.sleep(3)
+        if body.get("model") == "unknown":                        # a decision model the service no longer knows
+            return self.reply(422, {"detail": {"error_type": "validation_error", "message": "Unknown model 'unknown'."}})
         if body.get("model") == "broken" or body.get("input") == "fail me":
             return self.reply(500, {"error": {"message": "the model is down"}})
         if self.path.endswith(("/systemone", "/decisions")):     # a decision model (SubQ Snap, Jev)

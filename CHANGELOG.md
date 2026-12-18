@@ -2,6 +2,12 @@
 
 
 
+## v0.51
+
+classify, decide and choose fall back to the chat model when the decision model fails, instead of giving the
+default. A decision model that refuses outright (HTTP 4xx: a model the service no longer knows, a key without
+access) is not asked again for the rest of the run; one that is down (5xx, no network) is tried again next time.
+
 ## v0.50
 
 A program sets its own model settings: `model_set("model", "openai:gpt-6.2-sol")`, `model_set("url", ...)`,
