@@ -716,7 +716,8 @@ def _classify_checks():
             "claude": dict(ANTHROPIC_API_KEY="k", VOW_MODEL="claude-test", VOW_MODEL_URL=f"{url}/v1/messages"),
             "openai": dict(VOW_MODEL=f"m@{url}", VOW_MODEL_EXTRA='{"logprobs":true}'),
             "prose": dict(VOW_MODEL=f"prose@{url}"),
-            "down": dict(VOW_DECIDE_MODEL=f"broken@{url}/v1/systemone"),
+            "down": dict(VOW_DECIDE_MODEL=f"broken@{url}/v1/systemone", VOW_MODEL=f"broken@{url}"),   # the chat model down too
+            "refused": dict(VOW_DECIDE_MODEL=f"unknown@{url}/v1/systemone", VOW_MODEL=f"prose@{url}"),
             "nokey": dict(VOW_DECIDE_MODEL="subq-snap-1.3"),
             "jev": dict(VOW_DECIDE_MODEL="jev-1.14")}
     out = {}
@@ -754,8 +755,14 @@ def _classify_checks():
     result(code == 0 and text == "Happy Sad 0.80\n0.80 1\n",
            "classify: a model that ignores the schema and answers in prose still gives a label", text + err[-300:])
     code, text, err, reqs = out["down"]
-    result(code == 0 and text == "Neutral Neutral 0.00\n-1.00 -1\n" and "classify Mood: the decision model failed with HTTP 500" in err,
-           "classify: a failed call says why and gives the default; decide and choose give -1", text + err[-300:])
+    result(code == 0 and text == "Neutral Neutral 0.00\n-1.00 -1\n" and "the decision model failed with HTTP 500" in err
+           and "the chat model answers instead" in err and "classify Mood:" in err,
+           "classify: a failed call says why, tries the chat model, and with none gives the default; decide and choose give -1", text + err[-300:])
+    code, text, err, reqs = out["refused"]
+    result(code == 0 and text == "Happy Sad 0.80\n0.80 1\n" and "Unknown model" in err
+           and sum(1 for x in reqs if x["path"].endswith("/systemone")) == 1,
+           "classify: a decision model that refuses (HTTP 4xx) hands its questions to the chat model, and is not asked again",
+           text + err[-300:] + json.dumps([x["path"] for x in reqs]))
     def stored(name):     # a key kept in this machine's keychain is found like one in the environment
         return sys.platform == "darwin" and subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "vow", "-a", name],
                                                            capture_output=True).returncode == 0

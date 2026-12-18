@@ -195,6 +195,15 @@ static void vow_dec_hash(uint64_t *h, const void *p, size_t n) { *h = vow_fnv((c
 
 /* One pick among n labels: the index (or -1, with *err) and its probability. question says what is asked;
    notes[i] describes labels[i] (empty for none); shots are worked examples ("text\x1flabel\x1e"). */
+/* a decision model that refused (HTTP 4xx: an unknown model, a key without access) is not asked again this run */
+static bool vow_dec_refused;
+/* the decision model failed: say so, and let the chat model answer this one instead */
+static void vow_dec_fall_back(VowDecCfg *d, VS_u8 *err) {
+    vow_flush(); fprintf(stderr, "%.*s; the chat model answers instead\n", (int)err->len, (const char *)err->ptr);
+    for (int64_t i = 0; i + 6 <= err->len; i++) if (!memcmp(err->ptr + i, "HTTP 4", 6)) { vow_dec_refused = true; break; }   /* no memmem on Windows */
+    *err = (VS_u8){ (uint8_t *)"", 0 };
+    d->api = false; d->want[0] = 0;
+}
 static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, int n, const VS_u8 *labels, const VS_u8 *notes,
                             VS_u8 shots, double *p, VS_u8 *err, VOW_LOCP) {
     *p = 0;
@@ -223,12 +232,13 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
     } else {
         VowDecCfg d; const char *ce = vow_dec_cfg(&d);
         if (ce) { free(ex.p); *err = ai_cs(ce); return -1; }
+        if (d.api && vow_dec_refused) { d.api = false; d.want[0] = 0; }
         VowMB g = {0};
         if (d.api) {
             if (kind == 'Y') {                                        /* yes or no: the API's own kind of question */
                 VowMB q = {0}; vmb_str(&q, "{\"type\":\"noul\",\"instructions\":"); vmb_q(&q, question); vmb_str(&q, "}");
                 VS_u8 resp = vow_dec_post(a, &d, text, q.p, err, vf_, vl_); free(q.p);
-                if (err->len) { free(ex.p); return -1; }
+                if (err->len) { vow_dec_fall_back(&d, err); goto chat; }
                 double yes = vow_json_f64(resp, ai_cs("answers.q.noul"), -1, vf_, vl_);
                 if (!(yes >= 0 && yes <= 1)) { free(ex.p); *err = vow_lit("the decision model gave no probability"); return -1; }
                 vow_ai_usage(vow_json_i64(resp, ai_cs("usage.input_tokens"), 0, vf_, vl_), 0);
@@ -253,7 +263,7 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
             }
             vmb_str(&q, "}}");
             VS_u8 resp = vow_dec_post(a, &d, text, q.p, err, vf_, vl_); free(q.p);
-            if (err->len) { free(ex.p); return -1; }
+            if (err->len) { vow_dec_fall_back(&d, err); goto chat; }
             VS_u8 ch = ai_str(a, resp, "answers.q.choice", vf_, vl_);
             int k = -1;
             if (ch.len >= 2 && ch.ptr[0] == 'o') { k = 0; for (int64_t i = 1; i < ch.len && k >= 0; i++) k = isdigit(ch.ptr[i]) ? k * 10 + (ch.ptr[i] - '0') : -1; }
@@ -263,6 +273,7 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
             vow_ai_usage(vow_json_i64(resp, ai_cs("usage.input_tokens"), 0, vf_, vl_), 0);
             vmb_raw(&g, labels[k]); char ps[40]; snprintf(ps, sizeof ps, " %.6f", pr); vmb_str(&g, ps);
         } else {
+          chat: ;
             VowMB sys = {0}; vmb_raw(&sys, question);
             vmb_str(&sys, "\nAnswer with exactly one label:");
             for (int i = 0; i < n; i++) { vmb_str(&sys, "\n- "); vmb_raw(&sys, labels[i]); if (notes[i].len) { vmb_str(&sys, ": "); vmb_raw(&sys, notes[i]); } }
