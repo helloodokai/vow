@@ -22,12 +22,53 @@
    VOW_MODEL_MODE=record calls live and appends. Keys never go on a command line or into a file.
    A key not in the environment is looked for in the OS keychain (keychain_set), so an app can ask for it once.
    chat_search turns on web search: Claude's web search tool, or OpenAI's Responses API.
-   chat_think(chat, false) asks a reasoning model to answer without thinking first (OpenAI's gpt-5, Ollama...). */
+   chat_think(chat, false) asks a reasoning model to answer without thinking first (OpenAI's gpt-5, Ollama...).
+   model_set(setting, value) sets any of these from the program (an app keeps them in its own settings), over the
+   environment's: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model.
+   Keys stay in the keychain under their own names (OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_API_KEY, SUBQ_API_KEY). */
 
 #define VOW_AI_MAX_TOKENS 16000
 typedef struct { bool anth; bool keyless; bool resp; char url[1024]; char model[256]; char key[600]; } VowAiCfg;   /* resp: OpenAI's Responses API */
 static int64_t vow_ai_calls, vow_ai_tokens_in, vow_ai_tokens_out;
 static pthread_mutex_t vow_ai_mu = PTHREAD_MUTEX_INITIALIZER;   /* usage counters and the cassette file */
+
+/* the model settings, by name and by the environment variable a value set by model_set stands over. A value once
+   set is never freed, so a call reading one on another thread is never left holding freed text. */
+static const char *const vow_ai_setting_names[] = { "model", "url", "extra", "timeout", "embed_model", "embed_url", "ollama_host", "ollama_cloud_url", "decide_model" };
+static const char *const vow_ai_setting_envs[] = { "VOW_MODEL", "VOW_MODEL_URL", "VOW_MODEL_EXTRA", "VOW_MODEL_TIMEOUT", "VOW_EMBED_MODEL", "VOW_EMBED_URL", "OLLAMA_HOST", "OLLAMA_CLOUD_URL", "VOW_DECIDE_MODEL" };
+#define VOW_AI_SETTINGS ((int)(sizeof vow_ai_setting_names / sizeof *vow_ai_setting_names))
+static char *vow_ai_set_values[VOW_AI_SETTINGS];
+static pthread_mutex_t vow_ai_set_mu = PTHREAD_MUTEX_INITIALIZER;
+static int vow_ai_setting_index(VS_u8 name) {
+    for (int i = 0; i < VOW_AI_SETTINGS; i++)
+        if ((size_t)name.len == strlen(vow_ai_setting_names[i]) && !memcmp(name.ptr, vow_ai_setting_names[i], (size_t)name.len)) return i;
+    return -1;
+}
+/* a setting by its environment variable's name: what the program set, else the environment */
+static const char *vow_ai_env(const char *env) {
+    for (int i = 0; i < VOW_AI_SETTINGS; i++) if (!strcmp(env, vow_ai_setting_envs[i])) {
+        pthread_mutex_lock(&vow_ai_set_mu); const char *v = vow_ai_set_values[i]; pthread_mutex_unlock(&vow_ai_set_mu);
+        return v ? v : getenv(env);
+    }
+    return getenv(env);
+}
+/* model_set: false for a setting it does not know or a value with a line break in it */
+static bool vow_model_set(VS_u8 name, VS_u8 value, VOW_LOCP) {
+    (void)vf_; (void)vl_;
+    int i = vow_ai_setting_index(name);
+    if (i < 0 || memchr(value.ptr, '\n', (size_t)value.len) || memchr(value.ptr, '\r', (size_t)value.len) || memchr(value.ptr, 0, (size_t)value.len)) return false;
+    char *v = malloc((size_t)value.len + 1); if (!v) return false;
+    memcpy(v, value.ptr, (size_t)value.len); v[value.len] = 0;
+    pthread_mutex_lock(&vow_ai_set_mu); vow_ai_set_values[i] = v; pthread_mutex_unlock(&vow_ai_set_mu);
+    return true;
+}
+/* model_setting: the value a call would use now, "" for none or a setting it does not know */
+static VS_u8 vow_model_setting(VowArena *a, VS_u8 name, VOW_LOCP) {
+    int i = vow_ai_setting_index(name);
+    const char *v = i < 0 ? NULL : vow_ai_env(vow_ai_setting_envs[i]);
+    if (!v) return vow_lit("");
+    int64_t n = (int64_t)strlen(v); VS_u8 r = vow_str_new(a, n, vf_, vl_); memcpy(r.ptr, v, (size_t)n); return r;
+}
 
 static uint64_t vow_fnv(const uint8_t *p, int64_t n, uint64_t h) {
     for (int64_t i = 0; i < n; i++) { h ^= p[i]; h *= 1099511628211ULL; } return h;
@@ -40,9 +81,9 @@ static bool vow_ai_local(const char *url) {
 static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
     memset(c, 0, sizeof *c);
     char wm[256] = ""; if (want.len > 0 && want.len < (int64_t)sizeof wm) { memcpy(wm, want.ptr, (size_t)want.len); wm[want.len] = 0; }
-    const char *m = *wm ? wm : getenv(embed ? "VOW_EMBED_MODEL" : "VOW_MODEL");
+    const char *m = *wm ? wm : vow_ai_env(embed ? "VOW_EMBED_MODEL" : "VOW_MODEL");
     if (m && !*m) m = NULL;
-    const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *u = getenv(embed ? "VOW_EMBED_URL" : "VOW_MODEL_URL");
+    const char *ak = getenv("ANTHROPIC_API_KEY"), *ok = getenv("OPENAI_API_KEY"), *u = vow_ai_env(embed ? "VOW_EMBED_URL" : "VOW_MODEL_URL");
     if (!ak || !*ak) ak = vow_secret_value("ANTHROPIC_API_KEY");   /* still usable after secret() took it out of the environment */
     if (!ok || !*ok) ok = vow_secret_value("OPENAI_API_KEY");
     if (ak && !*ak) ak = NULL;
@@ -64,7 +105,7 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
     }
     if (ai_prefix(m, "ollama-cloud:")) {
         /* Ollama's cloud: OpenAI-compatible at ollama.com, with its own key (never the OpenAI or Anthropic one) */
-        const char *cu = getenv("OLLAMA_CLOUD_URL"); if (!cu || !*cu) cu = "https://ollama.com";
+        const char *cu = vow_ai_env("OLLAMA_CLOUD_URL"); if (!cu || !*cu) cu = "https://ollama.com";
         size_t ul = strlen(cu);
         while (ul > 0 && cu[ul - 1] == '/') ul--;
         if (ul >= 3 && !memcmp(cu + ul - 3, "/v1", 3)) ul -= 3;
@@ -85,7 +126,7 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
         return NULL;
     }
     if (ai_prefix(m, "ollama:")) {
-        const char *oh = getenv("OLLAMA_HOST"); if (!oh || !*oh) oh = "127.0.0.1:11434";
+        const char *oh = vow_ai_env("OLLAMA_HOST"); if (!oh || !*oh) oh = "127.0.0.1:11434";
         snprintf(c->url, sizeof c->url, "%s%s%s", strstr(oh, "://") ? "" : "http://", oh, path);
         name = m + 7; c->keyless = true;
     } else if (ai_prefix(m, "openai:")) { name = m + 7; }
@@ -199,7 +240,7 @@ static VS_u8 vow_chat_add_image(VowArena *a, VS_u8 chat, VS_u8 path, VS_u8 text,
 
 /* ---- request bodies ---- */
 static void vow_ai_extra(VowMB *b, bool resp, VOW_LOCP) {
-    const char *extra = getenv("VOW_MODEL_EXTRA"); if (!extra) return;
+    const char *extra = vow_ai_env("VOW_MODEL_EXTRA"); if (!extra) return;
     size_t xn = strlen(extra);
     while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
     while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
@@ -374,7 +415,7 @@ static char *vow_ai_scrub(const char *body, size_t bn, size_t *outn) {
     *outn = n; return p;
 }
 static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *body, size_t bn, VOW_LOCP) {
-    const char *tos = getenv("VOW_MODEL_TIMEOUT");
+    const char *tos = vow_ai_env("VOW_MODEL_TIMEOUT");
     long timeout = vow_net_timeout > 0 ? vow_net_timeout : tos && *tos ? strtol(tos, NULL, 10) : 120;
     if (timeout <= 0) timeout = 120;
     VS_u8 hs[4]; int nh = 0;

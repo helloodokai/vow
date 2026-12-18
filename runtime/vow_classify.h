@@ -56,7 +56,7 @@ static const char *vow_dec_key(VowDecCfg *d, const char *name) {
 }
 static const char *vow_dec_cfg(VowDecCfg *d) {
     memset(d, 0, sizeof *d);
-    const char *m = getenv("VOW_DECIDE_MODEL");
+    const char *m = vow_ai_env("VOW_DECIDE_MODEL");
     if (!m || !*m) return NULL;                                   /* the chat model */
     if (strlen(m) >= sizeof d->want) return "VOW_DECIDE_MODEL is too long";
     const char *host = NULL, *keyname = NULL, *name = m;

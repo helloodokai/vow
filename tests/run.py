@@ -673,6 +673,32 @@ def _ai_cloud_checks():
 alongside(_ai_cloud_checks)
 
 
+def _ai_set_checks():
+    """model_set: a program sets the model, its address and extra fields itself, over the environment's."""
+    port, tmp = 8781, tempfile.mkdtemp()
+    log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai_set" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai_set.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: model_set test builds", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_", "OLLAMA_"))}
+    # what the environment says loses to what the program set
+    env.update(VOW_MODEL="openai:gpt-4o-mini", VOW_MODEL_URL="http://127.0.0.1:9/v1/chat/completions", OLLAMA_API_KEY="k")
+    try:
+        wait_port(port)
+        r = subprocess.run([exe, f"http://127.0.0.1:{port}/v1/"], capture_output=True, text=True, env=env, timeout=60)
+        reqs = [json.loads(l) for l in open(log)]
+    finally:
+        srv.kill()
+    result(r.stdout == "true ollama-cloud:gpt-oss:120b 30 false\noai:hi\n" and len(reqs) == 1 and reqs[0]["path"] == "/v1/chat/completions"
+           and reqs[0]["key"] and reqs[0]["body"]["model"] == "gpt-oss:120b" and reqs[0]["body"].get("reasoning_effort") == "low",
+           "ai: model_set sets the model, its address and extra fields over the environment's",
+           r.stdout + r.stderr[-300:] + json.dumps(reqs)[:300])
+
+
+alongside(_ai_set_checks)
+
+
 def _classify_checks():
     """classify, classify_p, decide and choose: a decision model (SubQ Snap and Jev's API), a chat model (Claude, or
     OpenAI-compatible with log probabilities), presets that name their key, and examples replayed by vowc test."""
