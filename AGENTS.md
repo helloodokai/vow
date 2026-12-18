@@ -30,7 +30,7 @@ What the compiler and runtime hold a program to, and where they don't, is in `do
 
 ## Rules that the compiler enforces (learn these and you will rarely see errors)
 
-1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp, Camera, Clipboard, Notify, Open`.
+1. **Effects.** Every function lists what it touches: `uses Io, Alloc, Fs, Proc, Net, Clock, Rand, Par, Ffi, Db, Model, Secret, Mcp, Camera, Clipboard, Notify, Open, Presence`.
    Callers must declare everything their callees use. Unused effects are a warning.
    Effects can be fine-grained: `uses Fs(read)`, `Fs(write)`, `Db(read)`, `Db(write)`, and
    `Net("api.stripe.com")` (only that host; the runtime refuses other hosts, redirects included).
@@ -489,6 +489,15 @@ has none. Never write a key to a file.
 Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
 server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
 See `examples/stripe_charge`.
+
+Data the program keeps for the person (saved passwords, notes, tokens it hands out) is sealed, never stored plain
+and never in home-made cryptography: `seal(key, text)` encrypts and signs it (ChaCha20-Poly1305) as text safe for a
+file or database, and `unseal(key, sealed, fallback)` gives it back, or `fallback` if it was changed or the key is
+wrong. Make the key once with `keychain_set("VAULT_KEY", random_token(32))` and pass `secret("VAULT_KEY", "")`, so it
+stays in the keychain. Store only `sha256` of a token you hand out, and compare with `secure_equal`.
+
+To check it is really the person before showing or changing something, `verify_user("Unlock the vault")` shows the
+system's own fingerprint, face or password prompt and is true only if they pass (`uses Presence`).
 
 ## AI models (the Model effect)
 

@@ -265,6 +265,8 @@ STD = {
     "url_decode":       ([STR], STR, A, "vow_url_decode"),
     "random_token":     ([I64], STR, A | {"Rand"}, "vow_random_token"),
     "uuid":             ([], STR, A | {"Rand"}, "vow_uuid"),
+    "seal":             ([STR, STR], STR, A | {"Rand"}, "vow_seal"),
+    "unseal":           ([STR, STR, STR], STR, A, "vow_unseal"),
 
     # ---- regular expressions (linear time, no backtracking); text first so line.re_test(p) reads well
     "re_test":     ([STR, STR], BOOL, set(), "vow_re_test"),
