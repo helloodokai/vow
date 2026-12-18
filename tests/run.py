@@ -2132,6 +2132,22 @@ def _ios_checks():
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key, the clipboard round-trips, files and apps stay closed, and the page fits the phone", out)
     result(got.get("loop") == ["done", ["ready"]], "ios: with fn main, the loop answers a page call later and page_send reaches vow.on", out)
     _ios_pim()
+    _ios_presence()
+
+
+def _ios_presence():
+    """verify_user builds into an iOS app with LocalAuthentication, and the app says why it uses Face ID. Not run:
+    the Simulator would put up a Face ID sheet."""
+    d = Path(tempfile.mkdtemp())
+    (d / "ui").mkdir()
+    (d / "ui" / "index.html").write_text("<p>presence</p>")
+    (d / "main.vow").write_text('pub fn unlock() -> bool uses Presence { return verify_user("Open your notes"); }\n')
+    app = d / "Presence.app"
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "--target", "ios-simulator", "-o", str(app)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ios: verify_user builds for the Simulator", b.stderr[-1500:])
+    info = plistlib.loads((app / "Info.plist").read_bytes())
+    result("NSFaceIDUsageDescription" in info, "ios: an app using verify_user says why it uses Face ID", json.dumps(info)[:600])
 
 
 def _ios_pim():
