@@ -1,6 +1,6 @@
 """A stand-in model server for the test suite: answers like Claude (/v1/messages) or OpenAI
 (/v1/chat/completions, /v1/embeddings) and logs every request body as one JSON line."""
-import json, sys
+import json, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = sys.argv[2]
@@ -24,6 +24,8 @@ class H(BaseHTTPRequestHandler):
             f.write(json.dumps({"path": self.path, "version": self.headers.get("anthropic-version"),
                                 "key": bool(self.headers.get("x-api-key") or self.headers.get("Authorization")),
                                 "body": body}) + "\n")
+        if "slow me" in json.dumps(body):                      # outlasts a function's timeout clause
+            time.sleep(3)
         if body.get("model") == "broken" or body.get("input") == "fail me":
             return self.reply(500, {"error": {"message": "the model is down"}})
         if self.path.endswith(("/systemone", "/decisions")):     # a decision model (SubQ Snap, Jev)

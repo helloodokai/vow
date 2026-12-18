@@ -2,6 +2,12 @@
 
 
 
+## v0.48
+
+- A function's `timeout N` clause now bounds every model call in it that waits for an answer (`chat_turn`,
+  `ask_json`, `ask_image` and the rest), as it already did `ask` and `ask_system`. Before, those fell back to
+  `VOW_MODEL_TIMEOUT` (120 seconds), so a slow thinking model was cut off however long the function allowed.
+
 ## v0.47
 
 Checking it's you, and Ollama's cloud.

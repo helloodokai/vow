@@ -656,13 +656,18 @@ def _ai_cloud_checks():
         wait_port(port)
         keyed = subprocess.run([exe], capture_output=True, text=True, env=dict(env, OLLAMA_API_KEY="k"), timeout=60)
         bare = subprocess.run([exe], capture_output=True, text=True, env=env, timeout=60)
+        t0 = time.time()
+        slow = subprocess.run([exe, "slow"], capture_output=True, text=True, env=dict(env, OLLAMA_API_KEY="k", VOW_MODEL_TIMEOUT="30"), timeout=60)
+        took = time.time() - t0
     finally:
         srv.kill()
-    reqs = [json.loads(l) for l in open(log)]
+    reqs = [json.loads(l) for l in open(log) if "slow me" not in l]
     result(keyed.stdout == "oai:hi\n" and len(reqs) == 1 and reqs[0]["path"] == "/v1/chat/completions" and reqs[0]["key"]
            and reqs[0]["body"]["model"] == "gpt-oss:120b" and bare.stdout == "no answer\n",
            "ai: ollama-cloud:NAME sends OLLAMA_API_KEY to Ollama's cloud; no key, no request",
            keyed.stdout + keyed.stderr[-300:] + bare.stdout + json.dumps(reqs)[:300])
+    result(slow.stdout.endswith("error\n") and took < 2.8,
+           "ai: a function's timeout clause bounds chat_turn too", f"{took:.1f}s " + slow.stdout + slow.stderr[-300:])
 
 
 alongside(_ai_cloud_checks)
