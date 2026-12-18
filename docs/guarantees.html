@@ -94,7 +94,7 @@
 <tr><td><code>Proc</code></td><td>Runs other programs. Vow cannot see inside them, so they can do anything you can, unless a <code>vow.policy</code> sandbox holds the program. The card says which.</td></tr>
 <tr><td><code>Ffi</code>, <code>link</code></td><td>Calls C code. The compiler cannot check C, so it can do anything you can, unless the <code>vow.policy</code> sandbox holds the program.</td></tr>
 <tr><td><code>main</code></td><td>The entry point may use any effect without declaring it. Its card shows what it actually does instead.</td></tr>
-<tr><td>Desktop effects</td><td>Ui, Clipboard, Notify, Open, Calendar, Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location and Photos work through other apps, so a program that may use any of them runs without the OS sandbox. Vow's own checks still apply. <code>main</code>'s card says so.</td></tr>
+<tr><td>Desktop effects</td><td>Ui, Clipboard, Notify, Open, Calendar, Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location, Photos and Presence work through other apps, so a program that may use any of them runs without the OS sandbox. Vow's own checks still apply. <code>main</code>'s card says so.</td></tr>
 <tr><td>Apps</td><td>An <code>--app</code> build does not run in the OS sandbox yet.</td></tr>
 <tr><td><code>--unchecked</code></td><td>With <code>--release</code>, turns contracts into optimiser assumptions and removes them and the bounds checks. Nothing checks them then.</td></tr>
 <tr><td>Release builds</td><td>Integer overflow stops the program only in debug builds (<code>vowc run</code>, <code>vowc test</code>). A <code>--release</code> build wraps around instead. Bounds checks and contracts stay on.</td></tr>

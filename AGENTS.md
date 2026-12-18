@@ -813,7 +813,7 @@ flagged for the person to read, so give changed functions an example that pins t
 
 The OS sandbox cannot see host names or tables: with Net the network is on (Vow checks hosts), and with
 Db the working folder is writable. A policy allowing a desktop effect (Ui, Clipboard, Notify, Open, Calendar,
-Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location, Photos) runs
+Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location, Photos, Presence) runs
 without it, and so does an `--app` build; main's review card says so. Linux needs kernel 5.13 or later for
 the file part (Landlock).
 
@@ -1150,6 +1150,22 @@ let first = photo_data(json_str(list, "0.id", ""));   // its bytes; only ids pho
 
 - Both only read. macOS and iOS ask the person first; Windows and Linux read the Pictures folder.
 - `VOW_LOCATION="lat,lon"` fixes the answer for tests. See `examples/photo_day`.
+
+## Checking it's you (Presence)
+
+```
+fn unlock(reason: str) -> bool uses Presence {
+    return verify_user(reason);                   // the system's own fingerprint, face or password prompt
+}
+if unlock("Show your saved notes") { println("open"); }
+```
+
+- True only if the person passes; false (and why on stderr) if they cancel, fail or no check is set up.
+  It never stops the program, and the program never sees a fingerprint, face or password.
+- macOS: Touch ID, or the login password instead. iOS: Face ID or Touch ID, or the passcode. Windows:
+  Windows Hello (face, fingerprint or PIN). Linux: fprintd (an enrolled fingerprint), with no password fallback.
+- A local check that the person is at the device, not a passkey: nothing is signed or sent anywhere.
+- `VOW_PRESENCE=yes` or `no` answers without asking, for tests, in debug builds only (a release build ignores it).
 
 ## Running later (Schedule)
 

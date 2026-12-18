@@ -1,0 +1,2 @@
+// expect E0550 "verify_user uses Presence"
+fn main() uses Io, Presence { let ok = verify_user("unlock"); }

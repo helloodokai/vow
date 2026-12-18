@@ -103,6 +103,8 @@ STD = {
     "location":      ([], StructT("Place"), {"Location"}, "vow_loc_here"),
     "photos":        ([I64], STR, A | {"Photos"}, "vow_photos_list"),
     "photo_data":    ([STR], STR, A | {"Photos"}, "vow_photo_data"),
+    # ---- is the person really there: the system's own fingerprint, face or password check
+    "verify_user":   ([STR], BOOL, {"Presence"}, "vow_verify_user"),
     # ---- running later, while the program is closed (launchd, systemd timers, Task Scheduler); only ever itself
     "schedule_add":    ([STR, STR, ListT(STR)], BOOL, {"Schedule(write)"}, "vow_sch_add"),
     "schedule_remove": ([STR], BOOL, {"Schedule(write)"}, "vow_sch_remove"),

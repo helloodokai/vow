@@ -2,6 +2,24 @@
 
 
 
+## v0.47
+
+Checking it's you.
+
+- `verify_user(reason)` shows the system's own fingerprint, face or password prompt, with `reason` as the
+  explanation, and is true only if the person passes. Cancelling, failing, or no check being set up is false,
+  with why on stderr; it never stops the program. It needs the new `Presence` effect, which review cards read as
+  "asks you to prove you're there (fingerprint, face or password)". `vow.policy` must allow it, and like the
+  other desktop effects a program that may use it runs without the OS sandbox.
+- macOS uses Touch ID through LocalAuthentication, with the login password as the fallback, so a Mac with no
+  Touch ID can still check (the password proves the same person). iOS uses Face ID or Touch ID, or the passcode.
+  Windows uses Windows Hello (face, fingerprint or PIN), over the window in front. Linux uses fprintd's
+  `fprintd-verify`; it has no password fallback, because polkit only has admin checks, which another person's
+  admin password could pass.
+- It is a local presence check, not a passkey: nothing is signed or sent anywhere.
+- `VOW_PRESENCE=yes` or `no` answers without asking, for tests, in debug builds only; a release build ignores it.
+  Every call is logged under `VOW_AUDIT`.
+
 ## v0.46
 
 A new docs site.

@@ -44,6 +44,7 @@ WEB_HINTS = {
     "Microphone": "a page records through getUserMedia, which the browser asks about",
     "Location": "a page asks the browser with navigator.geolocation",
     "Photos": "a page lets the person choose photos with <input type=file accept=image/*>",
+    "Presence": "a page cannot show the system's fingerprint or face check; keep this in the native build",
     "Ui": "page calls and page_send are for apps (vowc build --app); a web page answers its own events",
 }
 

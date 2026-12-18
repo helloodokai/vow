@@ -126,6 +126,7 @@ fn main() {
 <tr><td><code>Schedule</code></td><td>Running this program again later; <code>(read)</code> or <code>(write)</code></td><td>schedules itself to run later and reads when</td></tr>
 <tr><td><code>Location</code></td><td>Where the device is</td><td>knows where this device is</td></tr>
 <tr><td><code>Photos</code></td><td>The person's photos, read only</td><td>reads your photos</td></tr>
+<tr><td><code>Presence</code></td><td>The system's fingerprint, face or password check</td><td>asks you to prove you're there (fingerprint, face or password)</td></tr>
 <tr><td><code>Screen</code></td><td>Seeing the screen and windows; may name apps</td><td>sees the screen and every window</td></tr>
 <tr><td><code>Control</code></td><td>Driving the mouse and keyboard; may name apps</td><td>controls the mouse and keyboard in any app</td></tr>
 <tr><td><code>Overlay</code></td><td>Drawing on top of the screen</td><td>draws on top of the screen</td></tr>
@@ -369,7 +370,7 @@ commit() -&gt; str | runs other programs, which can do anything you can | main.v
 link sqlite3 | loads C library code, which vowc cannot check and which can do anything you can</pre>
 <ul>
 <li><code>Proc</code> runs other programs, and <code>Ffi</code> (with <code>link</code>) runs C. Neither is held by Vow's checks. A <code>vow.policy</code> sandbox can hold them, and then the card says what it holds them to.</li>
-<li>Desktop effects (<code>Ui</code>, <code>Clipboard</code>, <code>Notify</code>, <code>Open</code>, <code>Calendar</code>, <code>Reminders</code>, <code>Contacts</code>, <code>Screen</code>, <code>Control</code>, <code>Schedule</code>, <code>Overlay</code>, <code>Pick</code>, <code>Speech</code>, <code>Microphone</code>, <code>Location</code>, <code>Photos</code>) work through other apps, so a program whose policy allows any of them runs without the OS sandbox. Vow's own checks still apply, and <code>main</code>'s card says so.</li>
+<li>Desktop effects (<code>Ui</code>, <code>Clipboard</code>, <code>Notify</code>, <code>Open</code>, <code>Calendar</code>, <code>Reminders</code>, <code>Contacts</code>, <code>Screen</code>, <code>Control</code>, <code>Schedule</code>, <code>Overlay</code>, <code>Pick</code>, <code>Speech</code>, <code>Microphone</code>, <code>Location</code>, <code>Photos</code>, <code>Presence</code>) work through other apps, so a program whose policy allows any of them runs without the OS sandbox. Vow's own checks still apply, and <code>main</code>'s card says so.</li>
 <li><code>main</code> may use anything, as above.</li>
 </ul>
 </section>
