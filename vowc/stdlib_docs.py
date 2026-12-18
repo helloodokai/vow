@@ -463,6 +463,16 @@ GROUPS = [
         ("photo_data(id)", "one photo's bytes (a JPEG on macOS and iOS), \"\" and why on stderr if it can't; only an "
          "id that photos() gives is read", ""),
     ]),
+    ("Checking it's you", "Presence asks the person to prove they are there, with the system's own check: Touch ID on "
+                "a Mac (or the login password instead), Face ID or Touch ID on iOS (or the passcode), Windows Hello on "
+                "Windows (face, fingerprint or PIN), and fprintd on Linux (an enrolled fingerprint; no password fallback, "
+                "since polkit only has admin checks). The program never sees the fingerprint, face or password. This is "
+                "a local check that the person is at the device, not a passkey: nothing is signed or sent anywhere. "
+                "VOW_PRESENCE=yes or no answers without asking, for tests, in debug builds only.", [
+        ("verify_user(reason)", "shows the system's fingerprint, face or password prompt with reason (1 to 500 bytes) "
+         "as the explanation; true only if the person passes, false (and why on stderr) if they cancel, fail or no "
+         "check is available. Never stops the program", ""),
+    ]),
     ("Running later", "A program can schedule itself to run while it is closed: at a time, every day or week, every "
                 "few minutes, or at login. It only ever schedules itself (its own file, with the arguments it gives), never "
                 "another command. Schedule(write) adds and removes, Schedule(read) lists. Each run starts the program with "

@@ -1,0 +1,3 @@
+// expect E0501 "Presence"
+fn unlock() -> bool { return verify_user("Unlock your notes"); }
+fn main() uses Io { let ok = unlock(); }

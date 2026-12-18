@@ -1,0 +1,11 @@
+// is the person there; run by _presence_checks with VOW_PRESENCE set, or with nothing to ask on CI
+fn unlock(reason: str) -> str uses Presence {
+    if verify_user(reason) {
+        return "open";
+    }
+    return "shut";
+}
+
+fn main() uses Io, Alloc, Presence {
+    println(unlock(arg(1)));
+}

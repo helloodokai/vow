@@ -406,6 +406,7 @@ def effects_in_english(effs, sandbox=None):
         elif e == "Microphone": parts.append("listens through the microphone")
         elif e == "Location": parts.append("knows where this device is")
         elif e == "Photos": parts.append("reads your photos")
+        elif e == "Presence": parts.append("asks you to prove you're there (fingerprint, face or password)")
         elif e == "Schedule(read)": parts.append("reads when it runs itself")
         elif e.startswith("Schedule"): parts.append("schedules itself to run later" + ("" if e.endswith("(write)") else " and reads when"))
         elif e == "Screen": parts.append("sees the screen and every window")

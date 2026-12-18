@@ -179,7 +179,7 @@ def cc_flags(release, unchecked, fast_math, cross=False):
 
 def pim_usage(csrc, shown):
     """The words the system shows when the program first asks for the calendar, reminders, contacts, speech
-    recognition, the microphone, location or photos (macOS and iOS); empty when it uses none of them."""
+    recognition, the microphone, location, photos or Face ID (macOS and iOS); empty when it uses none of them."""
     keys = {}
     if "vow_calendar_events(" in csrc:
         keys["NSCalendarsFullAccessUsageDescription"] = keys["NSCalendarsUsageDescription"] = \
@@ -200,6 +200,8 @@ def pim_usage(csrc, shown):
         keys["NSLocationWhenInUseUsageDescription"] = keys["NSLocationUsageDescription"] = f"{shown} uses where this device is."
     if "vow_photos_list(" in csrc or "vow_photo_data(" in csrc:
         keys["NSPhotoLibraryUsageDescription"] = f"{shown} reads your photos."
+    if "vow_verify_user(" in csrc:
+        keys["NSFaceIDUsageDescription"] = f"{shown} checks that it is you."
     return keys
 
 
@@ -266,6 +268,10 @@ def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c
                     "-framework", "Photos", "-framework", "ImageIO"]
         elif not cross and platform.system() == "Windows":
             cmd += ["-lshell32", "-lole32", "-luuid"]
+    if "vow_verify_user" in csrc:              # is the person there: Touch ID, Face ID, Hello, fprintd (runtime/vow_presence.h)
+        cmd.append("-DVOW_PRESENCE")
+        if "-DVOW_IOS" in extra or (not cross and platform.system() == "Darwin"):
+            cmd += [str(RUNTIME / "vow_presence_apple.m"), "-fobjc-arc", "-framework", "Foundation", "-framework", "LocalAuthentication"]
     if "vow_sch_add" in csrc or "vow_sch_remove" in csrc or "vow_sch_list" in csrc:
         cmd.append("-DVOW_SCHEDULE")           # running later (runtime/vow_schedule.h)
     if "vow_ctl_" in csrc:                     # seeing the screen and controlling the computer (runtime/vow_control.h)

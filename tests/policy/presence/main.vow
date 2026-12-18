@@ -1,0 +1,2 @@
+// expect E0560 "does not allow Presence"
+fn main() uses Io, Presence { if verify_user("Show the vault") { println("open"); } }

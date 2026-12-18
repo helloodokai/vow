@@ -1364,6 +1364,57 @@ def _media_checks():
 alongside(_media_checks)
 
 
+def _presence_checks():
+    """Presence: verify_user never shows a real prompt here. In a debug build VOW_PRESENCE answers; a bad reason or a
+    bad VOW_PRESENCE is false with why, and VOW_AUDIT logs each call. vow.policy must allow Presence, which then runs
+    without the OS sandbox. A release build ignores VOW_PRESENCE: on Linux CI (no fprintd) and Windows CI (no Hello
+    set up) it asks the real system, which says no and why. macOS CI is not asked: it could put up a password sheet."""
+    tmp = tempfile.mkdtemp()
+    exe = os.path.join(tmp, "presence" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/presence/presence.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "presence: the test program builds", b.stderr[-1500:])
+    audit = os.path.join(tmp, "audit.jsonl")
+
+    def go(exe, reason, **env):
+        return subprocess.run([exe, reason], capture_output=True, text=True, timeout=180, cwd=tmp,
+                              env=dict(os.environ, VOW_AUDIT=audit, **env))
+    r = go(exe, "Unlock your notes", VOW_PRESENCE="yes")
+    result(r.returncode == 0 and r.stdout == "open\n" and r.stderr == "", "verify_user: VOW_PRESENCE=yes passes", r.stdout + r.stderr[-300:])
+    r = go(exe, "Unlock your notes", VOW_PRESENCE="no")
+    result(r.returncode == 0 and r.stdout == "shut\n" and "verify_user: VOW_PRESENCE=no" in r.stderr,
+           "verify_user: VOW_PRESENCE=no fails, without stopping the program", r.stdout + r.stderr[-300:])
+    r = go(exe, "Unlock your notes", VOW_PRESENCE="sure")
+    result(r.stdout == "shut\n" and "VOW_PRESENCE is not yes or no" in r.stderr, "verify_user: a bad VOW_PRESENCE is no", r.stdout + r.stderr[-300:])
+    for bad, name in (("", "an empty reason"), ("x" * 501, "a reason over 500 bytes")):
+        r = go(exe, bad, VOW_PRESENCE="yes")
+        result(r.returncode == 0 and r.stdout == "shut\n" and "1 to 500 bytes" in r.stderr,
+               f"verify_user: {name} is false with why, even under VOW_PRESENCE=yes", r.stdout + r.stderr[-300:])
+    lines = [json.loads(l) for l in open(audit, encoding="utf-8")]
+    result([(l["action"], l["detail"], l["outcome"]) for l in lines[:3]] ==
+           [("verify_user", "Unlock your notes", "ok"), ("verify_user", "Unlock your notes", "failed"), ("verify_user", "Unlock your notes", "failed")],
+           "verify_user: VOW_AUDIT logs each check with its reason", json.dumps(lines[:3]))
+    proj = os.path.join(tmp, "proj")
+    os.makedirs(proj)
+    shutil.copy(ROOT / "tests/presence/presence.vow", os.path.join(proj, "main.vow"))
+    open(os.path.join(proj, "vow.policy"), "w").write("allow Io;\nallow Presence;\n")
+    r = subprocess.run(VOWC + ["review", "main.vow"], cwd=proj, capture_output=True, text=True)
+    result(r.returncode == 0 and "asks you to prove you're there (fingerprint, face or password)" in r.stdout
+           and "runs without the OS sandbox, since vow.policy allows Presence" in r.stdout,
+           "verify_user: vow.policy allows Presence, and the review card says it runs without the OS sandbox", r.stdout + r.stderr[-300:])
+    rel = os.path.join(tmp, "presence-release" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/presence/presence.vow"), "-o", rel, "--release"], capture_output=True, text=True)
+    result(b.returncode == 0, "presence: the release build builds", b.stderr[-1500:])
+    if not os.environ.get("CI") or sys.platform == "darwin" or (not WINDOWS and shutil.which("fprintd-verify")):
+        print("SKIP  verify_user: the real check (CI only, not macOS, and not where fprintd could ask)")
+        return
+    r = go(rel, "Unlock your notes", VOW_PRESENCE="yes")
+    want = "Windows Hello" if WINDOWS else "no fingerprint check here"
+    result(r.returncode == 0 and r.stdout == "shut\n" and "VOW_PRESENCE is ignored in a release build" in r.stderr and want in r.stderr,
+           "verify_user: a release build ignores VOW_PRESENCE, and with no check set up says no and why", r.stdout + r.stderr[-400:])
+alongside(_presence_checks)
+
+
 def _desktop_checks():
     """The clipboard, notifications, opening links, files and apps, the VOW_CONFIRM and VOW_AUDIT gate, and the event
     queue (timers, clipboard changes, Ctrl-C), on every system. Nothing is ever really opened: links, files and apps
