@@ -1,4 +1,4 @@
-// expect E0540 "Alloc, Fs, Db and Io"
+// expect E0540 "Alloc, Fs, Db, Io and Rand"
 fn fetch() -> str uses Net, Alloc {
     return http_get("https://example.com");
 }

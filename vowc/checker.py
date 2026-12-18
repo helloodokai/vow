@@ -13,7 +13,7 @@ def suggest(name, options):
 
 
 # what a scenario may touch: each runs in a fresh folder with stdin empty and output captured
-SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io")
+SCENARIO_EFFECTS = ("Alloc", "Fs", "Db", "Io", "Rand")   # Rand is seeded under vowc test
 RW_EFFECTS = ("Clipboard", "Calendar", "Reminders", "Contacts", "Schedule")     # take read or write, or neither for both
 MODEL_USES = {"decide": "asks a model a yes-or-no question", "choose": "has a model pick one of the options it is given"}
 
@@ -574,7 +574,7 @@ class Checker(ExprMixin):
         if getattr(f, "scenario", None) is not None:
             for eff, (where, callee) in sorted(self.used.items()):
                 if eff_base(eff) not in SCENARIO_EFFECTS:
-                    self.d.err("E0540", where, f"scenarios may use Alloc, Fs, Db and Io (in their own folder, with "
+                    self.d.err("E0540", where, f"scenarios may use Alloc, Fs, Db, Io and Rand (in their own folder, with "
                                                f"output captured); {callee} uses {eff_base(eff)}",
                                "test a pure helper instead, or check this from main")
         elif f.name == "main" and getattr(f, "policy_uses", None) is not None:

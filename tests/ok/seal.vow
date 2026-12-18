@@ -29,3 +29,9 @@ fn seal_note(key: str, text: str) -> str uses Rand, Alloc
 {
     return seal(key, text);
 }
+
+example "a sealed note opens under its key, in a scenario" {
+    let s = seal_note("k", "hi");
+    check unseal("k", s, "?") == "hi";
+    check s != seal_note("k", "hi");
+}
