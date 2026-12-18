@@ -504,6 +504,7 @@ fn summary(email: str) -> str uses Model, Alloc {
 Pick the model with `VOW_MODEL` (or per conversation with `chat_model`):
 `claude-opus-5-5` (needs `ANTHROPIC_API_KEY`), `openai:gpt-4o-mini` (needs `OPENAI_API_KEY`),
 `ollama:llama3.2` (a small model on this machine, no key), `ollama:qwen2.5vl:3b` (local vision).
+`ollama-cloud:gpt-oss:120b` runs on Ollama's cloud (needs `OLLAMA_API_KEY`, kept in the keychain once with `keychain_set`).
 `VOW_MODEL_URL` points at any OpenAI-compatible server (a server on this machine needs no key).
 
 One-shot calls:

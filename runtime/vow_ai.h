@@ -6,6 +6,8 @@
      "claude-opus-5-5" or "anthropic:NAME"   Claude, with ANTHROPIC_API_KEY
      "openai:NAME"                           OpenAI, with OPENAI_API_KEY
      "ollama:NAME"                           a local Ollama (OLLAMA_HOST, default 127.0.0.1:11434), no key
+     "ollama-cloud:NAME"                     Ollama's cloud models at ollama.com, with OLLAMA_API_KEY
+                                             (OLLAMA_CLOUD_URL for another address)
      "NAME@http://HOST:PORT"                 any OpenAI-compatible server (Ollama, LM Studio, vLLM), no key sent
    A bare name goes to Claude when ANTHROPIC_API_KEY is set, else to OpenAI. VOW_MODEL_URL replaces the
    endpoint (any OpenAI-compatible service); a server on this machine needs no key.
@@ -58,6 +60,28 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
         memcpy(c->url, at + 1, ul); strcpy(c->url + ul, path);
         memcpy(c->model, m, nl); c->model[nl] = 0;
         c->keyless = true;
+        return NULL;
+    }
+    if (ai_prefix(m, "ollama-cloud:")) {
+        /* Ollama's cloud: OpenAI-compatible at ollama.com, with its own key (never the OpenAI or Anthropic one) */
+        const char *cu = getenv("OLLAMA_CLOUD_URL"); if (!cu || !*cu) cu = "https://ollama.com";
+        size_t ul = strlen(cu);
+        while (ul > 0 && cu[ul - 1] == '/') ul--;
+        if (ul >= 3 && !memcmp(cu + ul - 3, "/v1", 3)) ul -= 3;
+        if (ul + strlen(path) >= sizeof c->url) return "OLLAMA_CLOUD_URL is too long";
+        memcpy(c->url, cu, ul); strcpy(c->url + ul, path);
+        if (!m[13] || strlen(m + 13) >= sizeof c->model) return "the model name after ollama-cloud: is missing or too long";
+        strcpy(c->model, m + 13);
+        const char *k = getenv("OLLAMA_API_KEY");
+        if (!k || !*k) k = vow_secret_value("OLLAMA_API_KEY");
+        char *kv = NULL; size_t kl = 0;
+#ifndef VOW_WASM
+        if (!k || !*k) k = kv = vow_kc_get("OLLAMA_API_KEY", &kl);   /* typed into an app once */
+#endif
+        if (!k || !*k) return "set OLLAMA_API_KEY (a key from ollama.com) to use an ollama-cloud: model";
+        int n = snprintf(c->key, sizeof c->key, "Authorization: Bearer %s", k);
+        if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
+        if (n >= (int)sizeof c->key || strchr(c->key, '\n') || strchr(c->key, '\r')) return "the API key is not valid";
         return NULL;
     }
     if (ai_prefix(m, "ollama:")) {
