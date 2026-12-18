@@ -182,10 +182,10 @@ static VS_u8 vow_url_decode(VowArena *a, VS_u8 s, VOW_LOCP) {
 /* ---- randomness from the operating system: for tokens, keys and IDs (never rand_u64, which is for simulations) ---- */
 /* vowc test sets VOW_RANDOM_SEED, so examples that make tokens or seal text repeat exactly; only a debug build
  * reads it, so a released program always gets the system's randomness. */
-#ifdef VOW_DEBUG
+#if defined(VOW_DEBUG) && !defined(VOW_WASM)
 static bool vow_seeded_random(uint8_t *p, size_t n) {
     static uint64_t s; static int state = 0;      /* 0 unread, 1 seeded, 2 not seeded */
-    if (state == 0) { const char *e = getenv("VOW_RANDOM_SEED"); state = e && *e ? 1 : 2; if (state == 1) s = strtoull(e, NULL, 10); }
+    if (state == 0) { const char *e = getenv("VOW_RANDOM_SEED"); state = e && *e ? 1 : 2; if (state == 1) for (s = 0; *e >= '0' && *e <= '9'; e++) s = s * 10 + (uint64_t)(*e - '0'); }
     if (state != 1) return false;
     for (size_t i = 0; i < n; i++) {               /* splitmix64 */
         uint64_t z = (s += 0x9e3779b97f4a7c15ULL);
