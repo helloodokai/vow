@@ -130,8 +130,8 @@ CODES = [
      "", ""),
     ("E0540", "Examples must be pure",
      "An example calls a function that uses Io, Fs, Net and so on. Examples run on every test, with nothing outside the program; "
-     "model answers (Model) replay from the program's cassette, so those are allowed.",
-     "Test a pure helper instead, or write a scenario: example \"title\" { ... } may use Alloc, Fs, Db and Io in its own folder.",
+     "model answers (Model) replay from the program's cassette and randomness (Rand) is seeded, so those are allowed.",
+     "Test a pure helper instead, or write a scenario: example \"title\" { ... } may use Alloc, Fs, Db, Io and Rand in its own folder.",
      "", ""),
     ("E0550", "Not possible in a web page",
      "With --web, a function uses an effect a browser cannot give (Proc, Net, Db...).",
