@@ -2,6 +2,21 @@
 
 
 
+## v0.48
+
+Sealing, and model calls that wait as long as you say.
+
+- `seal(key, text)` and `unseal(key, sealed, fallback)`: authenticated encryption (ChaCha20-Poly1305, RFC 8439) for
+  data a program keeps, with a fresh random nonce each time. The key is any text, read through a `secret()`
+  stand-in, so a key made with `keychain_set("VAULT_KEY", random_token(32))` never enters the program. A wrong key,
+  a changed byte or text that was never sealed gives `fallback`. Written in the runtime, so it is the same on macOS,
+  Linux, Windows and iOS.
+- AGENTS.md shows `seal` and `verify_user`, so a model drafting a vault or a locked note uses them instead of
+  inventing its own cipher.
+- A function's `timeout N` clause now bounds every model call in it that waits for an answer (`chat_turn`,
+  `ask_json`, `ask_image` and the rest), as it already did `ask` and `ask_system`. Before, those fell back to
+  `VOW_MODEL_TIMEOUT` (120 seconds), so a slow thinking model was cut off however long the function allowed.
+
 ## v0.47
 
 Checking it's you, and Ollama's cloud.

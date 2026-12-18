@@ -1,4 +1,11 @@
-// ollama-cloud:NAME, against tests/net/fake_model.py standing in for ollama.com (OLLAMA_CLOUD_URL)
+// ollama-cloud:NAME, against tests/net/fake_model.py standing in for ollama.com (OLLAMA_CLOUD_URL),
+// and a function's timeout clause bounding chat_turn as it bounds ask
+fn quick() -> str uses Model, Alloc timeout 1 {
+    let t = chat_turn(chat_add(chat_new(""), "user", "slow me"), list(str));
+    return t.stop;
+}
+
 fn main() uses Io, Model, Alloc {
     println(try_ask_system("", "hi", "no answer"));
+    if arg_count() > 1 { println(quick()); }
 }

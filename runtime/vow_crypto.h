@@ -205,6 +205,136 @@ static VS_u8 vow_random_token(VowArena *a, int64_t bytes, VOW_LOCP) {
     uint8_t buf[1024]; vow_os_random(buf, (size_t)bytes, vf_, vl_);
     return vow_hex_of(a, buf, (size_t)bytes, vf_, vl_);
 }
+/* ---- ChaCha20-Poly1305 (RFC 8439): seal and unseal text under a key ---- */
+static uint32_t vow_rotl32(uint32_t x, int n) { return (x << n) | (x >> (32 - n)); }
+static uint32_t vow_le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void vow_put_le32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+#define VOW_QR(a, b, c, d) a += b; d ^= a; d = vow_rotl32(d, 16); c += d; b ^= c; b = vow_rotl32(b, 12); \
+                           a += b; d ^= a; d = vow_rotl32(d, 8);  c += d; b ^= c; b = vow_rotl32(b, 7);
+static void vow_chacha_block(const uint8_t key[32], uint32_t counter, const uint8_t nonce[12], uint8_t out[64]) {
+    uint32_t s[16], x[16];
+    s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+    for (int i = 0; i < 8; i++) s[4 + i] = vow_le32(key + 4 * i);
+    s[12] = counter; s[13] = vow_le32(nonce); s[14] = vow_le32(nonce + 4); s[15] = vow_le32(nonce + 8);
+    memcpy(x, s, sizeof s);
+    for (int i = 0; i < 10; i++) {
+        VOW_QR(x[0], x[4], x[8], x[12]) VOW_QR(x[1], x[5], x[9], x[13]) VOW_QR(x[2], x[6], x[10], x[14]) VOW_QR(x[3], x[7], x[11], x[15])
+        VOW_QR(x[0], x[5], x[10], x[15]) VOW_QR(x[1], x[6], x[11], x[12]) VOW_QR(x[2], x[7], x[8], x[13]) VOW_QR(x[3], x[4], x[9], x[14])
+    }
+    for (int i = 0; i < 16; i++) vow_put_le32(out + 4 * i, x[i] + s[i]);
+}
+#undef VOW_QR
+static void vow_chacha_xor(const uint8_t key[32], uint32_t counter, const uint8_t nonce[12], uint8_t *p, size_t n) {
+    uint8_t ks[64];
+    for (size_t off = 0; off < n; off += 64, counter++) {
+        vow_chacha_block(key, counter, nonce, ks);
+        for (size_t i = 0; i < 64 && off + i < n; i++) p[off + i] ^= ks[i];
+    }
+}
+/* Poly1305 in 26-bit limbs (after poly1305-donna) */
+typedef struct { uint32_t r[5], h[5], pad[4]; } VowPoly;
+static void vow_poly_init(VowPoly *P, const uint8_t key[32]) {
+    P->r[0] = vow_le32(key) & 0x3ffffff;          P->r[1] = (vow_le32(key + 3) >> 2) & 0x3ffff03;
+    P->r[2] = (vow_le32(key + 6) >> 4) & 0x3ffc0ff; P->r[3] = (vow_le32(key + 9) >> 6) & 0x3f03fff;
+    P->r[4] = (vow_le32(key + 12) >> 8) & 0x00fffff;
+    for (int i = 0; i < 5; i++) P->h[i] = 0;
+    for (int i = 0; i < 4; i++) P->pad[i] = vow_le32(key + 16 + 4 * i);
+}
+static void vow_poly_block(VowPoly *P, const uint8_t m[16], uint32_t hibit) {
+    uint32_t r0 = P->r[0], r1 = P->r[1], r2 = P->r[2], r3 = P->r[3], r4 = P->r[4];
+    uint32_t s1 = r1 * 5, s2 = r2 * 5, s3 = r3 * 5, s4 = r4 * 5;
+    uint32_t h0 = P->h[0], h1 = P->h[1], h2 = P->h[2], h3 = P->h[3], h4 = P->h[4];
+    h0 += vow_le32(m) & 0x3ffffff; h1 += (vow_le32(m + 3) >> 2) & 0x3ffffff; h2 += (vow_le32(m + 6) >> 4) & 0x3ffffff;
+    h3 += (vow_le32(m + 9) >> 6) & 0x3ffffff; h4 += (vow_le32(m + 12) >> 8) | hibit;
+    uint64_t d0 = (uint64_t)h0 * r0 + (uint64_t)h1 * s4 + (uint64_t)h2 * s3 + (uint64_t)h3 * s2 + (uint64_t)h4 * s1;
+    uint64_t d1 = (uint64_t)h0 * r1 + (uint64_t)h1 * r0 + (uint64_t)h2 * s4 + (uint64_t)h3 * s3 + (uint64_t)h4 * s2;
+    uint64_t d2 = (uint64_t)h0 * r2 + (uint64_t)h1 * r1 + (uint64_t)h2 * r0 + (uint64_t)h3 * s4 + (uint64_t)h4 * s3;
+    uint64_t d3 = (uint64_t)h0 * r3 + (uint64_t)h1 * r2 + (uint64_t)h2 * r1 + (uint64_t)h3 * r0 + (uint64_t)h4 * s4;
+    uint64_t d4 = (uint64_t)h0 * r4 + (uint64_t)h1 * r3 + (uint64_t)h2 * r2 + (uint64_t)h3 * r1 + (uint64_t)h4 * r0;
+    uint32_t c;
+    c = (uint32_t)(d0 >> 26); h0 = (uint32_t)d0 & 0x3ffffff; d1 += c;
+    c = (uint32_t)(d1 >> 26); h1 = (uint32_t)d1 & 0x3ffffff; d2 += c;
+    c = (uint32_t)(d2 >> 26); h2 = (uint32_t)d2 & 0x3ffffff; d3 += c;
+    c = (uint32_t)(d3 >> 26); h3 = (uint32_t)d3 & 0x3ffffff; d4 += c;
+    c = (uint32_t)(d4 >> 26); h4 = (uint32_t)d4 & 0x3ffffff; h0 += c * 5;
+    c = h0 >> 26; h0 &= 0x3ffffff; h1 += c;
+    P->h[0] = h0; P->h[1] = h1; P->h[2] = h2; P->h[3] = h3; P->h[4] = h4;
+}
+/* data padded with zeros to 16 bytes, as the AEAD does */
+static void vow_poly_padded(VowPoly *P, const uint8_t *p, size_t n) {
+    for (; n >= 16; p += 16, n -= 16) vow_poly_block(P, p, 1u << 24);
+    if (n) { uint8_t b[16] = { 0 }; memcpy(b, p, n); vow_poly_block(P, b, 1u << 24); }
+}
+static void vow_poly_finish(VowPoly *P, uint8_t tag[16]) {
+    uint32_t h0 = P->h[0], h1 = P->h[1], h2 = P->h[2], h3 = P->h[3], h4 = P->h[4], c;
+    c = h1 >> 26; h1 &= 0x3ffffff; h2 += c; c = h2 >> 26; h2 &= 0x3ffffff; h3 += c;
+    c = h3 >> 26; h3 &= 0x3ffffff; h4 += c; c = h4 >> 26; h4 &= 0x3ffffff; h0 += c * 5;
+    c = h0 >> 26; h0 &= 0x3ffffff; h1 += c;
+    uint32_t g0 = h0 + 5; c = g0 >> 26; g0 &= 0x3ffffff;     /* h - p, kept if h >= p */
+    uint32_t g1 = h1 + c; c = g1 >> 26; g1 &= 0x3ffffff;
+    uint32_t g2 = h2 + c; c = g2 >> 26; g2 &= 0x3ffffff;
+    uint32_t g3 = h3 + c; c = g3 >> 26; g3 &= 0x3ffffff;
+    uint32_t g4 = h4 + c - (1u << 26);
+    uint32_t mask = (g4 >> 31) - 1;                             /* all ones when h >= p */
+    h0 = (h0 & ~mask) | (g0 & mask); h1 = (h1 & ~mask) | (g1 & mask); h2 = (h2 & ~mask) | (g2 & mask);
+    h3 = (h3 & ~mask) | (g3 & mask); h4 = (h4 & ~mask) | (g4 & mask);
+    uint64_t f;
+    f = (uint64_t)(h0 | h1 << 26) + P->pad[0];                      vow_put_le32(tag, (uint32_t)f);
+    f = (uint64_t)(h1 >> 6 | h2 << 20) + P->pad[1] + (f >> 32);    vow_put_le32(tag + 4, (uint32_t)f);
+    f = (uint64_t)(h2 >> 12 | h3 << 14) + P->pad[2] + (f >> 32);   vow_put_le32(tag + 8, (uint32_t)f);
+    f = (uint64_t)(h3 >> 18 | h4 << 8) + P->pad[3] + (f >> 32);    vow_put_le32(tag + 12, (uint32_t)f);
+}
+static void vow_aead_tag(const uint8_t key[32], const uint8_t nonce[12], const uint8_t *aad, size_t an,
+                         const uint8_t *ct, size_t n, uint8_t tag[16]) {
+    uint8_t otk[64]; vow_chacha_block(key, 0, nonce, otk);
+    VowPoly P; vow_poly_init(&P, otk);
+    vow_poly_padded(&P, aad, an); vow_poly_padded(&P, ct, n);
+    uint8_t lens[16]; vow_put_le32(lens, (uint32_t)an); vow_put_le32(lens + 4, (uint32_t)((uint64_t)an >> 32));
+    vow_put_le32(lens + 8, (uint32_t)n); vow_put_le32(lens + 12, (uint32_t)((uint64_t)n >> 32));
+    vow_poly_block(&P, lens, 1u << 24);
+    vow_poly_finish(&P, tag);
+}
+
+/* seal(key, text): "sealed1:" and hex of nonce (12 bytes), ciphertext and tag (16). The 256-bit key is SHA-256 of the
+ * key text, read through a secret() stand-in, so a key kept in the keychain never enters the program. */
+static void vow_seal_key(VS_u8 key, uint8_t out[32], const char *who, VOW_LOCP) {
+    if (key.len == 0) { char m[96]; snprintf(m, sizeof m, "%s: the key is empty", who); vow_panic(m, vf_, vl_); }
+    char *k; size_t kn; key = vow_secret_local(key, &k, &kn, vf_, vl_);
+    VowSha256 h; vow_sha_init(&h); vow_sha_put(&h, key.ptr, (size_t)key.len); vow_sha_done(&h, out);
+    vow_secret_free(k, kn);
+}
+static VS_u8 vow_seal(VowArena *a, VS_u8 key, VS_u8 text, VOW_LOCP) {
+    uint8_t k[32]; vow_seal_key(key, k, "seal", vf_, vl_);
+    size_t n = (size_t)text.len, total = 12 + n + 16;
+    VS_u8 raw = vow_str_new(a, (int64_t)total, vf_, vl_);
+    vow_os_random(raw.ptr, 12, vf_, vl_);
+    memcpy(raw.ptr + 12, text.ptr, n);
+    vow_chacha_xor(k, 1, raw.ptr, raw.ptr + 12, n);
+    vow_aead_tag(k, raw.ptr, NULL, 0, raw.ptr + 12, n, raw.ptr + 12 + n);
+    memset(k, 0, sizeof k);
+    VS_u8 hex = vow_hex_of(a, raw.ptr, total, vf_, vl_);
+    VS_u8 r = vow_str_new(a, 8 + hex.len, vf_, vl_);
+    memcpy(r.ptr, "sealed1:", 8); memcpy(r.ptr + 8, hex.ptr, (size_t)hex.len);
+    return r;
+}
+/* the text seal was given, or fallback if sealed is not from seal with this key (wrong key, changed or damaged) */
+static VS_u8 vow_unseal(VowArena *a, VS_u8 key, VS_u8 sealed, VS_u8 fallback, VOW_LOCP) {
+    uint8_t k[32]; vow_seal_key(key, k, "unseal", vf_, vl_);
+    if (sealed.len < 8 + 2 * 28 || memcmp(sealed.ptr, "sealed1:", 8) != 0 || (sealed.len - 8) % 2) return fallback;
+    VS_u8 hx = { sealed.ptr + 8, sealed.len - 8 };
+    VS_u8 raw = vow_hex_decode(a, hx, vf_, vl_);
+    if (raw.len != hx.len / 2) return fallback;
+    size_t n = (size_t)raw.len - 28;
+    uint8_t tag[16]; vow_aead_tag(k, raw.ptr, NULL, 0, raw.ptr + 12, n, tag);
+    volatile uint8_t d = 0;
+    for (int i = 0; i < 16; i++) d |= (uint8_t)(tag[i] ^ raw.ptr[12 + n + i]);
+    if (d) { memset(k, 0, sizeof k); return fallback; }
+    VS_u8 r = vow_str_new(a, (int64_t)n, vf_, vl_);
+    memcpy(r.ptr, raw.ptr + 12, n);
+    vow_chacha_xor(k, 1, raw.ptr, r.ptr, n);
+    memset(k, 0, sizeof k);
+    return r;
+}
 static VS_u8 vow_uuid(VowArena *a, VOW_LOCP) {
     uint8_t b[16]; vow_os_random(b, 16, vf_, vl_);
     b[6] = (uint8_t)((b[6] & 0x0f) | 0x40); b[8] = (uint8_t)((b[8] & 0x3f) | 0x80);    /* version 4, RFC 9562 variant */

@@ -313,6 +313,11 @@ GROUPS = [
                    "reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.", [
         ("random_token(bytes)", "2*bytes hex characters; 16 bytes for an ID, 32 for a key", ""),
         ("uuid()", "a random version 4 UUID", ""),
+        ("seal(key, text)", "text encrypted and signed under key (ChaCha20-Poly1305, a fresh random nonce each time), as "
+         "\"sealed1:\" and hex: safe to keep in a file or database. Pass a key from the keychain as "
+         "secret(\"NAME\", \"\") and it never enters the program; make one with keychain_set(\"NAME\", random_token(32))", ""),
+        ("unseal(key, sealed, fallback)", "the text seal was given, or fallback if sealed was changed, damaged or sealed "
+         "under another key", 'unseal("k", "not sealed", "?") == "?"'),
         B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand", "seeded, repeatable; not for secrets"),
     ]),
     ("AI models", "One API for Claude, OpenAI and local models (Ollama: small and vision models). The Model effect "

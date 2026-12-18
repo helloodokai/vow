@@ -1,0 +1,22 @@
+// seal and unseal: ChaCha20-Poly1305 under a key; a wrong key, a changed byte or junk gives the fallback
+fn main() uses Io, Rand, Alloc {
+    let a = seal("my key", "hunter2");
+    let b = seal("my key", "hunter2");
+    println(f"{a.starts_with("sealed1:")} {a.len} {a == b}");     // a fresh nonce each time
+    println(unseal("my key", a, "?"));
+    println(unseal("other key", a, "?"));
+    let flip = if_flipped(a);
+    println(unseal("my key", flip, "?"));
+    println(unseal("my key", "sealed1:zz", "?"));
+    println(f"[{unseal("my key", seal("my key", ""), "?")}]");
+    var big = "";
+    for i in 0..300 { big = f"{big}{i % 10}"; }
+    println(unseal("my key", seal("my key", big), "?") == big);
+}
+
+// the sealed text with its last hex digit changed
+fn if_flipped(s: str) -> str uses Alloc {
+    let last = s[s.len - 1..s.len];
+    if last == "0" { return f"{s[0..s.len - 1]}1"; }
+    return f"{s[0..s.len - 1]}0";
+}

@@ -752,7 +752,9 @@ class ExprGen:
             if cfn.startswith("vow_ctl_") and n != "screen_size":
                 args.append(f'"{self.app_scope("Screen" if "Screen*" in eff else "Control")}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None
-            if lim and n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "ask", "ask_system", "try_ask_system"):
+            waits = n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all") or (
+                "Model" in eff and not n.startswith(("chat_stream", "realtime")))   # every model call that waits for its answer
+            if lim and waits:
                 t, r = lim.get("timeout", (0, None))[0], lim.get("retries", (0, None))[0]
                 v, ot, orr = self.tmp(), self.tmp(), self.tmp()
                 return (f"({{ long {ot} = vow_net_timeout, {orr} = vow_net_retries; vow_net_timeout = {t}; vow_net_retries = {r}; "

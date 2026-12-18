@@ -331,6 +331,8 @@ data: b
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr id="fn-random_token"><td class="code">random_token(bytes: i64) -&gt; str</td><td>Rand</td><td>2*bytes hex characters; 16 bytes for an ID, 32 for a key</td></tr>
       <tr id="fn-uuid"><td class="code">uuid() -&gt; str</td><td>Rand</td><td>a random version 4 UUID</td></tr>
+      <tr id="fn-seal"><td class="code">seal(key: str, text: str) -&gt; str</td><td>Rand</td><td>text encrypted and signed under key (ChaCha20-Poly1305, a fresh random nonce each time), as &quot;sealed1:&quot; and hex: safe to keep in a file or database. Pass a key from the keychain as secret(&quot;NAME&quot;, &quot;&quot;) and it never enters the program; make one with keychain_set(&quot;NAME&quot;, random_token(32))</td></tr>
+      <tr id="fn-unseal"><td class="code">unseal(key: str, sealed: str, fallback: str) -&gt; str</td><td>pure</td><td>the text seal was given, or fallback if sealed was changed, damaged or sealed under another key<br><span class="ex">unseal(&quot;k&quot;, &quot;not sealed&quot;, &quot;?&quot;) == &quot;?&quot;</span></td></tr>
       <tr id="fn-rand_u64"><td class="code">rand_u64() -&gt; u64 / rand_seed(s: u64)</td><td>Rand</td><td>seeded, repeatable; not for secrets</td></tr>
   </table>
   <h3 class="sub" id="ai-models">AI models</h3>
