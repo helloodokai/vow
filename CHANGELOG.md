@@ -2,6 +2,13 @@
 
 
 
+## v0.49
+
+Examples may use randomness. `vowc test` seeds `Rand` (VOW_RANDOM_SEED, 1 unless you set it), so a function
+that seals text or makes a token can carry examples like `example unseal(k, seal_note(k, "hi"), "?") == "hi"`,
+and they give the same answer every run. Only debug builds read the seed: a release build always gets the
+system's randomness. Before this, any function that called `seal` could have no examples at all.
+
 ## v0.48
 
 Sealing, and model calls that wait as long as you say.

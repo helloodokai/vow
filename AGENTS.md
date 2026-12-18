@@ -218,6 +218,8 @@ A failing check prints its line and, for numbers, bools and text, what the left 
 Scenarios may use `Alloc`, `Fs`, `Db` and `Io`. Each runs in its own empty folder (paths must stay
 inside it: no `/...` or `..`), stdin is empty, and what it prints is captured: `check printed() == "hi\n";`.
 `Net`, `Proc`, `Model`, `Clock` and `Rand` are not allowed. Keep one-line examples in headers.
+Header examples may use `Alloc`, `Model` (answers replay from a cassette) and `Rand` (`vowc test` seeds it), so a
+function that seals text or makes a token can still show `example unseal(k, seal_it(k, "hi"), "?") == "hi"`.
 Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ## Text

@@ -20,3 +20,12 @@ fn if_flipped(s: str) -> str uses Alloc {
     if last == "0" { return f"{s[0..s.len - 1]}1"; }
     return f"{s[0..s.len - 1]}0";
 }
+
+// Examples may use Rand: vowc test seeds the randomness, so these repeat exactly.
+fn seal_note(key: str, text: str) -> str uses Rand, Alloc
+  example unseal("k", seal_note("k", "hi"), "?") == "hi"
+  example unseal("other", seal_note("k", "hi"), "?") == "?"
+  example seal_note("k", "hi").starts_with("sealed1:")
+{
+    return seal(key, text);
+}

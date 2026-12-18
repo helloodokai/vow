@@ -180,19 +180,39 @@ static VS_u8 vow_url_decode(VowArena *a, VS_u8 s, VOW_LOCP) {
 }
 
 /* ---- randomness from the operating system: for tokens, keys and IDs (never rand_u64, which is for simulations) ---- */
+/* vowc test sets VOW_RANDOM_SEED, so examples that make tokens or seal text repeat exactly; only a debug build
+ * reads it, so a released program always gets the system's randomness. */
+#ifdef VOW_DEBUG
+static bool vow_seeded_random(uint8_t *p, size_t n) {
+    static uint64_t s; static int state = 0;      /* 0 unread, 1 seeded, 2 not seeded */
+    if (state == 0) { const char *e = getenv("VOW_RANDOM_SEED"); state = e && *e ? 1 : 2; if (state == 1) s = strtoull(e, NULL, 10); }
+    if (state != 1) return false;
+    for (size_t i = 0; i < n; i++) {               /* splitmix64 */
+        uint64_t z = (s += 0x9e3779b97f4a7c15ULL);
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL; z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+        p[i] = (uint8_t)(z ^ (z >> 31));
+    }
+    return true;
+}
+#define VOW_SEEDED(p, n) if (vow_seeded_random(p, n)) return;
+#else
+#define VOW_SEEDED(p, n)
+#endif
 #if defined(VOW_WASM)
 VOW_JS("random") void vow_js_random(void *p, size_t n);
-static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_; vow_js_random(p, n); }
+static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_; VOW_SEEDED(p, n) vow_js_random(p, n); }
 #elif defined(_WIN32)
 #include <bcrypt.h>
 static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) {
+    VOW_SEEDED(p, n)
     if (BCryptGenRandom(NULL, p, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) vow_panic("the system random source failed", vf_, vl_);
 }
 #elif defined(VOW_IOS)
-static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_; arc4random_buf(p, n); }   /* the kernel's CSPRNG */
+static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) { (void)vf_; (void)vl_; VOW_SEEDED(p, n) arc4random_buf(p, n); }   /* the kernel's CSPRNG */
 #else
 #include <sys/random.h>
 static void vow_os_random(uint8_t *p, size_t n, VOW_LOCP) {
+    VOW_SEEDED(p, n)
     while (n) {
         size_t k = n > 256 ? 256 : n;           /* getentropy gives at most 256 bytes a call */
         if (getentropy(p, k) != 0) vow_panic("the system random source failed", vf_, vl_);

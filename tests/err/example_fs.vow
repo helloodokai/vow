@@ -1,0 +1,8 @@
+// expect E0540 "examples may only call pure functions (Alloc, Model and Rand allowed"
+fn size(p: str) -> i64 uses Fs, Alloc
+  example size("x.txt") == 0
+{
+    return read_file(p).len;
+}
+
+fn main() uses Io, Fs, Alloc { println(size("x.txt")); }

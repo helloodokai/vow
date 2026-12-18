@@ -518,9 +518,9 @@ class Checker(ExprMixin):
             if self.ctx in ("requires", "ensures", "invariant"):
                 self.d.err("E0530", where, f"contracts may only call pure functions; {callee} uses {eff}")
             elif self.ctx == "example":
-                if eff != "Model":           # a model's answers are replayed from the program's cassette by vow test
-                    self.d.err("E0540", where, f"examples may only call pure functions (Alloc and Model allowed: "
-                                               f"model answers replay from a cassette); {callee} uses {eff}",
+                if eff not in ("Model", "Rand"):   # vow test replays model answers from a cassette and seeds randomness
+                    self.d.err("E0540", where, f"examples may only call pure functions (Alloc, Model and Rand allowed: "
+                                               f"model answers replay from a cassette, randomness is seeded); {callee} uses {eff}",
                               "test a pure helper instead, or check this behaviour from main")
             elif self.ctx == "const":
                 self.d.err("E0202", where, "constant initialisers cannot call functions")

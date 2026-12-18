@@ -521,6 +521,8 @@ def main(argv=None):
     if cmd == "manifest":
         print(json.dumps(manifest(ck), indent=2))
         return 0
+    if cmd == "test" and not os.environ.get("VOW_RANDOM_SEED"):
+        os.environ["VOW_RANDOM_SEED"] = "1"       # examples that make tokens or seal text repeat exactly (debug builds only)
     if cmd == "test" and not os.environ.get("VOW_MODEL_CASSETTE"):
         # examples never reach a model: answers replay from NAME.cassette beside the program
         # (VOW_MODEL_MODE=record and a key record them, once)
