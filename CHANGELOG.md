@@ -2,6 +2,14 @@
 
 
 
+## v0.50
+
+A program sets its own model settings: `model_set("model", "openai:gpt-6.2-sol")`, `model_set("url", ...)`,
+and extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url and decide_model the same way, so an app
+keeps them in its own settings instead of starting with environment variables. `model_setting(name)` reads what
+calls use now. A value the program set wins; otherwise the environment's is used as before, so nothing that sets
+VOW_MODEL and the rest changes. Keys stay in the keychain under their own names.
+
 ## v0.49
 
 Examples and scenarios may use randomness. `vowc test` seeds `Rand` (VOW_RANDOM_SEED, 1 unless you set it), so a function

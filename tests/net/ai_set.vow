@@ -1,0 +1,9 @@
+// model_set: the program sets its model, where it answers, the extra fields and the timeout itself, over the
+// environment's; against tests/net/fake_model.py. The first argument is the fake server's address.
+fn main() uses Io, Model, Env, Alloc {
+    let at = arg(1);
+    let set = model_set("model", "ollama-cloud:gpt-oss:120b") and model_set("ollama_cloud_url", at)
+        and model_set("extra", "{\"reasoning_effort\":\"low\"}") and model_set("timeout", "30");
+    println(f"{set} {model_setting("model")} {model_setting("timeout")} {model_set("colour", "blue")}");
+    println(try_ask_system("", "hi", "no answer"));
+}

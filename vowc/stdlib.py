@@ -229,6 +229,8 @@ STD = {
     "realtime_close": ([I64], None, {"Model"}, "vow_live_close"),
     "chat_search":  ([STR, BOOL], STR, A, "vow_chat_search"),
     "chat_think":   ([STR, BOOL], STR, A, "vow_chat_think"),
+    "model_set":    ([STR, STR], BOOL, {"Model"}, "vow_model_set"),
+    "model_setting": ([STR], STR, {"Model", "Alloc"}, "vow_model_setting"),
     "tool":         ([STR, STR, STR], STR, A, "vow_tool"),
     "mcp_start":    ([STR], I64, {"Proc"}, "vow_mcp_start"),
     "mcp_connect":  ([STR], I64, {"Net*(write)"}, "vow_mcp_connect"),
