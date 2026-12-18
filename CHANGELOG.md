@@ -4,7 +4,7 @@
 
 ## v0.47
 
-Checking it's you.
+Checking it's you, and Ollama's cloud.
 
 - `verify_user(reason)` shows the system's own fingerprint, face or password prompt, with `reason` as the
   explanation, and is true only if the person passes. Cancelling, failing, or no check being set up is false,
@@ -19,6 +19,8 @@ Checking it's you.
 - It is a local presence check, not a passkey: nothing is signed or sent anywhere.
 - `VOW_PRESENCE=yes` or `no` answers without asking, for tests, in debug builds only; a release build ignores it.
   Every call is logged under `VOW_AUDIT`.
+- `ollama-cloud:NAME` runs a model on Ollama's cloud (ollama.com), with `OLLAMA_API_KEY` from the environment
+  or the keychain. It is never sent the OpenAI or Anthropic key, and with no key it says so and sends nothing.
 
 ## v0.46
 
