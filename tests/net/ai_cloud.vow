@@ -1,0 +1,4 @@
+// ollama-cloud:NAME, against tests/net/fake_model.py standing in for ollama.com (OLLAMA_CLOUD_URL)
+fn main() uses Io, Model, Alloc {
+    println(try_ask_system("", "hi", "no answer"));
+}

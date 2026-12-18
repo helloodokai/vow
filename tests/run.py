@@ -642,6 +642,32 @@ def _ai_more_checks():
 alongside(_ai_more_checks)
 
 
+def _ai_cloud_checks():
+    """ollama-cloud:NAME goes to ollama.com's OpenAI-compatible API with OLLAMA_API_KEY, and says so when it is missing."""
+    port, tmp = 8792, tempfile.mkdtemp()
+    log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai_cloud" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai_cloud.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: ollama-cloud test builds", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_", "OLLAMA_"))}
+    env.update(VOW_MODEL="ollama-cloud:gpt-oss:120b", OLLAMA_CLOUD_URL=f"http://127.0.0.1:{port}/v1/")
+    try:
+        wait_port(port)
+        keyed = subprocess.run([exe], capture_output=True, text=True, env=dict(env, OLLAMA_API_KEY="k"), timeout=60)
+        bare = subprocess.run([exe], capture_output=True, text=True, env=env, timeout=60)
+    finally:
+        srv.kill()
+    reqs = [json.loads(l) for l in open(log)]
+    result(keyed.stdout == "oai:hi\n" and len(reqs) == 1 and reqs[0]["path"] == "/v1/chat/completions" and reqs[0]["key"]
+           and reqs[0]["body"]["model"] == "gpt-oss:120b" and bare.stdout == "no answer\n",
+           "ai: ollama-cloud:NAME sends OLLAMA_API_KEY to Ollama's cloud; no key, no request",
+           keyed.stdout + keyed.stderr[-300:] + bare.stdout + json.dumps(reqs)[:300])
+
+
+alongside(_ai_cloud_checks)
+
+
 def _classify_checks():
     """classify, classify_p, decide and choose: a decision model (SubQ Snap and Jev's API), a chat model (Claude, or
     OpenAI-compatible with log probabilities), presets that name their key, and examples replayed by vowc test."""
