@@ -193,7 +193,8 @@ assumptions. `vowc test` holds contracts to two more rules, and fails when eithe
 `vowc check FILE` and `vowc test FILE` work on one file of a bigger program. A file with no `fn main`
 that a program in its folder imports is checked inside that program, since files share the program's
 names, and only its own errors are shown (with a count of any in other files). `vowc test FILE` runs only
-that file's examples, scenarios and deliberate changes, and writes `FILE.tested.json`. Test the file you
+that file's examples, scenarios and deliberate changes, and writes `FILE.tested.json`. `vowc fix FILE` fixes
+the same errors `vowc check FILE` shows, including a `pub` added in the file that declares a name. Test the file you
 changed while you work; run `vowc test main.vow` before you finish.
 
 `vowc test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a

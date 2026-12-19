@@ -546,14 +546,11 @@ def main(argv=None):
     if cmd not in ("check", "build", "run", "test", "manifest", "fix", "review") or not files:
         print(USAGE, file=sys.stderr)
         return 2
-    if cmd == "fix":
-        from .fix import fix_files
-        return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags)
     if cmd == "review":
         from .agent_cmds import review
         return review(files, base, "--strength" in flags, "--markdown" in flags)
     focus = None
-    if cmd in ("check", "test") and len(files) == 1 and not web and "--app" not in flags and "--mcp" not in flags:
+    if cmd in ("check", "test", "fix") and len(files) == 1 and not web and "--app" not in flags and "--mcp" not in flags:
         entry = program_of(files[0])
         if entry is not None:            # a module: checked and tested as part of its program, reported on its own
             focus, files = Path(files[0]).resolve(), [str(entry)]
@@ -561,6 +558,9 @@ def main(argv=None):
                 files = [os.path.relpath(entry)]
             except ValueError:            # another drive, on Windows
                 pass
+    if cmd == "fix":
+        from .fix import fix_files
+        return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags, focus=focus)
     d = Diags()
     ck = front_end(files, d, web=web)
     if focus is not None:

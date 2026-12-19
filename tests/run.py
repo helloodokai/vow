@@ -518,6 +518,24 @@ if os.path.isdir(_fixdir):
     finally:
         shutil.rmtree(_tmp, ignore_errors=True)
 
+# vowc fix across files: E0208's `pub` goes into the file that declares the name, whether fix is given the
+# program's entry or a module of it (which, like check, it fixes inside its program, not on its own)
+def _fix_cross_file():
+    env = dict(os.environ, PYTHONPATH=str(ROOT))
+    for given in ("main.vow", "util.vow"):
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            (t / "main.vow").write_text('import "util";\nimport "more";\nfn main() uses Io {\n    println(f"{other()}");\n}\n')
+            (t / "util.vow").write_text("pub fn other() -> i64 {\n    return helper();\n}\n")
+            (t / "more.vow").write_text("fn helper() -> i64 {\n    return 3;\n}\n")
+            r1 = subprocess.run(VOWC + ["fix", str(t / given)], capture_output=True, text=True, env=env)
+            r2 = subprocess.run(VOWC + ["check", str(t / "main.vow")], capture_output=True, text=True, env=env)
+            ok = (r1.returncode == 0 and r2.returncode == 0 and "applied 1 fix(es)" in r1.stderr
+                  and (t / "more.vow").read_text().startswith("pub fn helper")
+                  and "return helper();" in (t / "util.vow").read_text())
+            result(ok, f"vowc fix {given}: E0208 adds pub in the other file", (r1.stdout + r1.stderr + r2.stderr)[-300:])
+_fix_cross_file()
+
 # the HTTP server: methods, pipelining, chunked bodies, refusals, header injection, SSE, WebSockets, clean shutdown
 def _server_checks():
     import socket, base64, hashlib, struct

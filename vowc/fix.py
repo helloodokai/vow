@@ -171,13 +171,17 @@ def apply_round(path, fixes, dry=False):
     return notes, skipped
 
 
-def fix_files(files, front_end, pretty=False, dry=False, rounds=8):
+def fix_files(files, front_end, pretty=False, dry=False, rounds=8, focus=None):
+    """focus: the module asked for, checked inside its program (files is then that program's entry):
+    only its diagnostics are fixed and reported, though a fix may edit another file (E0208's `pub`)."""
+    def ours(d):
+        return [x for x in d.items if focus is None or Path(x.file).resolve() == focus]
     applied = 0
     for _ in range(rounds):
         d = Diags()
         front_end(files, d)
         by_file = {}
-        for x in d.items:
+        for x in ours(d):
             if not (isinstance(x.fix, dict) and x.file and Path(x.file).exists()):   # a text fix is advice, not an edit
                 continue
             tgt = x.fix.get("file", x.file) if x.fix.get("kind") in ("insert_text", "rename", "change_binding") else x.file
@@ -202,8 +206,9 @@ def fix_files(files, front_end, pretty=False, dry=False, rounds=8):
             break
     d = Diags()
     front_end(files, d)
-    for x in d.items:
+    left = ours(d)
+    for x in left:
         print(x.pretty() if pretty else x.to_json(), file=sys.stderr)
     verb = "would have applied" if dry else "applied"
     print(f"{verb} {applied} fix(es)", file=sys.stderr)
-    return 0 if not d.has_errors else 1
+    return 1 if any(x.severity == "error" for x in left) else 0

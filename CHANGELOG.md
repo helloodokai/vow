@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `vowc fix FILE` on a module (a file with no `fn main` that a program imports) now fixes it inside its program,
+  as `vowc check FILE` does. Before, it checked the file on its own, so the E0208 that `check` showed (with its `pub`
+  for the file that declares the name) never got applied, and fix could rename the call to a wrong name instead.
 
 
 ## v0.54
