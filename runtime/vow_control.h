@@ -860,9 +860,14 @@ static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why) {
     if (ok) {
         IUnknown *pat = NULL;
         ok = SUCCEEDED(IUIAutomationElement_GetCurrentPattern(s.best, UIA_ScrollPatternId, &pat)) && pat;
-        for (int i = 0; ok && i < (pages < 0 ? -pages : pages); i++)
+        /* page by page, stopping at the top or the bottom as the other systems do: there, Scroll would fail */
+        for (int i = 0; ok && i < (pages < 0 ? -pages : pages); i++) {
+            double at = -1;
+            IUIAutomationScrollPattern_get_CurrentVerticalScrollPercent((IUIAutomationScrollPattern *)pat, &at);
+            if (at >= 0 && (pages < 0 ? at <= 0 : at >= 100)) break;
             ok = SUCCEEDED(IUIAutomationScrollPattern_Scroll((IUIAutomationScrollPattern *)pat, ScrollAmount_NoAmount,
                                                              pages < 0 ? ScrollAmount_LargeDecrement : ScrollAmount_LargeIncrement));
+        }
         if (pat) pat->lpVtbl->Release(pat);
         if (!ok) snprintf(why, 300, "%s would not scroll", w->app);
     }
