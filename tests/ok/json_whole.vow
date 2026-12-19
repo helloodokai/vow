@@ -1,0 +1,28 @@
+// json_str of an object or a list is its JSON text; json_len of something missing is 0;
+// a Json field or list goes into to_json as it is and comes back from from_json as text
+struct Turn { who: str, said: str, }
+struct Thread { outcome: str, talk: List[Json], turns: List[Turn], count: i64, extra: Json, }
+
+fn empty() -> Thread uses Alloc {
+    return Thread { outcome: "", talk: list(Json), turns: list(Turn), count: 0, extra: "" as Json, };
+}
+
+fn main() uses Io, Alloc {
+    let doc = "{\"body\": {\"photo\": 1}, \"list\": [1, 2], \"name\": \"x\", \"none\": null}";
+    println(json_str(doc, "body", "?"));
+    println(json_str(doc, "list", "?"));
+    println(json_str(doc, "none", "?"));
+    println(json_i64(json_str(doc, "body", "{}"), "photo", 0));
+    println(f"{json_len(doc, "missing")} {json_len(doc, "name")} {json_len(doc, "list")} {json_len(doc, "body")}");
+    var talk = list(Json);
+    talk.push(to_json(Turn { who: "me", said: "hi \"there\"", }) as Json);
+    talk.push("{\"raw\": [true]}" as Json);
+    var turns = list(Turn);
+    turns.push(Turn { who: "kin", said: "ok", });
+    let t = Thread { outcome: "a", talk: talk, turns: turns, count: 2, extra: "" as Json, };
+    let s = to_json(t);
+    println(s);
+    let back = from_json(s, empty());
+    println(f"{back.talk.len} {json_str(back.talk[0], "said", "")} {json_len(back.talk[1], "raw")} {back.turns[0].said}");
+    println(to_json(back) == s);
+}

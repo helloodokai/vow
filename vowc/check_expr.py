@@ -848,7 +848,7 @@ class ExprMixin:
                     self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
             for a, t in zip(args, types):
                 at = self.check(a, t)
-                if not same(at, t):
+                if not same(at, t) and not (t == STR and getattr(at, "alias", "") == "Json"):   # library calls read Json as text
                     self.d.err("E0202", a, f"{name} expects {t} here, not {at}" + self.cast_hint(t, at), fix=self.cast_fix(a, t, at))
             for a in args[len(types):]:
                 self.check(a)

@@ -1,0 +1,4 @@
+// expect E0004
+fn main() uses Io {
+    println("half a pair: \uD83D");
+}

@@ -98,6 +98,7 @@ $ vowc review main.vow    # one line per function, for the person</pre>
 <tr><td class="code">vowc fix FILES [--dry-run]</td><td>Apply the suggested fixes, check again, repeat until clean</td></tr>
 <tr><td class="code">vowc test FILES</td><td>Run every example and scenario, each in its own process; then 100 generated inputs against each pure function's <code>ensures</code>. Fails on any contract no test reached and on ensures that only bound the result; writes <code>NAME.tested.json</code>. Then makes small deliberate mistakes in each function and warns (W0610) about each one no test catches</td></tr>
 <tr><td class="code">vowc test FILES --strength</td><td>The same mistakes, listed by function, worst first</td></tr>
+<tr><td class="code">vowc check FILE<br>vowc test FILE</td><td>One file of a bigger program: a file with no <code>fn main</code> that a program in its folder imports is checked inside that program (files share its names), and only its own errors show, with a count of any elsewhere. <code>vowc test FILE</code> runs only that file's examples, scenarios and deliberate mistakes, and writes <code>FILE.tested.json</code></td></tr>
 <tr><td class="code">vowc run FILES -- ARGS</td><td>Build in debug mode (contracts, overflow and bounds checks on) and run</td></tr>
 </table>
 <h3 id="build-and-ship">Build and ship</h3>
@@ -139,7 +140,7 @@ fixed main.vow:3: inserted 'and x '</pre>
 7 of 8 examples passed</pre>
 <p>A failing example says what it got. Each example and scenario runs in its own process, so one crash fails one test. Scenarios get a fresh empty folder for files and a database, and paths outside it are refused.</p>
 <h3 id="strength">Test strength</h3>
-<p>Examples only cover what they cover. Every <code>vowc test</code> changes each function a little at a time (<code>&lt;</code> for <code>&lt;=</code>, <code>and</code> for <code>or</code>, a constant plus one), reruns the tests for each change and warns (W0610) about each one no test notices. It costs well under a second for most programs. <code>--strength</code> shows the same as a table. Each miss is a gap to hand back to the agent: "add an example that pins down line 23".</p>
+<p>Examples only cover what they cover. Every <code>vowc test</code> changes each function a little at a time (<code>&lt;</code> for <code>&lt;=</code>, <code>and</code> for <code>or</code>, a constant plus one), reruns the tests that reach the changed function for each change and warns (W0610) about each one no test notices. It costs well under a second for most programs, and seconds for large ones. <code>--strength</code> shows the same as a table. Each miss is a gap to hand back to the agent: "add an example that pins down line 23".</p>
 <pre class="plain"><span class="codelabel">vowc test main.vow --strength</span>    missed main.vow:23  `or` became `and`
     missed main.vow:24  `0` became `1`
 strength: 19 of 34 deliberate changes caught (55%); each miss is behaviour no example pins down</pre>

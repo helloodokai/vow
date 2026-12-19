@@ -1,0 +1,8 @@
+{"photo": 1}
+[1, 2]
+?
+1
+0 0 2 1
+{"outcome":"a","talk":[{"who":"me","said":"hi \"there\""},{"raw": [true]}],"turns":[{"who":"kin","said":"ok"}],"count":2,"extra":null}
+2 hi "there" 1 ok
+true

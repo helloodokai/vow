@@ -415,7 +415,9 @@ fn decode(text: str) -&gt; Order
 {
     return from_json(text, Order { id: 0, lines: list(Line), paid: false, });
 }</pre>
-<p>To read JSON you have no struct for, use paths: <code>json_str(doc, "items.0.name", "?")</code>, <code>json_i64</code>, <code>json_len</code>, <code>json_keys</code>. To build it by hand, quote text with <code>json_quote</code>. See the <a href="stdlib.html">library</a>.</p>
+<p>A field that already holds JSON text, such as an entry made earlier with <code>to_json</code> or a model's reply, has the type <code>Json</code>. <code>to_json</code> puts it in as it is rather than as a quoted string, and <code>from_json</code> gives it back as text: <code>struct Thread { talk: List[Json], count: i64, }</code>, with <code>talk.push(to_json(turn) as Json)</code>. An empty <code>Json</code> is written as <code>null</code>; text that is not JSON stops the program instead of spoiling the document. Library calls read a <code>Json</code> value as text, so <code>json_str(t.talk[0], "said", "")</code> works.</p>
+<p>Prefer a struct and <code>to_json</code> to building JSON in an f-string: the shape is said once, and every value is quoted and escaped for you.</p>
+<p>To read JSON you have no struct for, use paths: <code>json_str(doc, "items.0.name", "?")</code>, <code>json_i64</code>, <code>json_len</code>, <code>json_keys</code>. <code>json_str</code> gives an object or a list as its JSON text; only a missing path or <code>null</code> gives the default. <code>json_len</code> is 0 for a missing path; <code>json_has</code> tells missing from empty. See the <a href="stdlib.html">library</a>.</p>
 </section>
 
 <section>

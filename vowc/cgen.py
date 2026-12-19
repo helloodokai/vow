@@ -1,4 +1,5 @@
 """Typed AST -> one C translation unit (spec section 11)."""
+from pathlib import Path
 from . import ast as A
 from .types import *
 from .analysis import walk
@@ -15,6 +16,7 @@ class CGen(ExprGen):
         self.contracts = not (release and unchecked)
         self.mcp = mcp              # vowc --mcp: {"tools": JSON, "name": server name, "fns": tool names}
         self.mutate, self.mut_on, self.mutants = mutate, False, []   # vowc test --strength
+        self.reach_fns = []           # mutated functions, in order: each test run records which it entered
         self.cover = [] if test_mode and not mutate else None    # vowc test: (fn, kind, k) of each clause counted
         self.json_protos, self.json_defs = {}, {}      # to_json/from_json helpers, one per type
         self.classified = set()                         # unions a model classifies into: a label table each
@@ -272,6 +274,11 @@ class CGen(ExprGen):
                 "    return 0;",
                 "}"]
 
+    def focused(self, file):
+        """vowc test on one module of a program: only that file's tests and changes run."""
+        focus = getattr(self.ck, "focus", None)
+        return focus is None or Path(file).resolve() == focus
+
     def test_main(self):
         out = ["int main(int argc, char **argv) {",
                "    vow_argc = argc; vow_argv = argv; vow_args_ready();",
@@ -279,7 +286,7 @@ class CGen(ExprGen):
                "    VowArena *arena = &t_arena;",
                "    int fails = 0, total = 0, gfails = 0, gtotal = 0;",
                '    { const char *m = getenv("VOW_MUT"); if (m) vow_mut = atoi(m); }',
-               f"    vow_cover_open({len(self.cover or [])});",
+               "    VOW_COVER_OPEN",
                "    vow_child_entry(vow_one, arena);   /* on Windows, when this process is one example's child */",
                "    (void)arena;"]
         self.fn_sig, self.result_name, self.lines, self.ind = None, None, [], 1
@@ -287,14 +294,16 @@ class CGen(ExprGen):
                and not getattr(f, "tparams", None)]
         runs = []
         for f in fns + [r["node"] for r in getattr(self.ck, "inst_order", [])]:
-            for c in f.examples:
+            for c in [x for x in f.examples if self.focused(x.file)]:
                 self.tmpn = 0
                 label = c_str(f"{c.file}:{c.line}  {c.text}".encode())
                 runs.append((label, " ".join(self.verdict(c.e, label, False)) + " _exit(ok ? 0 : 1);", False))
         for s in self.ck.scenario_decls:
+            if not self.focused(s.file):
+                continue
             runs.append((self.scenario_label(s), f"vow_sandbox_enter(dir); v_{s.name}(arena); _exit(0);", True))
         for f in fns:
-            if self.generatable(f):
+            if self.generatable(f) and self.focused(f.file):
                 label = c_str(f"{f.file}:{f.line}  {f.name}: {GEN_INPUTS} generated inputs".encode())
                 runs.append((label, self.generated_run(f), None))
         # each run is one case of vow_one, done in a child process: a crash, a trap or a hang there is one
@@ -306,9 +315,9 @@ class CGen(ExprGen):
             gen = sandbox is None
             g += gen
             src = 2 if gen else 1 if sandbox else 0      # example, scenario, generated inputs
-            one.append(f"    case {k}: {{ vow_cover_src = {src}; {child} }} break;")
+            one.append(f"    case {k}: {{ vow_cover_src = {src}; vow_reach_k = {k}; {child} }} break;")
             cnt, fl = ("gtotal", "gfails") if gen else ("total", "fails")
-            out += ["    {" if not gen else f"    if (!vow_gen_skipped({g})) {{",
+            out += [f"    if (vow_run_on({k})) {{" if not gen else f"    if (vow_run_on({k}) && !vow_gen_skipped({g})) {{",
                     f"        fflush(stdout); {cnt}++;",
                     "        char dir[1024];" if sandbox else "",
                     "        vow_sandbox_dir(dir, sizeof dir);" if sandbox else "",
@@ -323,6 +332,7 @@ class CGen(ExprGen):
                     "        if (vow_mut && (fails || gfails)) return 1;   /* --strength: one catch is enough */",
                     "    }"]
         self.one_fn = one + ["    }", "}", ""]
+        out[out.index("    VOW_COVER_OPEN")] = f"    vow_cover_open({len(self.cover or [])}, {len(runs)}, {len(self.reach_fns)});"
         out += ["    vow_cover_write();",
                 '    printf("%d of %d examples passed\\n", total - fails, total);',
                 '    if (gtotal) printf("%d of %d functions held up on generated inputs\\n", gtotal - gfails, gtotal);',
@@ -520,7 +530,12 @@ class CGen(ExprGen):
             for k, n in enumerate(olds):
                 n.old_name = f"old_{k}"
                 self.emit(f"{self.cty(n.ty)} old_{k} = {self.g(n.args[0])};")
-        self.mut_on = self.mutate and f.name != "main" and not getattr(f, "scenario", None) and bool(f.examples or f.ensures)
+        self.mut_on = self.mutate and f.name != "main" and not getattr(f, "scenario", None) and bool(f.examples or f.ensures) \
+            and self.focused(f.file)
+        if self.mut_on:
+            if f.name not in self.reach_fns:
+                self.reach_fns.append(f.name)
+            self.emit(f"vow_reach_hit({self.reach_fns.index(f.name)});")
         for s in f.body.stmts:
             self.stmt(s)
         self.mut_on = False

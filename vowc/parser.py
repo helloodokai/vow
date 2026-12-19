@@ -663,19 +663,18 @@ class Parser:
 
 
     def fstring(self, t):
-        from .lexer import lex, ESC
+        from .lexer import lex, escape, skip_quoted, unescape_braces
         raw, parts, buf, i = t.val, [], bytearray(), 0
         while i < len(raw):
             c = raw[i]
             if c == "\\" and i + 1 < len(raw):
-                e = raw[i + 1]
-                if e in ESC:
-                    buf.append(ESC[e])
-                elif e in "{}":
-                    buf.extend(e.encode())
-                else:
-                    self.d.err("E0004", t, f"unknown escape '\\{e}' in f-string")
-                i += 2
+                if raw[i + 1] in "{}":
+                    buf.extend(raw[i + 1].encode()); i += 2
+                    continue
+                b, i, err = escape(raw, i)
+                if err:
+                    self.d.err("E0004", t, err + " in f-string")
+                buf.extend(b)
                 continue
             if c == "{" and i + 1 < len(raw) and raw[i + 1] == "{":
                 buf.extend(b"{")
@@ -688,12 +687,11 @@ class Parser:
                         depth += 1
                     elif raw[j] == "}":
                         depth -= 1
-                    elif raw[j] == '"':
-                        j += 1
-                        while j < len(raw) and raw[j] != '"':
-                            j += 2 if raw[j] == "\\" else 1
+                    elif raw[j] == '"' or raw.startswith('\\"', j):
+                        j = skip_quoted(raw, j)
+                        continue
                     j += 1
-                inner = raw[i + 1:j - 1]
+                inner = unescape_braces(raw[i + 1:j - 1])
                 digits, pad = None, None
                 k = inner.rfind(":")
                 m = FMT_SPEC.match(inner[k + 1:]) if k >= 0 else None

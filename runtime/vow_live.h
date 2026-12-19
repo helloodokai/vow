@@ -492,7 +492,7 @@ static void vow_live_replay(VowLive *L, VowArena *a, VOW_LOCP) {
         if (n > 6 && !memcmp(line, "> say ", 6)) {
             if (L->said.n < 4) return;                            /* waits for the program to say it */
             uint32_t k; memcpy(&k, L->said.p, 4);
-            VS_u8 want = vow_json_str(a, (VS_u8){ (uint8_t *)line + 6, (int64_t)n - 6 }, ai_cs(""), ai_cs(""), vf_, vl_);
+            VS_u8 want = vow_json_text(a, (VS_u8){ (uint8_t *)line + 6, (int64_t)n - 6 }, ai_cs(""), ai_cs(""), vf_, vl_);
             if ((int64_t)k != want.len || memcmp(L->said.p + 4, want.ptr, k)) {
                 snprintf(L->why, sizeof L->why, "realtime_say: the recording said %.*s here, not \"%.*s\"",
                          (int)(n - 6 > 150 ? 150 : n - 6), line + 6, (int)(k > 150 ? 150 : k), L->said.p + 4);

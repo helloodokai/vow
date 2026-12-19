@@ -2,6 +2,31 @@
 
 
 
+## v0.53
+
+Fewer ways to get JSON and f-strings wrong, and faster tests on big programs.
+
+- f-strings take quotes inside braces escaped all through, as other languages write them:
+  `f"{s.replace(\",\", \";\")}"` now means `f"{s.replace(",", ";")}"` instead of failing to parse.
+  Bare quotes work as before.
+- `\u00e9` escapes a Unicode character, in strings and f-strings; a JSON-style surrogate pair
+  (`\uD83D\uDE00`) is one character. Half a pair, or fewer than four hex digits, is E0004.
+- `json_str` of an object or a list gives its JSON text. Before, it gave the default, so a field that
+  held an object read as if it were missing. Only a missing path or `null` gives the default now.
+- `json_len` of a missing path, or of a value that is not a list or object, is 0 (it was -1).
+  `json_has` tells missing from empty.
+- A `Json` type for text that is already JSON. `to_json` puts a `Json` field or list element in as it is,
+  not as a quoted string, and `from_json` gives it back as text, so a struct with `talk: List[Json]`
+  replaces JSON built by hand in an f-string. `""` is written as `null`; text that is not JSON stops the
+  program. Library calls take a `Json` value where they read text.
+- `vowc check FILE` and `vowc test FILE` work on one file of a program: a file with no `fn main` that a
+  program in its folder imports is checked inside that program, and only its own errors are shown, with
+  a count of any in other files. `vowc test FILE` runs only that file's examples, scenarios and
+  deliberate changes, and writes `FILE.tested.json`.
+- `vowc test` tries each deliberate change to a body only against the tests that reach that function.
+  On a 31,000-line app that took the run from about 3 minutes to about 35 seconds, with the same result
+  for every change.
+
 ## v0.52
 
 An app's page shows no Write with Siri button over its text fields on macOS 27, which ignores the Writing Tools

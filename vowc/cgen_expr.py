@@ -582,15 +582,27 @@ class ExprGen:
         raise NotImplementedError(n)
 
     # ----- to_json / from_json: one C helper per type, made on first use
+    def json_key(self, t):
+        """The helper name's type part: Json is str underneath but has helpers of its own, as do lists of it."""
+        if getattr(t, "alias", "") == "Json":
+            return "Json"
+        if isinstance(t, ListT):
+            return "L_" + self.json_key(t.elem)
+        if isinstance(t, SliceT) and plain(t) != STR:
+            return "S_" + self.json_key(t.elem)
+        return self.mangle(t)
+
     def json_enc(self, t):
-        name = "vow_enc_" + self.mangle(t)
+        name = "vow_enc_" + self.json_key(t)
         if name in self.json_protos:
             return name
         ct = self.cty(t)
         self.json_protos[name] = f"static void {name}(VowSB *sb, VowArena *arena, {ct} v);"
         p = plain(t)
         lit = lambda s: f'vow_sb_add(sb, (const uint8_t *)"{s}", {len(s.encode()) - s.count(chr(92))});'
-        if p == STR:
+        if getattr(t, "alias", "") == "Json":
+            body = 'vow_sb_json(sb, v);'
+        elif p == STR:
             body = 'vow_sb_str(sb, vow_json_quote(arena, v, "json", 0));'
         elif isinstance(t, StructT):
             parts = []
@@ -618,14 +630,16 @@ class ExprGen:
         return f"(({self.cty(t)}){{0}})" if isinstance(t, SliceT) or plain(t) == STR else f"(({self.cty(t)})0)"
 
     def json_dec(self, t):
-        name = "vow_dec_" + self.mangle(t)
+        name = "vow_dec_" + self.json_key(t)
         if name in self.json_protos:
             return name
         ct = self.cty(t)
         self.json_protos[name] = f"static {ct} {name}(VowArena *arena, VS_u8 j, {ct} d);"
         p = plain(t)
         path = lambda s: f'((VS_u8){{(uint8_t *)"{s}", {len(s)}}})'
-        if p == STR:
+        if getattr(t, "alias", "") == "Json":
+            body = "return j.len ? j : d;"
+        elif p == STR:
             body = f'return vow_json_str(arena, j, {path("")}, d, "json", 0);'
         elif p == BOOL:
             body = f'return vow_json_bool(j, {path("")}, d, "json", 0);'

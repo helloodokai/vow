@@ -347,7 +347,7 @@ true false 86 V
 tea
 2 true</pre>
 <h3 id="f-strings">f-strings</h3>
-<p><code>f"..."</code> puts any expression inside <code>{ }</code>, quotes included: <code>f"{s.split(",").len}"</code> is fine. After a colon comes a format, as in Python: <code>{x:.2}</code> for two decimals, <code>{n:05}</code> to pad with zeros, <code>{s:&gt;8}</code> and <code>{s:&lt;8}</code> to align, <code>{x:8.2f}</code> for both. <code>{{</code> and <code>}}</code> are literal braces. Escapes are <code>\n \t \r \\ \" \0 \xNN</code>, in plain strings and f-strings alike.</p>
+<p><code>f"..."</code> puts any expression inside <code>{ }</code>, quotes included: <code>f"{s.split(",").len}"</code> is fine. After a colon comes a format, as in Python: <code>{x:.2}</code> for two decimals, <code>{n:05}</code> to pad with zeros, <code>{s:&gt;8}</code> and <code>{s:&lt;8}</code> to align, <code>{x:8.2f}</code> for both. <code>{{</code> and <code>}}</code> are literal braces. Inside the braces, quotes may also be escaped all through, as many languages write them: <code>f"{s.replace(\",\", \";\")}"</code> means the same as <code>f"{s.replace(",", ";")}"</code>. Escapes are <code>\n \t \r \\ \" \' \0 \xNN</code> and <code>\u00e9</code> for a Unicode character (a surrogate pair like <code>\uD83D\uDE00</code>, as JSON writes emoji, is one character), in plain strings and f-strings alike.</p>
 <p>A string or f-string may span lines; the line break becomes part of the text. <code>\n</code> is usually clearer.</p>
 <h3 id="text-methods">Methods and bytes</h3>
 <table>
