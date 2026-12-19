@@ -37,6 +37,8 @@ SECTIONS = [
          "vow.policy, the OS sandbox on macOS, Linux and Windows, permission diffs, test strength and system maps: how to run code you did not read."),
         ("guarantees.html", "Guarantees", "What Vow guarantees, and what it doesn't",
          "Exactly what the compiler and runtime check, what tests add, and the escape hatches: Proc, Ffi, main, desktop effects and --unchecked."),
+        ("rattle.html", "Vow and Rattle", "Vow and Rattle",
+         "How Vow compares with Anthropic's Rattle: proved contracts down to the machine against checked contracts and enforced effects, and which to use when."),
     ]),
     ("Language", [
         ("basics.html", "Basics", "Basics: values, types and control flow",
