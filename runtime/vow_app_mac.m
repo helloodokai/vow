@@ -214,6 +214,11 @@ static NSEvent *lastDown;
 @end
 @implementation VowWebView
 - (void)mouseDown:(NSEvent *)e { lastDown = e; [super mouseDown:e]; }
+/* No floating button over the page's text fields: macOS 27's Write with Siri ignores writingToolsBehavior and
+   places its button from where the selection and the text sit on screen, so the page reports neither. Typing,
+   dictation and the menus' writing commands still work; only the floating button (and dictation's marker) go. */
+- (NSRect)unionRectInVisibleSelectedRange { return NSZeroRect; }
+- (NSRect)documentVisibleRect { return NSZeroRect; }
 @end
 
 /* ---------- the bridge ---------- */
