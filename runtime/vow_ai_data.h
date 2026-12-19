@@ -9,7 +9,7 @@ static bool ai_raw(VS_u8 j, const char *path, VS_u8 *out) {
     if (!v) return false; *out = (VS_u8){ (uint8_t *)v, ve - v }; return true;
 }
 static VS_u8 ai_str(VowArena *a, VS_u8 j, const char *path, VOW_LOCP) {
-    return vow_json_str(a, j, ai_cs(path), (VS_u8){ (uint8_t *)"", 0 }, vf_, vl_);
+    return vow_json_text(a, j, ai_cs(path), (VS_u8){ (uint8_t *)"", 0 }, vf_, vl_);
 }
 static bool ai_eq(VS_u8 s, const char *lit) { size_t n = strlen(lit); return (size_t)s.len == n && !memcmp(s.ptr, lit, n); }
 static void vmb_raw(VowMB *b, VS_u8 s) { vmb_put(b, s.ptr, (size_t)s.len); }

@@ -12,6 +12,66 @@ FLOAT_SUFFIXES = ("f32", "f64")
 ESC = {"n": 10, "t": 9, "r": 13, "\\": 92, '"': 34, "'": 39, "0": 0}
 
 
+def escape(s, i):
+    """The escape starting at s[i] (a backslash): (its bytes, the index after it, an error or None).
+    \\n \\t \\r \\\\ \\" \\' \\0, \\xHH for one byte, and \\uHHHH for a code point as UTF-8 (a surrogate pair
+    \\uD83D\\uDE00, as JSON writes them, is one code point)."""
+    e = s[i + 1] if i + 1 < len(s) else ""
+    if e in ESC and e:
+        return bytes([ESC[e]]), i + 2, None
+    if e == "x":
+        try:
+            return bytes([int(s[i + 2:i + 4], 16)]), i + 4, None
+        except ValueError:
+            return b"", i + 2, "bad \\x escape: write \\x and two hex digits, like \\x41"
+    if e == "u":
+        def hex4(k):
+            h = s[k:k + 4]
+            return int(h, 16) if len(h) == 4 and all(c in "0123456789abcdefABCDEF" for c in h) else None
+        cp = hex4(i + 2)
+        if cp is None:
+            return b"", i + 2, "bad \\u escape: write \\u and four hex digits, like \\u00e9"
+        end = i + 6
+        if 0xD800 <= cp < 0xDC00 and s.startswith("\\u", end) and hex4(end + 2) is not None \
+                and 0xDC00 <= hex4(end + 2) < 0xE000:
+            cp, end = 0x10000 + ((cp - 0xD800) << 10) + (hex4(end + 2) - 0xDC00), end + 6
+        if 0xD800 <= cp < 0xE000:
+            return b"", end, "\\u escape names half of a surrogate pair; write both halves, like \\uD83D\\uDE00"
+        return chr(cp).encode("utf-8"), end, None
+    return b"", i + 2, f"unknown escape '\\{e}'"
+
+
+def unescape_braces(inner):
+    """The text in an f-string's {} as Vow reads it. Written with bare quotes it is taken as it is; written
+    escaped all through, as other languages put an expression in a string (no bare quote, only \\"), one level of
+    escaping comes off: \\" is a quote and \\\\ a backslash, so {f(\\"a\\")} means {f("a")}."""
+    bare = any(c == '"' and (k == 0 or inner[k - 1] != "\\") for k, c in enumerate(inner))
+    if bare or '\\"' not in inner:
+        return inner
+    out, k = [], 0
+    while k < len(inner):
+        if inner[k] == "\\" and k + 1 < len(inner) and inner[k + 1] in '"\\':
+            out.append(inner[k + 1]); k += 2
+        else:
+            out.append(inner[k]); k += 1
+    return "".join(out)
+
+
+def skip_quoted(s, i):
+    """Inside an f-string's {}: the index just after the text literal starting at s[i]. It starts with a quote,
+    or with \\" when the whole f-string's braces are written escaped, like f"{s.replace(\\",\\", \\";\\")}"."""
+    n = len(s)
+    if s.startswith('\\"', i):
+        j = i + 2
+        while j < n and not s.startswith('\\"', j) and s[j] != "\n":
+            j += 4 if s.startswith('\\\\\\"', j) else 2 if s.startswith("\\\\", j) else 1
+        return min(j + 2, n)
+    j = i + 1
+    while j < n and s[j] not in '"\n':
+        j += 2 if s[j] == "\\" else 1
+    return min(j + 1, n)
+
+
 @dataclass
 class Tok:
     kind: str        # id kw int float str char op eof
@@ -58,13 +118,11 @@ def lex(src, file, diags):
                     depth += 1
                 elif ch == "}" and depth > 0:
                     depth -= 1
-                elif ch == '"':
-                    if depth == 0:
-                        break
-                    j = i + 1
-                    while j < n and src[j] not in '"\n':
-                        j += 2 if src[j] == "\\" else 1
-                    i = j
+                elif ch == '"' and depth == 0:
+                    break
+                elif depth > 0 and (ch == '"' or src.startswith('\\"', i)):
+                    i = skip_quoted(src, i)
+                    continue
                 i += 1
             if i >= n or src[i] != '"':
                 diags.err("E0002", (file, line, start - ls + 1), "unterminated f-string")
@@ -132,16 +190,10 @@ def lex(src, file, diags):
             q, i, out = c, i + 1, bytearray()
             while i < n and src[i] != q and (q == '"' or src[i] != "\n"):
                 if src[i] == "\\" and i + 1 < n:
-                    e = src[i + 1]
-                    if e in ESC:
-                        out.append(ESC[e]); i += 2
-                    elif e == "x" and i + 3 < n:
-                        try:
-                            out.append(int(src[i + 2:i + 4], 16)); i += 4
-                        except ValueError:
-                            diags.err("E0004", (file, line, i - ls + 1), "bad \\x escape"); i += 2
-                    else:
-                        diags.err("E0004", (file, line, i - ls + 1), f"unknown escape '\\{e}'"); i += 2
+                    b, j, err = escape(src, i)
+                    if err:
+                        diags.err("E0004", (file, line, i - ls + 1), err)
+                    out.extend(b); i = j
                 else:
                     out.extend(src[i].encode("utf-8")); i += 1
             if i >= n or src[i] != q:

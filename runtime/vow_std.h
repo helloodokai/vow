@@ -903,10 +903,23 @@ static void vow_alarm(int secs, void (*fn)(int)) { signal(SIGALRM, fn ? fn : SIG
 static int64_t *vow_cover;
 static int vow_cover_n, vow_cover_src;
 #define vow_cover_hit(i) do { if (vow_cover) vow_cover[(i) * 3 + vow_cover_src]++; } while (0)
-static void vow_cover_open(int n) {
-    vow_cover_n = n;
-    if (!n || !getenv("VOW_COVER")) return;
-    size_t size = (size_t)n * 3 * sizeof(int64_t);
+/* vowc test's mutation pass: which of the changed functions each test run entered (a byte per run and function,
+   after the counts), so each deliberate change is tried only against the runs that reach it */
+static uint8_t *vow_reach;
+static int vow_reach_runs, vow_reach_fns, vow_reach_k;
+#define vow_reach_hit(f) do { if (vow_reach && vow_reach_k) vow_reach[(size_t)(vow_reach_k - 1) * (size_t)vow_reach_fns + (size_t)(f)] = 1; } while (0)
+/* VOW_RUNS=",3,9,": only those runs (the mutation pass); unset, every run */
+static bool vow_run_on(int k) {
+    static const char *runs; static int read;
+    if (!read) { runs = getenv("VOW_RUNS"); read = 1; }
+    if (!runs) return true;
+    char b[24]; snprintf(b, sizeof b, ",%d,", k);
+    return strstr(runs, b) != NULL;
+}
+static void vow_cover_open(int n, int runs, int fns) {
+    vow_cover_n = n; vow_reach_runs = runs; vow_reach_fns = fns;
+    if (!(n || (runs && fns)) || !getenv("VOW_COVER")) return;
+    size_t size = (size_t)n * 3 * sizeof(int64_t) + (size_t)runs * (size_t)fns;
 #ifdef _WIN32
     const char *have = getenv("VOW_COVER_MAP");      /* a child: the parent made it */
     char name[64];
@@ -920,6 +933,7 @@ static void vow_cover_open(int n) {
     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     if (p != MAP_FAILED) vow_cover = (int64_t *)p;
 #endif
+    if (vow_cover && runs && fns) vow_reach = (uint8_t *)(vow_cover + (size_t)n * 3);
 }
 static void vow_cover_write(void) {
     const char *path = getenv("VOW_COVER");
@@ -928,6 +942,11 @@ static void vow_cover_write(void) {
     if (!f) return;
     for (int i = 0; i < vow_cover_n; i++)
         fprintf(f, "%lld %lld %lld\n", (long long)vow_cover[3 * i], (long long)vow_cover[3 * i + 1], (long long)vow_cover[3 * i + 2]);
+    for (int k = 0; vow_reach && k < vow_reach_runs; k++) {      /* "reach RUN FN FN ...", runs counted from 1 */
+        fprintf(f, "reach %d", k + 1);
+        for (int g = 0; g < vow_reach_fns; g++) if (vow_reach[(size_t)k * (size_t)vow_reach_fns + (size_t)g]) fprintf(f, " %d", g);
+        fprintf(f, "\n");
+    }
     fclose(f);
 }
 
@@ -1470,9 +1489,11 @@ static inline VS_u8 vow_json_raw(VS_u8 j, VS_u8 path, VOW_LOCP) {
 static inline bool vow_json_has(VS_u8 j, VS_u8 path, VOW_LOCP) { const uint8_t *ve; return vj_find(j, path, &ve) != NULL; }
 static inline bool vow_json_valid(VS_u8 j, VOW_LOCP) { const uint8_t *e = j.ptr + j.len, *p = vj_skip(j.ptr, e); return p && vj_ws(p, e) == e; }
 static int vj_hex(uint8_t c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
-static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, VOW_LOCP) {
+/* the runtime's own reading of a JSON string: a number, true or false reads as its text; null, objects and
+   arrays give dflt */
+static inline VS_u8 vow_json_text(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, VOW_LOCP) {
     const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return dflt;
-    if (*v != '"') {                     /* a number, true or false reads as its text; null, objects and arrays do not */
+    if (*v != '"') {
         if (*v == '{' || *v == '[' || *v == 'n') return dflt;
         VS_u8 t = vow_str_new(a, ve - v, vf_, vl_); memcpy(t.ptr, v, (size_t)(ve - v)); return t;
     }
@@ -1498,6 +1519,19 @@ static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, V
     }
     r.len = n; return r;
 }
+/* json_str: as vow_json_text, but an object or array reads as its JSON text, never as the default */
+static inline VS_u8 vow_json_str(VowArena *a, VS_u8 j, VS_u8 path, VS_u8 dflt, VOW_LOCP) {
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return dflt;
+    if (*v == '{' || *v == '[') { VS_u8 t = vow_str_new(a, ve - v, vf_, vl_); memcpy(t.ptr, v, (size_t)(ve - v)); return t; }
+    return vow_json_text(a, j, path, dflt, vf_, vl_);
+}
+/* to_json of a Json value: the text as it is; "" is null; text that is not JSON stops the program, since putting
+   it in would make the whole document unreadable */
+static inline void vow_sb_json(VowSB *b, VS_u8 v) {
+    if (v.len == 0) { vow_sb_add(b, (const uint8_t *)"null", 4); return; }
+    if (!vow_json_valid(v, "json", 0)) vow_panic("to_json: a Json value holds text that is not JSON (check it with json_valid, or make it with to_json or json_quote)", "json", 0);
+    vow_sb_add(b, v.ptr, v.len);
+}
 static inline double vow_json_f64(VS_u8 j, VS_u8 path, double d, VOW_LOCP) {
     const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v) return d;
     if (*v == '"') { v++; ve--; if (ve <= v) return d; }          /* a number written as text, as in CSV: "42" */
@@ -1517,7 +1551,7 @@ static inline bool vow_json_bool(VS_u8 j, VS_u8 path, bool d, VOW_LOCP) {
     return d;
 }
 static inline int64_t vow_json_len(VS_u8 j, VS_u8 path, VOW_LOCP) {
-    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || (*v != '[' && *v != '{')) return -1;
+    const uint8_t *ve, *v = vj_find(j, path, &ve); if (!v || (*v != '[' && *v != '{')) return 0;   /* missing: none */
     bool obj = *v == '{'; const uint8_t *p = vj_ws(v + 1, ve); int64_t n = 0;
     while (p < ve && *p != ']' && *p != '}') {
         if (obj) { p = vj_ws(vj_str_end(p, ve), ve) + 1; }

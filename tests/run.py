@@ -174,6 +174,30 @@ result(r.returncode == 0 and any(w["line"] == 18 and w["msg"] == "fn grade line 
 r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
 result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
 
+# a module that uses names from the rest of its program: vowc check and vowc test take it on its own,
+# inside the program that imports it, and report and run only that file
+with tempfile.TemporaryDirectory() as _tmp:
+    _d = Path(_tmp)
+    (_d / "main.vow").write_text('import "a";\nimport "b";\nfn main() uses Io, Alloc { println(shout("hi")); }\n')
+    (_d / "a.vow").write_text('pub fn shout(s: str) -> str uses Alloc\n  example shout("a") == "A!"\n'
+                              '{ return f"{s.to_upper()}{bang()}"; }\n')
+    (_d / "b.vow").write_text('pub fn bang() -> str uses Alloc\n  example bang() == "!"\n  example bang() == "?"\n'
+                              '{ return "!"; }\n')
+    r = subprocess.run(VOWC + ["check", "a.vow"], cwd=_d, capture_output=True, text=True)
+    result(r.returncode == 0 and r.stderr == "", "vowc check a module that uses names from its program", r.stderr[-400:])
+    r = subprocess.run(VOWC + ["test", "a.vow"], cwd=_d, capture_output=True, text=True)
+    _rec = json.loads((_d / "a.tested.json").read_text()) if (_d / "a.tested.json").exists() else {}
+    result(r.returncode == 0 and "1 of 1 examples passed" in r.stdout and "bang" not in r.stdout
+           and list(_rec.get("fns", {})) == ["shout"] and not (_d / "main.tested.json").exists(),
+           "vowc test a module runs only its own examples and keeps its own record", (r.stdout + r.stderr)[-500:])
+    (_d / "a.vow").write_text('pub fn shout(s: str) -> str uses Alloc\n{ return f"{s.to_upper()}{nope()}"; }\n')
+    (_d / "b.vow").write_text('pub fn bang() -> str { return 1; }\n')
+    r = subprocess.run(VOWC + ["check", "a.vow"], cwd=_d, capture_output=True, text=True)
+    _ds = [json.loads(l) for l in r.stderr.splitlines() if l.startswith("{")]
+    result(r.returncode == 1 and all(x["file"].endswith("a.vow") for x in _ds) and any("nope" in x["msg"] for x in _ds)
+           and any("1 error(s) in other files" in x["msg"] for x in _ds),
+           "vowc check a module reports its own errors and counts the others", r.stderr[-500:])
+
 # contracts: enforced in every build; vowc test fails on unreached and weak ones; review says which
 with tempfile.TemporaryDirectory() as _tmp:
     _c = Path(_tmp) / "c.vow"

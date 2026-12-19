@@ -46,7 +46,8 @@ Each stage is a pure function of the previous stage's output. Every stage adds t
 - Keywords: `fn struct union const let var mut if else while for in par arena match return break continue uses requires ensures example and or not true false as`. `result` is an ordinary name everywhere except inside `ensures`, where it means the return value
 - Integer literals: `42`, `1_000_000`, `0xFF`, `0b1010`, with an optional suffix `i32 i64 u8 u32 u64` (e.g. `255u8`).
 - Float literals: `1.0`, `1e-9`, `2.5e3`, with an optional suffix `f32` or `f64`. A float literal must contain `.` or `e`.
-- Strings: `"..."`, with escapes `\n \t \r \\ \" \0 \xNN`. Character literals: `'a'`, typed `u8`, same escapes.
+- Strings: `"..."`, with escapes `\n \t \r \\ \" \' \0 \xNN` and `\uNNNN` (a Unicode character as UTF-8; a surrogate pair `\uD83D\uDE00` is one character). Character literals: `'a'`, typed `u8`, same escapes.
+- f-strings: `f"... {expr} ..."`. Text literals inside the braces are written with bare quotes, `f"{join(xs, ", ")}"`, or escaped all through, `f"{join(xs, \", \")}"`: when the braces hold no bare quote, one level of `\"` and `\\` escaping comes off.
 - Operators and punctuation: `+ - * / % & | ^ ~ << >> == != < <= > >= = += -= *= /= -> => .. . , : ; ( ) [ ] { } _`
 
 **Literal typing:** an unsuffixed literal takes the expected type if that type is the same kind (integer or float). The expected type comes from a declared variable type, a parameter type, a return type, or the other operand of a binary operator. Otherwise integers default to `i64` and floats to `f64`.

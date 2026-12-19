@@ -16,6 +16,8 @@ Two Vow programs in `tools/` help you explain your work to a human:
 vowc check main.vow        # milliseconds; errors are JSON lines on stderr, most carry a "fix"
 vowc fix main.vow          # apply those suggested fixes automatically (--dry-run to preview)
 vowc test main.vow         # runs every example, then warns (W0610) on each change to a body no test notices
+vowc check action.vow      # one file of a program, on its own: checked inside the program, only its errors shown
+vowc test action.vow       # only that file's examples and changes: seconds, not the whole program's run
 vowc run main.vow -- args  # build and run (debug: overflow checks on; bounds checks are on in every build)
 vowc build main.vow -o app --release
 vowc doc [word]           # every library function with its exact signature and effects
@@ -71,7 +73,9 @@ What the compiler and runtime hold a program to, and where they don't, is in `do
 - `[1, 2, 3][0..2]` -> slice only a stored array: `let a = [1, 2, 3]; a[0..2]`. For a list: `list_of([1, 2, 3])`.
 - An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.
 - Passing an expression to a `mut` parameter -> store it in a `var` first.
-- `f"{{"` is one literal `{`; quotes and `\"` are fine inside f-strings; strings may span lines.
+- `f"{{"` is one literal `{`; quotes inside braces may be bare, `f"{join(xs, ", ")}"`, or escaped all
+  through, `f"{join(xs, \", \")}"`; strings may span lines. `\u00e9` is a Unicode character (a JSON-style
+  surrogate pair like `\uD83D\uDE00` is one emoji).
 - A chained comparison like `0 < x < 10` -> Vow does not chain; `vowc fix` rewrites it to `0 < x and x < 10`.
 - An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vowc fix` appends `.0`.
 
@@ -186,6 +190,12 @@ assumptions. `vowc test` holds contracts to two more rules, and fails when eithe
 
 `vowc test` writes what it reached to `NAME.tested.json` beside the entry file; `vowc review` reads it.
 
+`vowc check FILE` and `vowc test FILE` work on one file of a bigger program. A file with no `fn main`
+that a program in its folder imports is checked inside that program, since files share the program's
+names, and only its own errors are shown (with a count of any in other files). `vowc test FILE` runs only
+that file's examples, scenarios and deliberate changes, and writes `FILE.tested.json`. Test the file you
+changed while you work; run `vowc test main.vow` before you finish.
+
 `vowc test` also tries 100 made-up inputs on every pure function with an `ensures` (inputs failing a
 `requires` are skipped). A broken ensures shows as `WARN` with the input that broke it: usually the
 contract is missing a `requires`, sometimes the body is wrong.
@@ -225,8 +235,9 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 ## Text
 
 - f-strings: `f"{name} owes {pence / 100}.{pence % 100}"`, floats `{x:.2}`, widths as in Python:
-  `{n:05}`, `{s:>8}`, `{s:<8}`, `{x:8.2f}`. Quotes are allowed inside braces:
-  `f"{join(xs, ", ")}"`. Strings may span lines; `\n` works too.
+  `{n:05}`, `{s:>8}`, `{s:<8}`, `{x:8.2f}`. Quotes are allowed inside braces, bare or escaped:
+  `f"{join(xs, ", ")}"` and `f"{join(xs, \", \")}"` are the same. Strings may span lines; `\n` works too.
+  Escapes: `\n \t \r \\ \" \' \0`, `\x41` (a byte), `\u00e9` (a Unicode character, as UTF-8).
 - Join with `a + b` or `s += x`, or an f-string. - Compare with `==`, `<`, `>=` ... (byte order, as `sort` uses). `b as str` turns a byte into text. Methods: `s.trim()`, `s.contains("x")`, `s.split(",")`, `s.lines()`, `s.words()`,
   `s.replace(a, b)`, `s.to_upper()`, `s.find(x)` (-1 if absent), `s.starts_with(x)`, `s[i..j]`, `s[i]` is a `u8`.
 - Numbers: `is_i64(s)` then `parse_i64(s, default)`; `parse_f64(s, default)`.
@@ -430,9 +441,26 @@ JSON (pure):
 
 ```
 let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"; also json_i64, json_f64, json_bool,
-// json_has, json_len (-1 if missing or not JSON), json_keys, json_raw (the value as JSON), json_valid (check first!)
-let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON with json_quote; `{{` is a literal brace
+// json_has, json_len (0 if missing: json_has tells missing from empty), json_keys, json_raw, json_valid
+let photo = json_str(body, "photo", "");        // an object or a list comes back as its JSON text, never the default
+let out = to_json(order);                       // any struct, list or slice of numbers, bool, str, structs, Json
 ```
+
+Build JSON with `to_json`, not by hand in an f-string: a struct says the shape once, and every field is
+quoted and escaped for you. A field that already holds JSON (an entry made earlier, a model's reply) has
+type `Json`, and goes in as it is instead of as a quoted string; `from_json` gives it back as text:
+
+```
+struct Thread { outcome: str, talk: List[Json], count: i64, }
+var talk = list(Json);
+talk.push(to_json(turn) as Json);              // `as Json` says: this text is JSON already
+let doc = to_json(Thread { outcome: o, talk: talk, count: 2, });
+let back = from_json(doc, Thread { outcome: "", talk: list(Json), count: 0, });
+println(json_str(back.talk[0], "said", ""));   // library calls read a Json value as text
+```
+
+A `Json` value of `""` is written as `null`; text that is not JSON stops the program, since it would
+spoil the whole document.
 
 Command line: `arg_count()` counts arg(0) too, like C argc, so the first user argument `arg(1)` exists when `arg_count() > 1`; `arg(i)` is text (index 0 is the program), `env("HOME", "")` (`uses Env`), `exit(code)`.
 

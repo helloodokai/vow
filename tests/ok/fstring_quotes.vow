@@ -1,0 +1,13 @@
+// quotes inside an f-string's braces, written bare or escaped all through, and \u escapes
+fn main() uses Io, Alloc {
+    let s = "a,b";
+    println(f"{s.replace(",", ";")}");
+    println(f"{s.replace(\",\", \";\")}");
+    println(f"{s.replace(\",\", \"\\t\")}|");
+    println(f"{s.replace(\",\", \"}\")}");
+    println(f"{s.replace(",", "\"")} {"x\ty"}");
+    println(f"{json_str(\"{\\\"a\\\": 1}\", \"a\", \"?\")}");
+    println("caf\u00e9 \u2014 \uD83D\uDE00");
+    println(f"caf\u00E9 {s.len}");
+    println(f"{{\"name\": {json_quote(s)}}}");
+}

@@ -59,6 +59,42 @@ def import_path(spec, from_file):
     return Path(from_file).resolve().parent / name
 
 
+MAIN_FN = re.compile(r"^[ \t]*(?:pub[ \t]+)?fn[ \t]+main[ \t]*\(", re.M)
+IMPORT = re.compile(r'^[ \t]*import[ \t]+"([^"]+)"', re.M)
+
+
+def program_of(path):
+    """The entry file a module belongs to: a file with fn main in the same folder that imports it, directly or
+    through other files (main.vow first). Every file shares the program's names, so a module that uses a
+    name from main or from a file main imports can only be checked as part of that program. None for an entry
+    file, or a file no program here imports."""
+    me = Path(path).resolve()
+    try:
+        if MAIN_FN.search(me.read_text(encoding="utf-8")):
+            return None
+    except OSError:
+        return None
+    for cand in sorted(me.parent.glob("*.vow"), key=lambda c: (c.name != "main.vow", c.name)):
+        try:
+            if cand.resolve() == me or not MAIN_FN.search(cand.read_text(encoding="utf-8")):
+                continue
+        except OSError:
+            continue
+        seen, queue = set(), [cand.resolve()]
+        while queue:
+            f = queue.pop()
+            if f in seen:
+                continue
+            seen.add(f)
+            try:
+                queue += [import_path(m, f).resolve() for m in IMPORT.findall(f.read_text(encoding="utf-8"))]
+            except OSError:
+                pass
+        if me in seen:
+            return cand
+    return None
+
+
 def front_end(paths, d, web=False, extra=None):
     """extra: (name, source, patch) for generated code (vowc --mcp); patch(items) runs before checking."""
     from .policy import load as load_policy
@@ -339,15 +375,30 @@ def strength_run(ck, emit_c=None):
         exe = os.path.join(td, "vow_test")
         if not compile_c(csrc, exe, emit_c=emit_c, links=ck.links):
             return None
-        base = subprocess.run([exe], capture_output=True, text=True)
+        cover = os.path.join(td, "reach")
+        base = subprocess.run([exe], capture_output=True, text=True, env=dict(os.environ, VOW_COVER=cover))
         if base.returncode:
             return None
         gens = [line for line in base.stdout.splitlines() if " generated inputs" in line]
         skip = "," + ",".join(str(i) for i, line in enumerate(gens, 1) if not line.startswith("PASS")) + ","
         quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        reach = {}                # mutated function's index -> the test runs that entered it
+        try:
+            for line in Path(cover).read_text().splitlines():
+                if line.startswith("reach "):
+                    k, *fs = line.split()[1:]
+                    for f in fs:
+                        reach.setdefault(int(f), []).append(k)
+        except OSError:
+            reach = None          # no record: try every change against every run
 
         def caught(k):
             env = dict(os.environ, VOW_MUT=str(k), VOW_GEN_SKIP=skip)
+            if reach is not None:
+                runs = reach.get(gen.reach_fns.index(gen.mutants[k - 1][0]), [])
+                if not runs:
+                    return False  # no test enters this function, so no test can notice the change
+                env["VOW_RUNS"] = "," + ",".join(runs) + ","
             try:
                 return subprocess.run([exe], env=env, timeout=60, **quiet).returncode != 0
             except subprocess.TimeoutExpired:
@@ -413,9 +464,14 @@ def test(ck, entry, emit_c):
             rows = []
     rec = tested.build(ck, gen.cover, rows, code == 0, entry)
     bad = tested.problems(ck, rec)
+    focus = getattr(ck, "focus", None)
+    if focus:
+        rec["fns"] = {n: r for n, r in rec["fns"].items() if (Path(entry).parent / r["file"]).resolve() == focus}
+        rec["files"] = {f: h for f, h in rec["files"].items() if (Path(entry).parent / f).resolve() == focus}
+        bad = [b for b in bad if Path(b[0]).resolve() == focus]
     for file, line, msg in bad:
         print(f"FAIL {os.path.relpath(file)}:{line}  {msg}")
-    open_fns = {f.name for f in tested.checked_fns(ck) if not tested.untestable(f)}
+    open_fns = {f.name for f in tested.checked_fns(ck) if not tested.untestable(f) and f.name in rec["fns"]}
     rows = [(name in open_fns, row) for name, f in rec["fns"].items() for row in f["requires"] + f["ensures"]]
     total = sum(1 for testable, _ in rows if testable)
     shut = len(rows) - total
@@ -496,8 +552,28 @@ def main(argv=None):
     if cmd == "review":
         from .agent_cmds import review
         return review(files, base, "--strength" in flags, "--markdown" in flags)
+    focus = None
+    if cmd in ("check", "test") and len(files) == 1 and not web and "--app" not in flags and "--mcp" not in flags:
+        entry = program_of(files[0])
+        if entry is not None:            # a module: checked and tested as part of its program, reported on its own
+            focus, files = Path(files[0]).resolve(), [str(entry)]
+            try:
+                files = [os.path.relpath(entry)]
+            except ValueError:            # another drive, on Windows
+                pass
     d = Diags()
     ck = front_end(files, d, web=web)
+    if focus is not None:
+        elsewhere = sum(1 for x in d.items if x.severity == "error" and Path(x.file).resolve() != focus)
+        d.items = [x for x in d.items if Path(x.file).resolve() == focus]
+        if elsewhere:
+            d.err("E0000", (str(focus), 1, 1), f"{elsewhere} error(s) in other files of the program {files[0]}; "
+                  f"vowc check {files[0]} shows them" + ("" if cmd == "check" else ", and tests need the whole program to build"))
+            if cmd == "check" and not any(x.severity == "error" and x.code != "E0000" for x in d.items):
+                report(d, pretty)
+                return 1
+        if ck is not None:
+            ck.focus = focus
     app = "--app" in flags and cmd in ("build", "run", "check")
     mcp = ("--mcp" in flags or app) and cmd in ("build", "run", "check")
     if ck and mcp:
@@ -530,7 +606,7 @@ def main(argv=None):
     if cmd == "test" and "--strength" in flags:
         return strength(ck, emit_c)
     if cmd == "test":
-        code = test(ck, files[0], emit_c)
+        code = test(ck, str(focus) if focus else files[0], emit_c)
         if code == 0:
             survivors(ck, pretty)
         return code

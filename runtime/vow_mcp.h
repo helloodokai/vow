@@ -40,7 +40,7 @@ static VS_u8 mj_key(VS_u8 obj, const char *key) {
 static bool mj_is(VS_u8 v, const char *lit) { return ai_eq(v, lit); }
 /* A JSON string's text, unescaped, as a NUL-terminated malloc'd C string ("" when v is not a string). */
 static char *mj_cstr(VowArena *a, VS_u8 v) {
-    VS_u8 s = vow_json_str(a, v, mj_none, mj_none, "mcp", 0);
+    VS_u8 s = vow_json_text(a, v, mj_none, mj_none, "mcp", 0);
     char *c = (char *)malloc((size_t)s.len + 1); memcpy(c, s.ptr, (size_t)s.len); c[s.len] = 0;
     return c;
 }
@@ -165,7 +165,7 @@ static void mcp_tool_result(VS_u8 id, VS_u8 tool, bool ok, VS_u8 out, const char
 static void mcp_call_tool(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, VowMcpCall call, const char *server, bool legacy) {
     VS_u8 nraw = mj_key(params, "name"), args = mj_key(params, "arguments");
     if (args.len == 0 || mj_is(args, "null")) args = ai_cs("{}");
-    VS_u8 name = vow_json_str(a, nraw, mj_none, mj_none, "mcp", 0);
+    VS_u8 name = vow_json_text(a, nraw, mj_none, mj_none, "mcp", 0);
     VS_u8 tool = mcp_find_tool(tools, name);
     if (nraw.len == 0 || tool.len == 0) {
         char msg[200]; snprintf(msg, sizeof msg, "Unknown tool: %.*s", (int)(name.len > 120 ? 120 : name.len), (const char *)name.ptr);
@@ -708,7 +708,7 @@ static VowList *vow_mcp_tools(VowArena *a, int64_t h, VOW_LOCP) {
             if (!first) vmb_str(&c->tools, ",");
             first = false;
             vmb_raw(&c->tools, t);
-            VS_u8 nm = vow_json_str(a, mj_key(t, "name"), mj_none, mj_none, vf_, vl_), schema = mj_key(t, "inputSchema");
+            VS_u8 nm = vow_json_text(a, mj_key(t, "name"), mj_none, mj_none, vf_, vl_), schema = mj_key(t, "inputSchema");
             char mn[80]; mcp_model_name(nm, mn, sizeof mn);
             VowMB o = {0}; vmb_str(&o, "{\"name\":\""); vmb_str(&o, mn); vmb_str(&o, "\",\"description\":");
             VS_u8 d = mj_key(t, "description"); if (d.len) vmb_raw(&o, d); else vmb_str(&o, "\"\"");
@@ -750,7 +750,7 @@ static S_McpResult vow_mcp_call(VowArena *a, int64_t h, VS_u8 name, VS_u8 args, 
             q = vj_ws(q, e); if (q < e && *q == ',') q = vj_ws(q + 1, e);
             if (q >= e || *q == ']') break;
             const uint8_t *qe = vj_skip(q, e); if (!qe) break;
-            VS_u8 nm = vow_json_str(a, mj_key((VS_u8){ (uint8_t *)q, qe - q }, "name"), mj_none, mj_none, vf_, vl_);
+            VS_u8 nm = vow_json_text(a, mj_key((VS_u8){ (uint8_t *)q, qe - q }, "name"), mj_none, mj_none, vf_, vl_);
             char mn[80]; mcp_model_name(nm, mn, sizeof mn);
             if (nm.len == name.len && !memcmp(nm.ptr, name.ptr, (size_t)name.len)) { real = nm; break; }
             if ((int64_t)strlen(mn) == name.len && !memcmp(mn, name.ptr, (size_t)name.len)) real = nm;
@@ -767,7 +767,7 @@ static S_McpResult vow_mcp_call(VowArena *a, int64_t h, VS_u8 name, VS_u8 args, 
     VS_u8 m = ai_cs(ans), res = mj_key(m, "result");
     S_McpResult out;
     if (!res.len) {
-        VS_u8 er = mj_key(m, "error"), msg = vow_json_str(a, mj_key(er, "message"), mj_none, mj_none, vf_, vl_);
+        VS_u8 er = mj_key(m, "error"), msg = vow_json_text(a, mj_key(er, "message"), mj_none, mj_none, vf_, vl_);
         VowMB t = {0}; vmb_str(&t, "error "); vmb_raw(&t, mj_key(er, "code")); vmb_str(&t, ": "); vmb_put(&t, msg.ptr, (size_t)msg.len);
         out = mcp_result(a, false, t.p, t.n, mj_none, vf_, vl_); free(t.p);
     } else if (mj_is(mj_key(res, "resultType"), "\"input_required\"")) {
@@ -782,13 +782,13 @@ static S_McpResult vow_mcp_call(VowArena *a, int64_t h, VS_u8 name, VS_u8 args, 
             const uint8_t *qe = vj_skip(q, e); if (!qe) break;
             VS_u8 b = { (uint8_t *)q, qe - q }, ty = mj_key(b, "type");
             if (t.n) vmb_str(&t, "\n");
-            if (mj_is(ty, "\"text\"")) { VS_u8 s = vow_json_str(a, mj_key(b, "text"), mj_none, mj_none, vf_, vl_); vmb_put(&t, s.ptr, (size_t)s.len); }
+            if (mj_is(ty, "\"text\"")) { VS_u8 s = vow_json_text(a, mj_key(b, "text"), mj_none, mj_none, vf_, vl_); vmb_put(&t, s.ptr, (size_t)s.len); }
             else if (mj_is(ty, "\"resource\"") && mj_key(mj_key(b, "resource"), "text").len) {
-                VS_u8 s = vow_json_str(a, mj_key(mj_key(b, "resource"), "text"), mj_none, mj_none, vf_, vl_); vmb_put(&t, s.ptr, (size_t)s.len);
+                VS_u8 s = vow_json_text(a, mj_key(mj_key(b, "resource"), "text"), mj_none, mj_none, vf_, vl_); vmb_put(&t, s.ptr, (size_t)s.len);
             } else if (mj_is(ty, "\"resource_link\"")) {
-                VS_u8 s = vow_json_str(a, mj_key(b, "uri"), mj_none, mj_none, vf_, vl_); vmb_str(&t, "[link "); vmb_put(&t, s.ptr, (size_t)s.len); vmb_str(&t, "]");
+                VS_u8 s = vow_json_text(a, mj_key(b, "uri"), mj_none, mj_none, vf_, vl_); vmb_str(&t, "[link "); vmb_put(&t, s.ptr, (size_t)s.len); vmb_str(&t, "]");
             } else {
-                VS_u8 s = vow_json_str(a, ty, mj_none, mj_none, vf_, vl_), mt = vow_json_str(a, mj_key(b, "mimeType"), mj_none, mj_none, vf_, vl_);
+                VS_u8 s = vow_json_text(a, ty, mj_none, mj_none, vf_, vl_), mt = vow_json_text(a, mj_key(b, "mimeType"), mj_none, mj_none, vf_, vl_);
                 vmb_str(&t, "["); vmb_put(&t, s.ptr, (size_t)s.len); if (mt.len) { vmb_str(&t, " "); vmb_put(&t, mt.ptr, (size_t)mt.len); } vmb_str(&t, "]");
             }
             q = qe;
@@ -971,7 +971,7 @@ static void mcp_loop_done(void *ctx, bool ok, char *out, size_t n) {
 static void mcp_loop_call(VowArena *a, VS_u8 id, VS_u8 params, VS_u8 tools, const char *server, bool legacy) {
     VS_u8 nraw = mj_key(params, "name"), args = mj_key(params, "arguments");
     if (args.len == 0 || mj_is(args, "null")) args = ai_cs("{}");
-    VS_u8 name = vow_json_str(a, nraw, mj_none, mj_none, "mcp", 0);
+    VS_u8 name = vow_json_text(a, nraw, mj_none, mj_none, "mcp", 0);
     VS_u8 tool = mcp_find_tool(tools, name);
     if (nraw.len == 0 || tool.len == 0) {
         char msg[200]; snprintf(msg, sizeof msg, "Unknown tool: %.*s", (int)(name.len > 120 ? 120 : name.len), (const char *)name.ptr);

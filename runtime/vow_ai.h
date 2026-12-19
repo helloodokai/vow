@@ -434,7 +434,7 @@ static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *bo
     return hr;
 }
 static VS_u8 vow_ai_fail(VowArena *a, const char *what, S_HttpResponse hr, VOW_LOCP) {
-    VS_u8 e = vow_json_str(a, hr.body, ai_cs("error.message"), hr.body, vf_, vl_);
+    VS_u8 e = vow_json_text(a, hr.body, ai_cs("error.message"), hr.body, vf_, vl_);
     if (hr.body.len == 0) e = hr.error.len ? hr.error : vow_lit("no response (see VOW_MODEL_TIMEOUT)");
     char msg[420]; int n = snprintf(msg, sizeof msg, "%s: model call failed%s%ld: %.*s", what, hr.status ? " with HTTP " : "", hr.status ? (long)hr.status : 0L,
                                     (int)(e.len > 300 ? 300 : e.len), (const char *)e.ptr);

@@ -55,6 +55,7 @@ class Checker(ExprMixin):
         self.struct_decls, self.union_decls, self.const_decls, self.fn_decls = [], [], [], []
         self.named_fn = {}              # type Handler = fn(str) -> str uses Db;  name -> its declaration
         self.named = {}                 # type UserId = i64;  name -> its type, i64 with the name attached
+        self.named["Json"] = replace(STR, alias="Json")   # JSON text: to_json puts it in as it is
         self.scenario_decls = []        # top-level `example "title" { ... }`: checked like fns, never callable
         self.decl_pub, self.decl_file, self.decl_node = {}, {}, {}
         # generics
