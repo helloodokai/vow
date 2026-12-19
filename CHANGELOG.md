@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.55
+
+`vowc fix` on a module applies the fixes `vowc check` shows for it.
 
 - `vowc fix FILE` on a module (a file with no `fn main` that a program imports) now fixes it inside its program,
   as `vowc check FILE` does. Before, it checked the file on its own, so the E0208 that `check` showed (with its `pub`
