@@ -995,8 +995,8 @@ def _control_checks():
     audit = os.path.join(tmp, "audit.jsonl")
     r = go("scoped", env=dict(os.environ, VOW_AUDIT=audit))
     lines = [json.loads(l) for l in open(audit, encoding="utf-8")] if os.path.exists(audit) else []
-    result(r.stdout == "scoped 0 false false false\n" and r.stderr.count("refused") == 3
-           and [l["outcome"] for l in lines if l["action"] != "windows"] == ["refused"] * 3,
+    result(r.stdout == "scoped 0 true false false false\n" and r.stderr.count("refused") == 3
+           and [l["outcome"] for l in lines if l["action"] not in ("windows", "front_app")] == ["refused"] * 3,
            "control: with Control(\"app\"), nothing is typed or clicked while another app is in front", r.stdout + r.stderr[-400:])
     r = go("see")
     result(r.stdout == "see true true true\n", "control: the screen's size, a PNG of it at that size, and a smaller one", r.stdout + r.stderr[-400:])
@@ -1008,8 +1008,9 @@ def _control_checks():
         try: xt.wait(10)
         except subprocess.TimeoutExpired: xt.kill()
         typed = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
-        result(r.stdout == "window true true\nfocus true\ntype true\nkeys true true\n" and typed == "hello, wörld\n",
-               "control: under X11 a window is found, pictured, brought forward and typed into", r.stdout + r.stderr[-400:] + repr(typed))
+        result(r.stdout == "window true true\nfocus true\nfront true\ntype true\nkeys true true\n" and typed == "hello, wörld\n",
+               "control: under X11 a window is found, pictured, brought forward, named by front_app and typed into",
+               r.stdout + r.stderr[-400:] + repr(typed))
     if x11 and shutil.which("xdotool"):
         p = subprocess.Popen([exe, "hold"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
         time.sleep(1)
@@ -1028,6 +1029,11 @@ def _control_checks():
         r = go("copy", "notepad", "hello from vow")
         result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true true"),
                "control: on Windows Notepad is brought forward, typed into, and the text copied back out", r.stdout + r.stderr[-400:])
+        r = go("read", "notepad", "hello from vow")
+        result(r.stdout == "read true true\n", "control: on Windows ui_text reads Notepad's text (UI Automation)", r.stdout + r.stderr[-400:])
+        r = go("scroll", "notepad")
+        result(r.stdout == "scroll true true true true true\n",
+               "control: on Windows ui_scroll moves Notepad's text a page at a time (ScrollPattern)", r.stdout + r.stderr[-400:])
         r = go("find", "notepad", "File")
         result(r.stdout == "found true true true\n", "control: on Windows a menu is found and pressed by name (UI Automation)", r.stdout + r.stderr[-400:])
         subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)

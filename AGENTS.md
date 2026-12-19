@@ -1247,7 +1247,16 @@ let answer = try_ask_json_image("Find the Save button.", "Where is it?", "{\"x\"
 let ws = windows();                                // [{app, title, x, y, width, height, focused}]
 let parts = ui_find("Notes", "save");              // buttons and fields by name, with where they are
 mouse_click(640, 400);  press_keys("tab");  press_keys("ctrl+shift+t");
+let app = front_app();                             // the app the person is using ("Mail"), even while ours is in front
+let page = ui_text(app);                           // its window's text, in reading order: the whole email or web page
+let more = ui_scroll(app, 2);                      // Control: two pages down (negative: up), app stays behind
 ```
+
+An assistant that works on "the app I'm in" reads first, then acts: `front_app()` names the app the person came
+from (this program's own window or menu bar popover does not count), `ui_text(app)` gives its window's text
+without bringing it forward, `ui_scroll(app, pages)` reveals more where the text holds only what is on screen, and
+`ui_find` / `ui_press` act on its buttons by name. Typing (`type_text`, `press_keys`) and clicks go to the app in
+front, so call `window_focus(app)` first; `ui_press` and `ui_scroll` work with the app behind.
 
 - `Screen("App")` sees only that app's windows and buttons; `Control("App")` types and clicks only while that
   app is in front (and clicks only inside its window). Plain `Screen` and `Control` mean any app. The runtime
@@ -1257,6 +1266,12 @@ mouse_click(640, 400);  press_keys("tab");  press_keys("ctrl+shift+t");
   `VOW_CONFIRM=1` asks before each one.
 - Coordinates are the screen's own (points on macOS). `screen_shot(app, 0)` is that size, so a pixel in it is
   a place to click; with a smaller max_width, scale x and y up by screen width / image width.
+- `ui_text` never reads a password field. Chrome, Edge, Arc and Electron apps (Slack, Signal...) build their web
+  content's tree when first asked, so their first read can take a second; a window with no accessible text gives
+  "". It is capped at 60 KB, each line once.
+- On several screens, coordinates span all of them (a window on a second screen can have x of 3840, or below 0),
+  and `mouse_click` takes them as they are. `screen_size()` and `screen_shot("", ...)` are the main screen only;
+  `screen_shot(app, ...)` pictures that app's window wherever it is.
 - `mod` in `press_keys` is cmd on macOS and ctrl elsewhere. Keys: letters, digits, enter, tab, space, escape,
   backspace, delete, arrows, home, end, pageup, pagedown, f1-f12, punctuation.
 - macOS asks the person once for Screen Recording and once for Accessibility (for the program, or the app that

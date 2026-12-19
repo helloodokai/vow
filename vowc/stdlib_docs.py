@@ -514,7 +514,8 @@ GROUPS = [
                 "macOS), and screen_shot with max_width 0 is that size, so a pixel in it is a place to click. macOS asks "
                 "the person once for Screen Recording and for Accessibility; Linux needs an X11 session (Wayland lets no "
                 "program control others); iOS refuses both (E0593).", [
-        ("screen_size()", "the main screen as JSON: {width, height}", ""),
+        ("screen_size()", "the main screen as JSON: {width, height}. Other screens' windows have coordinates beyond it "
+         "(or below 0), and mouse_click takes them as they are", ""),
         ("screen_shot(app, max_width)", "a PNG of the whole screen (app \"\") or of app's front window, at most max_width wide "
          "(0: the screen's own size); \"\" and why on stderr if it cannot. Pass it to try_ask_json_image to ask a model about it", ""),
         ("windows()", "the windows on screen, front first: [{app, title, x, y, width, height, focused}]; with Screen(\"app\"), "
@@ -522,6 +523,14 @@ GROUPS = [
         ("ui_find(app, text)", "the buttons, fields and other parts of app's front window whose name has text in it, any "
          "case (\"\" for all named ones): [{role, name, x, y, width, height}]. macOS Accessibility, Windows UI Automation, "
          "AT-SPI on Linux (GTK and Qt apps)", ""),
+        ("front_app()", "the app the person is using: the front window of another program, so while this program's own "
+         "window or menu bar popover is in front, it is the app they came from. \"\" if there is none, or with "
+         "Screen(\"app\") if it is another app", ""),
+        ("ui_text(app)", "the readable text of app's front window, without bringing it forward: static text, headings, links "
+         "and the values of fields and text areas, one line each, in reading order, each line once, at most 60 KB. "
+         "Includes what is scrolled out of view where the app exposes it (a whole web page or email thread). Never a "
+         "password field. Chrome and Electron apps are asked to expose their web content (the first read can take a "
+         "second). \"\" and why on stderr if it cannot. macOS Accessibility, Windows UI Automation, AT-SPI on Linux", ""),
         ("window_focus(app)", "brings app's front window forward; false if it has none or the system would not", ""),
         ("mouse_click(x, y)", "moves the mouse there and clicks; with Control(\"app\"), only inside that app's window while "
          "it is in front", ""),
@@ -530,6 +539,10 @@ GROUPS = [
          "macOS, ctrl elsewhere), \"ctrl+shift+t\", \"f5\", \"left\". A key that does not exist stops the program", ""),
         ("ui_press(app, name)", "presses the part of app's front window called name (any case), like a person clicking "
          "it; false if there is none that can be pressed", ""),
+        ("ui_scroll(app, pages)", "scrolls the main scroll area of app's front window by pages (negative: up, -100 to 100), "
+         "without moving the pointer or bringing the app forward; waits for the person like every Control call, and is "
+         "audited. False if nothing there scrolls. macOS: the scroll bar, else a scroll sent to that app alone; Windows: "
+         "ScrollPattern; Linux: an AT-SPI scroll bar (GTK and Qt)", ""),
     ]),
     ("Calendar, reminders and contacts", "Effects a reviewer sees: Calendar, Reminders and Contacts, each with (read) or "
                 "(write). On macOS and iOS they are the system's own, and the system asks the person the first time; a program "

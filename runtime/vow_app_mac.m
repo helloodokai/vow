@@ -421,8 +421,42 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     return web;
 }
 
+/* Screens: the window stays on the screen it was last on. Opened from the menu bar (its item, or its popover's
+   page), a hidden window comes up on that screen instead, where the person is looking. Nothing here centres on the
+   main display: AppKit's center does, so the window is placed by hand. */
+static NSScreen *screenWithMouse(void) {
+    NSPoint m = NSEvent.mouseLocation;
+    for (NSScreen *s in NSScreen.screens) if (NSMouseInRect(m, s.frame, NO)) return s;
+    return NSScreen.mainScreen;
+}
+static void centreOn(NSWindow *w, NSScreen *s) {
+    NSRect v = s.visibleFrame, f = w.frame;
+    f.size.width = MIN(f.size.width, v.size.width); f.size.height = MIN(f.size.height, v.size.height);
+    f.origin = NSMakePoint(NSMidX(v) - f.size.width / 2, NSMidY(v) - f.size.height / 2);
+    [w setFrame:f display:NO];
+}
+static bool onScreen(NSRect f, NSScreen *s) { return NSIntersectsRect(f, s.visibleFrame); }
+/* a hidden window moves to screen s, at the same place relative to it */
+static void moveTo(NSWindow *w, NSScreen *s) {
+    NSScreen *was = nil;
+    for (NSScreen *o in NSScreen.screens) if (onScreen(w.frame, o)) { was = o; break; }
+    if (was == s || onScreen(w.frame, s)) return;
+    if (!was) { centreOn(w, s); return; }
+    NSRect f = w.frame, a = was.visibleFrame, b = s.visibleFrame;
+    f.size.width = MIN(f.size.width, b.size.width); f.size.height = MIN(f.size.height, b.size.height);
+    CGFloat rx = a.size.width > f.size.width ? (f.origin.x - a.origin.x) / (a.size.width - f.size.width) : 0.5;
+    CGFloat ry = a.size.height > f.size.height ? (f.origin.y - a.origin.y) / (a.size.height - f.size.height) : 0.5;
+    f.origin = NSMakePoint(b.origin.x + MAX(0, MIN(1, rx)) * (b.size.width - f.size.width),
+                           b.origin.y + MAX(0, MIN(1, ry)) * (b.size.height - f.size.height));
+    [w setFrame:f display:NO];
+}
+
 - (void)showMain:(id)sender {
+    NSScreen *from = nil;                                       /* the menu bar the person just used, if any */
+    if (self.popover.shown) from = self.popWeb.window.screen;
+    else if ([sender isKindOfClass:[NSView class]]) from = ((NSView *)sender).window.screen;
     [self.popover performClose:nil];
+    if (from && !self.window.visible) moveTo(self.window, from);
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
 }
@@ -457,10 +491,15 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
 }
 
 - (void)menuBarClicked:(id)sender {
-    if (!self.popover) { [self showMain:nil]; return; }
+    /* the button that was clicked: each screen's menu bar has its own copy of the item */
+    NSView *button = [sender isKindOfClass:[NSView class]] && ((NSView *)sender).window ? sender : self.status.button;
+    if (!self.popover) { [self showMain:button]; return; }
     if (self.popover.shown) { [self.popover performClose:nil]; return; }
+    /* shown first, then the app activated: activating first can move the menu bar, and the popover with it,
+       to the screen of the app's last window */
+    [self.popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
     [NSApp activateIgnoringOtherApps:YES];
-    [self.popover showRelativeToRect:self.status.button.bounds ofView:self.status.button preferredEdge:NSRectEdgeMinY];
+    [self.popWeb.window makeKeyWindow];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
@@ -488,7 +527,12 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     else self.window.minSize = NSMakeSize(420, 300);
     self.window.delegate = self;
     self.window.tabbingMode = NSWindowTabbingModeDisallowed;
-    if (![self.window setFrameUsingName:@"main"]) [self.window center];   /* reopens where the person left it */
+    /* reopens where the person left it, on that screen; the first time, or if that screen is gone, in the middle of
+       the screen the person is using */
+    bool placed = [self.window setFrameUsingName:@"main"];
+    bool seen = false;
+    for (NSScreen *o in NSScreen.screens) if (onScreen(self.window.frame, o)) seen = true;
+    if (!placed || !seen) centreOn(self.window, screenWithMouse());
     self.window.frameAutosaveName = @"main";
 
     self.web = mainWeb = [self webView:self.window.contentView.bounds store:store];

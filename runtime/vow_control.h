@@ -38,6 +38,47 @@ static bool vow_ctl_escape_down(void);
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why);
 /* 1 pressed; 2 found but it has no press action, so r is where to click; 0 not found or failed (why says) */
 static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why);
+/* the readable text of w, each piece given to vow_ctl_line in reading order; password fields are never read */
+typedef struct VowCtlText VowCtlText;
+static bool vow_ctl_text(const VowCtlWin *w, VowCtlText *out, char *why);
+/* scroll w's main scroll area by pages (negative: up) without moving the pointer or bringing it forward */
+static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why);
+
+/* ---------- the text of a window: lines in reading order, each once, at most VOW_CTL_TEXT bytes ---------- */
+#define VOW_CTL_TEXT (60 * 1024)
+#define VOW_CTL_SEEN 8192
+struct VowCtlText { VowMB b; uint64_t seen[VOW_CTL_SEEN]; int lines; bool full; };
+/* one piece of text (a label, a paragraph, a field's value): each line of it, trimmed, unless already given.
+   false once the text is full, so the walk can stop. */
+static bool vow_ctl_line(VowCtlText *t, const char *s, size_t n) {
+    while (n > 0 && !t->full) {
+        size_t k = 0;
+        while (k < n && s[k] != '\n' && s[k] != '\r') k++;
+        const char *a = s; size_t m = k;
+        while (m && (unsigned char)*a <= ' ') { a++; m--; }
+        while (m && (unsigned char)a[m - 1] <= ' ') m--;
+        if (m) {
+            uint64_t h = 1469598103934665603ULL;
+            for (size_t i = 0; i < m; i++) { h ^= (unsigned char)a[i]; h *= 1099511628211ULL; }
+            if (!h) h = 1;
+            size_t i = (size_t)(h % VOW_CTL_SEEN), tries = 0;
+            while (t->seen[i] && t->seen[i] != h && tries++ < VOW_CTL_SEEN) i = (i + 1) % VOW_CTL_SEEN;
+            if (t->seen[i] != h) {
+                if (t->b.n + m + 1 > VOW_CTL_TEXT) { t->full = true; break; }
+                if (tries < VOW_CTL_SEEN) t->seen[i] = h;
+                VowMB *b = &t->b;
+                if (b->n) vmb_str(b, "\n");
+                VS_u8 piece = { (uint8_t *)a, (int64_t)m };
+                vmb_raw(b, piece);
+                t->lines++;
+            }
+        }
+        while (k < n && (s[k] == '\n' || s[k] == '\r')) k++;
+        s += k; n -= k;
+    }
+    return !t->full;
+}
+
 
 /* ---------- the key names press_keys takes ---------- */
 static const char *const vow_ctl_keys[] = {
@@ -297,6 +338,28 @@ static VS_u8 vow_ctl_screen_shot(VowArena *a, VS_u8 app, int64_t max_width, cons
 }
 
 /* ---------- acting ---------- */
+/* front_app: the app the person is using, not counting this program: the frontmost window of another process.
+   While this program's own window or menu bar popover is in front, that is the app they came from. "" if there is
+   none, or if this function may not see it (Screen("app") names others). */
+static VS_u8 vow_ctl_front_app(VowArena *a, const char *apps, VOW_LOCP) {
+    char why[300] = ""; int n;
+    VowCtlWin *w = vow_ctl_wins(&n, why);
+    const char *got = "";
+#ifdef _WIN32
+    int me = (int)GetCurrentProcessId();
+#else
+    int me = (int)getpid();
+#endif
+    for (int i = 0; w && i < n; i++) if (w[i].pid != me && w[i].app[0]) { got = w[i].app; break; }
+    if (!w) vow_ctl_say("front_app", why);
+    if (*got && !vow_ctl_in(apps, got)) got = "";
+    vow_dt_audit("front_app", got, w ? "ok" : "failed");
+    VS_u8 r = vow_str_new(a, (int64_t)strlen(got), vf_, vl_);
+    memcpy(r.ptr, got, strlen(got));
+    free(w);
+    return r;
+}
+
 static bool vow_ctl_window_focus(VS_u8 app, const char *apps, VOW_LOCP) {
     if (app.len < 1 || app.len > 120 || vow_dt_has_nul(app)) vow_panic("window_focus: the app name is 1 to 120 bytes", vf_, vl_);
     char *nm = vow_dt_cstr(app), why[300] = "";
@@ -437,6 +500,49 @@ static bool vow_ctl_ui_press(VS_u8 app, VS_u8 name, const char *apps, VOW_LOCP) 
     return ok;
 }
 
+/* ---------- reading and scrolling another app's window, without bringing it forward ---------- */
+static VS_u8 vow_ctl_ui_text(VowArena *a, VS_u8 app, const char *apps, VOW_LOCP) {
+    if (app.len < 1 || app.len > 120 || vow_dt_has_nul(app)) vow_panic("ui_text: the app name is 1 to 120 bytes", vf_, vl_);
+    char *nm = vow_dt_cstr(app), why[300] = "", detail[200];
+    if (!vow_ctl_in(apps, nm)) vow_ctl_refuse("ui_text", "app", nm, "Screen", apps, vf_, vl_);
+    VowCtlText *t = (VowCtlText *)calloc(1, sizeof *t);
+    bool ok = false;
+    int n; VowCtlWin *ws = t ? vow_ctl_wins(&n, why) : NULL;
+    const VowCtlWin *w = ws ? vow_ctl_front_of(ws, n, nm) : NULL;
+    if (!t) snprintf(why, sizeof why, "out of memory");
+    else if (ws && !w) snprintf(why, sizeof why, "%s has no window on screen", nm);
+    if (w) ok = vow_ctl_text(w, t, why);
+    free(ws);
+    if (!ok) vow_ctl_say("ui_text", why);
+    snprintf(detail, sizeof detail, "%s: %d lines%s", nm, t && ok ? t->lines : 0, t && t->full ? " (cut at 60 KB)" : "");
+    vow_dt_done("ui_text", detail, ok);
+    size_t len = t && ok ? t->b.n : 0;
+    VS_u8 r = vow_str_new(a, (int64_t)len, vf_, vl_);
+    if (len) memcpy(r.ptr, t->b.p, len);
+    if (t) { free(t->b.p); free(t); }
+    free(nm);
+    return r;
+}
+static bool vow_ctl_ui_scroll(VS_u8 app, int64_t pages, const char *apps, VOW_LOCP) {
+    if (app.len < 1 || app.len > 120 || vow_dt_has_nul(app)) vow_panic("ui_scroll: the app name is 1 to 120 bytes", vf_, vl_);
+    if (pages < -100 || pages > 100) vow_panic("ui_scroll: pages is -100 to 100 (negative scrolls up)", vf_, vl_);
+    char *nm = vow_dt_cstr(app), why[300] = "", detail[200];
+    if (!vow_ctl_in(apps, nm)) vow_ctl_refuse("ui_scroll", "app", nm, "Control", apps, vf_, vl_);
+    snprintf(detail, sizeof detail, "%s: %lld pages", nm, (long long)pages);
+    bool ok = pages == 0;
+    if (pages && vow_ctl_begin("ui_scroll", detail)) {
+        int n; VowCtlWin *ws = vow_ctl_wins(&n, why);
+        const VowCtlWin *w = ws ? vow_ctl_front_of(ws, n, nm) : NULL;
+        if (ws && !w) snprintf(why, sizeof why, "%s has no window on screen", nm);
+        if (w) ok = vow_ctl_scroll(w, (int)pages, why);
+        free(ws);
+        if (!ok) vow_ctl_say("ui_scroll", why);
+        vow_ctl_end("ui_scroll", detail, ok);
+    }
+    free(nm);
+    return ok;
+}
+
 /* ---------- element JSON, shared by the backends ---------- */
 static void vow_ctl_elem(VowMB *b, int *count, const char *role, const char *name, int x, int y, int w, int h) {
     char num[120];
@@ -485,6 +591,11 @@ static int64_t vow_ctl_idle_ms(void) { return vow_mac_idle_ms(); }
 static bool vow_ctl_escape_down(void) { return vow_mac_escape_down(); }
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why) { return vow_mac_find(w, text, json, count, why); }
 static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why) { return vow_mac_press(w, name, r, why); }
+bool vow_mac_text(const VowCtlWin *w, void *out, int *lines, char *why);
+bool vow_mac_scroll(const VowCtlWin *w, int pages, char *why);
+bool vow_mac_line(void *out, const char *s, size_t n) { return vow_ctl_line((VowCtlText *)out, s, n); }
+static bool vow_ctl_text(const VowCtlWin *w, VowCtlText *out, char *why) { return vow_mac_text(w, out, &out->lines, why); }
+static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why) { return vow_mac_scroll(w, pages, why); }
 
 /* =============================== Windows =============================== */
 #elif defined(_WIN32)
@@ -521,7 +632,7 @@ static BOOL CALLBACK vow_win_each(HWND h, LPARAM lp) {
         }
         CloseHandle(p);
     }
-    w->id = (uint64_t)(uintptr_t)h; w->x = r.left; w->y = r.top; w->w = r.right - r.left; w->h = r.bottom - r.top;
+    w->id = (uint64_t)(uintptr_t)h; w->pid = (int)pid; w->x = r.left; w->y = r.top; w->w = r.right - r.left; w->h = r.bottom - r.top;
     w->focused = h == e->front;
     e->n++;
     return TRUE;
@@ -626,7 +737,7 @@ static bool vow_ctl_escape_down(void) { return (GetAsyncKeyState(VK_ESCAPE) & 0x
 
 /* UI Automation: every element under the window, by name */
 typedef bool (*VowUiaEach)(IUIAutomationElement *e, const char *role, const char *name, RECT r, void *ctx);
-static bool vow_uia_walk(const VowCtlWin *t, VowUiaEach each, void *ctx, char *why) {
+static bool vow_uia_walk(const VowCtlWin *t, int max, VowUiaEach each, void *ctx, char *why) {
     HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     IUIAutomation *ua = NULL; IUIAutomationElement *root = NULL; IUIAutomationCondition *all = NULL; IUIAutomationElementArray *found = NULL;
     bool ok = false;
@@ -638,7 +749,7 @@ static bool vow_uia_walk(const VowCtlWin *t, VowUiaEach each, void *ctx, char *w
     } else {
         int n = 0; IUIAutomationElementArray_get_Length(found, &n);
         ok = true;
-        for (int i = 0; i < n && i < 5000; i++) {
+        for (int i = 0; i < n && i < max; i++) {
             IUIAutomationElement *e = NULL;
             if (FAILED(IUIAutomationElementArray_GetElement(found, i, &e)) || !e) continue;
             BSTR bn = NULL, br = NULL; RECT r = { 0, 0, 0, 0 };
@@ -669,7 +780,7 @@ static bool vow_uia_find_one(IUIAutomationElement *e, const char *role, const ch
 }
 static bool vow_ctl_find(const VowCtlWin *t, const char *text, VowMB *json, int *count, char *why) {
     VowUiaFind f = { text, json, count };
-    return vow_uia_walk(t, vow_uia_find_one, &f, why);
+    return vow_uia_walk(t, 5000, vow_uia_find_one, &f, why);
 }
 typedef struct { const char *name; int done; int *r; } VowUiaPress;
 static bool vow_uia_press_one(IUIAutomationElement *e, const char *role, const char *name, RECT r, void *ctx) {
@@ -687,9 +798,77 @@ static bool vow_uia_press_one(IUIAutomationElement *e, const char *role, const c
 }
 static int vow_ctl_press(const VowCtlWin *t, const char *name, int r[4], char *why) {
     VowUiaPress p = { name, 0, r };
-    if (!vow_uia_walk(t, vow_uia_press_one, &p, why)) return 0;
+    if (!vow_uia_walk(t, 5000, vow_uia_press_one, &p, why)) return 0;
     if (p.done == 0 || p.done == 3) { snprintf(why, 300, p.done ? "%s would not press it" : "nothing called that in %s", t->app); return 0; }
     return p.done;
+}
+/* the readable text: each element's text in document order; a password box is never read */
+static void vow_win_line(VowCtlText *t, BSTR b) {
+    int n = b ? WideCharToMultiByte(CP_UTF8, 0, b, -1, NULL, 0, NULL, NULL) : 0;
+    char *u = n > 1 ? (char *)malloc((size_t)n) : NULL;
+    if (u) { WideCharToMultiByte(CP_UTF8, 0, b, -1, u, n, NULL, NULL); vow_ctl_line(t, u, strlen(u)); free(u); }
+}
+static bool vow_uia_text_one(IUIAutomationElement *e, const char *role, const char *name, RECT r, void *ctx) {
+    (void)role; (void)name; (void)r; VowCtlText *t = (VowCtlText *)ctx;
+    BOOL secret = FALSE; CONTROLTYPEID ct = 0;
+    IUIAutomationElement_get_CurrentIsPassword(e, &secret);
+    if (secret) return true;
+    IUIAutomationElement_get_CurrentControlType(e, &ct);
+    BSTR got = NULL; IUnknown *pat = NULL;
+    if (ct == UIA_EditControlTypeId || ct == UIA_DocumentControlTypeId) {
+        if (SUCCEEDED(IUIAutomationElement_GetCurrentPattern(e, UIA_ValuePatternId, &pat)) && pat) {
+            IUIAutomationValuePattern_get_CurrentValue((IUIAutomationValuePattern *)pat, &got);
+            pat->lpVtbl->Release(pat); pat = NULL;
+        }
+        if ((!got || !SysStringLen(got)) && SUCCEEDED(IUIAutomationElement_GetCurrentPattern(e, UIA_TextPatternId, &pat)) && pat) {
+            IUIAutomationTextRange *all = NULL;
+            if (SUCCEEDED(IUIAutomationTextPattern_get_DocumentRange((IUIAutomationTextPattern *)pat, &all)) && all) {
+                SysFreeString(got); got = NULL;
+                IUIAutomationTextRange_GetText(all, 200000, &got);
+                IUIAutomationTextRange_Release(all);
+            }
+            pat->lpVtbl->Release(pat);
+        }
+    } else if (ct == UIA_TextControlTypeId || ct == UIA_HyperlinkControlTypeId) {
+        IUIAutomationElement_get_CurrentName(e, &got);
+    }
+    if (got) { vow_win_line(t, got); SysFreeString(got); }
+    return !t->full;
+}
+static bool vow_ctl_text(const VowCtlWin *w, VowCtlText *out, char *why) {
+    return vow_uia_walk(w, 40000, vow_uia_text_one, out, why);
+}
+/* the largest element that scrolls up and down (UI Automation's ScrollPattern), scrolled a page at a time */
+typedef struct { IUIAutomationElement *best; double area; } VowUiaScroll;
+static bool vow_uia_scroll_one(IUIAutomationElement *e, const char *role, const char *name, RECT r, void *ctx) {
+    (void)role; (void)name; VowUiaScroll *s = (VowUiaScroll *)ctx;
+    double area = (double)(r.right - r.left) * (double)(r.bottom - r.top);
+    if (area <= s->area) return true;
+    IUnknown *pat = NULL; BOOL can = FALSE;
+    if (SUCCEEDED(IUIAutomationElement_GetCurrentPattern(e, UIA_ScrollPatternId, &pat)) && pat) {
+        IUIAutomationScrollPattern_get_CurrentVerticallyScrollable((IUIAutomationScrollPattern *)pat, &can);
+        pat->lpVtbl->Release(pat);
+    }
+    if (can) { if (s->best) IUIAutomationElement_Release(s->best); IUIAutomationElement_AddRef(e); s->best = e; s->area = area; }
+    return true;
+}
+static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why) {
+    HRESULT init = CoInitializeEx(NULL, COINIT_MULTITHREADED);     /* held across the walk, so its element stays usable */
+    VowUiaScroll s = { NULL, 0 };
+    bool ok = vow_uia_walk(w, 20000, vow_uia_scroll_one, &s, why);
+    if (ok && !s.best) { snprintf(why, 300, "%s has nothing that scrolls (UI Automation)", w->app); ok = false; }
+    if (ok) {
+        IUnknown *pat = NULL;
+        ok = SUCCEEDED(IUIAutomationElement_GetCurrentPattern(s.best, UIA_ScrollPatternId, &pat)) && pat;
+        for (int i = 0; ok && i < (pages < 0 ? -pages : pages); i++)
+            ok = SUCCEEDED(IUIAutomationScrollPattern_Scroll((IUIAutomationScrollPattern *)pat, ScrollAmount_NoAmount,
+                                                             pages < 0 ? ScrollAmount_LargeDecrement : ScrollAmount_LargeIncrement));
+        if (pat) pat->lpVtbl->Release(pat);
+        if (!ok) snprintf(why, 300, "%s would not scroll", w->app);
+    }
+    if (s.best) IUIAutomationElement_Release(s.best);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return ok;
 }
 
 /* =============================== Linux and other Unix: X11, loaded at run time =============================== */
@@ -797,6 +976,8 @@ static bool vow_ctl_list(VowCtlWin *out, int *n, char *why) {
         VowXID r, child; int gx, gy; unsigned gw, gh, bw, dep;
         if (!vx.geom(d, w, &r, &gx, &gy, &gw, &gh, &bw, &dep) || gw < 2 || gh < 2) continue;
         int sx = 0, sy = 0; vx.trans(d, w, root, 0, 0, &sx, &sy, &child);
+        unsigned long pn = 0; unsigned char *pp = vow_x_prop(d, w, "_NET_WM_PID", 6 /* XA_CARDINAL */, &pn);
+        if (pp) { if (pn) o->pid = (int)*(unsigned long *)pp; vx.xfree(pp); }
         o->id = w; o->x = sx; o->y = sy; o->w = (int)gw; o->h = (int)gh; o->focused = w == active;
         (*n)++;
     }
@@ -952,6 +1133,9 @@ static struct {
     char *(*name)(void *, void **); char *(*role)(void *, void **); int (*pid)(void *, void **);
     void *(*comp)(void *); VowAtspiRect *(*extents)(void *, int, void **);
     void *(*action)(void *); int (*do_action)(void *, int, void **);
+    void *(*text)(void *); int (*text_count)(void *, void **); char *(*text_get)(void *, int, int, void **);
+    void *(*value)(void *); double (*val_get)(void *, void **), (*val_min)(void *, void **), (*val_max)(void *, void **);
+    int (*val_set)(void *, double, void **);
     void (*gfree)(void *); void (*unref)(void *); void (*errfree)(void *);
 } va;
 static bool vow_atspi_load(char *why) {
@@ -965,6 +1149,10 @@ static bool vow_atspi_load(char *why) {
             VA(role, a, "atspi_accessible_get_role_name"); VA(pid, a, "atspi_accessible_get_process_id");
             VA(comp, a, "atspi_accessible_get_component_iface"); VA(extents, a, "atspi_component_get_extents");
             VA(action, a, "atspi_accessible_get_action_iface"); VA(do_action, a, "atspi_action_do_action");
+            VA(text, a, "atspi_accessible_get_text_iface"); VA(text_count, a, "atspi_text_get_character_count");
+            VA(text_get, a, "atspi_text_get_text"); VA(value, a, "atspi_accessible_get_value_iface");
+            VA(val_get, a, "atspi_value_get_current_value"); VA(val_min, a, "atspi_value_get_minimum_value");
+            VA(val_max, a, "atspi_value_get_maximum_value"); VA(val_set, a, "atspi_value_set_current_value");
             VA(gfree, g, "g_free"); VA(errfree, g, "g_error_free"); VA(unref, o, "g_object_unref");
 #undef VA
             va.ok = va.init && va.desktop && va.child && va.extents && va.unref && va.gfree && va.errfree;
@@ -985,7 +1173,8 @@ static void *vow_atspi_app(const VowCtlWin *t) {
         void *app = va.child(desk, i, &err); vow_atspi_clear(&err);
         if (!app) continue;
         char *nm = va.name(app, &err); vow_atspi_clear(&err);
-        if (nm && vow_ctl_app_is(nm, t->app)) found = app; else va.unref(app);
+        int pid = t->pid && va.pid ? va.pid(app, &err) : 0; vow_atspi_clear(&err);
+        if (pid ? pid == t->pid : nm && vow_ctl_app_is(nm, t->app)) found = app; else va.unref(app);
         if (nm) va.gfree(nm);
     }
     va.unref(desk);
@@ -1055,6 +1244,84 @@ static int vow_ctl_press(const VowCtlWin *t, const char *name, int r[4], char *w
     return p.done;
 }
 
+/* the app's window that is t (by title), else the app itself */
+static void *vow_atspi_window(void *app, const VowCtlWin *t) {
+    void *err = NULL;
+    int n = va.count(app, &err); vow_atspi_clear(&err);
+    for (int i = 0; i < n; i++) {
+        void *w = va.child(app, i, &err); vow_atspi_clear(&err);
+        if (!w) continue;
+        char *nm = va.name(w, &err); vow_atspi_clear(&err);
+        bool it = nm && *t->title && !strcmp(nm, t->title);
+        if (nm) va.gfree(nm);
+        if (it) return w;
+        va.unref(w);
+    }
+    return NULL;
+}
+static bool vow_atspi_text_one(void *acc, const char *role, const char *name, void *ctx) {
+    VowCtlText *t = (VowCtlText *)ctx;
+    if (!strcmp(role, "password text")) return true;               /* never a password */
+    void *err = NULL, *tx = va.text && va.text_get ? va.text(acc) : NULL;
+    bool more = true;
+    if (tx) {
+        int n = va.text_count ? va.text_count(tx, &err) : -1; vow_atspi_clear(&err);
+        char *got = n != 0 ? va.text_get(tx, 0, n > 0 ? n : -1, &err) : NULL; vow_atspi_clear(&err);
+        if (got) { more = vow_ctl_line(t, got, strlen(got)); va.gfree(got); }
+        va.unref(tx);
+    } else if (!strcmp(role, "heading") || !strcmp(role, "link") || !strcmp(role, "label")) {
+        more = vow_ctl_line(t, name, strlen(name));
+    }
+    return more;
+}
+static bool vow_ctl_text(const VowCtlWin *w, VowCtlText *out, char *why) {
+    if (!vow_atspi_load(why)) return false;
+    void *app = vow_atspi_app(w);
+    if (!app) { snprintf(why, 300, "%s does not publish its text (AT-SPI); GTK and Qt apps do, and Chrome with --force-renderer-accessibility", w->app); return false; }
+    void *win = vow_atspi_window(app, w); int seen = 0;
+    vow_atspi_walk(win ? win : app, 0, &seen, vow_atspi_text_one, out);
+    if (win) va.unref(win);
+    va.unref(app);
+    return true;
+}
+/* the tallest vertical scroll bar: its value moves by the bar's own height in pixels a page, as GTK's do */
+typedef struct { void *best; int height; } VowAtspiScroll;
+static bool vow_atspi_scroll_one(void *acc, const char *role, const char *name, void *ctx) {
+    (void)name; VowAtspiScroll *s = (VowAtspiScroll *)ctx;
+    if (strcmp(role, "scroll bar")) return true;
+    void *err = NULL, *c = va.comp ? va.comp(acc) : NULL; VowAtspiRect *r = c ? va.extents(c, 0, &err) : NULL; vow_atspi_clear(&err);
+    if (r && r->height > r->width && r->height > s->height) {
+        void *v = va.value ? va.value(acc) : NULL;
+        if (v) { if (s->best) va.unref(s->best); s->best = v; s->height = r->height; }
+    }
+    if (r) va.gfree(r);
+    if (c) va.unref(c);
+    return true;
+}
+static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why) {
+    if (!vow_atspi_load(why)) return false;
+    if (!va.val_get || !va.val_set) { snprintf(why, 300, "this AT-SPI cannot scroll"); return false; }
+    void *app = vow_atspi_app(w);
+    if (!app) { snprintf(why, 300, "%s does not publish its scroll bars (AT-SPI); GTK and Qt apps do", w->app); return false; }
+    void *win = vow_atspi_window(app, w); int seen = 0;
+    VowAtspiScroll s = { NULL, 0 };
+    vow_atspi_walk(win ? win : app, 0, &seen, vow_atspi_scroll_one, &s);
+    if (win) va.unref(win);
+    va.unref(app);
+    if (!s.best) { snprintf(why, 300, "%s shows no scroll bar to move (AT-SPI)", w->app); return false; }
+    void *err = NULL;
+    double now = va.val_get(s.best, &err); vow_atspi_clear(&err);
+    double lo = va.val_min ? va.val_min(s.best, &err) : 0; vow_atspi_clear(&err);
+    double hi = va.val_max ? va.val_max(s.best, &err) : now; vow_atspi_clear(&err);
+    double to = now + pages * 0.9 * s.height;
+    if (to < lo) to = lo;
+    if (to > hi) to = hi;
+    bool ok = va.val_set(s.best, to, &err); vow_atspi_clear(&err);
+    va.unref(s.best);
+    if (!ok) snprintf(why, 300, "%s would not scroll", w->app);
+    return ok;
+}
+
 /* =============================== iOS: no app may see or control another =============================== */
 #else
 static bool vow_ios_no(char *why) { snprintf(why, 300, "iOS lets no app see or control others"); return false; }
@@ -1069,6 +1336,8 @@ static int64_t vow_ctl_idle_ms(void) { return -1; }
 static bool vow_ctl_escape_down(void) { return false; }
 static bool vow_ctl_find(const VowCtlWin *w, const char *text, VowMB *json, int *count, char *why) { (void)w; (void)text; (void)json; (void)count; return vow_ios_no(why); }
 static int vow_ctl_press(const VowCtlWin *w, const char *name, int r[4], char *why) { (void)w; (void)name; (void)r; vow_ios_no(why); return 0; }
+static bool vow_ctl_text(const VowCtlWin *w, VowCtlText *out, char *why) { (void)w; (void)out; return vow_ios_no(why); }
+static bool vow_ctl_scroll(const VowCtlWin *w, int pages, char *why) { (void)w; (void)pages; return vow_ios_no(why); }
 #endif
 
 #endif
