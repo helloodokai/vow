@@ -2264,6 +2264,87 @@ def _page_type_checks():
 alongside(_page_type_checks)
 
 
+def _react_checks():
+    """vowc new --app --react: a React + TypeScript page that tsc checks, esbuild bundles and the app shows."""
+    tmp = tempfile.mkdtemp()
+    r = subprocess.run(VOWC + ["new", str(Path(tmp, "nope")), "--react"], capture_output=True, text=True)
+    result(r.returncode == 2 and "--react goes with --app or --web" in r.stderr, "react: --react needs --app or --web", r.stderr[-300:])
+    # a TypeScript page with no esbuild anywhere: a clear error, and nothing downloaded unasked
+    d = Path(tmp, "plain")
+    (d / "ui" / "src").mkdir(parents=True)
+    (d / "main.vow").write_text("pub fn f() -> i64 { return 1; }\n")
+    (d / "ui" / "index.html").write_text('<script src="dist/main.js"></script>')
+    (d / "ui" / "src" / "main.ts").write_text("vow.f().then(n => console.log(n + 1));\n")
+    if not shutil.which("esbuild"):
+        empty = str(Path(tmp, "cache"))
+        env = {k: v for k, v in os.environ.items() if k != "VOW_FETCH_ESBUILD"}
+        env.update(XDG_CACHE_HOME=empty, LOCALAPPDATA=empty)
+        b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(Path(tmp, "x"))], capture_output=True, text=True, env=env)
+        result(b.returncode == 1 and "E0600" in b.stderr and "no esbuild" in b.stderr and "VOW_FETCH_ESBUILD=1" in b.stderr
+               and "W0600" in b.stderr and not Path(empty).exists(),
+               "react: a TypeScript page without esbuild says how to get one, and says its types were not checked", b.stderr[-800:])
+    npm = shutil.which("npm")
+    if not npm:
+        print("SKIP  react: a React starter needs npm")
+        return
+    d = Path(tmp, "hello_react")
+    r = subprocess.run(VOWC + ["new", str(d), "--app", "--react"], capture_output=True, text=True)
+    i = subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=d / "ui", capture_output=True, text=True, timeout=600)
+    if i.returncode:
+        return result(False, "react: npm install in the starter's ui/", (i.stdout + i.stderr)[-800:])
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow")], capture_output=True, text=True)
+    result(c.returncode == 0 and c.stderr.strip() == "" and "readonly count: (text: string) => Promise<Vow.Counts>;" in (d / "ui" / "vow.d.ts").read_text(),
+           "react: the starter checks, tsc included, and its page is typed", c.stderr[-800:])
+    t = subprocess.run(VOWC + ["test", str(d / "main.vow")], capture_output=True, text=True)
+    result(t.returncode == 0, "react: the starter's examples pass", (t.stdout + t.stderr)[-600:])
+    app_tsx = d / "ui" / "src" / "App.tsx"
+    good = app_tsx.read_text()
+    app_tsx.write_text(good + "\nexport const n: number = vow.greet(\"a\");\n")
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow")], capture_output=True, text=True)
+    result(c.returncode == 1 and "E0600" in c.stderr and "TS2322" in c.stderr and "App.tsx" in c.stderr,
+           "react: a type error in the page is a vowc error with its file and line", c.stderr[-600:])
+    app_tsx.write_text(good)
+    system = platform.system()
+    if system == "Linux" and subprocess.run(["pkg-config", "--exists", "webkit2gtk-4.1"]).returncode:
+        print("SKIP  react: building apps on Linux needs libwebkit2gtk-4.1-dev")
+        return
+    out = Path(tmp, "Hello React.app") if system == "Darwin" else Path(tmp, "hello-react" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(out)], capture_output=True, text=True)
+    result(b.returncode == 0 and (d / "ui" / "dist" / "main.js").is_file(), "react: the starter builds as an app, its page bundled",
+           (b.stdout + b.stderr)[-1500:])
+    if b.returncode:
+        return
+    if system == "Darwin":
+        res = out / "Contents" / "Resources" / "ui"
+        result((res / "dist" / "main.js").is_file() and not (res / "src").exists() and not (res / "node_modules").exists(),
+               "react: the app carries the bundle, not the sources or node_modules", str(sorted(p.name for p in res.iterdir())))
+        exe = out / "Contents" / "MacOS" / "Hello React"
+    else:
+        exe = out
+        result(exe.stat().st_size < 30_000_000, "react: node_modules stay out of the program", str(exe.stat().st_size))
+    probe = ('await new Promise(r => setTimeout(r, 500)); '
+             'return [document.getElementById("root").innerHTML.includes("Greet"), await vow.greet("Ada"), await vow.count("hi there")]')
+    try:
+        p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90)
+        out_text = p.stdout + p.stderr[-600:]
+        got = json.loads(p.stdout.strip().splitlines()[-1])
+    except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        got, out_text = None, repr(e)[-600:]
+    result(got == [True, "Hello, Ada!", {"words": 2, "letters": 7}], "react: the app shows the React page, which calls its pub functions", out_text)
+    from vowc.web import linker_dir
+    if linker_dir():
+        w = Path(tmp, "hello_web")
+        subprocess.run(VOWC + ["new", str(w), "--web", "--react"], capture_output=True, text=True)
+        shutil.copytree(d / "ui" / "node_modules", w / "ui" / "node_modules", symlinks=True)
+        b = subprocess.run(VOWC + ["build", str(w / "main.vow"), "--web", "-o", str(Path(tmp, "webout"))], capture_output=True, text=True)
+        got = sorted(p.name for p in Path(tmp, "webout").iterdir()) if Path(tmp, "webout").exists() else []
+        result(b.returncode == 0 and got == ["app.wasm", "dist", "index.html", "review.txt", "vow.js"],
+               "react: a --web --react starter builds into a folder with its page bundled", (b.stdout + b.stderr)[-800:] + str(got))
+
+
+alongside(_react_checks)
+
+
 def _ios_checks():
     """vowc --app --target ios: the same app as an iPhone app; it runs in the Simulator when VOW_TEST_IOS=1."""
     cam = ROOT / "examples/camera_app/main.vow"

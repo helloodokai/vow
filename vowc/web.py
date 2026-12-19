@@ -86,7 +86,11 @@ def build(ck, csrc, entry, out_dir, release, args=(), emit_c=None):
         cards.append(f"{rest} | {os.path.relpath(os.path.abspath(path), root)}:{line}")
     (out / "review.txt").write_text("\n".join(cards) + "\n", encoding="utf-8")
     own = Path(entry).resolve().parent / "index.html"
-    if own.exists():
+    ui = Path(entry).resolve().parent / "ui"
+    if (ui / "index.html").is_file():           # a page in ui/, as an app keeps it (TypeScript bundled into dist/)
+        from .ui_bundle import copy_ui
+        copy_ui(ui, out)
+    elif own.exists():
         shutil.copy(own, out / "index.html")
     else:
         cfg = json.dumps(page_config(ck, entry, list(args))).replace("</", "<\\/")

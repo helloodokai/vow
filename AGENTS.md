@@ -923,6 +923,7 @@ Needs `wasm-ld` once (Mac: `brew install lld`).
 
 ```
 vowc new NAME --app              # main.vow and its page in ui/index.html
+vowc new NAME --app --react      # the page in React + TypeScript (ui/src); then cd ui && npm install
 vowc run main.vow --app          # opens the window; Cmd-R reloads the page after a ui/ edit
 vowc build main.vow --app        # Mac: "Name.app", signed. Windows: "Name.exe". Linux: one executable.
                                  # --release turns off the inspector (and the console on Windows)
@@ -952,6 +953,16 @@ and examples as its doc comment. Editors and `tsc` read it for plain JS pages to
 it is written again each time (a `--web` program's `ui/vow.d.ts` types the `Vow` loader instead). They also read
 every .html, .js, .jsx, .ts and .tsx file of `ui/` (not node_modules or dist/) and stop on `vow.NAME(...)` where
 NAME is not a pub fn, or the number of arguments is wrong (E0599); `vowc fix` renames a near miss.
+
+A page in TypeScript or JSX starts at `ui/src/main.tsx` (or `main.ts`, `main.jsx`). `vowc build` and `run` bundle
+it with esbuild into `ui/dist/main.js` (and `dist/main.css` if it imports CSS), which `ui/index.html` loads with
+`<script src="dist/main.js"></script>`; `vowc run --app` rebuilds it on every save, so Cmd-R shows the edit. Before
+that, `check`, `build` and `run` run tsc over it, and each type error is E0600 at its file and line (no tsc is
+W0600: the types were not checked). esbuild and tsc come from `ui/node_modules` (`npm install` in `ui/`; the
+`--react` starter's package.json has React, esbuild and TypeScript), then PATH. With neither, `VOW_FETCH_ESBUILD=1`
+lets vowc download its pinned esbuild, checked against its sha512. A built app carries `dist/`, not `src/` or
+`node_modules`. Use `Vow.Name` for the program's types (`useState<Vow.Counts | null>(null)`). `--web --react` does
+the same for a --web program: its page in `ui/` loads `vow.js` and runs the whole program with `Vow.load("app.wasm")`.
 
 More window settings go in the page's `<head>` (macOS for now; Windows and Linux ignore them):
 

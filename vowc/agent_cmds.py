@@ -278,13 +278,202 @@ APP_HTML = """<!DOCTYPE html>
 """
 
 
-def new(name, server=False, web=False, app=False):
+REACT_APP_MAIN = """// __NAME__: a desktop app whose page is React and TypeScript, in ui/src. It calls the pub functions below
+// and nothing else; ui/vow.d.ts, written by vowc, types them for the page.
+//   cd ui && npm install           (once: React, esbuild and TypeScript, into ui/node_modules)
+//   vowc run main.vow --app        (Cmd-R in the window reloads the page after you edit ui/src)
+
+// What the page shows for some text.
+struct Counts { words: i64, letters: i64, }
+
+// Says hello, for the page's button.
+pub fn greet(name: str) -> str uses Alloc
+  example greet("Ada") == "Hello, Ada!"
+  example greet("  ") == "Hello!"
+{
+    if name.trim() == "" { return "Hello!"; }
+    return f"Hello, {name.trim()}!";
+}
+
+// Counts the words and letters in text.
+pub fn count(text: str) -> Counts uses Alloc
+  example count("hi there") == Counts { words: 2, letters: 7, }
+  example count("") == Counts { words: 0, letters: 0, }
+{
+    var letters = 0;
+    for i in 0..text.len {
+        if text[i] != 32u8 { letters += 1; }
+    }
+    return Counts { words: text.words().len, letters: letters, };
+}
+"""
+
+REACT_WEB_MAIN = """// __NAME__: a program that runs in a browser, with a page in React and TypeScript (ui/src).
+// The page runs the whole program with the arguments you type, as a terminal would.
+//   cd ui && npm install           (once: React, esbuild and TypeScript, into ui/node_modules)
+//   vowc run main.vow --web        (or in a terminal: vowc run main.vow -- some words)
+
+fn shout(words: str) -> str uses Alloc
+  example shout("hi there") == "HI THERE!"
+  example shout("") == "!"
+{
+    return f"{words.to_upper()}!";
+}
+
+fn main() uses Io, Alloc {
+    var words = list(str);
+    for i in 1..arg_count() { words.push(arg(i)); }
+    println(shout(join(words, " ")));
+}
+"""
+
+REACT_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>__TITLE__</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; text-align: center;
+         background: Canvas; color: CanvasText; cursor: default; }
+  main { display: grid; gap: 12px; padding: 24px; }
+  form { display: flex; gap: 8px; }
+  input { font: inherit; padding: 6px 10px; border-radius: 7px; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+          background: transparent; color: inherit; }
+  button { font: inherit; font-weight: 500; padding: 6px 14px; border: 0; border-radius: 7px; background: AccentColor; color: white; }
+  h1 { font-size: 22px; font-weight: 600; margin: 0; min-height: 1.4em; }
+  p { margin: 0; opacity: .7; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+__SCRIPTS__
+</body>
+</html>
+"""
+
+REACT_MAIN_TSX = """// The page's start: React draws App into #root. vowc bundles this with esbuild into dist/main.js.
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+
+createRoot(document.getElementById("root")!).render(<App />);
+"""
+
+REACT_APP_TSX = """// The page. vow.greet and vow.count are the pub functions of main.vow; ui/vow.d.ts types them.
+import { useState, type FormEvent } from "react";
+
+export function App() {
+  const [name, setName] = useState("");
+  const [hello, setHello] = useState("");
+  const [counts, setCounts] = useState<Vow.Counts | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setHello(await vow.greet(name));
+    setCounts(await vow.count(name));
+  }
+
+  return (
+    <main>
+      <h1>{hello}</h1>
+      <form onSubmit={submit}>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder="Your name" autoFocus />
+        <button>Greet</button>
+      </form>
+      <p>{counts && `${counts.words} words, ${counts.letters} letters`}</p>
+    </main>
+  );
+}
+"""
+
+REACT_WEB_APP_TSX = """// The page. Vow.load runs the program (app.wasm, built by vowc --web); ui/vow.d.ts types it.
+import { useState, type FormEvent } from "react";
+
+export function App() {
+  const [words, setWords] = useState("");
+  const [out, setOut] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const program = await Vow.load("app.wasm");
+    const r = program.run({ args: words.split(" ").filter(w => w !== "") });
+    setOut(r.code === 0 ? r.stdout : r.stderr);
+  }
+
+  return (
+    <main>
+      <h1>{out}</h1>
+      <form onSubmit={submit}>
+        <input value={words} onChange={e => setWords(e.target.value)} placeholder="Some words" autoFocus />
+        <button>Shout</button>
+      </form>
+    </main>
+  );
+}
+"""
+
+REACT_PACKAGE = """{
+  "name": "__NAME__-ui",
+  "private": true,
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "esbuild": "0.28.2",
+    "typescript": "^5.9.0"
+  }
+}
+"""
+
+REACT_TSCONFIG = """{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["es2020", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true
+  },
+  "include": ["src", "vow.d.ts"]
+}
+"""
+
+
+def react_starter(name, base, web):
+    """ui/ with a React + TypeScript page: index.html, src/main.tsx, src/App.tsx, package.json, tsconfig.json."""
+    from .app import title
+    ui = os.path.join(name, "ui")
+    os.makedirs(os.path.join(ui, "src"))
+    scripts = ('<script src="vow.js"></script>\n<script src="dist/main.js"></script>' if web
+               else '<script src="dist/main.js"></script>')
+    files = {"main.vow": (REACT_WEB_MAIN if web else REACT_APP_MAIN).replace("__NAME__", base),
+             "ui/index.html": REACT_HTML.replace("__TITLE__", title(base)).replace("__SCRIPTS__", scripts),
+             "ui/src/main.tsx": REACT_MAIN_TSX,
+             "ui/src/App.tsx": REACT_WEB_APP_TSX if web else REACT_APP_TSX,
+             "ui/package.json": REACT_PACKAGE.replace("__NAME__", base.lower().replace("_", "-")),
+             "ui/tsconfig.json": REACT_TSCONFIG,
+             "ui/.gitignore": "node_modules/\ndist/\nvow.d.ts\n"}
+    for rel, text in files.items():
+        with open(os.path.join(name, rel), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def new(name, server=False, web=False, app=False, react=False):
     if os.path.exists(name):
         print(f"{name} already exists", file=sys.stderr)
         return 1
     os.makedirs(name)
     base = os.path.basename(os.path.normpath(name))
-    if app:
+    if react:
+        react_starter(name, base, web)
+    elif app:
         from .app import title
         os.makedirs(os.path.join(name, "ui"))
         with open(os.path.join(name, "main.vow"), "w", encoding="utf-8") as f:
@@ -307,6 +496,10 @@ def new(name, server=False, web=False, app=False):
     if os.path.exists(guide):
         with open(guide, encoding="utf-8") as src, open(os.path.join(name, "AGENTS.md"), "w", encoding="utf-8") as dst:
             dst.write(src.read())
+    if react:
+        print(f"created {name}/main.vow, a React page in {name}/ui and {name}/AGENTS.md")
+        print(f"next: cd {name}/ui && npm install && cd .. && vowc run main.vow {'--web' if web else '--app'}")
+        return 0
     print(f"created {name}/main.vow{', ' + name + '/ui/index.html' if app else ''} and {name}/AGENTS.md")
     if app:
         print(f"next: cd {name} && vowc run main.vow --app")

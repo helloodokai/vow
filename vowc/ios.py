@@ -220,7 +220,8 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, simulator):
     if not made:
         return False
     shutil.rmtree(bundle / f"{shown}.dSYM", ignore_errors=True)    # debug symbols stay out of the app
-    shutil.copytree(Path(entry).resolve().parent / "ui", bundle / "ui")
+    from .ui_bundle import copy_ui
+    copy_ui(Path(entry).resolve().parent / "ui", bundle / "ui")
     info = _info(ck, csrc, simulator, ident, sdk)
     icon = Path(entry).resolve().parent / "icon.png"
     if icon.is_file():

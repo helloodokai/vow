@@ -195,6 +195,16 @@ CODES = [
      "one the program has, vowc fix renames the call. ui/vow.d.ts lists every function with its types.",
      'await vow.gret(name);',
      'await vow.greet(name);'),
+    ("E0600", "The page's TypeScript does not build",
+     "An app's (or a --web program's) page in ui/ with src/main.tsx, src/main.ts or src/main.jsx is bundled by esbuild "
+     "into ui/dist/main.js, which ui/index.html loads. tsc checks its types first when there is one (in ui/node_modules "
+     "or on PATH); each tsc error is an E0600 at its file and line. Bundling stops with E0600 when there is no esbuild "
+     "or it cannot bundle the code (most often a package that was never installed).",
+     "Fix the type error tsc names, or run npm install in ui/: the package.json of vowc new NAME --app --react brings "
+     "React, esbuild and TypeScript. With no npm, put esbuild on PATH, or set VOW_FETCH_ESBUILD=1 and vowc downloads "
+     "its pinned esbuild (checked against its sha512) into its cache.",
+     'const n: number = vow.greet("Ada");',
+     'const hello: string = await vow.greet("Ada");'),
     ("E0598", "A page declaration that cannot be kept",
      "page uses ... names what an app's page may reach beyond its own files: Net with the one host it may connect to "
      "(over https and wss), Microphone, and Secret with the names of the keys it may keep in the keychain. Plain Net "
@@ -227,6 +237,11 @@ CODES = [
     ("E0901", "No WebAssembly linker",
      "--web needs wasm-ld to link the page's program.",
      "brew install lld on a Mac, sudo apt install lld on Linux.",
+     "", ""),
+    ("W0600", "The page's types were not checked",
+     "The page in ui/ is TypeScript and there is no tsc, in ui/node_modules or on PATH, so it was bundled without its "
+     "types being checked.",
+     "Run npm install in ui/ (the React starter's package.json has typescript), or install typescript on PATH.",
      "", ""),
     ("W0502", "Effect declared but not used",
      "A function lists an effect it never uses. Headers should say exactly what a function does.",
