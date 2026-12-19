@@ -10,3 +10,4 @@ forge-work/
 examples/*/web/
 *.app/
 *.tested.json
+**/ui/vow.d.ts

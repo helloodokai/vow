@@ -2223,6 +2223,47 @@ def _app_checks():
 alongside(_app_checks)
 
 
+def _page_type_checks():
+    """ui/vow.d.ts from the program's pub functions, and E0599 for page calls the program cannot answer."""
+    tmp = tempfile.mkdtemp()
+    d = Path(tmp, "shop")
+    (d / "ui").mkdir(parents=True)
+    (d / "main.vow").write_text(
+        "type Pence = i64;\n\n// One line of the basket.\nstruct Item { name: str, pence: Pence, tags: List[str], }\n\n"
+        "// Says hello.\npub fn greet(name: str) -> str uses Alloc\n  example greet(\"A\") == \"Hi A\"\n{ return f\"Hi {name}\"; }\n\n"
+        "pub fn basket(n: i64) -> List[Item] uses Alloc { return list(Item); }\npub fn ping() { }\n")
+    page = ("<p>Don't call vow.nope() here</p>\n<script>\n// vow.nope() in a comment\nconst s = \"vow.nope()\";\n"
+            "vow.greet(\"x\"); vow.basket(...a); vow.on(t => 1); window.vow.ping();\n"
+            "vow.gret(\"x\");\nvow.greet();\nvow.greet(\"a\", f(1, 2));\nvow.zzz(1);\n</script>\n")
+    (d / "ui" / "index.html").write_text(page)
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow")], capture_output=True, text=True)
+    errs = [json.loads(x) for x in c.stderr.splitlines() if x.startswith("{")]
+    got = sorted((e["code"], e["line"]) for e in errs)
+    result(c.returncode == 1 and got == [("E0599", 6), ("E0599", 7), ("E0599", 8), ("E0599", 9)],
+           "page: E0599 for unknown calls and wrong argument counts, not in comments, strings or HTML text", c.stderr[-800:])
+    result(any(e.get("fix") == {"kind": "rename", "old": "gret", "new": "greet"} for e in errs)
+           and any("takes 1 argument (name), and the page gives it 2" in e["msg"] for e in errs),
+           "page: a near name gets a rename fix; a wrong count says what the function takes", c.stderr[-800:])
+    dts = (d / "ui" / "vow.d.ts").read_text() if (d / "ui" / "vow.d.ts").exists() else ""
+    result("readonly greet: (name: string) => Promise<string>;" in dts and "readonly basket: (n: number) => Promise<Vow.Item[]>;" in dts
+           and "readonly ping: () => Promise<void>;" in dts and "type Pence = number;" in dts and "pence: Vow.Pence;" in dts
+           and "One line of the basket." in dts and "Says hello." in dts and 'Example: greet("A") == "Hi A"' in dts,
+           "page: ui/vow.d.ts types every pub fn, struct and named type, with their comments", dts[-1500:])
+    f = subprocess.run(VOWC + ["fix", str(d / "main.vow")], capture_output=True, text=True)
+    result("vow.greet(\"x\");\nvow.greet();" in (d / "ui" / "index.html").read_text(), "page: vowc fix renames vow.gret to vow.greet",
+           f.stdout + f.stderr[-400:])
+    (d / "ui" / "index.html").write_text("<script>vow.greet('x'); vow.ping();</script>")
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app"], capture_output=True, text=True)
+    result(c.returncode == 0 and c.stderr.strip() == "", "page: a page whose calls match checks as an app", c.stderr[-400:])
+    (d / "ui" / "x.ts").write_text("export const n: number = 1;\n")
+    c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--web"], capture_output=True, text=True)
+    result("declare const Vow: {" in (d / "ui" / "vow.d.ts").read_text() and "load(source" in (d / "ui" / "vow.d.ts").read_text(),
+           "page: a --web program's ui/vow.d.ts types the Vow loader", c.stderr[-400:])
+
+
+alongside(_page_type_checks)
+
+
 def _ios_checks():
     """vowc --app --target ios: the same app as an iPhone app; it runs in the Simulator when VOW_TEST_IOS=1."""
     cam = ROOT / "examples/camera_app/main.vow"

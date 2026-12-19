@@ -141,7 +141,7 @@ class Parser:
             t = self.peek()
         node = self._item(t)
         node.pub = pub
-        if isinstance(node, A.Fn):
+        if isinstance(node, (A.Fn, A.Struct, A.TypeDecl)):
             node.doc = self.doc_above(t.line)
         return node
 

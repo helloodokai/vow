@@ -181,6 +181,22 @@ def mcp_front_end(ck, files, d, web, app=False):
     return full
 
 
+def page_pass(ck, files, d, web, mcp_only=False):
+    """The page in ui/ beside the entry file: writes ui/vow.d.ts and checks the page's vow.x(...) calls (E0599).
+    A --web program's page gets the loader's types; a program with pub functions, or built --app, is an app."""
+    from . import ui_types as U
+    if ck is None or mcp_only or not U.is_page(files[0]):
+        return ck
+    if web:
+        U.write_dts(ck, files[0], web=True)
+        return ck
+    if not U.page_fns(ck, files[0]) and not getattr(ck, "mcp", None):
+        return ck
+    U.check_calls(ck, files[0], d)
+    U.write_dts(ck, files[0], web=False)
+    return None if d.has_errors else ck
+
+
 def report(d, pretty):
     for x in d.items:
         print(x.pretty() if pretty else x.to_json(), file=sys.stderr)
@@ -560,7 +576,10 @@ def main(argv=None):
                 pass
     if cmd == "fix":
         from .fix import fix_files
-        return fix_files(files, front_end, pretty=pretty, dry="--dry-run" in flags, focus=focus)
+        def fix_front_end(fs, d):
+            ck = front_end(fs, d)
+            return ck if focus is not None else page_pass(ck, fs, d, web, "--mcp" in flags)
+        return fix_files(files, fix_front_end, pretty=pretty, dry="--dry-run" in flags, focus=focus)
     d = Diags()
     ck = front_end(files, d, web=web)
     if focus is not None:
@@ -586,6 +605,8 @@ def main(argv=None):
             d.err("E0591", (files[0], 1, 1), msg, hint)
         if d.has_errors:
             ck = None
+    if cmd in ("check", "build", "run") and focus is None:
+        ck = page_pass(ck, files, d, web, mcp and not app)
     if ck and cmd in ("build", "run") and "main" not in ck.fns and not mcp:
         d.err("E0201", (files[0], 1, 1), "no fn main to run")
         ck = None
