@@ -32,6 +32,8 @@ static bool vow_secret_host_ok(VS_u8 s) {
 #ifndef VOW_WASM
 #ifndef _WIN32
 #include <signal.h>
+#include <fcntl.h>
+#include <termios.h>
 #endif
 #ifdef _WIN32
 #include <wincred.h>
@@ -261,6 +263,53 @@ static bool vow_keychain_delete(VS_u8 name, VOW_LOCP) {
 #endif
 }
 /* the secret whose stand-in starts at p, or -1 */
+/* ask_secret: ask the person for a key at the terminal with typing hidden, and keep it with keychain_set, so the
+   value goes from the keyboard to the vault without passing through the program. false with no terminal (an app,
+   a service, input from a pipe), on empty input, or when the keychain refuses it. */
+static bool vow_ask_secret(VS_u8 name, VS_u8 prompt, VOW_LOCP) {
+    if (!vow_secret_name_ok(name)) vow_panic("ask_secret: the name is like OPENAI_API_KEY (A-Z, 0-9 and _)", vf_, vl_);
+#if defined(VOW_WASM) || defined(VOW_IOS)
+    (void)prompt; return false;
+#else
+    char v[4097]; size_t n = 0;
+    bool got = false;
+#ifdef _WIN32
+    HANDLE in = CreateFileA("CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE out = CreateFileA("CONOUT$", GENERIC_WRITE, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD mode;
+    if (in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode)) {
+        DWORD w;
+        if (out != INVALID_HANDLE_VALUE) WriteConsoleA(out, prompt.ptr, (DWORD)prompt.len, &w, NULL);
+        SetConsoleMode(in, (mode & ~(DWORD)ENABLE_ECHO_INPUT) | ENABLE_LINE_INPUT);
+        char c; DWORD r;
+        while (ReadConsoleA(in, &c, 1, &r, NULL) && r == 1 && c != '\n') if (c != '\r' && n < sizeof v - 1) v[n++] = c;
+        SetConsoleMode(in, mode);
+        if (out != INVALID_HANDLE_VALUE) WriteConsoleA(out, "\r\n", 2, &w, NULL);
+        got = true;
+    }
+    if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+    if (out != INVALID_HANDLE_VALUE) CloseHandle(out);
+#else
+    int fd = open("/dev/tty", O_RDWR | O_NOCTTY | O_CLOEXEC);
+    struct termios was, quiet;
+    if (fd >= 0 && tcgetattr(fd, &was) == 0) {
+        if (write(fd, prompt.ptr, (size_t)prompt.len) < 0) { /* the prompt is a courtesy */ }
+        quiet = was; quiet.c_lflag &= ~(tcflag_t)(ECHO | ECHONL); quiet.c_lflag |= ICANON;
+        tcsetattr(fd, TCSAFLUSH, &quiet);
+        char c;
+        while (read(fd, &c, 1) == 1 && c != '\n') if (c != '\r' && n < sizeof v - 1) v[n++] = c;
+        tcsetattr(fd, TCSAFLUSH, &was);
+        if (write(fd, "\n", 1) < 0) { }
+        got = true;
+    }
+    if (fd >= 0) close(fd);
+#endif
+    bool ok = false;
+    if (got && n > 0) { VS_u8 val = { (uint8_t *)v, (int64_t)n }; ok = vow_keychain_set(name, val, vf_, vl_); }
+    volatile char *z = v; for (size_t i = 0; i < sizeof v; i++) z[i] = 0;
+    return ok;
+#endif
+}
 static int vow_secret_at(const uint8_t *p, size_t left) {
     for (int i = 0; i < vow_nsecrets; i++) { size_t ml = strlen(vow_secrets[i].mark); if (ml <= left && !memcmp(p, vow_secrets[i].mark, ml)) return i; }
     return -1;

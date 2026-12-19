@@ -1,13 +1,15 @@
 """What an app's page may reach beyond its own files, declared once at the top of the program:
 
-    page uses Net("api.openai.com"), Microphone;
+    page uses Net("api.openai.com"), Microphone, Secret("OPENAI_API_KEY");
 
 Net names the one host the page may connect to (fetch, WebSocket), over https and wss only: it becomes the page's
 Content Security Policy connect-src, and every other host stays blocked. A page has no WebRTC, declared host or not:
 a call's media goes to whatever address the offer and answer name, which no CSP covers, so each shell turns WebRTC off
 in the engine (WebKit's PeerConnectionEnabled, WebKitGTK's enable-webrtc) or, where Chromium cannot, leaves it no
 address to reach (WebView2: UDP off and every TCP connection through a proxy that answers nothing). Microphone lets the
-page's getUserMedia have the microphone; the shell grants it for the app's own page and nothing else."""
+page's getUserMedia have the microphone; the shell grants it for the app's own page and nothing else. Secret names
+the keys the page may keep in the system keychain itself, with vowSecret.save(name, value): the value goes from the
+page to the keychain without passing through the program's functions."""
 import json
 import re
 from dataclasses import dataclass
@@ -23,6 +25,7 @@ _PATH = re.compile(r"(?:/[A-Za-z0-9._~%!$&'()+,;=:@-]*)*")
 class PageReach:
     host: str = ""             # "api.openai.com" or "api.openai.com/v1/realtime"
     mic: bool = False
+    secrets: tuple = ()        # ("OPENAI_API_KEY",): keys the page keeps in the keychain itself
     file: str = ""
     line: int = 0
 
@@ -37,7 +40,13 @@ class PageReach:
             parts.append(f"its page talks only to {self.host} (https and wss, no WebRTC)")
         if self.mic:
             parts.append("its page listens through the microphone")
+        if self.secrets:
+            parts.append(f"its page keeps {', '.join(self.secrets)} in the keychain, never through the program")
         return "; ".join(parts)
+
+    def secrets_c(self):
+        """The names for the runtime's check: ",A,B,"."""
+        return "," + ",".join(self.secrets) + "," if self.secrets else ""
 
     def no_call(self):
         """Why the page has no RTCPeerConnection, and what to do instead."""
@@ -104,7 +113,7 @@ def page_reach(pages, d, policy=None, web=False):
     for extra in pages[1:]:
         d.err("E0598", extra, "a program has one page declaration; put the host and the microphone in the first")
     p = pages[0]
-    host, mic = "", False
+    host, mic, secrets = "", False, []
     for e, tok in p.uses:
         base = eff_base(e)
         args = eff_args(e) or ()
@@ -124,6 +133,15 @@ def page_reach(pages, d, policy=None, web=False):
                 host = args[0]
         elif base == "Microphone" and not args:
             mic = True
+        elif base == "Secret" and args:
+            for a in args:
+                if not re.fullmatch(r"[A-Z0-9_]{1,63}", a):
+                    d.err("E0598", tok, f"{a!r}: a key's name is like OPENAI_API_KEY (A-Z, 0-9 and _)")
+                elif a not in secrets:
+                    secrets.append(a)
+        elif base == "Secret":
+            d.err("E0598", tok, "page uses Secret names the keys the page may keep, like Secret(\"OPENAI_API_KEY\"); "
+                                "a page that may keep any key is not allowed")
         else:
-            d.err("E0598", tok, f"a page may use Net(\"host\") and Microphone, not {e}")
-    return PageReach(host, mic, p.file, p.line)
+            d.err("E0598", tok, f"a page may use Net(\"host\"), Microphone and Secret(\"NAME\"), not {e}")
+    return PageReach(host, mic, tuple(secrets), p.file, p.line)

@@ -880,7 +880,49 @@ typedef struct VowAppCall {
     int64_t id; char *name, *args; size_t nl, al; void *ctx; VowAppDone done; bool taken; struct VowAppCall *next;
 } VowAppCall;
 static VowAppCall *vow_app_calls, *vow_app_calls_end;   /* waiting for their answers, oldest first (vow_job_mu) */
+#ifdef VOW_APP
+/* The page's own key entry: vowSecret.save(name, value) and vowSecret.forget(name) go from the page to the system
+   keychain here, on the shell's thread, and never reach the program's functions, its main loop or its log. Only the
+   names the program lists in page uses Secret("NAME") are taken. The page learns only true or false. */
+extern const char vow_app_secrets[];       /* ",NAME,OTHER," from page uses Secret(...), or "" */
+static bool vow_app_secret_call(const char *name, size_t nl, const char *args, size_t al, bool *answered, char **out, size_t *n) {
+    bool set = nl == 11 && !memcmp(name, "_secret/set", 11), forget = nl == 14 && !memcmp(name, "_secret/forget", 14);
+    if (!set && !forget) return false;
+    static VowArena sa; static bool made;          /* its own: main's loop may be using the app's arena */
+    if (!made) { sa = vow_arena_new(); made = true; }
+    VowArena *a = &sa;
+    VowMark mark = vow_arena_mark(a);
+    VS_u8 ar = { (uint8_t *)args, (int64_t)al }, msg = { 0 };
+    VS_u8 key = vow_json_valid(ar, "app", 0) ? vow_json_text(a, ar, vow_lit("name"), vow_lit(""), "app", 0) : vow_lit("");
+    char want[80] = "";
+    if (key.len > 0 && key.len < 64) snprintf(want, sizeof want, ",%.*s,", (int)key.len, (const char *)key.ptr);
+    bool ok = false;
+    if (!vow_secret_name_ok(key)) msg = vow_lit("vowSecret: the name is like OPENAI_API_KEY (A-Z, 0-9 and _)");
+    else if (!strstr(vow_app_secrets, want)) msg = vow_lit("vowSecret: this page may not keep that name; the program needs page uses Secret(\"NAME\")");
+    else if (forget) ok = vow_keychain_delete(key, "app", 0);
+    else {
+        VS_u8 v = vow_json_text(a, ar, vow_lit("value"), vow_lit(""), "app", 0);
+        ok = vow_keychain_set(key, v, "app", 0);
+        volatile uint8_t *z = v.ptr; for (int64_t i = 0; i < v.len; i++) z[i] = 0;
+    }
+    fprintf(stderr, "vow: the page asked to %s %.*s %s the keychain: %s\n", forget ? "take" : "keep",
+            vow_secret_name_ok(key) ? (int)key.len : 8, vow_secret_name_ok(key) ? (const char *)key.ptr : "a key",
+            forget ? "out of" : "in", msg.len ? "refused" : ok ? "done" : "the keychain said no");
+    fflush(stderr);
+    const char *t = msg.len ? (const char *)msg.ptr : ok ? "true" : "false";
+    size_t tl = msg.len ? (size_t)msg.len : strlen(t);
+    *out = (char *)malloc(tl + 1);
+    if (*out) { memcpy(*out, t, tl); (*out)[tl] = 0; }
+    *n = tl; *answered = msg.len == 0;
+    vow_arena_reset(a, mark);
+    return true;
+}
+#endif
 void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done) {
+#ifdef VOW_APP
+    { char *out = NULL; size_t n = 0; bool answered = false;
+      if (vow_app_secret_call(name, nl, args, al, &answered, &out, &n)) { done(ctx, answered, out, n); return; } }
+#endif
     if (!vow_app_main) {
         char *out = NULL; size_t n = 0;
         bool ok = vow_app_dispatch(name, nl, args, al, &out, &n);

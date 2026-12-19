@@ -2,6 +2,19 @@
 
 
 
+## v0.54
+
+Keys a person enters go straight to the system keychain, for any key, not only model keys.
+
+- `page uses Secret("STRIPE_KEY")` lets an app's page keep that key itself: `await vowSecret.save(name, value)`
+  puts it in the keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux, the app's own
+  keychain on iOS) and `vowSecret.forget(name)` takes it out. The value never passes through a `pub fn`, main's loop or
+  the log, so no code in the program can leak it. A name the program did not list is refused. The review card says
+  which keys the page keeps. Plain `Secret` (any key) or a bad name is E0598.
+- `ask_secret(name, prompt)` asks for a key at the terminal with typing hidden and keeps it in the keychain the
+  same way (`uses Secret, Io`). False with no terminal.
+- `realtime_open` finds `OPENAI_API_KEY` in the keychain, like the other model calls; it only read the environment.
+
 ## v0.53
 
 Fewer ways to get JSON and f-strings wrong, and faster tests on big programs.

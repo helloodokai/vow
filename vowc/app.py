@@ -106,6 +106,11 @@ def page_js(ck, tools):
     out += ["  };",
             '  Object.defineProperty(window, "__vowPush", { value: t => heard.forEach(f => { try { f(t); } catch (e) { console.error(e); } }) });',
             '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
+            # the page keeps a key in the keychain itself (page uses Secret("NAME")); the program never sees the value
+            '  Object.defineProperty(window, "vowSecret", { value: Object.freeze({',
+            '    save: (name, value) => Promise.resolve(post("_secret/set", { name, value: String(value) })).then(t => t === "true"),',
+            '    forget: name => Promise.resolve(post("_secret/forget", { name })).then(t => t === "true"),',
+            '  }) });',
             PAGE_HELPERS.rstrip("\n"),
             "})();"]
     return "\n".join(out) + "\n" + ck.page.guard_js()
