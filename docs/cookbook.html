@@ -206,6 +206,32 @@ fn balance() -&gt; str uses Net(&quot;api.stripe.com&quot;), Secret, Alloc {
 fn main() uses Io, Net(&quot;api.stripe.com&quot;), Secret, Alloc {
     println(balance());
 }</pre>
+<h3 id="let-a-person-enter-a-key">Let a person enter a key</h3>
+<p>Any key a person pastes into an app should go to the system keychain without passing through the program. <code>page uses Secret("NAME")</code> lets the page keep that key itself: <code>vowSecret.save(name, value)</code> hands it to the keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), and no <code>pub fn</code>, log or model ever sees it. The program reads it the usual way, as a stand-in bound to one host.</p>
+<pre class="vow" data-file="keys.vow" data-app><span class="codelabel">keys.vow</span>// The settings page keeps the key itself; the program never holds its value.
+page uses Secret(&quot;STRIPE_KEY&quot;);
+
+pub fn ready() -&gt; bool uses Secret {
+    return has_secret(&quot;STRIPE_KEY&quot;);
+}
+
+pub fn balance() -&gt; str uses Net(&quot;api.stripe.com&quot;), Secret, Alloc {
+    let key = secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;);
+    let r = http_request(&quot;GET&quot;, &quot;https://api.stripe.com/v1/balance&quot;, list_of([f&quot;Authorization: Bearer {key}&quot;]), &quot;&quot;);
+    if not r.ok { return f&quot;failed: {r.status} {r.error}&quot;; }
+    return json_str(r.body, &quot;available.0.amount&quot;, &quot;?&quot;);
+}</pre>
+<pre class="plain"><span class="codelabel">ui/index.html</span>&lt;input type=&quot;password&quot; id=&quot;key&quot; placeholder=&quot;Stripe secret key&quot;&gt;
+&lt;button onclick=&quot;keep()&quot;&gt;Save&lt;/button&gt;
+&lt;script&gt;
+async function keep() {
+  const field = document.getElementById(&quot;key&quot;);
+  const kept = await vowSecret.save(&quot;STRIPE_KEY&quot;, field.value);   // straight to the keychain
+  field.value = &quot;&quot;;
+  if (kept) show(await vow.balance());
+}
+&lt;/script&gt;</pre>
+<p>A name the program did not list is refused, so a page cannot fill in keys it was never meant to hold. In a terminal program, <code>ask_secret("STRIPE_KEY", "Stripe key: ")</code> asks with typing hidden and keeps it the same way.</p>
 <h3 id="a-key-for-a-service-found-at-run-time">A key for a service found at run time</h3>
 <p>A program that learns its services as it runs can compute the name and host. That compiles with a warning (W0570), and the review card says the secret is named at run time. It is still a stand-in, sent only to the first host it is used with, and a raw key that turns up in a prompt reaches a model as its stand-in.</p>
 <pre class="vow">// The person types the key once; it goes to the keychain, then only to the host they gave it for.

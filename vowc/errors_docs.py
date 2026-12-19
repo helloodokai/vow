@@ -188,8 +188,9 @@ CODES = [
      'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_get(u); }'),
     ("E0598", "A page declaration that cannot be kept",
      "page uses ... names what an app's page may reach beyond its own files: Net with the one host it may connect to "
-     "(over https and wss), and Microphone. Plain Net (anywhere), a second host, a wildcard, an address, localhost, "
-     "a port, Net(read, ...), any other effect or a second page line is refused.",
+     "(over https and wss), Microphone, and Secret with the names of the keys it may keep in the keychain. Plain Net "
+     "(anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a "
+     "name that is not like OPENAI_API_KEY, any other effect or a second page line is refused.",
      "Name the one host: page uses Net(\"api.openai.com\"), Microphone; anything else the page needs goes through a "
      "pub fn it calls.",
      'page uses Net, Microphone;',

@@ -431,6 +431,9 @@ static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
         return slot + 1;
     }
     const char *key = getenv("OPENAI_API_KEY");
+    if (!key || !*key) key = vow_secret_value("OPENAI_API_KEY");   /* after secret() took it out of the environment */
+    char *kv = NULL; size_t kl = 0;
+    if (!key || !*key) key = kv = vow_kc_get("OPENAI_API_KEY", &kl);   /* typed into an app once */
     VS_u8 u = { (uint8_t *)url, (int64_t)strlen(url) };
     if (!vow_ws_as_http(u, hu, sizeof hu)) snprintf(L->why, sizeof L->why, "VOW_REALTIME_URL must start with ws:// or wss://");
     else if ((!key || !*key) && !vow_ai_local(hu))
@@ -440,7 +443,9 @@ static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
         char auth[600] = "";
         if (key && *key) snprintf(auth, sizeof auth, "Authorization: Bearer %.500s", key);
         if (!vow_wsc_open(hu, auth[0] ? auth : NULL, &L->w)) snprintf(L->why, sizeof L->why, "could not connect to %.300s", url);
+        volatile char *az = auth; for (size_t i = 0; i < sizeof auth; i++) az[i] = 0;
     }
+    if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
     if (L->why[0]) { L->ended = true; vow_dt_done("realtime_open", detail, false); return slot + 1; }
     VowMB m = {0};
     vmb_str(&m, "{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\",\"instructions\":"); vmb_q(&m, instructions);

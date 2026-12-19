@@ -158,6 +158,7 @@ STD = {
     "has_secret":   ([STR], BOOL, {"Secret"}, "vow_has_secret"),
     "keychain_set": ([STR, STR], BOOL, {"Secret"}, "vow_keychain_set"),
     "keychain_delete": ([STR], BOOL, {"Secret"}, "vow_keychain_delete"),
+    "ask_secret":   ([STR, STR], BOOL, {"Secret", "Io"}, "vow_ask_secret"),
     "arg":          ([I64], STR, A, "vow_arg_str"),
     "exit":         ([I64], None, {"Io"}, "vow_exit"),       # ends this program with a status: talking to the caller, like printing
     "shell_quote":  ([STR], STR, A, "vow_shell_quote"),

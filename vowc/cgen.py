@@ -240,6 +240,7 @@ class CGen(ExprGen):
                     f'const char vow_app_host[] = "{c_str(page.host.encode())}";',
                     f'const char vow_app_connect[] = "{c_str(page.connect_src().encode())}";',
                     f"const bool vow_app_mic = {str(page.mic).lower()};",
+                    f'const char vow_app_secrets[] = "{page.secrets_c()}";',
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",
                     "}",

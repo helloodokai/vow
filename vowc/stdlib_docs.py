@@ -308,6 +308,10 @@ GROUPS = [
          "secret-tool, Windows Credential Manager) under service \"vow\"; secret(name, host) and the model calls then find it "
          "with no environment variable. For a key a person types into an app once. False if it could not", ""),
         ("keychain_delete(name)", "take the secret out of the keychain, and out of this run", ""),
+        ("ask_secret(name, prompt)", "ask the person for a key at the terminal with typing hidden and keep it in the "
+         "keychain, so the value never passes through the program; then secret(name, host) finds it. False with no "
+         "terminal (an app, a service, input from a pipe), on empty input, or if the keychain refused it. In an app, "
+         "use page uses Secret(\"NAME\") and vowSecret.save in the page instead", ""),
     ]),
     ("Randomness", "random_token and uuid come from the operating system and are safe for session IDs, API keys and "
                    "reset links. rand_u64 is a fast seeded generator for simulations and games: never for secrets.", [
@@ -610,7 +614,8 @@ GROUPS = [
                                 "proxy that answers nothing). Stream to the host over a WebSocket "
                                 "instead. The review card says so: \"its page talks only to api.openai.com (https and wss, "
                                 "no WebRTC); its page listens through the microphone\". Plain Net, a second host, a wildcard, an address, localhost, a port, "
-                                "Net(read, ...) or any other effect is E0598; with --web it is E0550.", [
+                                "Net(read, ...) or any other effect is E0598; with --web it is E0550. Secret(\"NAME\", ...) lists the keys "
+                                "the page may keep in the keychain itself (see below).", [
         B("page uses Net(\"api.openai.com\"), Microphone;", "",
           "live voice with OpenAI Realtime from the page: it streams the microphone over a WebSocket to "
           "wss://api.openai.com/v1/realtime with a short-lived key a pub fn mints (POST /v1/realtime/client_secrets with "
@@ -618,6 +623,11 @@ GROUPS = [
           "(WKWebView), Windows (WebView2), Linux (WebKitGTK). An undeclared microphone is refused with NotAllowedError "
           "saying what to declare; RTCPeerConnection throws NotSupportedError pointing at the WebSocket; a web view "
           "without media capture (some Linux builds of WebKitGTK) answers NotSupportedError saying what to do instead"),
+        B("page uses Secret(\"OPENAI_API_KEY\", \"STRIPE_KEY\");", "",
+          "the page keeps these keys in the system keychain itself: await vowSecret.save(name, value) is true once it is "
+          "kept, and vowSecret.forget(name) takes it out. The value goes from the page to the keychain without passing "
+          "through any pub fn, main's loop or the log; the program then reads it with secret(name, host), which sends it "
+          "only to that host. A name not listed here is refused. Use it for the settings field where a person pastes a key"),
     ]),
     ("Page calls (apps with fn main)", "In an app (vowc build --app) with fn main, main is the app's one loop: each "
                                       "vow.NAME(...) the page makes is a \"call\" event, answered now or later. "

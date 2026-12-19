@@ -389,7 +389,7 @@ pub fn greet(name: str) -&gt; str
 }</pre>
 <pre class="plain"><span class="codelabel">vowc review main.vow</span>greet(name) -&gt; str | allocates; otherwise pure | 1 examples | main.vow:5
 page | its page talks only to api.openai.com (https and wss, no WebRTC) | main.vow:2</pre>
-<p>The host becomes the page's Content Security Policy, so every other host stays blocked. <code>page uses</code> takes exactly one <code>Net("host")</code> (a path is fine) and <code>Microphone</code>. Plain <code>Net</code>, a second host, wildcards, ports, <code>localhost</code>, <code>Net(read, ...)</code> or any other effect is E0598.</p>
+<p>The host becomes the page's Content Security Policy, so every other host stays blocked. <code>page uses</code> takes exactly one <code>Net("host")</code> (a path is fine), <code>Microphone</code>, and <code>Secret("NAME", ...)</code>: the keys the page may keep in the keychain itself with <code>vowSecret.save</code>, never passing through the program (see the <a href="cookbook.html#let-a-person-enter-a-key">cookbook</a>). Plain <code>Net</code>, a second host, wildcards, ports, <code>localhost</code>, <code>Net(read, ...)</code> or any other effect is E0598.</p>
 </section>
 
 <section>

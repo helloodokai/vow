@@ -198,6 +198,18 @@ with tempfile.TemporaryDirectory() as _tmp:
            and any("1 error(s) in other files" in x["msg"] for x in _ds),
            "vowc check a module reports its own errors and counts the others", r.stderr[-500:])
 
+# ask_secret: with no terminal to ask at (a service, an app, input from a pipe) it answers false and keeps nothing
+with tempfile.TemporaryDirectory() as td:
+    Path(td, "ask.vow").write_text('fn main() uses Io, Secret {\n'
+                                   '    println(f"{ask_secret(\\"VOW_TEST_ASK_KEY\\", \\"key: \\")} {has_secret(\\"VOW_TEST_ASK_KEY\\")}");\n}\n')
+    exe = Path(td, "ask" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(Path(td, "ask.vow")), "-o", str(exe)], capture_output=True, text=True)
+    detach = {"creationflags": subprocess.DETACHED_PROCESS} if WINDOWS else {"start_new_session": True}
+    r = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30, **detach) \
+        if b.returncode == 0 else b
+    result(r.stdout.strip() == "false false", "ask_secret with no terminal answers false and keeps nothing",
+           b.stderr[-400:] + r.stdout + r.stderr[-400:])
+
 # contracts: enforced in every build; vowc test fails on unreached and weak ones; review says which
 with tempfile.TemporaryDirectory() as _tmp:
     _c = Path(_tmp) / "c.vow"
@@ -1845,6 +1857,45 @@ PAGE_RTC_PROBE = PAGE_RTC_TRY + r"""
   return out;"""
 
 
+def _page_secret_checks(system, tmp):
+    """page uses Secret("NAME"): vowSecret.save keeps the key in the keychain without calling the program, a name the
+    program did not list is refused, and the program then finds the key with has_secret. Writing to the keychain runs
+    in CI only (never in someone's own keychain); the refusals run everywhere."""
+    d = Path(tempfile.mkdtemp(dir=tmp), "keys")
+    (d / "ui").mkdir(parents=True)
+    (d / "ui" / "index.html").write_text("<p>keys</p>")
+    (d / "main.vow").write_text('page uses Secret("VOW_TEST_PAGE_KEY");\n'
+                                'pub fn has() -> bool uses Secret { return has_secret("VOW_TEST_PAGE_KEY"); }\n')
+    out = Path(tmp, "Keys.app") if system == "Darwin" else Path(tmp, "keys" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(out)], capture_output=True, text=True)
+    if b.returncode:
+        result(False, "app: a page that keeps a key builds", b.stderr[-800:])
+        return
+    exe = out / "Contents/MacOS" / plistlib.loads((out / "Contents/Info.plist").read_bytes())["CFBundleExecutable"] \
+        if system == "Darwin" else out
+    store = "true" if os.environ.get("CI") else "false"
+    js = """const r = async p => { try { return String(await p); } catch (e) { return "error: " + e.message; } };
+      const out = { other: await r(vowSecret.save("NOT_LISTED", "leak-me-7f3")), bad: await r(vowSecret.save("lower", "leak-me-7f3")) };
+      if (STORE) { out.save = await r(vowSecret.save("VOW_TEST_PAGE_KEY", "s3cret-7f3")); out.has = await vow.has();
+                   out.forget = await r(vowSecret.forget("VOW_TEST_PAGE_KEY")); out.after = await vow.has(); }
+      return out;""".replace("STORE", store)
+    try:
+        p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=js), capture_output=True, text=True, timeout=90)
+        got, log = json.loads(p.stdout.strip().splitlines()[-1]), p.stderr
+    except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        got, log = {}, f"{e}"
+    say = json.dumps(got) + log[-600:]
+    result("page uses Secret" in got.get("other", "") and "A-Z" in got.get("bad", "")
+           and "leak-me" not in log and "s3cret" not in log and "leak-me" not in json.dumps(got),
+           "app: vowSecret refuses a name the program did not list, and the log never shows a value", say)
+    if store == "true":
+        kept = got.get("save") == "true"
+        result(not kept or (got.get("has") is True and got.get("forget") == "true" and got.get("after") is False),
+               "app: vowSecret.save keeps the key where has_secret finds it, and forget takes it out", say)
+        if not kept:
+            print(f"NOTE  app: this {system} has no keychain the page could write to ({got.get('save')})")
+
+
 def _page_checks(system, tmp):
     """page uses Net("host"), Microphone in a real app web view: the named host is reachable, any other is refused by
     the page's CSP, and getUserMedia has the microphone only when declared. The microphone half runs in CI only (a fake
@@ -2119,6 +2170,7 @@ def _app_checks():
 
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
     _page_checks(system, tmp)
+    _page_secret_checks(system, tmp)
 
     if system != "Darwin":
         return

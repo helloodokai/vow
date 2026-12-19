@@ -515,7 +515,12 @@ The variable is removed from the environment once read, so later `env()` and chi
 A key a person types into an app is kept with `keychain_set(name, value)` (macOS Keychain, the Secret
 Service through `secret-tool` on Linux, Credential Manager on Windows, the app's own keychain on iOS) and taken out with
 `keychain_delete(name)`; `secret`, `has_secret` and the model calls find it there when the environment
-has none. Never write a key to a file.
+has none. Never write a key to a file. Any name works, not only model keys.
+Better still, let the key skip the program entirely. In an app, declare `page uses Secret("STRIPE_KEY");` and the
+settings page calls `await vowSecret.save("STRIPE_KEY", field.value)` (true once kept) or `vowSecret.forget(name)`:
+the value goes from the page to the keychain without passing through any `pub fn`, so no code can log it or send it
+anywhere. In a terminal program, `ask_secret("STRIPE_KEY", "Stripe key: ")` asks with typing hidden and keeps it
+(`uses Secret, Io`; false with no terminal). Either way the program then only ever holds `secret(name, host)`.
 Check every secret at startup in `main` with `has_secret(name)` and exit with a clear message, or a
 server would start and quietly fail each request. `env("..._KEY")` is only a warning (W0510): use `secret`.
 See `examples/stripe_charge`.
@@ -1096,6 +1101,8 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
 
 - `Net("host")` names the one host the page may connect to (fetch, WebSocket), over https and wss only; it becomes the page's CSP `connect-src`. A path narrows it: `Net("api.openai.com/v1/realtime")`.
   Every other host is blocked; anything else the page needs goes through a `pub fn` it calls.
+- `Secret("NAME", ...)` lists the keys the page may keep in the keychain itself with `vowSecret.save(name, value)`
+  and `vowSecret.forget(name)`; the value never reaches the program's functions. Any other name is refused.
 - `Microphone` lets the page's `getUserMedia` have the microphone, for the app's own page only. Without it the
   page gets `NotAllowedError` naming what to declare. The page never gets the camera (use `camera_start`). On macOS
   and iOS the bundle gets the microphone prompt text only when declared.
