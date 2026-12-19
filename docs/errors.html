@@ -241,6 +241,11 @@ xs.sort_by(by_len);</pre>
 <pre class="vow"><span class="codelabel">Instead of</span>await vow.gret(name);</pre>
 <pre class="vow"><span class="codelabel">Write</span>await vow.greet(name);</pre>
 </div>
+<div class="err" id="E0600"><h3 id="e0600-the-page-x27-s-typescript-does-not-build"><span class="code">E0600</span> The page&#x27;s TypeScript does not build</h3>
+<p>An app&#x27;s (or a --web program&#x27;s) page in ui/ with src/main.tsx, src/main.ts or src/main.jsx is bundled by esbuild into ui/dist/main.js, which ui/index.html loads. tsc checks its types first when there is one (in ui/node_modules or on PATH); each tsc error is an E0600 at its file and line. Bundling stops with E0600 when there is no esbuild or it cannot bundle the code (most often a package that was never installed).</p><p><b>Fix.</b> Fix the type error tsc names, or run npm install in ui/: the package.json of vowc new NAME --app --react brings React, esbuild and TypeScript. With no npm, put esbuild on PATH, or set VOW_FETCH_ESBUILD=1 and vowc downloads its pinned esbuild (checked against its sha512) into its cache.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>const n: number = vow.greet(&quot;Ada&quot;);</pre>
+<pre class="vow"><span class="codelabel">Write</span>const hello: string = await vow.greet(&quot;Ada&quot;);</pre>
+</div>
 <div class="err" id="E0598"><h3 id="e0598-a-page-declaration-that-cannot-be-kept"><span class="code">E0598</span> A page declaration that cannot be kept</h3>
 <p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the one host it may connect to (over https and wss), Microphone, and Secret with the names of the keys it may keep in the keychain. Plain Net (anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a name that is not like OPENAI_API_KEY, any other effect or a second page line is refused.</p><p><b>Fix.</b> Name the one host: page uses Net(&quot;api.openai.com&quot;), Microphone; anything else the page needs goes through a pub fn it calls.</p>
 <pre class="vow"><span class="codelabel">Instead of</span>page uses Net, Microphone;</pre>
@@ -263,6 +268,9 @@ xs.sort_by(by_len);</pre>
 </div>
 <div class="err" id="E0901"><h3 id="e0901-no-webassembly-linker"><span class="code">E0901</span> No WebAssembly linker</h3>
 <p>--web needs wasm-ld to link the page&#x27;s program.</p><p><b>Fix.</b> brew install lld on a Mac, sudo apt install lld on Linux.</p>
+</div>
+<div class="err" id="W0600"><h3 id="w0600-the-page-x27-s-types-were-not-checked"><span class="code w">W0600</span> The page&#x27;s types were not checked</h3>
+<p>The page in ui/ is TypeScript and there is no tsc, in ui/node_modules or on PATH, so it was bundled without its types being checked.</p><p><b>Fix.</b> Run npm install in ui/ (the React starter&#x27;s package.json has typescript), or install typescript on PATH.</p>
 </div>
 <div class="err" id="W0502"><h3 id="w0502-effect-declared-but-not-used"><span class="code w">W0502</span> Effect declared but not used</h3>
 <p>A function lists an effect it never uses. Headers should say exactly what a function does.</p><p><b>Fix.</b> Remove it from uses.</p>

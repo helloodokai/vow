@@ -120,9 +120,12 @@ def embedded(app):
     """The files of ui/ and the icon, for a program that carries them inside (Windows, Linux)."""
     if not app.get("embed"):
         return [], b""
+    from .ui_bundle import skipped
     ui = Path(app["ui"])
+    left_out = skipped(ui)
     files = sorted((f.relative_to(ui).as_posix(), f.read_bytes()) for f in ui.rglob("*")
-                   if f.is_file() and not any(part.startswith(".") for part in f.relative_to(ui).parts))
+                   if f.is_file() and not any(part.startswith(".") or part == "node_modules" for part in f.relative_to(ui).parts)
+                   and f.relative_to(ui).parts[0] not in left_out)
     icon = ui.parent / "icon.png"
     return files, icon.read_bytes() if icon.is_file() else b""
 
@@ -243,7 +246,8 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
     res = bundle / "Contents" / "Resources"
     res.mkdir()
     if copy_ui:
-        shutil.copytree(Path(entry).resolve().parent / "ui", res / "ui")
+        from .ui_bundle import copy_ui
+        copy_ui(Path(entry).resolve().parent / "ui", res / "ui")
     icon = Path(entry).resolve().parent / "icon.png"
     if icon.is_file() and not _icns(icon, res / "AppIcon.icns"):
         return False

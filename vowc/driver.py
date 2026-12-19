@@ -42,7 +42,8 @@ USAGE = """usage:
   vowc run      FILE --app                             build it and open the window; Ctrl/Cmd-R reloads the page
   vowc build    FILE --app --target ios [-o OUT]       an iPhone and iPad app (.app; --target ios-simulator for the Simulator)
   vowc run      FILE --app --target ios                build it and open it in the iOS Simulator
-  vowc new NAME [--server | --web | --app]   start a project folder with main.vow and AGENTS.md
+  vowc new NAME [--server | --web | --app] [--react]   start a project folder with main.vow and AGENTS.md
+                                           (--react: the page in ui/ is React + TypeScript)
   vowc deploy systemd|cron|container|lambda main.vow [--every WHEN] [--name NAME] [--port N] [-o DIR]
                            files to run it as a service, a scheduled job, a container or a Lambda function,
                            with a sandbox no wider than main's effects"""
@@ -187,13 +188,16 @@ def page_pass(ck, files, d, web, mcp_only=False):
     from . import ui_types as U
     if ck is None or mcp_only or not U.is_page(files[0]):
         return ck
+    from .ui_bundle import entry_of, typecheck
     if web:
         U.write_dts(ck, files[0], web=True)
+    elif U.page_fns(ck, files[0]) or getattr(ck, "mcp", None):
+        U.check_calls(ck, files[0], d)
+        U.write_dts(ck, files[0], web=False)
+    else:
         return ck
-    if not U.page_fns(ck, files[0]) and not getattr(ck, "mcp", None):
-        return ck
-    U.check_calls(ck, files[0], d)
-    U.write_dts(ck, files[0], web=False)
+    if entry_of(U.ui_dir(files[0])):
+        typecheck(U.ui_dir(files[0]), d)
     return None if d.has_errors else ck
 
 
@@ -518,9 +522,12 @@ def main(argv=None):
         from .agent_cmds import new
         names = [a for a in rest if not a.startswith("--")]
         if not names:
-            print("usage: vowc new NAME [--server | --web | --app]", file=sys.stderr)
+            print("usage: vowc new NAME [--server | --web | --app] [--react]", file=sys.stderr)
             return 2
-        return new(names[0], server="--server" in rest, web="--web" in rest, app="--app" in rest)
+        if "--react" in rest and not ({"--web", "--app"} & set(rest)):
+            print("--react goes with --app or --web: vowc new NAME --app --react", file=sys.stderr)
+            return 2
+        return new(names[0], server="--server" in rest, web="--web" in rest, app="--app" in rest, react="--react" in rest)
     if cmd == "deploy":
         from .deploy import deploy
         return deploy(rest)
@@ -631,6 +638,13 @@ def main(argv=None):
         if code == 0:
             survivors(ck, pretty)
         return code
+    if app or web:
+        from .ui_bundle import bundle
+        d = Diags()
+        made = bundle(files[0], release, d)
+        report(d, pretty)
+        if not made:
+            return 1
     csrc = CGen(ck, release=release, mcp=getattr(ck, "mcp", None), unchecked=unchecked).program()
     if app:
         from . import app as P
@@ -641,7 +655,9 @@ def main(argv=None):
             return ios.run(ck, csrc, files[0], release, emit_c)
         if cmd == "build":
             return P.build(ck, csrc, files[0], out, release, emit_c)
-        return P.run(ck, csrc, files[0], release, run_args, emit_c)
+        from .ui_bundle import watching
+        with watching(files[0], release):
+            return P.run(ck, csrc, files[0], release, run_args, emit_c)
     if web and cmd in ("build", "run"):
         from . import web as W
         if cmd == "build":

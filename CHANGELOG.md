@@ -12,6 +12,15 @@ App pages in TypeScript and React, checked against the program.
 - E0599: a page call `vow.NAME(...)` to a name that is not a pub fn, or with the wrong number of arguments, in any
   .html, .js, .jsx, .ts or .tsx file of `ui/`, plain JS pages included. Comments, strings and HTML text are
   skipped. `vowc fix` renames a call that is a near miss for a pub fn.
+- Pages in TypeScript and React: with `ui/src/main.tsx` (or `main.ts`, `main.jsx`), `vowc build` and `run` of an
+  app or a --web program bundle it with esbuild into `ui/dist/main.js`, and `vowc run --app` rebuilds it on every save.
+  tsc checks the types first; each error is E0600 at its file and line, and W0600 says when there was no tsc. Built
+  apps and web folders carry `dist/`, not the sources or `node_modules`, on macOS, Windows, Linux and iOS.
+- esbuild and tsc come from `ui/node_modules`, then PATH. Otherwise `VOW_FETCH_ESBUILD=1` (or a yes in a terminal) lets
+  vowc download esbuild 0.28.2 from the npm registry into its cache, checked against its sha512. Nothing is downloaded
+  unasked.
+- `vowc new NAME --app --react`: a React + TypeScript page calling two pub functions, one returning a struct.
+  `vowc new NAME --web --react`: a React page that runs the program in the browser. `cd ui && npm install` once.
 - Struct and `type` declarations keep the `//` comment above them, as functions do.
 
 ## v0.56
