@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.58
+
+A menu bar popover's arrow is the colour of its page.
+
+- On macOS the popover's arrow was drawn in the system's grey glass, while the page painted only the part below it,
+  so a page with its own background had an arrow of another colour. The popover now takes the page's background
+  (its `body`, else `html`) each time it opens, arrow included. A page with no background keeps the system's glass.
+
 ## v0.57
 
 App pages in TypeScript and React, checked against the program.

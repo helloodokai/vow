@@ -338,6 +338,21 @@ static NSString *insetJS(CGFloat px) {
 }
 
 /* ---------- the app ---------- */
+@interface VowFill : NSView
+@property (strong) NSColor *fill;
+@end
+@implementation VowFill
+- (void)drawRect:(NSRect)r { [self.fill setFill]; NSRectFill(r); }
+- (NSView *)hitTest:(NSPoint)p { return nil; }
+@end
+static NSColor *cssColor(NSString *css) {                      /* "rgb(r, g, b)" or "rgba(r, g, b, a)" */
+    NSScanner *sc = [NSScanner scannerWithString:css ?: @""];
+    sc.charactersToBeSkipped = [NSCharacterSet characterSetWithCharactersInString:@"rgba( ,)/"];
+    double v[4] = { 0, 0, 0, 1 }; int n = 0;
+    while (n < 4 && [sc scanDouble:&v[n]]) n++;
+    if (n < 3 || v[3] <= 0) return nil;
+    return [NSColor colorWithSRGBRed:v[0] / 255 green:v[1] / 255 blue:v[2] / 255 alpha:v[3]];
+}
 @interface VowAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property (strong) NSWindow *window;
 @property (strong) WKWebView *web;
@@ -490,6 +505,30 @@ static void moveTo(NSWindow *w, NSScreen *s) {
     self.popover.behavior = NSPopoverBehaviorTransient;       /* a click anywhere else closes it */
 }
 
+/* The popover's arrow is drawn by its frame in the system's glass, while the page paints only the part below it,
+   so a page with its own background had an arrow of another colour. The frame takes the page's background
+   instead: a view under the page fills the whole popover window, whose shape is the bubble and its arrow.
+   A page with no background of its own keeps the system's glass. */
+- (void)matchPopover {
+    NSString *js = @"(function(){var c=getComputedStyle(document.body).backgroundColor;"
+                    "if(/rgba\\([^)]*,\\s*0\\)$/.test(c)||c==='transparent')c=getComputedStyle(document.documentElement).backgroundColor;return c;})()";
+    [self.popWeb evaluateJavaScript:js completionHandler:^(id got, NSError *err) {
+        NSColor *c = [got isKindOfClass:[NSString class]] ? cssColor(got) : nil;
+        NSView *frame = self.popWeb.window.contentView.superview;
+        if (!frame) return;
+        VowFill *fill = nil;
+        for (NSView *v in frame.subviews) if ([v isKindOfClass:[VowFill class]]) fill = (VowFill *)v;
+        if (!c) { [fill removeFromSuperview]; return; }
+        if (!fill) {
+            fill = [[VowFill alloc] initWithFrame:frame.bounds];
+            fill.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            [frame addSubview:fill positioned:NSWindowBelow relativeTo:nil];
+        }
+        fill.fill = c;
+        fill.needsDisplay = YES;
+    }];
+}
+
 - (void)menuBarClicked:(id)sender {
     /* the button that was clicked: each screen's menu bar has its own copy of the item */
     NSView *button = [sender isKindOfClass:[NSView class]] && ((NSView *)sender).window ? sender : self.status.button;
@@ -498,6 +537,7 @@ static void moveTo(NSWindow *w, NSScreen *s) {
     /* shown first, then the app activated: activating first can move the menu bar, and the popover with it,
        to the screen of the app's last window */
     [self.popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMinY];
+    [self matchPopover];
     [NSApp activateIgnoringOtherApps:YES];
     [self.popWeb.window makeKeyWindow];
 }
