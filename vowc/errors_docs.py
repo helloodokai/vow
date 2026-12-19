@@ -186,6 +186,15 @@ CODES = [
      "Otherwise fetch with GET. A method computed at run time is checked then, and refused the same way.",
      'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_post(u, "text/plain", ""); }',
      'fn get(u: str) -> str uses Net(read, "api.x.com"), Alloc { return http_get(u); }'),
+    ("E0599", "The page calls a function the program does not have",
+     "An app's page calls the pub functions of its entry file as vow.NAME(...). vowc check, build and run read every "
+     ".html, .js, .jsx, .ts and .tsx file in ui/ (not node_modules or dist/) and stop on a call to a name that is not "
+     "a pub fn there, or with a different number of arguments than the function takes. Calls with a spread "
+     "(...args) are not counted.",
+     "Call a pub fn the program has, with one argument per parameter; or add the pub fn. When the name is close to "
+     "one the program has, vowc fix renames the call. ui/vow.d.ts lists every function with its types.",
+     'await vow.gret(name);',
+     'await vow.greet(name);'),
     ("E0598", "A page declaration that cannot be kept",
      "page uses ... names what an app's page may reach beyond its own files: Net with the one host it may connect to "
      "(over https and wss), Microphone, and Secret with the names of the keys it may keep in the keychain. Plain Net "

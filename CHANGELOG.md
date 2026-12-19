@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.57
+
+App pages in TypeScript and React, checked against the program.
+
+- `ui/vow.d.ts`: `vowc check`, `build` and `run` of an app (a file with `ui/index.html` beside it and pub
+  functions, or `--app`) write the page's view of the program: `vow` with each pub fn typed and returning a
+  Promise, the structs and named types they use as `Vow.Name`, and each function's comment, effects and examples
+  as its doc comment, plus `vowSecret`, `vowCamera` and `vowWindow`. A `--web` program's `ui/vow.d.ts` types the
+  `Vow` loader.
+- E0599: a page call `vow.NAME(...)` to a name that is not a pub fn, or with the wrong number of arguments, in any
+  .html, .js, .jsx, .ts or .tsx file of `ui/`, plain JS pages included. Comments, strings and HTML text are
+  skipped. `vowc fix` renames a call that is a near miss for a pub fn.
+- Struct and `type` declarations keep the `//` comment above them, as functions do.
+
 ## v0.56
 
 Read and act on the app the person is using, from any app's menu bar or window.

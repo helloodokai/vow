@@ -945,6 +945,14 @@ Page URLs: use relative paths (`fetch("data.json")`), since the page's origin di
 On macOS the page runs under the title bar; keep content clear of the window buttons with
 `padding-top: var(--vow-titlebar, 0px)` (it is 0 on Windows, Linux and in full screen).
 
+The page and the program are checked together. `vowc check`, `build` and `run` on a file with `ui/index.html`
+beside it (and pub functions, or `--app`) write `ui/vow.d.ts`: `vow` with each pub fn typed and returning a
+Promise, the structs and named types they use as `Vow.Item`, `Vow.Pence`, and each function's comment, effects
+and examples as its doc comment. Editors and `tsc` read it for plain JS pages too (`// @ts-check`). Do not edit it;
+it is written again each time (a `--web` program's `ui/vow.d.ts` types the `Vow` loader instead). They also read
+every .html, .js, .jsx, .ts and .tsx file of `ui/` (not node_modules or dist/) and stop on `vow.NAME(...)` where
+NAME is not a pub fn, or the number of arguments is wrong (E0599); `vowc fix` renames a near miss.
+
 More window settings go in the page's `<head>` (macOS for now; Windows and Linux ignore them):
 
 ```
