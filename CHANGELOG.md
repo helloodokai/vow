@@ -2,6 +2,11 @@
 
 
 
+## v0.52
+
+An app's page shows no Write with Siri button over its text fields on macOS 27, which ignores the Writing Tools
+setting the shell already turns off: the web view no longer reports where the selection sits on screen.
+
 ## v0.51
 
 classify, decide and choose fall back to the chat model when the decision model fails, instead of giving the
