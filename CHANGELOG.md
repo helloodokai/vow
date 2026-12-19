@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.56
+
+Read and act on the app the person is using, from any app's menu bar or window.
+
+- `front_app()` names the app the person is using. This program's own window and menu bar popover do not count, so
+  an assistant opened from the menu bar sees the app the person came from.
+- `ui_text(app)` reads the text of app's front window without bringing it forward: text, headings, links and the
+  values of fields, in reading order, each line once, at most 60 KB, including what is scrolled out of view where
+  the app exposes it. Password fields are never read. Chrome, Edge, Arc and Electron apps are asked to expose their
+  web content. macOS Accessibility, Windows UI Automation, Linux AT-SPI.
+- `ui_scroll(app, pages)` scrolls app's front window by pages without moving the pointer or bringing it forward
+  (`uses Control(app)`; waits for the person and is audited like other Control calls). macOS: the scroll bar, else a
+  scroll event sent to that app alone; Windows: ScrollPattern; Linux: AT-SPI scroll bars.
+- Apps on several screens: the window stays on the screen it was last on, and opened from the menu bar (the item or
+  its popover) a hidden window comes up on that screen. The popover opens under the item that was clicked. The first
+  launch centres on the screen with the pointer, not the main display.
+
 ## v0.55
 
 `vowc fix` on a module applies the fixes `vowc check` shows for it.

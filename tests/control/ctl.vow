@@ -27,6 +27,7 @@ fn see() uses Io, Alloc, Screen {
 fn drive(app: str, text: str) uses Io, Alloc, Screen, Control {
     println(f"window {has_window(app)} {png_size(screen_shot(app, 0)) != "not a PNG"}");
     println(f"focus {window_focus(app)}");
+    println(f"front {front_app().to_lower() == app.to_lower()}");
     println(f"type {type_text(text)}");
     println(f"keys {press_keys("enter")} {press_keys("ctrl+d")}");
 }
@@ -48,7 +49,21 @@ fn find(app: str, name: str) uses Io, Alloc, Screen, Control {
 }
 
 fn scoped() uses Io, Alloc, Screen("nothing-here"), Control("nothing-here") {
-    println(f"scoped {json_len(windows(), "")} {type_text("x")} {press_keys("enter")} {mouse_click(1, 1)}");
+    println(f"scoped {json_len(windows(), "")} {front_app() == ""} {type_text("x")} {press_keys("enter")} {mouse_click(1, 1)}");
+}
+
+// reads an app's window without bringing it forward, then fills it past one screen and scrolls it back up
+fn read(app: str, want: str) uses Io, Alloc, Screen {
+    let text = ui_text(app);
+    println(f"read {text.contains(want)} {text.len <= 61440}");
+}
+fn scroll(app: str) uses Io, Alloc, Clock, Screen, Control {
+    let focused = window_focus(app);
+    var many = "";
+    for i in 0..80 { many = f"{many}line {i}\n"; }
+    let typed = type_text(many);
+    sleep_ms(300);
+    println(f"scroll {focused} {typed} {ui_scroll(app, -2)} {ui_scroll(app, 1)} {ui_scroll(app, 0)}");
 }
 
 fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
@@ -58,6 +73,8 @@ fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
     else if mode == "copy" { copy(arg(2), arg(3)); }
     else if mode == "find" { find(arg(2), arg(3)); }
     else if mode == "scoped" { scoped(); }
+    else if mode == "read" { read(arg(2), arg(3)); }
+    else if mode == "scroll" { scroll(arg(2)); }
     else if mode == "outside" { let s = only_notes(); }
     else if mode == "badkey" { let k = press_keys("hyper+q"); }
     else if mode == "hold" {

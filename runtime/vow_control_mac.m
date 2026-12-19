@@ -281,3 +281,134 @@ int vow_mac_press(const VowCtlWin *t, const char *name, int rect[4], char *why) 
         return done;
     }
 }
+
+/* ---------- the text of a window, and scrolling it, without bringing the app forward (Accessibility) ---------- */
+bool vow_mac_line(void *out, const char *s, size_t n);
+static bool same_frame(CGRect r, const VowCtlWin *t) {
+    return fabs(r.origin.x - t->x) < 4 && fabs(r.origin.y - t->y) < 4 && fabs(r.size.width - t->w) < 4 && fabs(r.size.height - t->h) < 4;
+}
+/* the app's window that the window server listed as t; else its focused window */
+static AXUIElementRef window_of(AXUIElementRef app, const VowCtlWin *t) {
+    AXUIElementRef got = NULL; CFArrayRef wins = NULL;
+    if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, (CFTypeRef *)&wins) == kAXErrorSuccess && wins) {
+        for (CFIndex i = 0; !got && i < CFArrayGetCount(wins); i++) {
+            AXUIElementRef w = (AXUIElementRef)CFArrayGetValueAtIndex(wins, i);
+            if (same_frame(frame_of(w), t)) got = (AXUIElementRef)CFRetain(w);
+        }
+        CFRelease(wins);
+    }
+    if (!got) AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute, (CFTypeRef *)&got);
+    return got;
+}
+/* Chrome, Edge, Arc and Electron apps build their web content's tree only for a screen reader: AXManualAccessibility
+   asks for it (once per app, then it stays). AXEnhancedUserInterface does the same for older ones, but changes how
+   some apps animate, so it is set only when a first read finds nothing, and put back after. */
+static bool ask_for_tree(AXUIElementRef app, pid_t pid) {      /* true the first time: the tree may still be building */
+    static pid_t asked[64]; static int nasked;
+    for (int i = 0; i < nasked; i++) if (asked[i] == pid) return false;
+    if (nasked < 64) asked[nasked++] = pid;
+    AXUIElementSetAttributeValue(app, CFSTR("AXManualAccessibility"), kCFBooleanTrue);
+    return true;
+}
+typedef struct { void *out; int seen; double until; } TextWalk;
+static void read_text(AXUIElementRef e, int depth, TextWalk *w) {
+    if (depth > 120 || ++w->seen > 40000 || CFAbsoluteTimeGetCurrent() > w->until) return;
+    NSString *role = text_of(e, kAXRoleAttribute) ?: @"", *sub = text_of(e, kAXSubroleAttribute) ?: @"";
+    if ([sub isEqualToString:@"AXSecureTextField"] || [role isEqualToString:@"AXSecureTextField"]) return;   /* never a password */
+    NSString *say = nil; bool field = false;
+    if ([role isEqualToString:@"AXStaticText"]) say = text_of(e, kAXValueAttribute) ?: text_of(e, kAXTitleAttribute);
+    else if ([role isEqualToString:@"AXTextArea"] || [role isEqualToString:@"AXTextField"] || [role isEqualToString:@"AXComboBox"]) {
+        say = text_of(e, kAXValueAttribute); field = say != nil;
+    } else if ([role isEqualToString:@"AXHeading"] || [role isEqualToString:@"AXLink"]) say = text_of(e, kAXTitleAttribute) ?: text_of(e, kAXDescriptionAttribute);
+    if (say) { const char *u = say.UTF8String; if (u && !vow_mac_line(w->out, u, strlen(u))) { w->until = 0; return; } }
+    if (field) return;                                     /* its value already holds what is inside it */
+    CFArrayRef kids = NULL;
+    if (AXUIElementCopyAttributeValue(e, kAXChildrenAttribute, (CFTypeRef *)&kids) != kAXErrorSuccess || !kids) return;
+    for (CFIndex i = 0; i < CFArrayGetCount(kids) && w->until > 0; i++) read_text((AXUIElementRef)CFArrayGetValueAtIndex(kids, i), depth + 1, w);
+    CFRelease(kids);
+}
+bool vow_mac_text(const VowCtlWin *t, void *out, int *lines, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        AXUIElementRef app = app_of(t);
+        bool fresh = ask_for_tree(app, t->pid);
+        AXUIElementRef win = window_of(app, t);
+        if (!win) { CFRelease(app); snprintf(why, 300, "%s did not say which window is its own (Accessibility)", t->app); return false; }
+        TextWalk w = { out, 0, CFAbsoluteTimeGetCurrent() + 5.0 };
+        read_text(win, 0, &w);
+        for (int i = 0; fresh && *lines < 3 && i < 8; i++) {   /* asked just now: web content builds its tree in a moment */
+            usleep(250000);
+            TextWalk again = { out, 0, CFAbsoluteTimeGetCurrent() + 5.0 };
+            read_text(win, 0, &again);
+        }
+        if (*lines < 3) {                                   /* almost nothing: an older Chromium may need the other switch */
+            CFTypeRef was = NULL;
+            AXUIElementCopyAttributeValue(app, CFSTR("AXEnhancedUserInterface"), &was);
+            if (AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), kCFBooleanTrue) == kAXErrorSuccess) {
+                usleep(400000);
+                TextWalk again = { out, 0, CFAbsoluteTimeGetCurrent() + 5.0 };
+                read_text(win, 0, &again);
+                AXUIElementSetAttributeValue(app, CFSTR("AXEnhancedUserInterface"), was ? was : kCFBooleanFalse);
+            }
+            if (was) CFRelease(was);
+        }
+        CFRelease(win); CFRelease(app);
+        return true;
+    }
+}
+/* the largest scroll area in the window */
+static void biggest_scroll(AXUIElementRef e, int depth, int *seen, AXUIElementRef *best, double *area) {
+    if (depth > 60 || ++*seen > 20000) return;
+    NSString *role = text_of(e, kAXRoleAttribute) ?: @"";
+    if ([role isEqualToString:@"AXScrollArea"]) {
+        CGRect r = frame_of(e);
+        if (r.size.width * r.size.height > *area) { *area = r.size.width * r.size.height; if (*best) CFRelease(*best); *best = (AXUIElementRef)CFRetain(e); }
+    }
+    CFArrayRef kids = NULL;
+    if (AXUIElementCopyAttributeValue(e, kAXChildrenAttribute, (CFTypeRef *)&kids) != kAXErrorSuccess || !kids) return;
+    for (CFIndex i = 0; i < CFArrayGetCount(kids); i++) biggest_scroll((AXUIElementRef)CFArrayGetValueAtIndex(kids, i), depth + 1, seen, best, area);
+    CFRelease(kids);
+}
+bool vow_mac_scroll(const VowCtlWin *t, int pages, char *why) {
+    if (!may_control(why)) return false;
+    @autoreleasepool {
+        AXUIElementRef app = app_of(t);
+        if (ask_for_tree(app, t->pid)) usleep(500000);
+        AXUIElementRef win = window_of(app, t), area = NULL; double size = 0; int seen = 0;
+        if (win) biggest_scroll(win, 0, &seen, &area, &size);
+        CGRect view = area ? frame_of(area) : (win ? frame_of(win) : CGRectMake(t->x, t->y, t->w, t->h));
+        bool done = false;
+        /* 1. the scroll bar's value, 0 at the top and 1 at the bottom: exact, and no event at all */
+        AXUIElementRef bar = NULL; CFArrayRef contents = NULL;
+        if (area && AXUIElementCopyAttributeValue(area, kAXVerticalScrollBarAttribute, (CFTypeRef *)&bar) == kAXErrorSuccess && bar
+            && AXUIElementCopyAttributeValue(area, kAXContentsAttribute, (CFTypeRef *)&contents) == kAXErrorSuccess && contents && CFArrayGetCount(contents) > 0) {
+            CGFloat whole = frame_of((AXUIElementRef)CFArrayGetValueAtIndex(contents, 0)).size.height;
+            CFTypeRef v = NULL; Boolean settable = false;
+            AXUIElementIsAttributeSettable(bar, kAXValueAttribute, &settable);
+            if (settable && whole > view.size.height + 1 && AXUIElementCopyAttributeValue(bar, kAXValueAttribute, &v) == kAXErrorSuccess && v && CFGetTypeID(v) == CFNumberGetTypeID()) {
+                double now = [(__bridge NSNumber *)v doubleValue];
+                double to = fmin(1, fmax(0, now + pages * 0.9 * view.size.height / (whole - view.size.height)));
+                done = AXUIElementSetAttributeValue(bar, kAXValueAttribute, (__bridge CFTypeRef)@(to)) == kAXErrorSuccess;
+            }
+            if (v) CFRelease(v);
+        }
+        if (bar) CFRelease(bar);
+        if (contents) CFRelease(contents);
+        /* 2. a scroll wheel event sent to the app alone, over its scroll area: the pointer stays where it is */
+        if (!done && view.size.height > 0) {
+            int32_t px = (int32_t)(-pages * 0.9 * view.size.height);
+            CGEventRef ev = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 1, px);
+            if (ev) {
+                CGEventSetLocation(ev, CGPointMake(CGRectGetMidX(view), CGRectGetMidY(view)));
+                CGEventPostToPid(t->pid, ev);
+                CFRelease(ev);
+                done = true;
+            }
+        }
+        if (area) CFRelease(area);
+        if (win) CFRelease(win);
+        CFRelease(app);
+        if (!done) snprintf(why, 300, "%s has nothing to scroll", t->app);
+        return done;
+    }
+}
