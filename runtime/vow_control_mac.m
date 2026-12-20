@@ -146,6 +146,9 @@ static bool tap_key(CGKeyCode k, CGEventFlags flags) {
     if (d) CGEventSetFlags(d, flags);
     if (u) CGEventSetFlags(u, flags);
     bool ok = post(d); usleep(8000); ok = post(u) && ok; usleep(8000);
+    /* a posted modifier stays in the session's key state, and every key made after would carry it (typed text in
+       Chrome came as cmd+h, cmd+t...): a plain change of flags puts it back */
+    if (flags) { CGEventRef f = CGEventCreate(NULL); if (f) { CGEventSetType(f, kCGEventFlagsChanged); CGEventSetFlags(f, 0); post(f); usleep(8000); } }
     return ok;
 }
 bool vow_mac_type(const char *s, char *why) {
@@ -165,8 +168,8 @@ bool vow_mac_type(const char *s, char *why) {
             len = MIN(r.location + r.length - at, (NSUInteger)64);
             unichar buf[64]; [text getCharacters:buf range:NSMakeRange(at, len)];
             CGEventRef d = CGEventCreateKeyboardEvent(NULL, 0, true), u = CGEventCreateKeyboardEvent(NULL, 0, false);
-            if (d) CGEventKeyboardSetUnicodeString(d, len, buf);
-            if (u) CGEventKeyboardSetUnicodeString(u, len, buf);
+            if (d) { CGEventKeyboardSetUnicodeString(d, len, buf); CGEventSetFlags(d, 0); }   /* text, never a shortcut */
+            if (u) { CGEventKeyboardSetUnicodeString(u, len, buf); CGEventSetFlags(u, 0); }
             if (!post(d) || !post(u)) { say(why, @"could not type"); return false; }
             usleep(10000);
             at += len;
