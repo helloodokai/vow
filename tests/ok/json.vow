@@ -18,4 +18,8 @@ fn main() uses Io, Alloc {
     let out = concat(concat("{\"msg\": ", json_quote(msg)), "}");
     println(out);
     println(json_str(out, "msg", "?") == msg);
+    // a dot inside a key is written \. in the path
+    let pkg = "{\"dependencies\": {\"chart.js\": \"^4.4.0\", \"react\": \"^19\"}}";
+    for k in json_keys(pkg, "dependencies") { println(f"{k} {json_str(pkg, f"dependencies.{k.replace(".", "\\.")}", "?")}"); }
+    println(json_has(pkg, "dependencies.chart.js"));
 }

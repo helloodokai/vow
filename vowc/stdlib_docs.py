@@ -200,7 +200,7 @@ GROUPS = [
         ("http_reply_html(sock, status, html)", "text/html", ""),
     ]),
     ("JSON", "Paths like user.name and items.0.id reach nested values; missing values give the default.", [
-        ("json_str(doc, path, default)", "a number or true/false comes back as its text, and an object or a list as its JSON text; the default only when the path is missing or null", 'json_str("{\\"a\\": {\\"b\\": \\"x\\"}}", "a.b", "") == "x"'),
+        ("json_str(doc, path, default)", "a number or true/false comes back as its text, and an object or a list as its JSON text; the default only when the path is missing or null. A dot inside a key is written \\\\. (\"dependencies.chart\\\\.js\")", 'json_str("{\\"a\\": {\\"b\\": \\"x\\"}}", "a.b", "") == "x"'),
         ("json_i64(doc, path, default)", "also reads a number written as text, as csv_parse gives: \"42\"", 'json_i64("[5, \\"6\\"]", "1", 0) == 6'),
         ("json_f64(doc, path, default)", "", 'json_f64("{\\"p\\": 1.5}", "p", 0.0) == 1.5'),
         ("json_bool(doc, path, default)", "", 'json_bool("{\\"ok\\": true}", "ok", false)'),

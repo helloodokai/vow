@@ -1487,19 +1487,30 @@ static const uint8_t *vj_skip(const uint8_t *p, const uint8_t *e) {
     while (p < e && (isalnum(*p) || *p == '-' || *p == '+' || *p == '.')) p++;
     return p > s ? p : NULL;
 }
-/* Finds the value at path; returns its [start,end) or NULL. */
+/* Whether a path segment, where \. is a dot and \\ a backslash, names the key's raw bytes [ks, ke). */
+static bool vj_seg_is(const uint8_t *seg, int64_t sl, const uint8_t *ks, const uint8_t *ke) {
+    int64_t q = 0;
+    for (; q < sl; q++, ks++) {
+        uint8_t c = seg[q];
+        if (c == '\\' && q + 1 < sl) c = seg[++q];
+        if (ks >= ke || *ks != c) return false;
+    }
+    return ks == ke;
+}
+/* Finds the value at path; returns its [start,end) or NULL. Keys are split at each dot; "\." keeps a dot in a key
+   ("dependencies.chart\.js"), "\\" a backslash. */
 static const uint8_t *vj_find(VS_u8 j, VS_u8 path, const uint8_t **vend) {
     const uint8_t *p = vj_ws(j.ptr, j.ptr + j.len), *e = j.ptr + j.len;
     int64_t i = 0;
     while (i < path.len) {
-        int64_t k = i; while (k < path.len && path.ptr[k] != '.') k++;
+        int64_t k = i; while (k < path.len && path.ptr[k] != '.') { if (path.ptr[k] == '\\' && k + 1 < path.len) k++; k++; }
         const uint8_t *seg = path.ptr + i; int64_t sl = k - i; i = k + 1;
         p = vj_ws(p, e); if (p >= e) return NULL;
         if (*p == '{') {
             p = vj_ws(p + 1, e); bool found = false;
             while (p < e && *p != '}') {
                 const uint8_t *ks = p, *ke = vj_str_end(p, e); if (!ke) return NULL;
-                bool match = (ke - ks - 2) == sl && !memcmp(ks + 1, seg, (size_t)sl);
+                bool match = vj_seg_is(seg, sl, ks + 1, ke - 1);
                 p = vj_ws(ke, e); if (p >= e || *p != ':') return NULL; p = vj_ws(p + 1, e);
                 if (match) { found = true; break; }
                 p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e); if (p < e && *p == ',') p = vj_ws(p + 1, e);

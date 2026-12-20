@@ -13,3 +13,6 @@ name,age,ok,pi,tags,empty
 false
 {"msg": "line one\n\"quoted\""}
 true
+chart.js ^4.4.0
+react ^19
+false
