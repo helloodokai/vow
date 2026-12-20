@@ -346,6 +346,11 @@ result(r.returncode == 0 and r.stdout.splitlines() == [
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_all_refused.vow")], capture_output=True, text=True, timeout=60)
 result(r.returncode == 101 and "allow-list" in r.stderr and "not reached" not in r.stdout,
        "http_all: a refused host stops the batch before anything is sent", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/port_taken.vow")], capture_output=True, text=True, timeout=60)
+result(r.stdout.strip() == "first 18471, second 18472" and "18471 is in use" in r.stderr,
+       "a debug build whose port is taken listens on the next one and says so", r.stdout + r.stderr[-400:])
+r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/port_taken.vow"), "--release"], capture_output=True, text=True, timeout=60)
+result(r.stdout.strip() == "first 18471, second -1", "a release build keeps the port it asked for", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_open.vow")], capture_output=True, text=True, timeout=60)
 result(r.stdout.strip() == "followed to localhost: 200 auth=[]", "HTTP client drops headers on a cross-host redirect", r.stdout + r.stderr[-400:])
 r = subprocess.run(VOWC + ["run", str(ROOT / "tests/net/http_scheme.vow")], capture_output=True, text=True, timeout=60)

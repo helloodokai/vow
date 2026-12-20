@@ -179,7 +179,7 @@ fn main() uses Io, Net, Db {
     if arg_count() > 1 { limit = parse_i64(arg(1), -1); }
     let srv = http_listen(port);
     if srv < 0 { panic("could not listen; is the port in use?"); }
-    log_info(f"listening port={port}");
+    log_info(f"listening port={listen_port(srv)}");
     var served = 0;
     var running = true;
     while running and (limit < 0 or served < limit) {
@@ -360,42 +360,83 @@ import { App } from "./App";
 createRoot(document.getElementById("root")!).render(<App />);
 """
 
-REACT_APP_TSX = """// The page. vow.greet and vow.count are the pub functions of main.vow; ui/vow.d.ts types them.
-import { useState, type FormEvent } from "react";
+REACT_APP_TSX = """// The page: what it is made of. Each part is its own component in components/, one per file, and calls only the
+// pub functions of main.vow it needs (vow.greet, vow.count; ui/vow.d.ts types them). App only puts them together.
+import { useState } from "react";
+import { Greeting } from "./components/Greeting";
+import { NameForm } from "./components/NameForm";
+import { WordCount } from "./components/WordCount";
 
 export function App() {
-  const [name, setName] = useState("");
-  const [hello, setHello] = useState("");
-  const [counts, setCounts] = useState<Vow.Counts | null>(null);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setHello(await vow.greet(name));
-    setCounts(await vow.count(name));
-  }
+  const [name, setName] = useState<string | null>(null);   // null until the form is sent
 
   return (
     <main>
-      <h1>{hello}</h1>
-      <form onSubmit={submit}>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Your name" autoFocus />
-        <button>Greet</button>
-      </form>
-      <p>{counts && `${counts.words} words, ${counts.letters} letters`}</p>
+      <Greeting name={name} />
+      <NameForm onSend={setName} />
+      <WordCount text={name} />
     </main>
   );
 }
 """
 
-REACT_WEB_APP_TSX = """// The page. Vow.load runs the program (app.wasm, built by vowc --web); ui/vow.d.ts types it.
+REACT_GREETING_TSX = """// The greeting for a name, from vow.greet.
+import { useEffect, useState } from "react";
+
+export function Greeting({ name }: { name: string | null }) {
+  const [hello, setHello] = useState("");
+
+  useEffect(() => {
+    if (name !== null) vow.greet(name).then(setHello);
+  }, [name]);
+
+  return <h1>{hello}</h1>;
+}
+"""
+
+REACT_NAME_FORM_TSX = """// Where the person types a name; sends it up when they press Greet.
 import { useState, type FormEvent } from "react";
 
+export function NameForm({ onSend }: { onSend: (name: string) => void }) {
+  const [name, setName] = useState("");
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    onSend(name);
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <input value={name} onChange={e => setName(e.target.value)} placeholder="Your name" autoFocus />
+      <button>Greet</button>
+    </form>
+  );
+}
+"""
+
+REACT_WORD_COUNT_TSX = """// How many words and letters some text has, from vow.count.
+import { useEffect, useState } from "react";
+
+export function WordCount({ text }: { text: string | null }) {
+  const [counts, setCounts] = useState<Vow.Counts | null>(null);
+
+  useEffect(() => {
+    if (text !== null) vow.count(text).then(setCounts);
+  }, [text]);
+
+  return <p>{counts && `${counts.words} words, ${counts.letters} letters`}</p>;
+}
+"""
+
+REACT_WEB_APP_TSX = """// The page: what it is made of. Each part is its own component in components/, one per file.
+// Vow.load runs the program (app.wasm, built by vowc --web); ui/vow.d.ts types it.
+import { useState } from "react";
+import { WordsForm } from "./components/WordsForm";
+
 export function App() {
-  const [words, setWords] = useState("");
   const [out, setOut] = useState("");
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function run(words: string) {
     const program = await Vow.load("app.wasm");
     const r = program.run({ args: words.split(" ").filter(w => w !== "") });
     setOut(r.code === 0 ? r.stdout : r.stderr);
@@ -404,11 +445,28 @@ export function App() {
   return (
     <main>
       <h1>{out}</h1>
-      <form onSubmit={submit}>
-        <input value={words} onChange={e => setWords(e.target.value)} placeholder="Some words" autoFocus />
-        <button>Shout</button>
-      </form>
+      <WordsForm onSend={run} />
     </main>
+  );
+}
+"""
+
+REACT_WORDS_FORM_TSX = """// Where the person types the words to run the program with.
+import { useState, type FormEvent } from "react";
+
+export function WordsForm({ onSend }: { onSend: (words: string) => void }) {
+  const [words, setWords] = useState("");
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    onSend(words);
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <input value={words} onChange={e => setWords(e.target.value)} placeholder="Some words" autoFocus />
+      <button>Shout</button>
+    </form>
   );
 }
 """
@@ -447,16 +505,21 @@ REACT_TSCONFIG = """{
 
 
 def react_starter(name, base, web):
-    """ui/ with a React + TypeScript page: index.html, src/main.tsx, src/App.tsx, package.json, tsconfig.json."""
+    """ui/ with a React + TypeScript page: index.html, src/main.tsx, src/App.tsx putting together the components in
+    src/components (one per file), package.json, tsconfig.json."""
     from .app import title
     ui = os.path.join(name, "ui")
-    os.makedirs(os.path.join(ui, "src"))
+    os.makedirs(os.path.join(ui, "src", "components"))
     scripts = ('<script src="vow.js"></script>\n<script src="dist/main.js"></script>' if web
                else '<script src="dist/main.js"></script>')
     files = {"main.vow": (REACT_WEB_MAIN if web else REACT_APP_MAIN).replace("__NAME__", base),
              "ui/index.html": REACT_HTML.replace("__TITLE__", title(base)).replace("__SCRIPTS__", scripts),
              "ui/src/main.tsx": REACT_MAIN_TSX,
              "ui/src/App.tsx": REACT_WEB_APP_TSX if web else REACT_APP_TSX,
+             **({"ui/src/components/WordsForm.tsx": REACT_WORDS_FORM_TSX} if web else
+                {"ui/src/components/Greeting.tsx": REACT_GREETING_TSX,
+                 "ui/src/components/NameForm.tsx": REACT_NAME_FORM_TSX,
+                 "ui/src/components/WordCount.tsx": REACT_WORD_COUNT_TSX}),
              "ui/package.json": REACT_PACKAGE.replace("__NAME__", base.lower().replace("_", "-")),
              "ui/tsconfig.json": REACT_TSCONFIG,
              "ui/.gitignore": "node_modules/\ndist/\nvow.d.ts\n"}

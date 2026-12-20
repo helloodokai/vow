@@ -1264,10 +1264,43 @@ static inline int64_t vow_tcp_listen(int64_t port, const char *hosts, VOW_LOCP) 
         if (getaddrinfo(h, NULL, &hints, &res) != 0) return -1;
         a.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr; freeaddrinfo(res);
     }
-    int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
-    int one = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
-    if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 64) < 0) { VOW_CLOSESOCK(fd); return -1; }
-    return fd;
+    /* A debug build (vowc run, test, a plain build) whose port is taken moves on to the next free one and says so,
+       so a second copy of a program, or another server on 8080, doesn't stop it. listen_port tells the program where
+       it is. A release build keeps the port it asked for: a server behind a proxy must never move. */
+#ifdef VOW_DEBUG
+    int tries = port > 0 ? 50 : 1;
+#else
+    int tries = 1;
+#endif
+    for (int t = 0; t < tries && port + t <= 65535; t++) {
+        int fd = socket(AF_INET, SOCK_STREAM, 0); if (fd < 0) return -1;
+        int one = 1;
+#ifdef _WIN32
+        /* Windows' SO_REUSEADDR lets a second program take a port already in use; this refuses that */
+        setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, sizeof one);
+#else
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one);
+#endif
+        a.sin_port = htons((uint16_t)(port + t));
+        if (bind(fd, (struct sockaddr *)&a, sizeof a) == 0 && listen(fd, 64) == 0) {
+            if (t > 0) fprintf(stderr, "vow: port %lld is in use, so this listens on %lld (a release build would stop instead)\n", (long long)port, (long long)(port + t));
+            return fd;
+        }
+#ifdef _WIN32
+        int busy = WSAGetLastError() == WSAEADDRINUSE || WSAGetLastError() == WSAEACCES;
+#else
+        int busy = errno == EADDRINUSE;
+#endif
+        VOW_CLOSESOCK(fd);
+        if (!busy) return -1;
+    }
+    return -1;
+}
+/* the port a listening socket is on: where a debug build moved to, or what the system chose for port 0 */
+static inline int64_t vow_listen_port(int64_t fd, VOW_LOCP) {
+    struct sockaddr_in a; socklen_t n = sizeof a;
+    if (fd < 0 || getsockname((int)fd, (struct sockaddr *)&a, &n) != 0) return -1;
+    return (int64_t)ntohs(a.sin_port);
 }
 /* this machine's IPv4 addresses on its networks, loopback left out: how a program finds its own subnet */
 #ifndef _WIN32

@@ -144,7 +144,10 @@ GROUPS = [
         ("http_all(requests)", "like http_get_all for any method, headers and body; secrets in each go only to their own host", ""),
     ]),
     ("Sockets", "Raw TCP. Sockets are i64 handles; -1 means failure.", [
-        ("tcp_listen(port)", "a listening socket, or -1", ""),
+        ("tcp_listen(port)", "a listening socket, or -1. When the port is taken, a debug build (vowc run, test, build "
+         "without --release) listens on the next free one and says so on stderr; a release build returns -1", ""),
+        ("listen_port(sock)", "the port a listening socket (tcp_listen or http_listen) is on: where a debug build moved "
+         "to, or the one the system chose for port 0", ""),
         ("tcp_accept(sock)", "the next connection", ""),
         ("tcp_connect(host, port)", "a socket, or -1", ""),
         ("sock_read(sock)", "what has arrived; \"\" when closed", ""),

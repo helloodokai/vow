@@ -1,0 +1,8 @@
+// Two listens on one port: a debug build moves the second to the next free port, a release build refuses it.
+fn main() uses Io, Net("127.0.0.1") {
+    let a = tcp_listen(18471);
+    let b = tcp_listen(18471);
+    println(f"first {listen_port(a)}, second {listen_port(b)}");
+    sock_close(a);
+    if b >= 0 { sock_close(b); }
+}
