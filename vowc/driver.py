@@ -188,6 +188,9 @@ def page_pass(ck, files, d, web, mcp_only=False):
     from . import ui_types as U
     if ck is None or mcp_only or not U.is_page(files[0]):
         return ck
+    entry = Path(files[0])
+    if entry.name != "main.vow" and (entry.parent / "main.vow").is_file():
+        return ck   # the page is main.vow's: checking another file of the program leaves it and its types alone
     from .ui_bundle import entry_of, typecheck
     if web:
         U.write_dts(ck, files[0], web=True)

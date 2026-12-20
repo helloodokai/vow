@@ -2263,6 +2263,11 @@ def _page_type_checks():
     (d / "ui" / "index.html").write_text("<script>vow.greet('x'); vow.ping();</script>")
     c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--app"], capture_output=True, text=True)
     result(c.returncode == 0 and c.stderr.strip() == "", "page: a page whose calls match checks as an app", c.stderr[-400:])
+    (d / "lib.vow").write_text("pub fn twice(n: i64) -> i64\n  example twice(2) == 4\n{ return n * 2; }\n")
+    before = (d / "ui" / "vow.d.ts").read_text()
+    c = subprocess.run(VOWC + ["check", str(d / "lib.vow")], capture_output=True, text=True)
+    result(c.returncode == 0 and c.stderr.strip() == "" and (d / "ui" / "vow.d.ts").read_text() == before,
+           "page: checking another file of the program leaves main.vow's page and its types alone", c.stderr[-400:])
     (d / "ui" / "x.ts").write_text("export const n: number = 1;\n")
     c = subprocess.run(VOWC + ["check", str(d / "main.vow"), "--web"], capture_output=True, text=True)
     result("declare const Vow: {" in (d / "ui" / "vow.d.ts").read_text() and "load(source" in (d / "ui" / "vow.d.ts").read_text(),
