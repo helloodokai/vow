@@ -171,6 +171,9 @@ result(r.returncode == 0 and any(w["line"] == 18 and w["msg"] == "fn grade line 
                                  "add an example or an ensures that tells them apart" for w in _w)
        and not any(w["line"] == 17 for w in _w) and "3 of 5 deliberate changes to function bodies caught by tests" in r.stdout,
        "vowc test warns (W0610) on each change no test notices", r.stdout[-400:] + r.stderr[-600:])
+r = subprocess.run(VOWC + ["test", str(_gaps), "--quick"], capture_output=True, text=True, cwd=_gaps.parent)
+result(r.returncode == 0 and "W0610" not in r.stderr and "deliberate changes" not in r.stdout and "PASS" in r.stdout,
+       "vowc test --quick: pass or fail without the deliberate changes", r.stdout[-400:] + r.stderr[-300:])
 r = subprocess.run(VOWC + ["review", str(_gaps), "--strength"], capture_output=True, text=True)
 result(r.returncode == 0 and "tests catch" in r.stdout, "vowc review --strength", r.stdout[-400:] + r.stderr[-300:])
 
