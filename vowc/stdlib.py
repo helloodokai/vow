@@ -168,6 +168,7 @@ STD = {
 
     # ---- networking (Net). Sockets are i64 handles; -1 means failure.
     "tcp_listen":   ([I64], I64, {"Net*(write)"}, "vow_tcp_listen"),
+    "listen_port":  ([I64], I64, {"Net*(write)"}, "vow_listen_port"),
     # the HTTP server: one loop, every connection handled side by side by the runtime
     "http_listen":       ([I64], I64, {"Net*(write)"}, "vow_http_listen"),
     "http_next":         ([I64], HTTP_EVENT, A | {"Net*(write)"}, "vow_http_next"),

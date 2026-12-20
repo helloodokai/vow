@@ -964,6 +964,14 @@ lets vowc download its pinned esbuild, checked against its sha512. A built app c
 `node_modules`. Use `Vow.Name` for the program's types (`useState<Vow.Counts | null>(null)`). `--web --react` does
 the same for a --web program: its page in `ui/` loads `vow.js` and runs the whole program with `Vow.load("app.wasm")`.
 
+Keep the page in parts: one component per file in `ui/src/components/` (`Greeting.tsx` exports `Greeting`), each
+calling only the pub functions it needs, and `App.tsx` only putting them together. The `--react` starter is laid out
+this way. A new part of the page is a new file, not more of App.
+
+When the port a program listens on is taken, a debug build (`vowc run`, `test`, `build` without `--release`) listens
+on the next free one and says so on stderr; `listen_port(sock)` gives the port it got. A release build keeps the
+port it asked for (`tcp_listen`/`http_listen` return -1), since a server behind a proxy must never move.
+
 More window settings go in the page's `<head>` (macOS for now; Windows and Linux ignore them):
 
 ```
