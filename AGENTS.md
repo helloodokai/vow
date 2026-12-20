@@ -441,7 +441,7 @@ stdin_line();                           // one line of input, "" at end of input
 JSON (pure):
 
 ```
-let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"; also json_i64, json_f64, json_bool,
+let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id" (a dot in a key: "deps.chart\\.js"); also json_i64, json_f64, json_bool,
 // json_has, json_len (0 if missing: json_has tells missing from empty), json_keys, json_raw, json_valid
 let photo = json_str(body, "photo", "");        // an object or a list comes back as its JSON text, never the default
 let out = to_json(order);                       // any struct, list or slice of numbers, bool, str, structs, Json
