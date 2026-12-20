@@ -30,6 +30,7 @@ USAGE = """usage:
   vowc run      FILES... [--release] [--unchecked] -- ARGS...
   vowc test     FILES... [--strength]   fails on a contract no test reached; writes NAME.tested.json; warns (W0610)
                                        on each deliberate change to a body no test noticed (--strength: per function)
+  vowc test     FILES... --quick       the same pass or fail, without the deliberate changes: for editors
   vowc review   FILES... [--strength]   one card per function: what it may do, in plain English, and
                                         whether tests reached its contracts
   vowc review   FILES... --base REF [--markdown]   what changed since git REF: power, promises, and bodies
@@ -638,7 +639,7 @@ def main(argv=None):
         return strength(ck, emit_c)
     if cmd == "test":
         code = test(ck, str(focus) if focus else files[0], emit_c)
-        if code == 0:
+        if code == 0 and "--quick" not in flags:   # --quick: pass or fail only, without the deliberate changes
             survivors(ck, pretty)
         return code
     if app or web:
