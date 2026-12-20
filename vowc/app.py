@@ -90,16 +90,18 @@ def page_js(ck, tools):
            "    waiting.set(id, [ok, no]);",
            "    cw.postMessage(`${id}\\n${name}\\n${JSON.stringify(args)}`);",
            "  });",
-           "  const text = (name, args) => post(name, args);",
-           "  const json = (name, args) => post(name, args).then(t => JSON.parse(t));",
-           "  const none = (name, args) => post(name, args).then(() => undefined);",
+           # $-names: a Vow name never has a $, so no parameter can hide these
+           "  const $text = (name, args) => post(name, args);",
+           "  const $json = (name, args) => post(name, args).then(t => JSON.parse(t));",
+           "  const $none = (name, args) => post(name, args).then(() => undefined);",
            "  const fns = {"]
     for f in tools:
         params = [n for n, _, _ in f.sig.params]
         r = f.sig.ret
-        how = "none" if r is None else "text" if plain(r) == STR else "json"
-        args = "{ " + ", ".join(params) + " }" if params else "{}"
-        out.append(f"    {f.name}: ({', '.join(params)}) => {how}({json.dumps(f.name)}, {args}),")
+        how = "$none" if r is None else "$text" if plain(r) == STR else "$json"
+        # positional names in JS ($0, $1...), so a parameter called json, text or new is still fine
+        args = "{ " + ", ".join(f"{json.dumps(n)}: ${i}" for i, n in enumerate(params)) + " }" if params else "{}"
+        out.append(f"    {f.name}: ({', '.join(f'${i}' for i in range(len(params)))}) => {how}({json.dumps(f.name)}, {args}),")
     if "on" not in {f.name for f in tools}:
         # vow.on(fn): fn(text) for each page_send from the program's main loop
         out.append("    on: f => { if (typeof f === \"function\") heard.push(f); },")

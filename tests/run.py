@@ -2171,6 +2171,7 @@ def _app_checks():
     (d / "main.vow").write_text(
         "pub fn add(a: i64, b: i64) -> i64\n  requires a >= 0\n{\n    return a + b;\n}\n"
         "pub fn slow(name: str) -> str uses Alloc {\n    return f\"now {name}\";\n}\n"
+        "pub fn named(json: str, text: i64) -> str uses Alloc {\n    return f\"{json}{text}\";\n}\n"
         "fn main() uses Ui, Clock {\n    var held = 0;\n    while true {\n        let e = next_event();\n"
         "        if e.kind == \"call\" and e.name == \"slow\" {\n            held = e.id;\n            let t = timer_after(80);\n"
         "        } else if e.kind == \"call\" {\n            run_call(e.id);\n"
@@ -2183,7 +2184,8 @@ def _app_checks():
         exe = Path(tmp, "Loop.app/Contents/MacOS/Loop")
     probe = ('const heard = []; vow.on(t => heard.push(t)); const late = vow.slow("x"); const sum = await vow.add(2, 3); '
              'const bad = await vow.add(-1, 1).then(() => "ran", e => String(e.message)); const l = await late; '
-             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad];')
+             'const nm = await vow.named("j", 4); '
+             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad, nm];')
     try:
         p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90) \
             if b.returncode == 0 else b
@@ -2194,8 +2196,9 @@ def _app_checks():
         got = json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError, AttributeError):
         got = []
-    result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:]),
+    result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:4]),
            "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
+    result(got[4:] == ["j4"], "app: a parameter named json or text does not hide the page bridge's own helpers", out)
 
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
     _page_checks(system, tmp)
