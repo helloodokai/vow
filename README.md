@@ -98,6 +98,7 @@ sandbox holds them, and the review card says which. The full list, escape hatche
 - [What Vow guarantees](docs/guarantees.html), and what it doesn't
 - [examples/](examples): working programs to copy
 - [The spec](vow-language-spec.md) and the [changelog](CHANGELOG.md)
+- [kin](https://github.com/helloodokai/kin): an open-source Mac assistant built on Vow, which writes its own skills in it
 - [bench/](bench): speed against Rust, reproduced by `sh bench/run.sh`: on par on numeric code, about 8 times faster on allocation, 1.5 times slower on collections
 
 Run the tests with `python3 tests/run.py`.
