@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.61.1
+
+An app's front window is one with room to work in.
+
+- An app that keeps a small button or badge floating over the screen had that taken for its front window, so
+  `screen_shot`, `ui_text`, `ui_find`, `window_focus` and the rest saw 72 pixels of nothing. The first window at least
+  100 by 100 is taken now; a small one only when the app has no other.
+
 ## v0.61
 
 Escape can stop an app's work and leave the app open: `stop_events` and `control_resume`.

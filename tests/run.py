@@ -1000,6 +1000,20 @@ def _control_checks():
         info = (d / "v.app" / "Info.plist").read_bytes() if (d / "v.app" / "Info.plist").exists() else b""
         result(r.returncode == 0 and b"NSMicrophoneUsageDescription" in info and b"NSSpeechRecognitionUsageDescription" in info,
                "voice: an iOS app can speak, listen and record, and says why it asks", r.stderr[-300:])
+    # which of an app's windows is its front one: the first with room to work in, never a badge floating over it
+    src = (ROOT / "runtime/vow_control.h").read_text(encoding="utf-8")
+    cut = lambda a, b: src[src.index(a):src.index(b)]
+    if shutil.which("cc"):
+        (Path(tmp) / "front.c").write_text(
+            "#include <stdbool.h>\n#include <stdio.h>\ntypedef struct { char app[64]; int w, h; } VowCtlWin;\n"
+            + cut("static bool vow_ctl_app_is(", "static bool vow_ctl_in(")
+            + cut("#define VOW_CTL_SMALL", "static const VowCtlWin *vow_ctl_focused(")
+            + 'int main(void) { VowCtlWin w[] = {{"Notes", 72, 72}, {"Mail", 800, 600}, {"Notes", 900, 700}, {"Badge", 40, 40}};\n'
+              'const VowCtlWin *a = vow_ctl_front_of(w, 4, "notes"), *b = vow_ctl_front_of(w, 4, "Badge"), *c = vow_ctl_front_of(w, 4, "Maps");\n'
+              'printf("%d %d %d\\n", a ? a->w : -1, b ? b->w : -1, c ? c->w : -1); return 0; }\n')
+        b = subprocess.run(["cc", "-std=c11", str(Path(tmp) / "front.c"), "-o", str(Path(tmp) / "front")], capture_output=True, text=True)
+        r = subprocess.run([str(Path(tmp) / "front")], capture_output=True, text=True) if b.returncode == 0 else b
+        result(b.returncode == 0 and r.stdout == "900 40 -1\n", "control: an app's front window is one with room to work in, not a badge floating over it", r.stdout + b.stderr[-300:])
     x11 = sys.platform.startswith("linux") and os.environ.get("DISPLAY")
     mac = sys.platform == "darwin" and os.environ.get("VOW_TEST_CONTROL") == "1"
     if not (x11 or WINDOWS or mac):
