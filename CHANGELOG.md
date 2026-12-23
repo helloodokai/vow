@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.62
+
+An app can see its own page: `page_picture`.
+
+- `page_picture(width)` (Ui) gives the app's page as it looks now, a JPEG, with no screen recording permission: an app
+  that shows what a model made can show the model how it came out. macOS; "" elsewhere and under `--mcp`.
+- `chat_add_image` and `ask_image` in a function with `Fs(read, "folder")` checked the chat or the prompt as if it were
+  the file's path, so they always stopped the program, and never looked at the path. The path is checked now.
+- A link in a frame inside an app's page no longer opens the browser (macOS, iOS): a script in a sandboxed frame could press
+  its own link and carry out what it had been shown in the address. Links in the app's own page open as before.
+- A streamed reply from Claude may run to 32,000 tokens, twice what it could, so a long document is not cut off. A
+  reply that is not streamed keeps its 16,000.
+
 ## v0.61.1
 
 An app's front window is one with room to work in.

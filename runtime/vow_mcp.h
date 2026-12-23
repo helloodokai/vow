@@ -985,6 +985,21 @@ static bool vow_run_call(int64_t id, VOW_LOCP) {
     vow_app_answer(c, ok, out, n);
     return true;
 }
+/* page_picture(width): the app's page as it looks now, a JPEG; "" when there is no page to picture (under --mcp, or in a
+   shell that cannot) */
+#ifdef VOW_APP
+char *vow_app_picture(int w, size_t *n);
+#endif
+static VS_u8 vow_page_picture(VowArena *a, int64_t width, VOW_LOCP) {
+    if (width < 16 || width > 8192) vow_panic("page_picture: the width is 16 to 8192 pixels", vf_, vl_);
+    size_t n = 0; char *p = NULL;
+#ifdef VOW_APP
+    p = vow_app_picture((int)width, &n);
+#endif
+    VS_u8 r = vow_str_new(a, (int64_t)(p ? n : 0), vf_, vl_);
+    if (p) { memcpy(r.ptr, p, n); free(p); }
+    return r;
+}
 #ifdef VOW_APP
 /* page_send(text): the page's vow.on handlers get text, unasked */
 void vow_app_push(const char *quoted, size_t n);          /* the shell: window.__vowPush(<quoted>) in the page */

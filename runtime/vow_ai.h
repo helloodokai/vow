@@ -351,7 +351,7 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
         vmb_str(&b, "],\"tools\":[{\"type\":\"web_search\"}]");
         if (schema.len) { vmb_str(&b, ",\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"answer\",\"strict\":true,\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
     } else if (c->anth) {
-        vmb_str(&b, ",\"max_tokens\":" "16000");
+        vmb_str(&b, stream ? ",\"max_tokens\":32000" : ",\"max_tokens\":16000");   /* a streamed reply may be a long document */
         if (sys.len > 2) { vmb_str(&b, ",\"system\":"); vmb_raw(&b, sys); }
         vmb_str(&b, ",\"messages\":"); vmb_raw(&b, msgs);
         bool search = vow_ai_searching(chat);

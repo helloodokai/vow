@@ -263,6 +263,8 @@ static void call_done(VowCall *c) {
     vow_app_call_free(c);
 }
 
+/* page_picture: this shell has none to give yet */
+char *vow_app_picture(int w, size_t *n) { (void)w; (void)n; return NULL; }
 /* page_send: {"push": text} to the page, whose vow.on handlers get the text */
 static void push_ui(void *j) {
     wchar_t *w = wide((const char *)j, strlen((const char *)j));

@@ -674,6 +674,9 @@ GROUPS = [
         ("page_send(text)", "sends text to the page unasked; it arrives at each vow.on(text => ...) handler. Under "
          "--mcp it is an MCP log message on stdout: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\","
          "\"params\":{\"level\":\"info\",\"logger\":\"page_send\",\"data\":TEXT}}", ""),
+        ("page_picture(width)", "the app's own page as it looks now, a JPEG that many pixels wide (16 to 8192): no "
+         "screen recording permission, and nothing of any other app's. \"\" when there is none (under --mcp; for now, "
+         "off macOS)", ""),
     ]),
     ("Pointers and C", "For extern fn interop.", [
         B("panic(msg: str)", "", "stop with exit code 101"),
