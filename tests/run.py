@@ -1028,11 +1028,9 @@ def _control_checks():
                "control: under X11 a window is found, pictured, brought forward, named by front_app and typed into",
                r.stdout + r.stderr[-400:] + repr(typed))
     placed = "room true true\nplace true true\nagain true true true\n"
-    if x11 and shutil.which("xterm"):
-        xt = subprocess.Popen(["xterm", "-e", "cat"])
-        time.sleep(2)
-        r = go("place", "xterm")
-        xt.kill()
+    if x11 and shutil.which("xterm") and shutil.which("xvfb-run"):      # a display of its own: the overlay checks look at this one
+        r = subprocess.run(["xvfb-run", "-a", "sh", "-c", 'xterm -e cat & sleep 2; "$0" place xterm; kill $!', exe],
+                           capture_output=True, text=True, timeout=60, cwd=tmp)
         result(r.stdout == placed, "control: under X11 a window is moved and sized inside its screen's room", r.stdout + r.stderr[-400:])
     if x11 and shutil.which("xdotool"):
         p = subprocess.Popen([exe, "hold"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
