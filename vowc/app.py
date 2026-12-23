@@ -74,6 +74,9 @@ def page_js(ck, tools):
            "(() => {",
            # WebKit (macOS, Linux) answers a message itself; WebView2 (Windows) answers with a message carrying the same id
            "  const wk = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.vow;",
+           # Linux gives the page a word before this runs, so only this page can call (vow_app_linux.c)
+           "  const own = window.__vowOwn ? { own: window.__vowOwn } : {};",
+           "  delete window.__vowOwn;",
            "  const cw = !wk && window.chrome && window.chrome.webview;",
            "  const waiting = new Map(), heard = [];",
            "  let next = 0;",
@@ -85,7 +88,7 @@ def page_js(ck, tools):
            "    waiting.delete(m.id);",
            "    if (m.ok) w[0](m.text); else w[1](new Error(m.text));",
            "  });",
-           "  const post = (name, args) => wk ? wk.postMessage({ name, args: JSON.stringify(args) }) : new Promise((ok, no) => {",
+           "  const post = (name, args) => wk ? wk.postMessage({ ...own, name, args: JSON.stringify(args) }) : new Promise((ok, no) => {",
            "    const id = ++next;",
            "    waiting.set(id, [ok, no]);",
            "    cw.postMessage(`${id}\\n${name}\\n${JSON.stringify(args)}`);",

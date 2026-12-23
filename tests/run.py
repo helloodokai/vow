@@ -2205,7 +2205,8 @@ def _app_checks():
            and got.get("stop") is None and got.get("frozen") is True and got.get("cam") == "function",
            "app: the page calls pub functions and gets typed results back", out)
     result("needs width >= 0" in got.get("contract", "") and "should be a number" in got.get("schema", "")
-           and "no function nope" in got.get("nope", ""),
+           # on Linux a message that is not from vow.js is refused before its name is looked at
+           and ("no function nope" in got.get("nope", "") or system == "Linux" and "only the app's own page" in got.get("nope", "")),
            "app: a broken contract, a wrong type and an unknown function reject the promise; the app goes on", out)
     result(got.get("net") == "blocked" and got.get("up") in (403, 404) and got.get("css") == "text/css",
            "app: the page reaches only its own files: no network, nothing outside ui/", out)
@@ -2233,7 +2234,18 @@ def _app_checks():
              'const bad = await vow.add(-1, 1).then(() => "ran", e => String(e.message)); const l = await late; '
              'const nm = await vow.named("j", 4); '
              'const s = await vow.seen(); const i = new Image(); i.src = "data:image/jpeg;base64," + s; await i.decode().catch(() => 0); '
-             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad, nm, s.slice(0, 4), i.naturalWidth];')
+             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); '
+             # a page the app did not write, in the sealed frame: any script runs, and nothing of the app's is in reach
+             'const f = document.createElement("iframe"); f.src = "/_vow/sealed"; '
+             'const told = new Promise((r) => { addEventListener("message", (e) => { if (e.source === f.contentWindow) r(e.data); }); setTimeout(() => r({}), 5000); }); '
+             'f.onload = () => { f.onload = null; f.contentWindow.postMessage("<p>hi<" + "/p><script>(async () => { const no = (p) => p.then(() => \\"yes\\", () => \\"no\\"), h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.vow; '
+             'const late = (p) => Promise.race([p, new Promise((_, n) => setTimeout(n, 1500))]); '
+             'const blob = await new Promise((r) => { window.r = r; const x = document.createElement(\\"script\\"); x.src = URL.createObjectURL(new Blob([\\"r(7)\\"])); x.onerror = () => r(0); document.head.append(x); }); '
+             'parent.postMessage({ run: eval(\\"2+3\\"), blob, words: document.body.textContent.slice(0, 2), own: typeof window.vow, '
+             'door: h ? await no(late(h.postMessage({ name: \\"add\\", args: JSON.stringify({ a: 1, b: 2 }) }))) : \\"no\\", '
+             'net: await no(late(fetch(\\"https://example.com/\\", { mode: \\"no-cors\\" }))), file: await no(late(fetch(\\"vow://app/index.html\\", { mode: \\"no-cors\\" }))) }, \\"*\\"); })()<" + "/script>", "*"); }; '
+             'document.body.append(f); const sealed = await told; '
+             'return [sum, l, heard, bad, nm, s.slice(0, 4), i.naturalWidth, sealed];')
     try:
         p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90) \
             if b.returncode == 0 else b
@@ -2247,7 +2259,9 @@ def _app_checks():
     result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:4]),
            "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
     result(got[4:5] == ["j4"], "app: a parameter named json or text does not hide the page bridge's own helpers", out)
-    result(got[5:] == (["/9j/", 320] if system == "Darwin" else ["", 0]),
+    result(got[7:] == [{"run": 5, "blob": 7, "words": "hi", "own": "undefined", "door": "no", "net": "no", "file": "no"}],
+           "app: a sealed frame runs a page the app did not write, and it reaches no function, no network and no file", out)
+    result(got[5:7] == (["/9j/", 320] if system == "Darwin" else ["", 0]),
            "app: page_picture gives the page as a JPEG of the width asked (macOS), nothing elsewhere", out)
 
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared

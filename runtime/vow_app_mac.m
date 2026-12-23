@@ -112,13 +112,14 @@ void vow_app_camera_stop(void) {
 }
 
 /* ---------- the page ---------- */
+#include "vow_app_sealed.h"
 extern const char vow_app_connect[];     /* page uses Net("host"): "https://host wss://host", or "" */
 bool vow_app_media_ok(bool own_page, bool audio, bool video);
 static NSString *CSP;                    /* nothing but the app's own files, and the host page uses Net names */
 static void makeCSP(void) {
     CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
                                      @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
-                                     @"worker-src vow: blob:; frame-src 'none'; child-src 'none'; object-src 'none'",
+                                     @"worker-src vow: blob:; frame-src vow://app" VOW_APP_SEALED_PATH "; object-src 'none'",
                                      vow_app_connect[0] ? " " : "", vow_app_connect];
 }
 
@@ -158,6 +159,11 @@ static NSString *mimeFor(NSString *ext) {
     NSURL *u = task.request.URL;
     NSString *path = u.path.length ? u.path : @"/";
     if (![u.host isEqualToString:@"app"]) { [self answer:task status:404 type:@"text/plain" body:nil extra:nil]; return; }
+    if ([path isEqualToString:@VOW_APP_SEALED_PATH]) {
+        [self answer:task status:200 type:@"text/html" body:[NSData dataWithBytes:vow_app_sealed_page length:sizeof vow_app_sealed_page - 1]
+               extra:@{@"Content-Security-Policy": @VOW_APP_SEALED_CSP}];
+        return;
+    }
     if ([path isEqualToString:@"/_vow/camera/frame"]) { [self cameraFrame:task url:u]; return; }
     if ([path hasSuffix:@"/"]) path = [path stringByAppendingString:@"index.html"];
     NSString *file = [[uiRoot stringByAppendingPathComponent:path] stringByStandardizingPath];
@@ -265,6 +271,8 @@ char *vow_app_picture(int w, size_t *n) {
 @implementation VowBridge
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg
                  replyHandler:(void (^)(id, NSString *))reply {
+    /* WebKit gives the handler to every frame; only the app's own page may call its functions */
+    if (!msg.frameInfo.isMainFrame) { reply(nil, @"vow: only the app's own page may call its functions"); return; }
     if (![msg.body isKindOfClass:[NSDictionary class]]) { reply(nil, @"vow: bad message"); return; }
     NSString *name = msg.body[@"name"], *args = msg.body[@"args"];
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }

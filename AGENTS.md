@@ -1147,6 +1147,27 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
   (some Linux builds) answers `NotSupportedError` saying to use `record_audio` in the program. See
   `examples/live_voice`: the microphone to OpenAI Realtime over a WebSocket.
 
+### Showing a page the app did not write (the sealed frame)
+
+A page a model wrote, or one someone pasted, runs in a frame of its own at `/_vow/sealed`. Frame it, and post it the
+page's HTML once it has loaded:
+
+```
+const f = document.createElement("iframe");
+f.src = "/_vow/sealed";
+f.onload = () => { f.onload = null; f.contentWindow.postMessage(html, "*"); };
+document.body.append(f);
+```
+
+- Any script runs in it (inline, `eval`, a `blob:` of its own, WebAssembly), with an origin of its own: no network, no
+  file of the app's, none of the program's functions, no window, no form, and it can go nowhere else. The policy comes with
+  the frame, so it holds however the frame is written.
+- It can talk to the app's page with `parent.postMessage`, and only so. Check `event.source` is the frame, and treat what
+  it says as you would a stranger's.
+- It is the only frame an app's page may load by address. A `srcdoc` frame takes on the page's own policy, so scripts from
+  a `blob:` and `eval` do not run there.
+- Only the app's own page can call the program's functions; no frame in it can.
+
 ## Drawing on the screen and picking files (Overlay, Pick)
 
 ```

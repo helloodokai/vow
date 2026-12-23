@@ -199,10 +199,11 @@ static void finish(WebKitURISchemeRequest *req, int status, const char *type, un
     webkit_uri_scheme_response_set_content_type(r, type);
     SoupMessageHeaders *h = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
     soup_message_headers_append(h, "Content-Type", type);               /* set_http_headers replaces the type above */
-    soup_message_headers_append(h, "Content-Security-Policy", csp);
+    bool own = xk && !strcmp(xk, "Content-Security-Policy");           /* the sealed frame's policy, not the app's */
+    soup_message_headers_append(h, "Content-Security-Policy", own ? xv : csp);
     soup_message_headers_append(h, "Cache-Control", "no-store");
     soup_message_headers_append(h, "X-Content-Type-Options", "nosniff");
-    if (xk) soup_message_headers_append(h, xk, xv);
+    if (xk && !own) soup_message_headers_append(h, xk, xv);
     webkit_uri_scheme_response_set_http_headers(r, h);           /* takes h */
     webkit_uri_scheme_request_finish_with_response(req, r);
     g_object_unref(r);
@@ -238,6 +239,10 @@ static void on_scheme(WebKitURISchemeRequest *req, gpointer unused) {
         j->req = (WebKitURISchemeRequest *)g_object_ref(req); j->after = after;
         pthread_create(&t, NULL, frame_wait, j);
         pthread_detach(t);
+        return;
+    }
+    if (!strcmp(path, VOW_APP_SEALED_PATH)) {
+        finish(req, 200, "text/html", (unsigned char *)strdup(vow_app_sealed_page), sizeof vow_app_sealed_page - 1, "Content-Security-Policy", VOW_APP_SEALED_CSP);
         return;
     }
     if (!vow_app_clean_path(path, rel, sizeof rel)) { finish(req, 403, "text/plain", NULL, 0, NULL, NULL); return; }
@@ -289,9 +294,17 @@ void vow_app_push(const char *quoted, size_t n) {
     vow_app_post_ui(push_ui, js);
 }
 
+/* WebKit gives the handler to every frame and does not say which one called. The app's own page is told this word before
+   any script runs, in a place no other frame can read, and only a message with it is answered. */
+static char own_word[33];
 static gboolean on_message(WebKitUserContentManager *m, JSCValue *value, WebKitScriptMessageReply *reply, gpointer unused) {
     (void)m; (void)unused;
     if (!jsc_value_is_object(value)) { webkit_script_message_reply_return_error_message(reply, "vow: bad message"); return TRUE; }
+    JSCValue *w = jsc_value_object_get_property(value, "own");
+    char *said = jsc_value_to_string(w);
+    bool ours = said && !strcmp(said, own_word);
+    g_free(said); g_object_unref(w);
+    if (!ours) { webkit_script_message_reply_return_error_message(reply, "vow: only the app's own page may call its functions"); return TRUE; }
     JSCValue *n = jsc_value_object_get_property(value, "name"), *a = jsc_value_object_get_property(value, "args");
     if (!jsc_value_is_string(n) || !jsc_value_is_string(a)) {
         g_object_unref(n); g_object_unref(a);
@@ -413,6 +426,13 @@ int vow_app_run(const char *name) {
     WebKitUserContentManager *ucm = webkit_user_content_manager_new();
     g_signal_connect(ucm, "script-message-with-reply-received::vow", G_CALLBACK(on_message), NULL);
     webkit_user_content_manager_register_script_message_handler_with_reply(ucm, "vow", NULL);
+    unsigned char rnd[16];
+    if (getentropy(rnd, sizeof rnd)) { fprintf(stderr, "%s: no random numbers to be had\n", name); return 1; }
+    for (int i = 0; i < 16; i++) snprintf(own_word + 2 * i, 3, "%02x", rnd[i]);
+    char tell[80];
+    snprintf(tell, sizeof tell, "window.__vowOwn = \"%s\";", own_word);
+    webkit_user_content_manager_add_script(ucm, webkit_user_script_new(tell, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+                                           WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL));
     webkit_user_content_manager_add_script(ucm, webkit_user_script_new(vow_app_js, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                                            WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL));
 
