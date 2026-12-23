@@ -968,6 +968,11 @@ def _control_checks():
     result(r.returncode == 101 and "Screen effect names only Notes" in r.stderr, "control: a function scoped to one app cannot see the whole screen", r.stderr[-300:])
     r = go("badkey")
     result(r.returncode == 101 and "is not a key" in r.stderr, "control: a key that does not exist stops the program", r.stderr[-300:])
+    for mode, words in (("placeother", "window_place: app Mail is not allowed: this function's Control effect names only Notes"),
+                        ("roomother", "screen_room: app Mail is not allowed: this function's Screen effect names only Notes"),
+                        ("badsize", "width and height are 1 to 100000")):
+        r = go(mode)
+        result(r.returncode == 101 and words in r.stderr, f"control: {mode} is stopped with a clear message", r.stderr[-300:])
     if sys.platform == "darwin" and shutil.which("xcrun"):
         d = Path(tempfile.mkdtemp())
         (d / "ui").mkdir()
@@ -1006,6 +1011,9 @@ def _control_checks():
     result(r.stdout == "scoped 0 true false false false\n" and r.stderr.count("refused") == 3
            and [l["outcome"] for l in lines if l["action"] not in ("windows", "front_app")] == ["refused"] * 3,
            "control: with Control(\"app\"), nothing is typed or clicked while another app is in front", r.stdout + r.stderr[-400:])
+    r = go("nowindow")
+    result(r.stdout == "nowindow false true\n" and r.stderr.count("nothing-here has no window") == 2,
+           "control: an app with no window is not placed and has no room", r.stdout + r.stderr[-400:])
     r = go("see")
     result(r.stdout == "see true true true\n", "control: the screen's size, a PNG of it at that size, and a smaller one", r.stdout + r.stderr[-400:])
     if x11 and shutil.which("xterm"):
@@ -1019,6 +1027,13 @@ def _control_checks():
         result(r.stdout == "window true true\nfocus true\nfront true\ntype true\nkeys true true\n" and typed == "hello, wörld\n",
                "control: under X11 a window is found, pictured, brought forward, named by front_app and typed into",
                r.stdout + r.stderr[-400:] + repr(typed))
+    placed = "room true true\nplace true true\nagain true true true\n"
+    if x11 and shutil.which("xterm"):
+        xt = subprocess.Popen(["xterm", "-e", "cat"])
+        time.sleep(2)
+        r = go("place", "xterm")
+        xt.kill()
+        result(r.stdout == placed, "control: under X11 a window is moved and sized inside its screen's room", r.stdout + r.stderr[-400:])
     if x11 and shutil.which("xdotool"):
         p = subprocess.Popen([exe, "hold"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
         time.sleep(1)
@@ -1034,6 +1049,8 @@ def _control_checks():
     if WINDOWS:
         pad = subprocess.Popen(["notepad.exe"])
         time.sleep(6)
+        r = go("place", "notepad")
+        result(r.stdout == placed, "control: on Windows Notepad is moved and sized inside its screen's room", r.stdout + r.stderr[-400:])
         r = go("copy", "notepad", "hello from vow")
         result(r.stdout.endswith("copied true\n") and r.stdout.startswith("focus true true true true true"),
                "control: on Windows Notepad is brought forward, typed into, and the text copied back out", r.stdout + r.stderr[-400:])
@@ -1045,6 +1062,14 @@ def _control_checks():
         r = go("find", "notepad", "File")
         result(r.stdout == "found true true true\n", "control: on Windows a menu is found and pressed by name (UI Automation)", r.stdout + r.stderr[-400:])
         subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
+    if mac:
+        d = Path(tempfile.mkdtemp())
+        shutil.copytree(ROOT / "tests/control/own", d / "own")
+        out = d / "own.txt"
+        r = subprocess.run(VOWC + ["run", str(d / "own" / "main.vow"), "--app"], capture_output=True, text=True, timeout=180,
+                           env=dict(os.environ, VOW_TEST_OUT=str(out)))
+        got = out.read_text() if out.exists() else ""
+        result(got == placed + "small true true\n", "control: an app places its own window, down to its smallest size", got + r.stderr[-400:])
 alongside(_control_checks)
 
 

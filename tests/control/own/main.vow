@@ -1,0 +1,25 @@
+// an app that moves and sizes its own window, for the control checks in tests/run.py
+fn me() -> str { return "Own"; }
+
+fn spot() -> str uses Alloc, Screen("Own") {
+    let ws = windows();
+    return f"{json_i64(ws, "0.x", 0)},{json_i64(ws, "0.y", 0)} {json_i64(ws, "0.width", 0)}x{json_i64(ws, "0.height", 0)}";
+}
+
+// places the window three times inside its screen's room; each line says what came back and whether windows() agrees
+pub fn place() -> str uses Alloc, Screen("Own"), Control("Own") {
+    let room = screen_room(me());
+    let x = json_i64(room, "x", 0) + 40;
+    let y = json_i64(room, "y", 0) + 60;
+    let ok = window_place(me(), x, y, 700, 500);
+    let there = spot() == f"{x},{y} 700x500";
+    let again = window_place(me(), x + 30, y + 20, 640, 480);
+    let moved = spot() == f"{x + 30},{y + 20} 640x480";
+    let small = window_place(me(), x, y, 100, 100);           // its page says min=360x300
+    return f"place {ok} {there}\nagain {again} {moved} {screen_room(me()) == room}\nsmall {small} {spot().starts_with(f"{x},{y} 360x")}\n";
+}
+
+pub fn finish(text: str) uses Env, Fs(write), Io, Alloc {
+    write_file(env("VOW_TEST_OUT", "own.txt"), text);
+    exit(0);
+}

@@ -374,6 +374,23 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
         }
     }
 }</pre>
+<h3 id="put-a-window-in-half-the-screen">Put a window in half the screen</h3>
+<p>This program may see and move Notes' windows and no other app's. <code>window_place</code> moves the window without bringing it forward, and waits while you are using the computer. macOS asks once for Accessibility.</p>
+<pre class="vow" data-file="half.vow"><span class="codelabel">half.vow</span>// the half of a screen&#x27;s usable area an app&#x27;s window goes in
+struct Area { x: i64, y: i64, width: i64, height: i64, }
+fn right_half(room: str) -&gt; Area
+  example right_half(&quot;{\&quot;x\&quot;:0,\&quot;y\&quot;:30,\&quot;width\&quot;:1000,\&quot;height\&quot;:700}&quot;) == Area { x: 500, y: 30, width: 500, height: 700, }
+{
+    let half = json_i64(room, &quot;width&quot;, 0) / 2;
+    return Area { x: json_i64(room, &quot;x&quot;, 0) + half, y: json_i64(room, &quot;y&quot;, 0), width: half, height: json_i64(room, &quot;height&quot;, 0), };
+}
+
+fn main() uses Io, Screen(&quot;Notes&quot;), Control(&quot;Notes&quot;) {
+    let room = screen_room(&quot;Notes&quot;);               // clear of the menu bar, Dock or taskbar; &quot;&quot; with no window
+    if room == &quot;&quot; { return; }
+    let to = right_half(room);
+    if not window_place(&quot;Notes&quot;, to.x, to.y, to.width, to.height) { println(&quot;Notes would not move&quot;); }
+}</pre>
 <h3 id="do-several-slow-things-at-once">Do several slow things at once</h3>
 <p><code>http_start</code>, <code>ask_start</code>, <code>decide_start</code> and <code>ask_json_start</code> start work and return an id at once; <code>next_event</code> gives each result as it lands. In an app, a <code>fn main</code> loop can hold a page call until its result arrives (see <code>examples/ask_app</code>).</p>
 <pre class="vow" data-file="status.vow"><span class="codelabel">status.vow</span>// Check several sites at once: each request runs in the background and its result comes back as an

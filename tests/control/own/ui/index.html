@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="vow-window" content="min=360x300">
+<title>Own</title>
+<p>placing its own window</p>
+<script>
+  setTimeout(async () => { await vow.finish(await vow.place().catch(e => "failed: " + e)); }, 1000);
+</script>

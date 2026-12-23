@@ -1277,6 +1277,8 @@ mouse_click(640, 400);  press_keys("tab");  press_keys("ctrl+shift+t");
 let app = front_app();                             // the app the person is using ("Mail"), even while ours is in front
 let page = ui_text(app);                           // its window's text, in reading order: the whole email or web page
 let more = ui_scroll(app, 2);                      // Control: two pages down (negative: up), app stays behind
+let room = screen_room("Notes");                   // Screen: {x, y, width, height} of its screen, clear of menu bar and Dock
+let put = window_place("Notes", 100, 80, 900, 700);   // Control: moves and sizes its front window, app stays behind
 ```
 
 An assistant that works on "the app I'm in" reads first, then acts: `front_app()` names the app the person came
@@ -1293,6 +1295,11 @@ front, so call `window_focus(app)` first; `ui_press` and `ui_scroll` work with t
   `VOW_CONFIRM=1` asks before each one.
 - Coordinates are the screen's own (points on macOS). `screen_shot(app, 0)` is that size, so a pixel in it is
   a place to click; with a smaller max_width, scale x and y up by screen width / image width.
+- `window_place(app, x, y, width, height)` takes the coordinates `windows()` gives. A minimised, maximised or full
+  screen window comes out of that first; panels and popovers are never picked. True means it is there, at that size or as
+  near as its own size limits allow, so read `windows()` for the size it took; false means no window, or the system held
+  it elsewhere (macOS keeps windows below the menu bar). Stay inside `screen_room(app)`: the usable part of the screen
+  that window is mostly on, `""` with no window. Both also work on the program's own window, by its app name.
 - `ui_text` never reads a password field. Chrome, Edge, Arc and Electron apps (Slack, Signal...) build their web
   content's tree when first asked, so their first read can take a second; a window with no accessible text gives
   "". It is capped at 60 KB, each line once.

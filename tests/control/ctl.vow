@@ -66,6 +66,41 @@ fn scroll(app: str) uses Io, Alloc, Clock, Screen, Control {
     println(f"scroll {focused} {typed} {ui_scroll(app, -2)} {ui_scroll(app, 1)} {ui_scroll(app, 0)}");
 }
 
+// the front window of app as "x,y widthxheight", from windows()
+fn spot(app: str) -> str uses Alloc, Screen {
+    let ws = windows();
+    for i in 0..json_len(ws, "") {
+        if json_str(ws, f"{i}.app", "").to_lower() == app.to_lower() {
+            return f"{json_i64(ws, f"{i}.x", 0)},{json_i64(ws, f"{i}.y", 0)} {json_i64(ws, f"{i}.width", 0)}x{json_i64(ws, f"{i}.height", 0)}";
+        }
+    }
+    return "none";
+}
+
+// moves and sizes an app's window inside its screen's room, and says where windows() then has it
+fn place(app: str) uses Io, Alloc, Screen, Control {
+    let room = screen_room(app);
+    let w = json_i64(room, "width", 0);
+    let h = json_i64(room, "height", 0);
+    let x = json_i64(room, "x", 0) + 40;
+    let y = json_i64(room, "y", 0) + 60;
+    let size = screen_size();
+    println(f"room {w > 0 and h > 0} {w <= json_i64(size, "width", 0) and h <= json_i64(size, "height", 0)}");
+    let ok = window_place(app, x, y, 700, 500);
+    println(f"place {ok} {spot(app) == f"{x},{y} 700x500"}");
+    let again = window_place(app, x + 30, y + 20, 640, 480);
+    println(f"again {again} {spot(app) == f"{x + 30},{y + 20} 640x480"} {screen_room(app) == room}");
+    if not ok or not again { eprintln(f"room {room} now {spot(app)}"); }
+}
+
+fn place_exactly(app: str, x: str, y: str, w: str, h: str) uses Io, Alloc, Screen, Control {
+    let ok = window_place(app, parse_i64(x, 0), parse_i64(y, 0), parse_i64(w, 1), parse_i64(h, 1));
+    println(f"{ok} {spot(app)}");
+}
+
+fn place_notes(app: str) -> bool uses Control("Notes") { return window_place(app, 0, 0, 300, 300); }
+fn room_notes(app: str) -> str uses Alloc, Screen("Notes") { return screen_room(app); }
+
 fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
     let mode = arg(1);
     if mode == "see" { see(); }
@@ -75,6 +110,13 @@ fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
     else if mode == "scoped" { scoped(); }
     else if mode == "read" { read(arg(2), arg(3)); }
     else if mode == "scroll" { scroll(arg(2)); }
+    else if mode == "place" { place(arg(2)); }
+    else if mode == "at" { place_exactly(arg(2), arg(3), arg(4), arg(5), arg(6)); }
+    else if mode == "room" { println(screen_room(arg(2))); }
+    else if mode == "nowindow" { println(f"nowindow {window_place("nothing-here", 0, 0, 300, 300)} {screen_room("nothing-here") == ""}"); }
+    else if mode == "placeother" { let p = place_notes("Mail"); }
+    else if mode == "roomother" { let r = room_notes("Mail"); }
+    else if mode == "badsize" { let p = window_place("Notes", 0, 0, 0, 300); }
     else if mode == "outside" { let s = only_notes(); }
     else if mode == "badkey" { let k = press_keys("hyper+q"); }
     else if mode == "hold" {
