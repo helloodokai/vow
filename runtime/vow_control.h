@@ -235,10 +235,17 @@ static VowCtlWin *vow_ctl_wins(int *n, char *why) {
     if (!vow_ctl_list(w, n, why)) { free(w); return NULL; }
     return w;
 }
-/* the front window of an app, or NULL */
+/* the front window of an app, or NULL: the first one with room to work in. An app may keep a button or a badge floating
+   over everything, which is a window too and always first; it is the app's window only when there is no other */
+#define VOW_CTL_SMALL 100
 static const VowCtlWin *vow_ctl_front_of(const VowCtlWin *w, int n, const char *app) {
-    for (int i = 0; i < n; i++) if (vow_ctl_app_is(w[i].app, app)) return &w[i];
-    return NULL;
+    const VowCtlWin *small = NULL;
+    for (int i = 0; i < n; i++) {
+        if (!vow_ctl_app_is(w[i].app, app)) continue;
+        if (w[i].w >= VOW_CTL_SMALL && w[i].h >= VOW_CTL_SMALL) return &w[i];
+        if (!small) small = &w[i];
+    }
+    return small;
 }
 static const VowCtlWin *vow_ctl_focused(const VowCtlWin *w, int n) {
     for (int i = 0; i < n; i++) if (w[i].focused) return &w[i];
