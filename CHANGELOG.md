@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.63
+
+**Security: a frame in an app's page could call the program's functions.** Update if your app shows pages it did not write.
+
+- On macOS, iOS and Linux, WebKit gives the page's bridge to every frame, so a script in a frame, a sandboxed one too, could
+  call any `pub fn` of the app. Only the app's own page can now. Windows never had this: its frames get no bridge.
+- `/_vow/sealed` is a frame made for a page the app did not write: any script runs in it, and it reaches no function, no
+  network and no file. See AGENTS.md, "Showing a page the app did not write".
+
 ## v0.62
 
 An app can see its own page: `page_picture`.

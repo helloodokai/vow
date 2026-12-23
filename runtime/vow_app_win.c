@@ -174,9 +174,10 @@ void vow_app_camera_stop(void) {
 static HRESULT respond(ICoreWebView2WebResourceRequestedEventArgs *args, int status, const char *type,
                        unsigned char *body, size_t len, const char *xk, const char *xv) {
     IStream *st = len ? SHCreateMemStream(body, (UINT)len) : NULL;     /* an empty stream never finishes; none does */
+    bool own = xk && !strcmp(xk, "Content-Security-Policy");           /* the sealed frame's policy, not the app's */
     char head[8192];                                   /* the CSP grows with the hosts page uses Net names */
     snprintf(head, sizeof head, "Content-Type: %s\r\nContent-Security-Policy: %s\r\nCache-Control: no-store\r\n"
-             "X-Content-Type-Options: nosniff%s%s%s%s", type, csp, xk ? "\r\n" : "", xk ? xk : "", xk ? ": " : "", xk ? xv : "");
+             "X-Content-Type-Options: nosniff%s%s%s%s", type, own ? xv : csp, xk && !own ? "\r\n" : "", xk && !own ? xk : "", xk && !own ? ": " : "", xk && !own ? xv : "");
     wchar_t *wh = wide(head, strlen(head));
     ICoreWebView2WebResourceResponse *r = NULL;
     HRESULT hr = ICoreWebView2Environment_CreateWebResourceResponse(env, st, status,
@@ -231,7 +232,9 @@ HANDLER(ICoreWebView2WebResourceRequestedEventHandler,
             HANDLE t = CreateThread(NULL, 0, frame_wait, j, 0, NULL);
             if (t) CloseHandle(t);
         } else { free(j); respond(args, 500, "text/plain", NULL, 0, NULL, NULL); }
-    } else if (!vow_app_clean_path(path, rel, sizeof rel)) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);
+    } else if (!strcmp(path, VOW_APP_SEALED_PATH))
+        respond(args, 200, "text/html", (unsigned char *)strdup(vow_app_sealed_page), sizeof vow_app_sealed_page - 1, "Content-Security-Policy", VOW_APP_SEALED_CSP);
+    else if (!vow_app_clean_path(path, rel, sizeof rel)) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);
     else {
         size_t len = 0;
         unsigned char *d = vow_app_read(rel, &len);

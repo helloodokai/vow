@@ -48,14 +48,16 @@ static inline bool vow_app_to_host(const char *uri) {
     return c == 0 || c == '?' || c == '#' || (!path && c == '/') || vow_app_host[n - 1] == '/';
 }
 
+#include "vow_app_sealed.h"
 static char *vow_app_csp(const char *self) {   /* the app's own origin, and the host page uses Net names */
-    size_t n = 8 * strlen(self) + strlen(vow_app_connect) + 400;
+    const char *at = !strcmp(self, "vow:") ? "vow://app" : self;            /* a frame's source is a whole address */
+    size_t n = 8 * strlen(self) + strlen(vow_app_connect) + 440;
     char *csp = (char *)malloc(n);
     if (!csp) { fprintf(stderr, "vow: out of memory\n"); exit(1); }
     snprintf(csp, n, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
              "img-src %s data: blob:; media-src %s blob: mediastream:; font-src %s data:; connect-src %s%s%s; worker-src %s blob:; "
-             "frame-src 'none'; child-src 'none'; object-src 'none'", self, self, self, self, self, self, self,
-             vow_app_connect[0] ? " " : "", vow_app_connect, self);
+             "frame-src %s%s; object-src 'none'", self, self, self, self, self, self, self,
+             vow_app_connect[0] ? " " : "", vow_app_connect, self, at, VOW_APP_SEALED_PATH);
     return csp;
 }
 
