@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vow, a language agents write and humans review</title>
+<meta name="description" content="Vow is a small compiled language for AI agents to write and people to review. An Odokai project.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav class="top"><div class="nav-in">
+  <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <div class="navlinks">
+    <a href="./start.html">Start here</a>
+    <a href="./why-agents.html">Why agents</a>
+    <a href="./language.html">Language</a>
+    <a href="./trust.html">Trust</a>
+    <a href="./tooling.html">Tools</a>
+    <a href="./stdlib.html">Library</a>
+    <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
+  </div>
+</div></nav>
+<main>
+
+<section class="hero">
+  <div class="eyebrow">Vow <span data-vow-version>v0.17</span> &middot; compiles to C &middot; macOS, Linux and Windows</div>
+  <h1>A language agents <em>write</em>.<br>A header humans <em>trust</em>.</h1>
+  <div class="startbanner"><a href="./start.html">New here? <strong>Start here</strong>: the whole idea in plain words, in five minutes.</a></div>
+  <p class="lead">Vow is a small compiled language for AI agents to write and people to review. Every function header states what it may touch and what it promises. The compiler checks both. The agent writes the body.</p>
+  <div class="cta-row">
+    <a class="btn pri" href="#quickstart">Get started</a>
+    <a class="btn sec" href="./why-agents.html">Read the case for Vow</a>
+  </div>
+  <div class="pillrow">
+    <span class="pill">Effects in every signature</span>
+    <span class="pill">Contracts in the header</span>
+    <span class="pill">JSON diagnostics with autofix</span>
+    <span class="pill">Policies the OS enforces</span>
+    <span class="pill">279 tests passing</span>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">The whole idea in one function</div>
+  <h2 class="section-title">You review the header.<br>The agent writes the body.</h2>
+  <p class="section-sub">A reviewer reads four lines: the inputs, the effect permissions, the promises, and a worked example the compiler runs as a test. The body is generated, checked against the header, and never needs to be read line by line.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>struct Item { name: str, pence: i64, }
+
+fn total(items: List[Item]) -> i64
+  requires items.len > 0
+  ensures result >= 0
+  example total(list_of([Item { name: "a", pence: 2, }])) == 2
+{
+    var t = 0;
+    for it in items { t += it.pence; }
+    return t;
+}</pre>
+  <div class="grid3">
+    <div class="card"><div class="k">You own</div><h3>The header</h3><p>Types, <code>uses</code> effects, <code>requires</code>, <code>ensures</code> and <code>example</code> clauses. Approve these and you have approved the behaviour.</p></div>
+    <div class="card"><div class="k">The agent owns</div><h3>The body</h3><p>Generated, checked against the header in milliseconds, exercised by the examples. Writing it costs almost nothing, so it can be regenerated until it is right.</p></div>
+    <div class="card"><div class="k">The compiler owns</div><h3>Verification</h3><p>JSON errors with suggested fixes, examples run as tests, effects enforced at compile time and, for network hosts, at run time too.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">What is in the language</div>
+  <h2 class="section-title">Built for review, not just for writing.</h2>
+  <p class="section-sub">Every feature answers one question: how does a person trust generated code without reading all of it?</p>
+  <div class="grid3">
+    <div class="card"><div class="k">Effects</div><h3>Permissions you can read in one line</h3><p><code>uses Fs(read), Db(write), Net("api.stripe.com")</code> means exactly that. A function that can only read cannot write; a function allowed one host cannot talk to another, and the runtime enforces it.</p><a class="more" href="./language.html#effects">The effects table</a></div>
+    <div class="card"><div class="k">Contracts</div><h3>Intent sits in the header</h3><p><code>requires</code>, <code>ensures</code> and <code>example</code> clauses are checked and run. The rules sit inside the code, not in a separate plan that goes out of date.</p></div>
+    <div class="card"><div class="k">State</div><h3>Tests with steps, rules that hold</h3><p>Scenarios build state, call several functions and <code>check</code> along the way, with files and a database in a throwaway folder. <code>invariant lo &lt;= hi</code> on a struct is checked every time a value is built, passed or changed.</p><a class="more" href="./language.html">See the language</a></div>
+    <div class="card"><div class="k">Generics</div><h3>One template, checked per use</h3><p><code>fn first&lt;T&gt;(xs: List[T], def: T) -&gt; T</code>. Type parameters are inferred from arguments and each call site gets its own specialised, fully checked function.</p></div>
+    <div class="card"><div class="k">Modules</div><h3>Interfaces are explicit</h3><p>Declarations are private to their file unless marked <code>pub</code>. Named imports (<code>import "lib/geometry" as geo;</code>) expose only the public surface.</p></div>
+    <div class="card"><div class="k">Compiler</div><h3>Errors you can act on</h3><p>Errors are JSON lines with machine-applicable fixes, and <code>vowc fix</code> applies them and re-checks. Agents loop with the compiler instead of guessing.</p><a class="more" href="./tooling.html">See the tools</a></div>
+    <div class="card"><div class="k">Policy</div><h3>Limits the OS holds it to</h3><p>A <code>vow.policy</code> file says what the whole program may do. The compiler refuses code past it and the binary sandboxes itself from it. <code>vowc review --base main</code> shows only what changed in power. <a href="./trust.html">More</a></p></div>
+    <div class="card"><div class="k">Systems</div><h3>A map of many services</h3><p><code>vowc map</code> draws who calls whom and who can touch what, from the policies. Typed messages, timeouts in headers, and rules like <code>never table "cards" -&gt; Model</code>. <a href="./trust.html">More</a></p></div>
+    <div class="card"><div class="k">AI models</div><h3>AI calls are an effect</h3><p>Claude, OpenAI or a local model through Ollama, with tools, structured output, vision, embeddings and streaming. The <code>Model</code> effect shows every place a model is used in a header, and recorded cassettes make tests offline and free. <a href="./language.html">More</a></p></div>
+    <div class="card"><div class="k">MCP</div><h3>Functions become an agent's tools</h3><p><code>vowc build tools.vow --mcp</code> serves each <code>pub fn</code> to Claude Code or any MCP client, with schemas from its types and read-only hints from its effects. Vow programs call other servers' tools too, behind the <code>Mcp</code> effect. <a href="./language.html">More</a></p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Built with Vow</div>
+  <h2 class="section-title">Airlock: your agent uses your keys.<br>It never holds them.</h2>
+  <p class="section-sub">An MCP server written in Vow. Your agent sees a few tools; Airlock holds the tokens and files, does exactly what each tool's card says, and logs every call to a local page. Ask the agent for your token and it can't give it to you.</p>
+<pre class="plain"><span class="codelabel">vowc review tools.vow</span>note_read(name) -&gt; Answer | reads files only under "notes"
+github_issues(repo) -&gt; Answer | reads environment variables; network only to api.github.com/repos; gives up after 15s; retries reads 2 times</pre>
+  <div class="cta-row">
+    <a class="btn sec" href="https://github.com/helloodokai/vow/tree/main/apps/airlock">Airlock on GitHub</a>
+    <a class="btn sec" href="./trust.html">How the trust works</a>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Benchmarks</div>
+  <h2 class="section-title">Fast enough that review is the only cost.</h2>
+  <p class="section-sub">Vow compiles through C with clang at -O3. Measured on an Apple Silicon Mac against Rust built with fat LTO, best of 3 runs, outputs matched byte for byte. The full table is in the repository README.</p>
+  <div class="stats-row">
+    <div class="stat"><div class="stat-num">0.16&times;</div><div class="stat-label">Vow time vs Rust, binary_trees: arena allocation is a pointer bump</div></div>
+    <div class="stat"><div class="stat-num">4 of 6</div><div class="stat-label">programs faster than Rust on the Mac</div></div>
+    <div class="stat"><div class="stat-num">283</div><div class="stat-label">tests in the suite, run before every checkpoint</div></div>
+  </div>
+  <table class="dtable">
+    <tr><th>Program</th><th>Vow (s)</th><th>Rust (s)</th><th>Vow &divide; Rust</th></tr>
+    <tr><td class="nm">binary_trees</td><td>1.30</td><td>7.92</td><td class="code">0.16</td></tr>
+    <tr><td class="nm">mandelbrot</td><td>1.07</td><td>1.21</td><td class="code">0.89</td></tr>
+    <tr><td class="nm">nbody</td><td>1.15</td><td>1.21</td><td class="code">0.95</td></tr>
+    <tr><td class="nm">spectral</td><td>0.10</td><td>0.10</td><td class="code">0.99</td></tr>
+    <tr><td class="nm">fannkuch</td><td>23.00</td><td>21.12</td><td>1.09</td></tr>
+    <tr><td class="nm">collections</td><td>0.28</td><td>0.19</td><td>1.50</td></tr>
+  </table>
+</section>
+
+<section id="quickstart">
+  <div class="eyebrow">Quick start</div>
+  <h2 class="section-title">Running in two minutes.</h2>
+  <div class="grid2">
+    <div>
+      <h3 class="sub">On a Mac</h3>
+<pre class="sh"><span class="codelabel">Terminal</span>$ unzip vow.zip &amp;&amp; cd vow
+$ ./install.sh
+$ vowc new myapp &amp;&amp; cd myapp
+$ vowc run main.vow -- you</pre>
+      <p>Unzip, install (it fetches Apple's command line tools if missing), scaffold a project and run it.</p>
+    </div>
+    <div>
+      <h3 class="sub">On a Linux server</h3>
+<pre class="sh"><span class="codelabel">Shell</span>$ sudo apt install build-essential python3 libsqlite3-dev
+$ sh install.sh
+$ vowc new myapi --server</pre>
+      <p>The <code>--server</code> scaffold is a JSON web service with SQLite, a <code>Dockerfile</code> and a systemd unit in <code>deploy/</code>. <code>vowc deploy systemd main.vow</code> writes a unit sandboxed to what the program actually does.</p>
+    </div>
+    <div>
+      <h3 class="sub">On Windows</h3>
+<pre class="sh"><span class="codelabel">MSYS2 UCRT64</span>$ pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
+<span class="codelabel">PowerShell</span>&gt; powershell -ExecutionPolicy Bypass -File install.ps1
+&gt; vowc new myapp</pre>
+      <p>Needs Python 3 and gcc from <a href="https://www.msys2.org">MSYS2</a>. Programs build to standalone <code>.exe</code> files. The OS sandbox from <code>vow.policy</code> is macOS only for now.</p>
+    </div>
+  </div>
+  <div class="howbar"><b>Point an agent at it.</b> <code>vowc new</code> writes an <code>AGENTS.md</code> that teaches any coding agent the language rules, the check/fix loop and where every library function lives (<code>vowc doc</code>). Then just ask for the tool you want.</div>
+</section>
+
+<section class="tight">
+  <div class="eyebrow">Keep reading</div>
+  <h2 class="section-title">The rest of the site.</h2>
+  <div class="grid3">
+    <div class="card"><div class="k">01</div><h3><a href="./why-agents.html">Why agents</a></h3><p>Why Vow is built this way: writing code is now cheap, so checking it should be cheap too.</p></div>
+    <div class="card"><div class="k">02</div><h3><a href="./language.html">The language</a></h3><p>Types, effects, contracts, generics, modules, model calls and C interop, end to end.</p></div>
+    <div class="card"><div class="k">03</div><h3><a href="./trust.html">Trust</a></h3><p>Policies, sandboxing, permission diffs, strength checks and system maps: running code you didn't read.</p></div>
+  </div>
+</section>
+
+</main>
+<footer><div class="foot-in">
+  <span class="wordmark">V<span class="ring"></span>w</span>
+  <span class="fine">Vow is an <a href="https://odok.ai">Odokai</a> project &middot; <a href="https://github.com/helloodokai/vow">Source on GitHub</a> &middot; <a href="https://github.com/helloodokai/vow/releases">Releases</a></span>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

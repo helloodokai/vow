@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The vowc command · Vow</title>
+<meta name="description" content="Everything vowc does: check, fix, test, run, build, review, doc, manifest, map, deploy and more.">
+<meta property="og:title" content="The vowc command · Vow">
+<meta property="og:description" content="Everything vowc does: check, fix, test, run, build, review, doc, manifest, map, deploy and more.">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="install.html">Install</a><a href="tutorial.html">Tutorial</a><a href="language.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html" aria-current="page">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Reference</div>
+  <h1>The vowc command</h1>
+  <p class="lead"><code>vowc</code> is the whole toolchain: it checks, fixes, tests, runs, builds, explains and reviews. Its errors are data an agent can act on, and its review cards are what a person reads.</p>
+</section>
+
+<section>
+<h2 id="the-loop">The loop</h2>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc check main.vow     # errors as JSON lines; most carry a fix
+$ vowc fix main.vow       # apply the fixes, check again, repeat
+$ vowc test main.vow      # every example and scenario
+$ vowc run main.vow -- args
+$ vowc review main.vow    # one line per function, for the person</pre>
+<p>Agents run this loop on their own; the <code>AGENTS.md</code> that <code>vowc new</code> writes teaches it. Checking takes milliseconds, so the loop is cheap to go round.</p>
+</section>
+
+<section>
+<h2 id="commands">Commands</h2>
+<h3 id="start">Start</h3>
+<table class="dtable">
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td class="code">vowc new NAME</td><td>A project folder with <code>main.vow</code> and <code>AGENTS.md</code></td></tr>
+<tr><td class="code">vowc new NAME --server</td><td>A JSON web service with SQLite, a Dockerfile and a systemd unit</td></tr>
+<tr><td class="code">vowc new NAME --web</td><td>A program that runs the same in a terminal and in a browser</td></tr>
+<tr><td class="code">vowc new NAME --app</td><td>A desktop app: <code>main.vow</code> and its page in <code>ui/</code></td></tr>
+<tr><td class="code">vowc doc [WORD]</td><td>Library functions with exact signatures and effects; <code>vowc doc E0501</code> explains an error code</td></tr>
+</table>
+<h3 id="write-and-test">Write and test</h3>
+<table class="dtable">
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td class="code">vowc check FILES [--pretty]</td><td>Errors and warnings as JSON lines on stderr; <code>--pretty</code> prints <code>file:line:col</code> lines. <code>--web</code>, <code>--mcp</code> and <code>--app</code> also check what a page, a tool server or an app can do</td></tr>
+<tr><td class="code">vowc fix FILES [--dry-run]</td><td>Apply the suggested fixes, check again, repeat until clean</td></tr>
+<tr><td class="code">vowc test FILES</td><td>Run every example and scenario, each in its own process; then 100 generated inputs against each pure function's <code>ensures</code>. Fails on any contract no test reached and on ensures that only bound the result; writes <code>NAME.tested.json</code>. Then makes small deliberate mistakes in each function and warns (W0610) about each one no test catches</td></tr>
+<tr><td class="code">vowc test FILES --strength</td><td>The same mistakes, listed by function, worst first</td></tr>
+<tr><td class="code">vowc run FILES -- ARGS</td><td>Build in debug mode (contracts, overflow and bounds checks on) and run</td></tr>
+</table>
+<h3 id="build-and-ship">Build and ship</h3>
+<table class="dtable">
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td class="code">vowc build FILES -o OUT --release</td><td>An optimised native program. <code>--emit-c PATH</code> keeps the C; <code>VOW_PORTABLE=1</code> builds for any CPU of the same architecture</td></tr>
+<tr><td class="code">vowc build FILES --web [-o DIR]</td><td>A folder for any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code>. <code>vowc run FILES --web</code> serves and opens it</td></tr>
+<tr><td class="code">vowc build FILE --app [-o OUT]</td><td>A desktop app: a native window around <code>ui/</code>, whose page calls every <code>pub fn</code>. A signed <code>.app</code> on macOS; one <code>.exe</code> on Windows (WebView2) and one executable on Linux (WebKitGTK; building needs <code>libwebkit2gtk-4.1-dev</code>), each with its page inside. <code>icon.png</code> beside the program is its icon. <code>vowc run FILE --app</code> opens it straight away, reading <code>ui/</code> where it is, so Ctrl/Cmd-R shows a page edit</td></tr>
+<tr><td class="code">vowc build FILE --mcp -o OUT</td><td>An MCP tool server: every <code>pub fn</code> is a tool. <code>vowc run FILE --mcp</code> serves it without building</td></tr>
+<tr><td class="code">vowc deploy KIND main.vow</td><td>Files to run it as a <code>systemd</code> service or timer, a <code>cron</code> job, a <code>container</code> or a <code>lambda</code> function, sandboxed to main's effects. <code>--domain</code> adds HTTPS through Caddy. Writes files only</td></tr>
+</table>
+<h3 id="review">Review</h3>
+<table class="dtable">
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td class="code">vowc review FILES</td><td>One card per function: signature, what it may do in plain English, timeouts, contract counts, and whether tests reached the contracts</td></tr>
+<tr><td class="code">vowc review FILES --base main</td><td>Only what changed in what the program may do since a git ref, policy lines included</td></tr>
+<tr><td class="code">vowc review FILES --strength</td><td>Adds how many deliberate mistakes the tests catch to each card</td></tr>
+<tr><td class="code">vowc map DIRS [-o map.html]</td><td>One picture of a system of services from their policies; checks <code>system.policy</code> data rules</td></tr>
+<tr><td class="code">vowc manifest FILES</td><td>Every function's header as JSON, for your own tools</td></tr>
+</table>
+</section>
+
+<section>
+<h2 id="diagnostics">Errors as data</h2>
+<p>Every problem is one JSON line with a code, a position and a plain message. When there is a mechanical fix, the line carries it:</p>
+<pre class="plain"><span class="codelabel">vowc check main.vow</span>{"severity": "error", "code": "E0501", "file": "main.vow", "line": 74, "col": 30, "msg": "fn report calls try_read_file, which uses Fs(read), but report does not declare Fs(read)", "fix": {"kind": "add_clause", "fn": "report", "text": "uses Fs(read)"}}</pre>
+<p>Fix kinds are <code>add_clause</code> (a missing <code>uses</code>), <code>insert_text</code>, <code>rename</code> (a typo in a name or field) and <code>change_binding</code> (<code>let</code> to <code>var</code>). Every code is explained in <a href="errors.html">Error codes</a> and by <code>vowc doc CODE</code>.</p>
+<h3 id="autofix">vowc fix</h3>
+<pre class="plain"><span class="codelabel">vowc fix main.vow --dry-run</span>{"severity": "error", "code": "E0102", "file": "main.vow", "line": 3, "col": 14, "msg": "comparisons cannot be chained; use 'and'", "fix": {"kind": "insert_text", "line": 3, "col": 14, "text": "and x "}}
+would have applied 1 fix(es)
+fixed main.vow:3: inserted 'and x '</pre>
+<p>It also fixes misspelled names and fields, <code>let</code> that should be <code>var</code>, missing <code>uses</code>, integers where floats are expected, a missing <code>pub</code> across files, header clauses written after the body, <code>xs.len()</code> and <code>m.get(k, default)</code>.</p>
+</section>
+
+<section>
+<h2 id="tests">Tests</h2>
+<pre class="plain"><span class="codelabel">vowc test main.vow</span>FAIL main.vow:45  money(5) == "0.5"  (got "0.05")
+7 of 8 examples passed</pre>
+<p>A failing example says what it got. Each example and scenario runs in its own process, so one crash fails one test. Scenarios get a fresh empty folder for files and a database, and paths outside it are refused.</p>
+<h3 id="strength">Test strength</h3>
+<p>Examples only cover what they cover. Every <code>vowc test</code> changes each function a little at a time (<code>&lt;</code> for <code>&lt;=</code>, <code>and</code> for <code>or</code>, a constant plus one), reruns the tests for each change and warns (W0610) about each one no test notices. It costs well under a second for most programs. <code>--strength</code> shows the same as a table. Each miss is a gap to hand back to the agent: "add an example that pins down line 23".</p>
+<pre class="plain"><span class="codelabel">vowc test main.vow --strength</span>    missed main.vow:23  `or` became `and`
+    missed main.vow:24  `0` became `1`
+strength: 19 of 34 deliberate changes caught (55%); each miss is behaviour no example pins down</pre>
+</section>
+
+<section>
+<h2 id="review-cards">Review cards</h2>
+<pre class="plain"><span class="codelabel">vowc review main.vow</span>clip(x, lo, hi) -> i64 | pure | 1 requires, 2 ensures, 2 examples | tested: 51 calls (examples, generated) | main.vow:3
+to_pence(amount) -> i64 | allocates; otherwise pure | 4 examples | main.vow:10
+add(log, amount, what) | writes, creates or deletes files; terminal input and output | main.vow:60
+report(log) | reads files; terminal input and output | main.vow:71
+main() | reads and writes files; terminal input and output | main.vow:87</pre>
+<p>A card is enforced, not a summary: the checker holds each body to its effects and the runtime holds network calls to their hosts. Two effects reach past that: <code>Proc</code> and <code>Ffi</code> run code Vow cannot see, so their card says it can do anything you can, unless a <code>vow.policy</code> sandbox holds it. See <a href="guarantees.html">what Vow guarantees</a>. <code>main</code> shows what it actually does, since the entry point may use anything. Contracts are enforced too, in every build; the card adds what the last <code>vowc test</code> did with them, read from <code>NAME.tested.json</code>: <code>tested: N calls</code>, <code>untested: requires #1</code> (no test reached it: <code>vowc test</code> fails), <code>untested: changed since the last vowc test</code>, or <code>untestable: uses Net</code>. <code>weak: its ensures only bound the result</code> is a failure too; <code>bound on purpose</code> means the author wrote <code>ensures at least</code>. In a pull request, <code>vowc review --base main</code> shows only what changed in power; see <a href="trust.html">Trust and policy</a>.</p>
+</section>
+
+<section>
+<h2 id="manifest">Manifest</h2>
+<pre class="plain"><span class="codelabel">vowc manifest main.vow</span>[
+  {
+    "name": "to_pence", "file": "main.vow", "line": 10,
+    "params": [ { "name": "amount", "type": "str", "mut": false } ],
+    "returns": "i64", "uses": ["Alloc"], "pure": false,
+    "requires": [], "ensures": [],
+    "examples": [ "to_pence(\"3.20\") == 320", ... ]
+  }, ...
+]</pre>
+<p>Use it for dashboards, CI rules and diff tools, without parsing Vow.</p>
+</section>
+
+<section>
+<h2 id="environment">Environment variables</h2>
+<table class="dtable">
+<tr><th>Variable</th><th>Effect</th></tr>
+<tr><td class="code">VOW_MODEL</td><td>The model for <code>ask</code> and <code>chat_turn</code>: a Claude model name, <code>openai:NAME</code> or <code>ollama:NAME</code></td></tr>
+<tr><td class="code">ANTHROPIC_API_KEY &nbsp; OPENAI_API_KEY</td><td>Keys for live model calls</td></tr>
+<tr><td class="code">VOW_MODEL_URL</td><td>Any OpenAI-compatible endpoint</td></tr>
+<tr><td class="code">VOW_MODEL_CASSETTE &nbsp; VOW_MODEL_MODE</td><td>Replay recorded answers; <code>record</code> to record them</td></tr>
+<tr><td class="code">VOW_MODEL_TIMEOUT &nbsp; VOW_MODEL_EXTRA</td><td>Seconds per model call (default 120); extra JSON request fields</td></tr>
+<tr><td class="code">VOW_APP_PROBE</td><td>Debug apps only: JavaScript to run in the page once it loads; its result is printed as one JSON line and the app quits. How tests and agents check an app with no one clicking</td></tr>
+<tr><td class="code">VOW_PORTABLE</td><td><code>1</code> builds for any CPU of the same architecture</td></tr>
+</table>
+</section>
+
+<section>
+<h2 id="exit-codes">Exit codes</h2>
+<table class="dtable">
+<tr><th>Code</th><th>Meaning</th></tr>
+<tr><td class="code">0</td><td>Clean, or the program finished</td></tr>
+<tr><td class="code">1</td><td>Compile errors, failed tests, or the program called <code>exit(1)</code></td></tr>
+<tr><td class="code">101</td><td>The program panicked: a contract or invariant broke, a limit was crossed, or <code>panic()</code> was called</td></tr>
+</table>
+<p>Two tools in the repository are ordinary Vow programs: <code>tools/highlight.vow</code> colours Vow as HTML, and <code>tools/explain.vow</code> prints header cards. Run them with <code>vowc run</code>.</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="stdlib.html"><span>Previous</span>Library</a><a class="next" href="errors.html"><span>Next</span>Error codes</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/tooling.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

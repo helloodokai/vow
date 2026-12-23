@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Vow language, end to end</title>
+<meta name="description" content="Vow language tour: types, effects, contracts, generics, recursive types, modules, model calls and C interop.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav class="top"><div class="nav-in">
+  <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <div class="navlinks">
+    <a href="./start.html">Start here</a>
+    <a href="./why-agents.html">Why agents</a>
+    <a href="./language.html" aria-current="page">Language</a>
+    <a href="./trust.html">Trust</a>
+    <a href="./tooling.html">Tools</a>
+    <a href="./stdlib.html">Library</a>
+    <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
+  </div>
+</div></nav>
+<main>
+
+<section class="hero">
+  <div class="eyebrow">The language</div>
+  <h1>Small enough to learn<br>from one page.</h1>
+  <p class="lead">Types, effects, contracts, generics, modules. Everything below is implemented and covered by the test suite. The full reference for agents is <code>AGENTS.md</code> in the repository root.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Functions</div>
+  <h2 class="section-title">The header is the contract.</h2>
+<pre class="vow"><span class="codelabel">clip.vow</span>fn clip(x: i64, lo: i64, hi: i64) -> i64
+  requires lo <= hi
+  ensures result >= lo and result <= hi
+  example clip(7, 0, 5) == 5
+{
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    return x;
+}</pre>
+  <p><code>requires</code> and <code>ensures</code> are checked in debug builds; every <code>example</code> runs as a test under <code>vowc test</code>. Statements end in <code>;</code>, blocks always use braces, <code>if</code> takes no parentheses.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Tests</div>
+  <h2 class="section-title">Tests with steps.</h2>
+<pre class="vow"><span class="codelabel">bank.vow</span>fn deposit(mut a: Account, pence: i64)
+  requires pence > 0
+  ensures a.balance == old(a.balance) + pence
+{
+    a.balance += pence;
+}
+
+example "deposits add up" {
+    var acct = open("ada");
+    deposit(acct, 50);
+    deposit(acct, 20);
+    check acct.balance == 70;
+}</pre>
+  <p>One-line examples live in the header. Anything with steps goes in a top-level <code>example "title" { ... }</code> with <code>check</code> lines. It may use files, a database and printing, each in its own empty folder, and <code>printed()</code> returns what it printed. <code>old(x)</code> in <code>ensures</code> is a value from when the call began, and examples can compare whole structs and lists with <code>==</code>.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Invariants</div>
+  <h2 class="section-title">Rules a struct always keeps.</h2>
+<pre class="vow"><span class="codelabel">range.vow</span>struct Range { lo: i64, hi: i64, }
+  invariant lo &lt;= hi</pre>
+  <p>Debug builds check every invariant when a value is built, passed into a function, returned, or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and says where: <code>invariant #1 of struct Range (range.vow:2), checked at range.vow:9</code>. Release builds skip the checks.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Values and control flow</div>
+  <h2 class="section-title">One way to write anything.</h2>
+<pre class="vow"><span class="codelabel">flow.vow</span>let n = 10;                 // immutable
+var count = 0;              // mutable
+while count < n { count += 1; }   // no ++; use += 1
+for i in 0..10 { count += i; }
+if count == 55 { println("ok"); } else { println("no"); }
+
+union Shape { Circle(f64), Rect(f64, f64), Empty, }
+fn area(s: Shape) -> f64 {
+    match s {
+        Circle(r) => { return 3.14159 * r * r; }
+        Rect(w, h) => { return w * h; }
+        Empty => { return 0.0; }
+    }
+}</pre>
+  <p>No ternary, no chained comparisons (the compiler rewrites them), no operator overloading. A small diff is always a small behaviour change.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Types</div>
+  <h2 class="section-title">Familiar shapes, no nulls.</h2>
+  <table class="dtable">
+    <tr><th>Type</th><th>What it is</th></tr>
+    <tr><td class="code">bool i32 i64 u8 u32 u64 f32 f64</td><td>Primitives. Integer literals are <code>i64</code>, floats <code>f64</code>, suffixes like <code>5i32</code> for the rest.</td></tr>
+    <tr><td class="code">str</td><td>UTF-8 text, immutable. <code>s[i]</code> is a <code>u8</code>, <code>s[i..j]</code> a slice.</td></tr>
+    <tr><td class="code">[]T &nbsp; [N]T</td><td>Slices and fixed arrays. Slices are made in the arena with <code>make(T, n)</code>.</td></tr>
+    <tr><td class="code">List[T]</td><td>Growable list. <code>xs.push(v)</code>, <code>xs.sort()</code>, <code>for x in xs</code>.</td></tr>
+    <tr><td class="code">Map[K, V]</td><td>Insertion-ordered map, K an integer or <code>str</code>.</td></tr>
+    <tr><td class="code">struct</td><td>Record with named fields: <code>Item { name: str, pence: i64, }</code>.</td></tr>
+    <tr><td class="code">union</td><td>Tagged union with payloads, taken apart with <code>match</code>.</td></tr>
+    <tr><td class="code">ptr</td><td>Raw C pointer, for <code>extern fn</code> interop.</td></tr>
+    <tr><td class="code">type UserId = i64;</td><td>A named type: its own type, not interchangeable with <code>i64</code> or an <code>OrderId</code>. Convert on purpose with <code>as</code>. Free at run time.</td></tr>
+  </table>
+</section>
+
+<section>
+  <div class="eyebrow">Generics and recursion</div>
+  <h2 class="section-title">Templates that check out per use.</h2>
+<pre class="vow"><span class="codelabel">generics.vow</span>fn first&lt;T&gt;(xs: List[T], def: T) -> T {
+    var i = 0;
+    while i &lt; xs.len {
+        if xs[i] != def { return xs[i]; }
+        i += 1;
+    }
+    return def;
+}
+struct Box&lt;T&gt; { val: T, }
+
+let a = first(list_of([3, 7, 9]), 0);   // T = i64, inferred
+let s = first(words, "none");           // T = str
+let b = Box { val: 3 };                 // T inferred from the field</pre>
+  <p>Declarations use <code>&lt;T, U&gt;</code>; uses use <code>[...]</code>. Each call site gets its own specialised, fully checked C function: no boxing, no runtime type tags.</p>
+<pre class="vow"><span class="codelabel">trees.vow</span>struct Node { val: i64, kids: List[Node], }   // fine: recursion through a handle
+struct Bad  { me: Bad, }                        // E0230: would be infinite</pre>
+  <p>Structs may contain themselves through <code>List</code>, <code>Map</code> or a slice, because the handle is a pointer. By value is rejected with a clear error.</p>
+</section>
+
+<section id="effects">
+  <div class="eyebrow">Effects</div>
+  <h2 class="section-title">Permissions in the signature.</h2>
+  <p class="section-sub">Every function lists what it may touch. Callers must declare everything their callees use, so effects flow up to <code>main</code>. Declaring an effect you never use is a warning.</p>
+  <table class="dtable">
+    <tr><th>Effect</th><th>Means</th><th>Fine-grained forms</th></tr>
+    <tr><td class="code">Io</td><td>Terminal input and output</td><td></td></tr>
+    <tr><td class="code">Alloc</td><td>Allocate: slices, lists, maps, new text. Needed by any function returning them</td><td></td></tr>
+    <tr><td class="code">Fs</td><td>Read and write files</td><td class="code">Fs(read) &nbsp; Fs(write, "reports")</td></tr>
+    <tr><td class="code">Net</td><td>Network</td><td class="code">Net("api.stripe.com/v1/charges")</td></tr>
+    <tr><td class="code">Db</td><td>SQLite database</td><td class="code">Db(read) &nbsp; Db(write, "orders")</td></tr>
+    <tr><td class="code">Proc</td><td>Run other programs</td><td></td></tr>
+    <tr><td class="code">Env</td><td>Read environment variables</td><td></td></tr>
+    <tr><td class="code">Clock</td><td>Read the clock</td><td></td></tr>
+    <tr><td class="code">Rand</td><td>Randomness</td><td></td></tr>
+    <tr><td class="code">Par</td><td>Parallel <code>par for</code> loops</td><td></td></tr>
+    <tr><td class="code">Ffi</td><td>Call C libraries</td><td></td></tr>
+    <tr><td class="code">Model</td><td>Call AI models (large, small, vision, embeddings)</td><td></td></tr>
+  </table>
+  <div class="howbar"><b>The host list is enforced, not just declared.</b> A function that declares <code>Net("api.stripe.com")</code> and then calls <code>http_get</code> on any other host is stopped at run time with a clear message. Several hosts: <code>Net("a.com", "b.com")</code>. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> still means unrestricted, so older code keeps working.</div>
+</section>
+
+<section id="failure">
+  <div class="eyebrow">Failure</div>
+  <h2 class="section-title">How it fails is in the header too.</h2>
+<pre class="vow"><span class="codelabel">orders.vow</span>fn new_orders() -> List[Order] uses Net("orders.internal/v1/orders") timeout 5 retries 2 {
+    return from_json(http_get("http://orders.internal/v1/orders"), no_orders());
+}</pre>
+  <p><code>timeout 5</code> gives up on each network or model call in the function after five seconds (the defaults are 30, and 120 for models). <code>retries 2</code> repeats a read after a timeout, a refused connection or a 408, 429 or 5xx. Posts are never repeated, so nothing is charged twice. The review card says it in words: <em>gives up after 5s; retries reads 2 times</em>.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Text, lists, maps</div>
+  <h2 class="section-title">The daily data work.</h2>
+<pre class="vow"><span class="codelabel">data.vow</span>let s = f"{name} owes {pence / 100}.{pence % 100}";   // f-strings
+s.trim(); s.contains("x"); s.split(","); s.lines(); s.words();
+s.replace(a, b); s.to_upper(); s.find(x); s.starts_with(x);
+
+var xs = list(i64);    xs.push(3);   xs.sort();   xs[0] = 9;
+var m = map(str, i64); m.set("a", m.get_or("a", 0) + 1);
+for k in m { println(f"{k}={m.get(k)}"); }        // insertion order</pre>
+  <p>Missing values never produce null: use unions with <code>has</code>/<code>get_or</code>, or <code>try_</code> functions that take a default.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Files, network, services</div>
+  <h2 class="section-title">The plumbing is done for you.</h2>
+<pre class="vow"><span class="codelabel">service.vow</span>let text = read_file("in.txt");                  // stops with a clear message if missing
+let maybe = try_read_file("x.txt", "");          // default instead
+let out = run(f"ls {shell_quote(path)}");        // run a program, get stdout
+
+let sock = tcp_listen(8080);
+let fd = tcp_accept(sock);
+let req = http_read(fd);                         // full request: headers + body
+if http_method(req) == "GET" { println(http_path(req)); }
+let agent = http_header(req, "User-Agent");      // "" if absent
+let data = http_body(req);
+http_reply_json(fd, 200, "{\"ok\":true}");
+sock_close(fd); sock_close(sock);</pre>
+  <p>HTTP request parsing, multi-packet reads and <code>Content-Length</code> handling live in the runtime, so agents never hand-roll the fiddly, risky part. The HTTP client (<code>http_request</code>) runs in-process over TLS with certificates checked, follows redirects only to hosts the function may reach, and returns failures as values: <code>r.ok</code>, <code>r.status</code>, <code>r.error</code>.</p>
+</section>
+
+<section>
+  <div class="eyebrow">JSON and SQLite</div>
+  <h2 class="section-title">Data in, data out.</h2>
+<pre class="vow"><span class="codelabel">store.vow</span>let name = json_str(body, "user.name", "?");    // JSON by path: "items.0.id"
+let doc = f"{{\"name\": {json_quote(name)}}}";   // build JSON safely
+
+struct Order { id: i64, item: str, pence: i64, }
+let body = to_json(order);                        // {"id":7,"item":"tea","pence":250}
+let back = from_json(body, Order { id: 0, item: "", pence: 0, });   // missing fields keep the default
+
+let db = db_open("app.db");                      // ":memory:" for scratch
+db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)", list(str));
+db_exec(db, "INSERT INTO todo(title) VALUES (?)", list_of([title]));   // always bind
+let rows = db_query(db, "SELECT id, title FROM todo WHERE id > ?", list_of(["0"]));</pre>
+  <p><code>to_json</code> and <code>from_json</code> work on numbers, bool, text, structs, and lists or slices of those, nested. Put the structs two services share in one <code>api.vow</code> and import it at both ends, so a message has a single definition.</p>
+  <div class="howbar"><b>Never build SQL with f-strings from user input.</b> Values go in the list and the SQL uses <code>?</code>, so injection through values is not possible. <code>Db(read)</code> functions cannot change the database; the checker rejects it.</div>
+</section>
+
+<section>
+  <div class="eyebrow">AI models</div>
+  <h2 class="section-title">AI in the header, not hidden in the body.</h2>
+<pre class="vow"><span class="codelabel">classify.vow</span>fn classify(email: str) -> str uses Model {
+    return ask_system("Reply with one word: billing, bug or other.", email).trim();
+}</pre>
+  <p>Every function that calls a model says <code>uses Model</code>, so a reviewer sees each place a model is used. One API covers large, small and vision models: <code>VOW_MODEL</code> picks <code>claude-opus-5-5</code>, <code>openai:NAME</code>, or <code>ollama:NAME</code> for a model on this machine with no key and no network.</p>
+<pre class="vow"><span class="codelabel">Structured output</span>let t = ask_json("", ticket, "category: billing|bug|other, urgency: i64 '1 to 5', lang: str 'two-letter code'");
+println(json_str(t, "category", "?"));</pre>
+<pre class="vow"><span class="codelabel">A tool loop</span>let tools = list_of([tool("find_order", "Look up an order", "id: i64")]);
+var c = chat_add(chat_new("You work on an orders desk."), "user", question);
+var t = chat_turn(c, tools);
+while t.stop == "tool_use" {
+    c = t.chat;
+    for call in t.calls { c = chat_tool_result(c, call.id, order_text(db, json_i64(call.input, "id", 0))); }
+    t = chat_turn(c, tools);
+}</pre>
+  <p>A conversation is JSON text you can store, log and replay. <code>chat_turn</code> never stops the program: a failure is <code>t.stop == "error"</code>. <code>ask_image</code> and <code>chat_add_image</code> send pictures to vision models; <code>embed</code> and <code>cosine</code> do similarity search over vectors kept in SQLite; <code>chat_stream</code> streams a reply, and in a server its pieces arrive from <code>http_next</code> like any other event. <code>model_usage()</code> counts calls and tokens.</p>
+  <div class="howbar"><b>Tests run offline and free.</b> Record model answers once (<code>VOW_MODEL_MODE=record</code>), then set <code>VOW_MODEL_CASSETTE=answers.cassette</code>: the same tests replay the recorded answers with no network and no cost. See <code>examples/ai_agent</code>, <code>ai_search</code> and <code>ai_chat</code>.</div>
+</section>
+
+<section>
+  <div class="eyebrow">Dates, C interop, modules</div>
+  <h2 class="section-title">The rest of the toolbox.</h2>
+<pre class="vow"><span class="codelabel">misc.vow</span>let t = today_utc();               // "2026-12-14" (Clock)
+let now = now_utc();               // "2026-12-14 09:05:31"
+let s = date_add_days(t, 30);      // "2027-01-13"
+let w = date_weekday(t);           // 0=Sunday..6=Saturday
+
+link "sqlite3";                    // -lsqlite3, or: link framework "Cocoa"
+extern fn sqlite3_libversion() -> ptr;
+fn main() uses Io, Ffi, Alloc { println(from_cstr(sqlite3_libversion())); }
+
+import "../lib/geometry" as geo;
+fn main() uses Io {
+    let d = geo.dist2(a, b);       // only geometry.vow's pub declarations
+}</pre>
+  <p>Declarations are private to their file unless marked <code>pub</code>. A missing module member is E0209; a private one is E0208, and <code>vowc fix</code> can add the <code>pub</code> for you.</p>
+</section>
+
+<section>
+  <div class="eyebrow">Safety model</div>
+  <h2 class="section-title">What the compiler refuses.</h2>
+  <table class="dtable">
+    <tr><th>Rule</th><th>What happens instead</th></tr>
+    <tr><td class="nm">No null</td><td>Unions, <code>has</code>/<code>get_or</code>, <code>try_</code> functions with defaults</td></tr>
+    <tr><td class="nm">No exceptions</td><td><code>panic("message")</code> stops with exit code 101</td></tr>
+    <tr><td class="nm">Integers do not silently overflow</td><td>Debug builds stop; <code>wrap_add</code> and friends opt out deliberately</td></tr>
+    <tr><td class="nm"><code>let</code> is immutable, <code>var</code> is mutable</td><td>Text literals are read-only; build new text instead</td></tr>
+    <tr><td class="nm">Parameters are read-only unless <code>mut</code></td><td>A <code>mut</code> argument may not alias another argument in the same call (E0701)</td></tr>
+    <tr><td class="nm">Arena memory</td><td>Allocation is a pointer bump, freed at exit; <code>arena { ... }</code> frees per loop iteration</td></tr>
+    <tr><td class="nm"><code>par for</code> across cores</td><td>Data races are rejected at compile time</td></tr>
+    <tr><td class="nm">One grammar</td><td>No <code>++</code>, no ternary, no chained comparisons; casts are explicit (<code>x as f64</code>)</td></tr>
+  </table>
+</section>
+
+<section class="tight">
+  <div class="cta-row">
+    <a class="btn pri" href="./stdlib.html">Browse the library</a>
+    <a class="btn sec" href="./tooling.html">See the tools</a>
+  </div>
+</section>
+
+</main>
+<footer><div class="foot-in">
+  <span class="wordmark">V<span class="ring"></span>w</span>
+  <span class="fine">Vow is an <a href="https://odok.ai">Odokai</a> project &middot; <a href="https://github.com/helloodokai/vow">Source on GitHub</a> &middot; <a href="https://github.com/helloodokai/vow/releases">Releases</a></span>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

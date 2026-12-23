@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Basics: values, types and control flow · Vow</title>
+<meta name="description" content="Vow&#x27;s syntax and types in full: statements, let and var, numbers, text, casts, operators, if, loops, match, constants and integer overflow.">
+<meta property="og:title" content="Basics: values, types and control flow · Vow">
+<meta property="og:description" content="Vow&#x27;s syntax and types in full: statements, let and var, numbers, text, casts, operators, if, loops, match, constants and integer overflow.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <h5>Language</h5>
+  <a href="basics.html" aria-current="page">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Language</div>
+  <h1>Basics: values, types and control flow</h1>
+  <p class="lead">The everyday parts of Vow: how a program is laid out, the types, the operators, <code>if</code> and the loops, text, constants and what happens when an integer overflows. Every whole program on this page is compiled and tested with the docs.</p>
+</section>
+
+<section>
+<h2 id="program-shape">A program</h2>
+<p>A program is one or more <code>.vow</code> files. It starts at <code>fn main()</code>, which takes no parameters and returns nothing (anything else is E0203). Every other function, struct and constant sits at the top level of a file, in any order: you can call a function defined further down.</p>
+<pre class="vow" data-file="basics_hello.vow"><span class="codelabel">basics_hello.vow</span>// A whole program: one file, run from fn main.
+fn shout(word: str) -&gt; str
+  example shout("hi") == "HI!"
+{
+    return f"{word.to_upper()}!";   // statements end in ;
+}
+
+fn main() uses Io {
+    println(shout("hello"));
+    println("one statement");  println("two on a line");
+}</pre>
+<pre class="sh">$ vowc run basics_hello.vow
+HELLO!
+one statement
+two on a line</pre>
+<p>The rules of layout are few. Comments run from <code>//</code> to the end of the line; there are no block comments. Simple statements end in <code>;</code>, and newlines mean nothing, so two statements may share a line. Blocks always have braces, even around one statement. <code>main</code> may use any effect without saying so, but writing the ones it uses (<code>uses Io</code> here) keeps its <a href="tooling.html">review card</a> honest to read. Effects are covered in full on <a href="effects.html">Effects</a>.</p>
+<p>To stop with an exit code, call <code>exit(code)</code>. To stop because something is wrong, call <code>panic("message")</code>, which exits with 101.</p>
+</section>
+
+<section>
+<h2 id="let-and-var">let and var</h2>
+<p><code>let</code> names a value that never changes. <code>var</code> names one that can. The type is worked out from the value, or you can write it after the name.</p>
+<pre class="vow" data-file="basics_bindings.vow"><span class="codelabel">basics_bindings.vow</span>fn main() uses Io {
+    let name = "Ada";          // let: never changes
+    var count = 0;             // var: can change
+    count += 2;
+    count = count * 10;
+    var greeting = "hi";       // a var may hold a text literal...
+    greeting += ", ";          // ...and += makes new text
+    greeting = f"{greeting}{name}";
+    let limit: i64 = 100;      // the type can be written, or worked out
+    println(f"{greeting}: {count} of {limit}");
+}</pre>
+<p>Assigning to a <code>let</code> is E0301, and <code>vowc fix</code> turns the <code>let</code> into a <code>var</code>. A <code>let</code> struct or array is fully read-only, fields and elements included.</p>
+<p>Text literals are read-only bytes. A <code>var</code> holding one can be given new text (<code>+=</code> and f-strings build new text), but its bytes can't be changed in place: <code>s[0] = 65u8</code> on a literal is E0310.</p>
+</section>
+
+<section>
+<h2 id="types">Types</h2>
+<table>
+<thead><tr><th>Type</th><th>What it holds</th></tr></thead>
+<tbody>
+<tr><td><code>bool</code></td><td><code>true</code> or <code>false</code></td></tr>
+<tr><td><code>i32</code> <code>i64</code></td><td>Signed integers, 32 and 64 bits. <code>i64</code> is the default.</td></tr>
+<tr><td><code>u8</code> <code>u32</code> <code>u64</code></td><td>Unsigned integers. A byte of text is a <code>u8</code>.</td></tr>
+<tr><td><code>f32</code> <code>f64</code></td><td>IEEE floats. <code>f64</code> is the default.</td></tr>
+<tr><td><code>str</code></td><td>UTF-8 text: a read-only run of bytes with a length.</td></tr>
+<tr><td><code>ptr</code></td><td>A raw C pointer, only for calling C (see <a href="language.html#c">the tour</a>).</td></tr>
+</tbody>
+</table>
+<p>Arrays, slices, lists, maps, structs and unions are on <a href="data.html">Data</a>.</p>
+<h3 id="literals">Literals</h3>
+<p>An integer literal is an <code>i64</code> and a float literal an <code>f64</code>, unless a suffix or the place it goes says otherwise. Underscores group digits; <code>0x</code> and <code>0b</code> give hex and binary. A float literal needs a <code>.</code> or an <code>e</code>. A character literal like <code>'a'</code> is a <code>u8</code>.</p>
+<pre class="vow" data-file="basics_numbers.vow"><span class="codelabel">basics_numbers.vow</span>fn main() uses Io {
+    let big = 1_000_000;        // i64: every plain integer literal
+    let mask = 0xFF;            // hex, also i64
+    let bits = 0b1010;          // binary
+    let small = 5i32;           // a suffix picks the type
+    let byte = 7u8;
+    let id = 42u64;
+    let letter = 'a';           // a character literal is a u8 (97)
+    let half = 0.5;             // f64: every plain float literal
+    let tiny = 1e-9;
+    let ratio: f32 = 1.5;       // a literal takes the type it is given
+    let count: u32 = 3;
+    let ok = true;
+    println(f"{big} {mask} {bits} {small} {byte} {id} {letter} {count} {ok}");
+    println(f"{half} {tiny} {ratio} {half:.3}");
+}</pre>
+<pre class="plain">1000000 255 10 5 7 42 97 3 true
+0.5 1e-09 1.5 0.500</pre>
+<p>Suffixes are <code>i32 i64 u8 u32 u64</code> for integers and <code>f32 f64</code> for floats. Without one, a literal takes the type it is put into: a declared variable type, a parameter, a return type, or the other side of an operator. So <code>let r: f32 = 1.5;</code> and <code>x + 1</code> on a <code>u8</code> both work without a suffix.</p>
+</section>
+
+<section>
+<h2 id="casts">Casts</h2>
+<p>Vow never converts a number for you. Both sides of an operator, and both sides of an assignment, must have the same type. Mixing them is E0202, and the message says which cast to write:</p>
+<pre class="plain">{"severity": "error", "code": "E0202", "file": "main.vow", "line": 4, "col": 15, "msg": "'+' needs both sides the same type, but got i64 and f64; convert one side with 'as', e.g. 'x as f64'"}</pre>
+<p>Convert on purpose with <code>as</code>:</p>
+<pre class="vow" data-file="basics_casts.vow"><span class="codelabel">basics_casts.vow</span>fn average(total: i64, n: i64) -&gt; f64
+  requires n &gt; 0
+  example average(7, 2) == 3.5
+  example average(9, 3) == 3.0
+{
+    return (total as f64) / (n as f64);   // cast both sides, then divide
+}
+
+fn main() uses Io {
+    let pence = 250;
+    let pounds = (pence as f64) / 100.0;
+    let whole = 2.9 as i64;              // float to integer cuts toward zero: 2
+    let small = 300 as u8;               // integer to integer keeps the low bits: 44
+    println(f"{average(7, 2)} {pounds:.2} {whole} {small}");
+}</pre>
+<p><code>as</code> works like a C cast. Float to integer cuts toward zero. Integer to a smaller integer keeps the low bits, with no check: <code>300 as u8</code> is 44. <code>as</code> binds tighter than any operator, so <code>-x as f64</code> is <code>(-x) as f64</code> and <code>a as f64 / b</code> casts only <code>a</code>; brackets make it plain. An <code>i32</code> plus an <code>i64</code> is also E0202: cast one of them.</p>
+</section>
+
+<section>
+<h2 id="operators">Operators</h2>
+<table>
+<thead><tr><th>Kind</th><th>Operators</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Arithmetic</td><td><code>+ - * / %</code></td><td>Integer <code>/</code> drops the remainder. <code>%</code> is integers only. Dividing by zero stops the program, in every build.</td></tr>
+<tr><td>Comparison</td><td><code>== != &lt; &lt;= &gt; &gt;=</code></td><td>On numbers, and on text (byte order).</td></tr>
+<tr><td>Logic</td><td><code>and or not</code></td><td>On <code>bool</code> only. <code>and</code> and <code>or</code> stop early.</td></tr>
+<tr><td>Bits</td><td><code>&amp; | ^ ~ &lt;&lt; &gt;&gt;</code></td><td>Integers only.</td></tr>
+<tr><td>Assignment</td><td><code>= += -= *= /=</code></td><td>There is no <code>%=</code>: write <code>x = x % n;</code>.</td></tr>
+</tbody>
+</table>
+<pre class="vow" data-file="basics_ops.vow"><span class="codelabel">basics_ops.vow</span>fn in_range(x: i64, lo: i64, hi: i64) -&gt; bool
+  example in_range(5, 0, 10)
+  example in_range(0, 0, 10)
+  example not in_range(10, 0, 10)
+  example not in_range(-1, 0, 10)
+{
+    return lo &lt;= x and x &lt; hi;          // not lo &lt;= x &lt; hi: comparisons don't chain
+}
+
+fn main() uses Io {
+    var n = 7;
+    n += 1;                             // no n++
+    n *= 3;
+    n -= 4;
+    n /= 2;                             // integer division: 10
+    let odd = n % 2 == 1;
+    let flags = 0b0110 &amp; 0b0011 | 0b1000;
+    let ready = not odd and (n &gt; 5 or flags == 0);
+    println(f"{n} {odd} {flags} {ready} {in_range(n, 0, 10)}");
+}</pre>
+<p>Some forms from other languages are not Vow, and the compiler says what to write instead:</p>
+<ul>
+<li><code>&amp;&amp;</code>, <code>||</code> and <code>!x</code> are E0001: write <code>and</code>, <code>or</code> and <code>not x</code>. <code>vowc fix</code> swaps them.</li>
+<li>There is no <code>++</code> or <code>--</code>: write <code>i += 1</code>.</li>
+<li>Comparisons don't chain. <code>0 &lt; x &lt; 10</code> is E0102, and <code>vowc fix</code> rewrites it to <code>0 &lt; x and x &lt; 10</code>.</li>
+<li>There is no <code>?:</code>. An <code>if</code> gives a value instead (next section).</li>
+</ul>
+<p>From loosest to tightest: <code>or</code>, <code>and</code>, <code>not</code>, comparisons, <code>|</code>, <code>^</code>, <code>&amp;</code>, shifts, <code>+ -</code>, <code>* / %</code>, unary <code>- ~</code>, <code>as</code>, then calls, indexing and fields.</p>
+</section>
+
+<section>
+<h2 id="if">if and else</h2>
+<p><code>if</code> takes a <code>bool</code> with no brackets needed around it, and its branches always have braces. <code>else if</code> chains as you'd expect.</p>
+<pre class="vow" data-file="basics_if.vow"><span class="codelabel">basics_if.vow</span>fn grade(score: i64) -&gt; str
+  example grade(95) == "A"
+  example grade(90) == "A"
+  example grade(89) == "B"
+  example grade(70) == "B"
+  example grade(69) == "C"
+{
+    if score &gt;= 90 {
+        return "A";
+    } else if score &gt;= 70 {
+        return "B";
+    }
+    return "C";
+}
+
+fn main() uses Io {
+    let score = 82;
+    let verdict = if score &gt;= 50 { "pass" } else { "fail" };   // if as a value
+    println(f"{grade(score)} {verdict}");
+}</pre>
+<p>An <code>if</code> is also a value: <code>let x = if c { a } else { b };</code>. Each branch holds one expression of the same type, and the <code>else</code> is required (leaving it out is E0101). <code>else if</code> works here too. This is how you choose between two texts, or two numbers, without a ternary.</p>
+<p>The condition must already be a <code>bool</code>: there is no truthiness, so <code>if n { }</code> on an integer is E0202. Write <code>if n != 0 { }</code>.</p>
+</section>
+
+<section>
+<h2 id="loops">Loops</h2>
+<p>There are two loops. <code>while c { }</code> runs while <code>c</code> holds. <code>for x in xs { }</code> walks a range, an array, a slice, a list, a map's keys or a text's bytes. <code>break</code> leaves the loop and <code>continue</code> skips to the next turn.</p>
+<pre class="vow" data-file="basics_loops.vow"><span class="codelabel">basics_loops.vow</span>fn sum_to(n: i64) -&gt; i64
+  requires n &gt;= 0
+  ensures result == n * (n + 1) / 2
+  example sum_to(4) == 10
+{
+    var total = 0;
+    for i in 1..n + 1 { total += i; }   // 1..n+1 includes n; there is no ..=
+    return total;
+}
+
+fn main() uses Io {
+    for i in 0..10 {                    // 0 to 9
+        if i % 2 == 0 { continue; }     // skip the evens
+        if i &gt; 7 { break; }             // leave the loop at 9
+        print(f"{i} ");
+    }
+    println("");
+    let primes = [2, 3, 5, 7];
+    for p in primes { print(f"{p} "); }
+    println("");
+    var n = 100;
+    while n &gt; 1 { n /= 3; }
+    println(f"{n} {sum_to(4)}");
+}</pre>
+<pre class="plain">1 3 5 7
+2 3 5 7
+1 10</pre>
+<p>Ranges are half-open: <code>0..n</code> is 0 up to <code>n - 1</code>, and <code>1..n + 1</code> includes <code>n</code>. There is no <code>..=</code>, and no step: use a <code>while</code> for anything else. The loop variable is read-only. <code>for b in s</code> on text gives each byte as a <code>u8</code>; for words or lines, loop over <code>s.words()</code> or <code>s.lines()</code>.</p>
+<p>For parallel loops (<code>par for</code>) and freeing memory per turn (<code>arena { }</code>), see <a href="memory.html">Memory and safety</a>.</p>
+</section>
+
+<section>
+<h2 id="match">A first look at match</h2>
+<p>A <code>union</code> is a value that is one of several variants, some carrying data. <code>match</code> takes one apart. Arms use the bare variant name; everywhere else you write <code>Light.Red</code> or <code>Reading.Celsius(21.5)</code>.</p>
+<pre class="vow" data-file="basics_match.vow"><span class="codelabel">basics_match.vow</span>union Light { Red, Amber, Green, }
+union Reading { Celsius(f64), Missing, }
+
+fn next(l: Light) -&gt; Light
+  example next(Light.Red) == Light.Green
+  example next(Light.Green) == Light.Amber
+  example next(Light.Amber) == Light.Red
+{
+    match l {
+        Red =&gt; { return Light.Green; }
+        Green =&gt; { return Light.Amber; }
+        Amber =&gt; { return Light.Red; }
+    }
+}
+
+fn describe(r: Reading) -&gt; str {
+    match r {
+        Celsius(c) =&gt; { return f"{c:.1} C"; }
+        _ =&gt; { return "no reading"; }
+    }
+}
+
+fn main() uses Io {
+    println(describe(Reading.Celsius(21.456)));
+    println(describe(Reading.Missing));
+    match next(Light.Red) {
+        Green =&gt; { println("go"); }
+        _ =&gt; { println("wait"); }
+    }
+}</pre>
+<p>A <code>match</code> must cover every variant, or end with <code>_ =&gt; { }</code>; a missing one is E0601, naming it. Each arm's body is a block. <code>match</code> is a statement, not a value: to get a value out, <code>return</code> from the arms or assign to a <code>var</code> declared before it. It works on unions only; to branch on numbers or text, use <code>if</code>. Outside examples, <code>==</code> doesn't compare unions. Unions, structs and the rest are on <a href="data.html">Data</a>.</p>
+</section>
+
+<section>
+<h2 id="text">Text</h2>
+<p><code>str</code> is UTF-8 bytes. Text is built, not changed: f-strings, <code>+</code>, <code>replace</code>, <code>join</code>.</p>
+<pre class="vow" data-file="basics_text.vow"><span class="codelabel">basics_text.vow</span>fn receipt(item: str, pence: i64) -&gt; str
+  requires pence &gt;= 0
+  example receipt("tea", 250) == "tea: £2.50 {paid}"
+  example receipt("bun", 5) == "bun: £0.05 {paid}"
+{
+    let pounds = (pence as f64) / 100.0;
+    return f"{item}: £{pounds:.2} {{paid}}";   // {{ and }} are literal braces
+}
+
+fn before(s: str, sep: str) -&gt; str
+  example before("key=value", "=") == "key"
+  example before("=value", "=") == ""
+  example before("plain", "=") == "plain"
+{
+    let at = s.find(sep);               // -1 when sep is not there
+    if at &lt; 0 { return s; }
+    return s[0..at];                    // a slice: bytes 0 up to at
+}
+
+fn main() uses Io {
+    let s = "Vow,is,small";
+    println(f"{s.split(",").len} {s.to_upper()} {s.replace(",", " ")}");
+    println(f"{s.starts_with("Vow")} {s.contains("big")} {s[0]} {s[0] as str}");
+    println(f"[{"right":&gt;8}] [{"left":&lt;8}] [{42:05}]");
+    println(before(receipt("tea", 250), ":"));
+    let poem = "two
+lines";
+    println(f"{poem.lines().len} {"a" &lt; "b"}");
+}</pre>
+<pre class="plain">3 VOW,IS,SMALL Vow is small
+true false 86 V
+[   right] [left    ] [00042]
+tea
+2 true</pre>
+<h3 id="f-strings">f-strings</h3>
+<p><code>f"..."</code> puts any expression inside <code>{ }</code>, quotes included: <code>f"{s.split(",").len}"</code> is fine. After a colon comes a format, as in Python: <code>{x:.2}</code> for two decimals, <code>{n:05}</code> to pad with zeros, <code>{s:&gt;8}</code> and <code>{s:&lt;8}</code> to align, <code>{x:8.2f}</code> for both. <code>{{</code> and <code>}}</code> are literal braces. Escapes are <code>\n \t \r \\ \" \0 \xNN</code>, in plain strings and f-strings alike.</p>
+<p>A string or f-string may span lines; the line break becomes part of the text. <code>\n</code> is usually clearer.</p>
+<h3 id="text-methods">Methods and bytes</h3>
+<table>
+<thead><tr><th>Call</th><th>Gives</th></tr></thead>
+<tbody>
+<tr><td><code>s.len</code></td><td>Length in bytes (a field: no brackets)</td></tr>
+<tr><td><code>s.trim()</code> <code>s.to_upper()</code> <code>s.replace(a, b)</code></td><td>New text</td></tr>
+<tr><td><code>s.contains(x)</code> <code>s.starts_with(x)</code></td><td><code>bool</code></td></tr>
+<tr><td><code>s.find(x)</code></td><td>Byte index of the first <code>x</code>, or -1</td></tr>
+<tr><td><code>s.split(",")</code> <code>s.lines()</code> <code>s.words()</code></td><td><code>List[str]</code></td></tr>
+<tr><td><code>s[i]</code></td><td>The byte at <code>i</code>, a <code>u8</code></td></tr>
+<tr><td><code>s[i..j]</code></td><td>The text from byte <code>i</code> up to <code>j</code></td></tr>
+<tr><td><code>b as str</code></td><td>A one-byte text from a <code>u8</code></td></tr>
+<tr><td><code>is_i64(s)</code> <code>parse_i64(s, default)</code> <code>parse_f64(s, default)</code></td><td>Numbers from text</td></tr>
+</tbody>
+</table>
+<p>Indexes count bytes, not letters, and every index and slice is bounds-checked in every build. <code>"héllo".len</code> is 6. <code>vowc doc split</code> (or any word) shows exact signatures, and <a href="stdlib.html">Library</a> has them all.</p>
+</section>
+
+<section>
+<h2 id="names">Constants and named types</h2>
+<p><code>const</code> names a number or <code>bool</code> at the top level. It needs its type, and text is not allowed (E0202): for fixed text, write a function that returns it. <code>type</code> gives a number, <code>bool</code> or <code>str</code> type a name of its own.</p>
+<pre class="vow" data-file="basics_names.vow"><span class="codelabel">basics_names.vow</span>const MAX_ITEMS: i64 = 50;
+const VAT_RATE: f64 = 0.2;
+const STRICT: bool = true;
+
+type Pence = i64;
+type ItemCount = i64;
+
+fn with_vat(net: Pence) -&gt; Pence
+  example with_vat(100) == 120
+  example with_vat(5) == 6
+{
+    return net + ((net as f64) * VAT_RATE + 0.5) as Pence;
+}
+
+fn main() uses Io {
+    let price: Pence = 250;             // a literal fits a named type
+    let n: ItemCount = 3;
+    let total = price * (n as Pence);   // ItemCount is not Pence: convert on purpose
+    if STRICT and (n as i64) &lt;= MAX_ITEMS {
+        println(f"{with_vat(total)} pence");
+    }
+}</pre>
+<p>A named type is not interchangeable with its base or with another named type over the same base: adding a <code>Pence</code> to an <code>ItemCount</code> is E0202, which says to convert with <code>as</code>. A literal fits a named type where one is expected (<code>let p: Pence = 250;</code>), and <code>as</code> costs nothing at run time. Library functions take plain types, so write <code>e as str</code> to call text methods on an <code>Email</code>.</p>
+<p>Name the values a function's header talks about (ids, money, counts), and convert once at the edge where they come out of text or JSON.</p>
+</section>
+
+<section>
+<h2 id="overflow">Integer overflow</h2>
+<p>Integers don't silently wrap. In debug builds (<code>vowc run</code>, <code>vowc test</code> and a plain <code>vowc build</code>) an overflowing <code>+</code>, <code>-</code> or <code>*</code> stops the program with exit code 101. A <code>--release</code> build wraps around instead, as C does with <code>-fwrapv</code>. Dividing by zero stops the program in every build.</p>
+<pre class="vow" data-file="basics_overflow.vow"><span class="codelabel">basics_overflow.vow</span>// FNV-1a: a hash that is meant to wrap around.
+fn fnv1a(s: str) -&gt; u64
+  example fnv1a("") == 14695981039346656037u64
+  example fnv1a("a") == 12638187200555641996u64
+{
+    var h = 14695981039346656037u64;
+    for b in s {
+        h = h ^ (b as u64);
+        h = wrap_mul(h, 1099511628211u64);
+    }
+    return h;
+}
+
+fn main() uses Io {
+    println(f"{fnv1a("vow")}");
+    var x = 9223372036854775807;        // the largest i64
+    x += 1;                             // vowc run stops here; --release wraps
+    println(f"{x}");
+}</pre>
+<pre class="sh">$ vowc run basics_overflow.vow
+7565217351399582687
+panic: integer overflow (use wrap_add, wrap_sub or wrap_mul if wrap-around is intended) (basics_overflow.vow:17)
+$ vowc build basics_overflow.vow -o hash --release &amp;&amp; ./hash
+7565217351399582687
+-9223372036854775808</pre>
+<p>When wrapping is what you mean (hashes, checksums, random number generators), say so with <code>wrap_add</code>, <code>wrap_sub</code> and <code>wrap_mul</code>. They wrap in every build. Casts between integer types never trap: they keep the low bits.</p>
+<div class="note"><p>Test in debug, ship in release. <code>vowc test</code> runs with overflow checks on, so an example that overflows fails there instead of wrapping quietly in production. Bounds checks and contracts stay on in release builds; see <a href="guarantees.html">Guarantees</a>.</p></div>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="guarantees.html"><span>Previous</span>Guarantees</a><a class="next" href="functions.html"><span>Next</span>Functions and contracts</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/basics.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

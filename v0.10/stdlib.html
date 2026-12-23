@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Vow standard library</title>
+<meta name="description" content="Every function in the Vow standard library, with its exact signature, effects and notes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@300;400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<nav class="top"><div class="nav-in">
+  <a class="brand" href="./index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <div class="navlinks">
+    <a href="./start.html">Start here</a>
+    <a href="./why-agents.html">Why agents</a>
+    <a href="./language.html">Language</a>
+    <a href="./trust.html">Trust</a>
+    <a href="./tooling.html">Tools</a>
+    <a href="./stdlib.html" aria-current="page">Library</a>
+    <a class="gh" href="https://github.com/helloodokai/vow">GitHub</a>
+  </div>
+</div></nav>
+<main>
+
+<section class="hero">
+  <div class="eyebrow">The library</div>
+  <h1>Everything the runtime<br>gives you.</h1>
+  <p class="lead">One small, complete standard library: text, collections, files, HTTP, JSON, SQLite, dates and model calls. Every entry below is printed exactly as <code>vowc doc</code> prints it, signature, effects and notes included.</p>
+</section>
+
+<section>
+  <div class="howbar"><b>Agents: never guess a signature.</b> Run <code>vowc doc</code> for the live list, or <code>vowc doc split</code> for one function. Every entry shows its effects, so the <code>uses</code> clause writes itself.</div>
+<h3 class="sub">Memory and slices</h3>
+  <p>Slices are allocated in the arena with make(T, n). list and map build the growable collections.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">make(T, n: i64) -&gt; []T</td><td>Alloc</td><td>zeroed slice in the arena</td></tr>
+      <tr><td class="code">list(T) -&gt; List[T]</td><td>Alloc</td><td>empty growable list</td></tr>
+      <tr><td class="code">map(K, V) -&gt; Map[K, V]</td><td>Alloc</td><td>empty insertion-ordered map; K is an integer type or str</td></tr>
+      <tr><td class="code">x.len</td><td>pure</td><td>length of a slice, str, list or map</td></tr>
+      <tr><td class="code">copy(mut dst: []T, src: []T) / fill(mut dst: []T, v: T)</td><td>pure</td><td></td></tr>
+  </table>
+  <h3 class="sub">Lists</h3>
+  <p>Methods, called on a list value: xs.push(3).</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">list_of([a, b, c]) -&gt; List[T]</td><td>Alloc</td><td>a list from an array literal</td></tr>
+      <tr><td class="code">xs.push(v) / xs.pop() -&gt; T / xs.last() -&gt; T</td><td>pure</td><td>list end operations (xs must be var or mut)</td></tr>
+      <tr><td class="code">xs.insert(i, v) / xs.remove_at(i) -&gt; T / xs.clear()</td><td>pure</td><td>list edits</td></tr>
+      <tr><td class="code">xs.extend(ys) / xs.sort() / xs.to_slice() -&gt; []T</td><td>pure</td><td>sort works on numbers and str</td></tr>
+  </table>
+  <h3 class="sub">Maps</h3>
+  <p>Methods, called on a map value: m.set(k, v). Keys are integers or str; iteration keeps insertion order.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">m.set(k, v) / m.get(k) -&gt; V / m.get_or(k, d) -&gt; V</td><td>pure</td><td>get stops the program on a missing key</td></tr>
+      <tr><td class="code">m.has(k) -&gt; bool / m.remove(k) -&gt; bool / m.clear()</td><td>pure</td><td></td></tr>
+      <tr><td class="code">m.keys() -&gt; List[K] / m.values() -&gt; List[V]</td><td>Alloc</td><td>insertion order</td></tr>
+  </table>
+  <h3 class="sub">Text</h3>
+  <p>str is UTF-8 and immutable; every operation here builds new text.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">concat(str, str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">contains(str, str) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">find(str, str) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">starts_with(str, str) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">ends_with(str, str) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">trim(str) -&gt; str</td><td>pure</td><td></td></tr>
+      <tr><td class="code">to_upper(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">to_lower(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">replace(str, str, str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">repeat(str, i64) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">compare(str, str) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">byte_str(u8) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">is_digit(u8) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">is_alpha(u8) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">is_space(u8) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">split(str, str) -&gt; List[str]</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">lines(str) -&gt; List[str]</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">words(str) -&gt; List[str]</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">join(List[str], str) -&gt; str</td><td>Alloc</td><td></td></tr>
+  </table>
+  <h3 class="sub">Numbers and maths</h3>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">sqrt sin cos exp log floor ceil fabs (f64) -&gt; f64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">min(a, b) / max(a, b) / abs(a) / fma(a, b, c)</td><td>pure</td><td>both arguments the same numeric type</td></tr>
+      <tr><td class="code">wrap_add / wrap_sub / wrap_mul (a, b)</td><td>pure</td><td>integer arithmetic that wraps instead of stopping</td></tr>
+      <tr><td class="code">pow_f64(f64, f64) -&gt; f64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">parse_i64(str, i64) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">parse_f64(str, f64) -&gt; f64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">is_i64(str) -&gt; bool</td><td>pure</td><td></td></tr>
+  </table>
+  <h3 class="sub">Input and output</h3>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">print(x) / println(x) / println()</td><td>Io</td><td>x: str, bool or integer; use f-strings for anything else</td></tr>
+      <tr><td class="code">print_f64(x: f64, digits: i64)</td><td>Io</td><td></td></tr>
+      <tr><td class="code">write_bytes(s: []u8)</td><td>Io</td><td>raw bytes to stdout</td></tr>
+      <tr><td class="code">arg_count() -&gt; i64 / arg_i64(k) -&gt; i64</td><td>Io</td><td>number of arguments INCLUDING arg(0), the program; first user argument is arg(1) when arg_count() &gt; 1</td></tr>
+      <tr><td class="code">read_stdin() -&gt; str</td><td>Alloc, Io</td><td></td></tr>
+      <tr><td class="code">stdin_line() -&gt; str</td><td>Alloc, Io</td><td>one line; "" at the end of input</td></tr>
+      <tr><td class="code">stdin_eof() -&gt; bool</td><td>Io</td><td>true once stdin_line has reached the end</td></tr>
+      <tr><td class="code">read_line() -&gt; str</td><td>Alloc, Io</td><td></td></tr>
+      <tr><td class="code">eprintln(str)</td><td>Io</td><td></td></tr>
+      <tr><td class="code">printed() -&gt; str</td><td>Alloc</td><td>scenarios only: everything the scenario has printed so far</td></tr>
+      <tr><td class="code">arg(i64) -&gt; str</td><td>Alloc</td><td></td></tr>
+  </table>
+  <h3 class="sub">Files</h3>
+  <p>read_file stops with a clear message if the file is missing; try_read_file returns the default instead.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">read_file(str) -&gt; str</td><td>Alloc, Fs(read)</td><td></td></tr>
+      <tr><td class="code">try_read_file(str, str) -&gt; str</td><td>Alloc, Fs(read)</td><td></td></tr>
+      <tr><td class="code">write_file(str, str)</td><td>Fs(write)</td><td></td></tr>
+      <tr><td class="code">append_file(str, str)</td><td>Fs(write)</td><td></td></tr>
+      <tr><td class="code">file_exists(str) -&gt; bool</td><td>Fs(read)</td><td></td></tr>
+      <tr><td class="code">is_dir(str) -&gt; bool</td><td>Fs(read)</td><td></td></tr>
+      <tr><td class="code">file_size(str) -&gt; i64</td><td>Fs(read)</td><td></td></tr>
+      <tr><td class="code">remove_file(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
+      <tr><td class="code">make_dir(str) -&gt; bool</td><td>Fs(write)</td><td></td></tr>
+      <tr><td class="code">list_dir(str) -&gt; List[str]</td><td>Alloc, Fs(read)</td><td></td></tr>
+      <tr><td class="code">real_path(str) -&gt; str</td><td>Alloc, Fs(read)</td><td>absolute, symlinks followed; "" if missing</td></tr>
+  </table>
+  <h3 class="sub">Processes and environment</h3>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">run(str) -&gt; str</td><td>Alloc, Proc</td><td></td></tr>
+      <tr><td class="code">run_status(str) -&gt; i64</td><td>Proc</td><td></td></tr>
+      <tr><td class="code">last_status() -&gt; i64</td><td>Proc</td><td></td></tr>
+      <tr><td class="code">env(str, str) -&gt; str</td><td>Alloc, Env</td><td>Proc also covers it, for older code</td></tr>
+      <tr><td class="code">exit(i64)</td><td>Io</td><td>ends the program with that status</td></tr>
+      <tr><td class="code">shell_quote(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+  </table>
+  <h3 class="sub">Network</h3>
+  <p>The HTTP client uses the system curl. Host allow-lists declared with Net(&quot;host&quot;) are enforced at run time.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">tcp_listen(i64) -&gt; i64</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">tcp_accept(i64) -&gt; i64</td><td>Net</td><td></td></tr>
+      <tr><td class="code">tcp_connect(str, i64) -&gt; i64</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">sock_read(i64) -&gt; str</td><td>Alloc, Net*</td><td></td></tr>
+      <tr><td class="code">sock_write(i64, str) -&gt; bool</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">sock_close(i64)</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">http_get(str) -&gt; str</td><td>Alloc, Net*</td><td></td></tr>
+      <tr><td class="code">http_post(str, str, str) -&gt; str</td><td>Alloc, Net*</td><td>url, body, content type; never retried</td></tr>
+      <tr><td class="code">http_send(str, str, List[str], str) -&gt; str</td><td>Alloc, Net*</td><td>method, url, headers, body. Headers never appear on a command line, so a key in one stays private</td></tr>
+  </table>
+  <h3 class="sub">HTTP server</h3>
+  <p>http_read takes a socket and returns one complete request, headers and body, handling multi-packet reads and Content-Length for you.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">http_read(i64) -&gt; str</td><td>Alloc, Net*</td><td></td></tr>
+      <tr><td class="code">http_method(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">http_path(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">http_header(str, str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">http_body(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">http_reply(i64, i64, str)</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">http_reply_json(i64, i64, str)</td><td>Net*</td><td></td></tr>
+      <tr><td class="code">http_reply_html(i64, i64, str)</td><td>Net*</td><td>text/html</td></tr>
+  </table>
+  <h3 class="sub">JSON</h3>
+  <p>Paths like user.name and items.0.id reach nested values.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">json_raw(str, str) -&gt; str</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_str(str, str, str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">json_i64(str, str, i64) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_f64(str, str, f64) -&gt; f64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_bool(str, str, bool) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_has(str, str) -&gt; bool</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_len(str, str) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">json_keys(str, str) -&gt; List[str]</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">json_quote(str) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">to_json(v) -&gt; str</td><td>Alloc</td><td>numbers, bool, str, structs, and lists or slices of those, nested</td></tr>
+      <tr><td class="code">from_json(str, default: T) -&gt; T</td><td>Alloc</td><td>the default's type; anything missing keeps the default's value</td></tr>
+      <tr><td class="code">json_valid(str) -&gt; bool</td><td>pure</td><td></td></tr>
+  </table>
+  <h3 class="sub">Database</h3>
+  <p>SQLite. Values are always bound with ?, never built into the SQL with f-strings.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">db_open(str) -&gt; i64</td><td>Db*</td><td></td></tr>
+      <tr><td class="code">db_close(i64)</td><td>Db*</td><td></td></tr>
+      <tr><td class="code">db_exec(i64, str, List[str]) -&gt; bool</td><td>Db(write)</td><td></td></tr>
+      <tr><td class="code">db_query(i64, str, List[str]) -&gt; str</td><td>Alloc, Db(read)</td><td></td></tr>
+      <tr><td class="code">db_error(i64) -&gt; str</td><td>Alloc, Db</td><td></td></tr>
+      <tr><td class="code">db_last_id(i64) -&gt; i64</td><td>Db</td><td></td></tr>
+      <tr><td class="code">db_changes(i64) -&gt; i64</td><td>Db</td><td></td></tr>
+  </table>
+  <h3 class="sub">Dates and time</h3>
+  <p>Dates are UTC strings like 2026-12-14; the calendar maths is done for you.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">now_ns() -&gt; i64</td><td>Clock</td><td>monotonic nanoseconds</td></tr>
+      <tr><td class="code">today_utc() -&gt; str</td><td>Alloc, Clock</td><td></td></tr>
+      <tr><td class="code">now_utc() -&gt; str</td><td>Alloc, Clock</td><td>2026-12-14 09:05:31</td></tr>
+      <tr><td class="code">date_days(str) -&gt; i64</td><td>pure</td><td></td></tr>
+      <tr><td class="code">date_from_days(i64) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">date_add_days(str, i64) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">date_weekday(str) -&gt; i64</td><td>pure</td><td></td></tr>
+  </table>
+  <h3 class="sub">Randomness</h3>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">rand_u64() -&gt; u64 / rand_seed(s: u64)</td><td>Rand</td><td></td></tr>
+  </table>
+  <h3 class="sub">Model calls</h3>
+  <p>Both carry the Model effect, so every model call is visible in a header.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">ask(str) -&gt; str</td><td>Alloc, Model</td><td></td></tr>
+      <tr><td class="code">ask_system(str, str) -&gt; str</td><td>Alloc, Model</td><td></td></tr>
+      <tr><td class="code">try_ask_system(str, str, str) -&gt; str</td><td>Alloc, Model</td><td>returns the third argument if the call fails</td></tr>
+  </table>
+  <h3 class="sub">Pointers and C</h3>
+  <p>For extern fn interop; panic stops with exit code 101.</p>
+  <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
+      <tr><td class="code">panic(msg: str)</td><td>pure</td><td>stop with exit code 101</td></tr>
+      <tr><td class="code">cstr(str) -&gt; ptr</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">from_cstr(ptr) -&gt; str</td><td>Alloc</td><td></td></tr>
+      <tr><td class="code">null_ptr() -&gt; ptr</td><td>pure</td><td></td></tr>
+      <tr><td class="code">is_null(ptr) -&gt; bool</td><td>pure</td><td></td></tr>
+  </table>
+</section>
+
+<section class="tight">
+  <div class="cta-row">
+    <a class="btn pri" href="./language.html">Read the language tour</a>
+    <a class="btn sec" href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  </div>
+</section>
+
+</main>
+<footer><div class="foot-in">
+  <span class="wordmark">V<span class="ring"></span>w</span>
+  <span class="fine">Vow is an <a href="https://odok.ai">Odokai</a> project &middot; <a href="https://github.com/helloodokai/vow">Source on GitHub</a> &middot; <a href="https://github.com/helloodokai/vow/releases">Releases</a></span>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

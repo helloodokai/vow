@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trust and policy · Vow</title>
+<meta name="description" content="vow.policy, the OS sandbox on macOS, Linux and Windows, permission diffs, test strength and system maps: how to run code you did not read.">
+<meta property="og:title" content="Trust and policy · Vow">
+<meta property="og:description" content="vow.policy, the OS sandbox on macOS, Linux and Windows, permission diffs, test strength and system maps: how to run code you did not read.">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="install.html">Install</a><a href="tutorial.html">Tutorial</a><a href="language.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html" aria-current="page">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Learn</div>
+  <h1>Trust and policy</h1>
+  <p class="lead">An agent wrote it and you won't read every body. This page is what lets you run it anyway: one file that limits the whole program, enforced by the compiler and the operating system; a diff of what changed in those limits; tests that report their own strength; and one picture of a system of services.</p>
+</section>
+
+<section>
+<h2 id="vow-policy">vow.policy</h2>
+<p>A person writes <code>vow.policy</code> next to the entry file, once. It lists every effect the program may ever use, optionally narrowed to folders, hosts, tables and files of the program:</p>
+<pre class="vow"><span class="codelabel">billing/vow.policy</span>// billing may read orders, use saved cards, charge them, and keep its payments
+allow Net("orders.internal/v1/orders");
+allow Net("api.stripe.com/v1/charges") in "main.vow";
+allow Db("payments");
+allow Db("cards");</pre>
+<p>With a policy, three things happen. The compiler refuses any function whose <code>uses</code> goes past it, the runtime holds network calls to their hosts and database calls to their tables, and the built program locks itself into an operating-system sandbox made from the same lines before <code>main</code> runs. Without a <code>vow.policy</code> nothing changes.</p>
+<pre class="plain"><span class="codelabel">vowc check main.vow</span>{"severity": "error", "code": "E0560", "file": "main.vow", "line": 2, "col": 24, "msg": "fn send uses Net(evil.example.net), which vow.policy does not allow"}</pre>
+<p><code>in "main.vow"</code> means only code in that file may use the effect; functions elsewhere may pass it through but never use it themselves. <code>allow link "sqlite3";</code> permits a C library. Agents never widen the policy: that line is the person's decision, so when E0560 fires the agent narrows its code instead.</p>
+</section>
+
+<section>
+<h2 id="os-sandbox">The OS sandbox</h2>
+<p>The compiler can only check Vow code. The sandbox also covers C libraries called through <code>extern fn</code> and every program started with <code>run</code>, since those inherit it and cannot leave it.</p>
+<table class="dtable">
+<tr><th>System</th><th>How</th><th>Files</th><th>Network</th><th>Other programs</th></tr>
+<tr><td>macOS</td><td>The system sandbox, from a profile made at build time</td><td>Declared folders only</td><td>Off without Net, Model or Mcp</td><td>Only with Proc</td></tr>
+<tr><td>Linux</td><td>Landlock (kernel 5.13 or later) and seccomp</td><td>Declared folders only</td><td>No sockets without Net, Model or Mcp</td><td>Only with Proc</td></tr>
+<tr><td>Windows</td><td>The program starts again in an AppContainer, given each declared folder for that run only</td><td>Declared folders only</td><td>Off without Net, Model or Mcp</td><td>Only with Proc</td></tr>
+</table>
+<p>The sandbox sees folders and whether the network is on. It cannot see host names or table names, so those are held by Vow at run time instead: a request to a host the function may not reach is refused before it is sent, and so is a redirect to one.</p>
+<h3 id="sandbox-limits">Where each system falls short</h3>
+<p>On Linux without Landlock (kernels before 5.13, or Landlock turned off), the program says so on stderr and only Vow's own checks keep files to the policy. On Windows, a sandboxed program cannot reach this machine's own addresses (<code>localhost</code>), and a policy that allows reading or writing any file runs without the file sandbox. Declared folders that don't exist yet are made at start on Linux and Windows so the sandbox can name them.</p>
+</section>
+
+<section>
+<h2 id="permission-diff">The permission diff</h2>
+<p>In a pull request, review the change in power, not the change in code:</p>
+<pre class="plain"><span class="codelabel">vowc review main.vow --base main</span>~ fn main: was reads and writes files; terminal input and output; now reads and writes files; terminal input and output; network only to api.example.com/v1/refunds
++ fn refund: network only to api.example.com/v1/refunds
+~ fn sync: was reads files only under "cache"; now reads and writes files only under "cache"</pre>
+<p>A 400-line change becomes three lines: what the program can now do that it couldn't before. If those are fine, the rest is the compiler's job. Changes to <code>vow.policy</code> show up here too.</p>
+</section>
+
+<section>
+<h2 id="tests-that-check-themselves">Tests that check themselves</h2>
+<p><code>vowc test</code> runs every example, then throws 100 generated inputs at each pure function with an <code>ensures</code> and shows the first input that breaks it. Then it makes small deliberate mistakes in each function and warns about each one no test notices:</p>
+<pre class="plain"><span class="codelabel">vowc test main.vow</span>{"severity": "warning", "code": "W0610", "file": "main.vow", "line": 23, "col": 0, "msg": "fn parse_line line 23: changing `or` to `and` kept every test passing; add an example or an ensures that tells them apart"}
+19 of 34 deliberate changes to function bodies caught by tests</pre>
+<p>Each warning is a gap to hand back to the agent: "add an example that pins down line 23". They are warnings, not failures, because some changes cannot be told apart by any test. <code>vowc test --strength</code> lists them by function, worst first, and <code>vowc review --strength</code> puts the score on every card.</p>
+<p>Contracts are enforced in every build, release too: a broken <code>requires</code> or <code>ensures</code> stops the program. <code>vowc test</code> also fails on two kinds of empty promise: a contract no test ever reached, and an <code>ensures</code> that only bounds the result (<code>result &gt;= lo and result &lt;= hi</code> lets a body that always returns <code>lo</code> pass) unless the author wrote <code>ensures at least</code> to say a bound is all there is. Review cards show which contracts tests reached and how often.</p>
+</section>
+
+<section>
+<h2 id="systems">Systems of services</h2>
+<p>Agents build best in small pieces. <code>vowc map</code> joins the pieces back up from their policies, compiling each service against its own first:</p>
+<pre class="plain"><span class="codelabel">vowc map orders billing reports</span>who calls whom
+  billing -&gt; orders/v1/orders  [typed: NewOrder, Order; gives up after 5s]
+  reports -&gt; orders/v1/orders  [typed: NewOrder, Order; gives up after 5s]
+
+who can touch what
+  table cards             billing (read/write)
+  table orders            orders (read/write)
+  table payments          billing (read/write)
+  files reports/reports   reports (write)
+  host api.stripe.com     billing (/v1/charges)
+  serves on this machine  orders
+  AI model                reports (sends data)
+
+data rules (system.policy)
+  holds   never table cards -&gt; Model
+  holds   never table cards -&gt; host api.example-analytics.com
+  assumed (not checked): orders passes no table cards on</pre>
+<p>The rules come from <code>system.policy</code> beside the services:</p>
+<pre class="vow"><span class="codelabel">system.policy</span>// where data may go, across every service
+never table "cards" -&gt; Model;
+never table "cards" -&gt; host "api.example-analytics.com";
+// billing sends orders nothing but a GET; a person checked that and vouches for it here
+assume "orders" stops table "cards";</pre>
+<p>Each rule is checked along every call in both directions; a broken one prints the path and fails. Calls between services are typed when both ends import the same <code>api.vow</code>, and the map flags calls with no timeout. <code>-o map.html</code> draws it. The whole example is in <a href="https://github.com/helloodokai/vow/tree/main/examples/shop"><code>examples/shop</code></a>.</p>
+</section>
+
+<section>
+<h2 id="airlock">In practice: Airlock</h2>
+<p>Airlock, in <a href="https://github.com/helloodokai/vow/tree/main/apps/airlock"><code>apps/airlock</code></a>, is an MCP server written in Vow that holds your tokens and files for an agent. The agent sees a few tools; Airlock does exactly what each tool's card says and logs every call to a local page.</p>
+<pre class="plain"><span class="codelabel">vowc review tools.vow</span>note_read(name) -&gt; Answer | reads files only under "notes"
+github_issues(repo) -&gt; Answer | reads environment variables; network only to api.github.com/repos; gives up after 15s; retries reads 2 times</pre>
+<p>Ask an agent connected to Airlock for your GitHub token and the honest answer is that it can't: no tool returns it, the compiler won't build one that sends it elsewhere, and the sandbox wouldn't let it if it did.</p>
+</section>
+
+<section>
+<h2 id="limits">What this doesn't cover</h2>
+<table class="dtable">
+<tr><th>Covered</th><th>Not covered</th></tr>
+<tr><td>What a program may touch: held by the compiler, the runtime and the OS</td><td>Whether it does the right thing with what it may touch: that is what examples, promises and strength checks are for</td></tr>
+<tr><td>Where data may flow between services</td><td>Flow inside one program: a service that reads cards is assumed to pass them on to anything it calls</td></tr>
+<tr><td>Hosts and tables, held at run time by Vow</td><td>The OS sandbox sees folders and the network, not host names or tables</td></tr>
+<tr><td>How the system is wired, drawn from what is enforced</td><td>Whether that is a good way to split it: still a person's decision</td></tr>
+</table>
+<div class="cta-row"><a class="btn pri" href="tooling.html">See every command</a><a class="btn sec" href="language.html">The language tour</a></div>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="why-agents.html"><span>Previous</span>Why agents</a><a class="next" href="guarantees.html"><span>Next</span>Guarantees</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/trust.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

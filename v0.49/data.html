@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data: structs, unions, lists and maps · Vow</title>
+<meta name="description" content="Structs, invariants, unions and match, missing values without null, slices, arrays, lists, maps, generics, type names and function values.">
+<meta property="og:title" content="Data: structs, unions, lists and maps · Vow">
+<meta property="og:description" content="Structs, invariants, unions and match, missing values without null, slices, arrays, lists, maps, generics, type names and function values.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html" aria-current="page">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<div class="eyebrow">Language</div>
+<h1>Data: structs, unions, lists and maps</h1>
+<p class="lead">How to shape data in Vow: records, tagged unions, fixed arrays, slices, lists and maps, plus generics, named types and function values. There is no null and no class hierarchy, so most of the work is picking the right one of these.</p>
+
+<section>
+<h2 id="structs">Structs</h2>
+<p>A struct is a record with named fields. Write a literal with the type name and every field; the house style ends each field with a comma, in the declaration and in literals, so adding a field is a one-line diff. Read a field with a dot, and nest structs as deep as you like.</p>
+<pre class="vow" data-file="data_struct.vow"><span class="codelabel">data_struct.vow</span>struct Point { x: f64, y: f64, }
+struct Room { name: str, corner: Point, size: Point, }
+
+fn area(r: Room) -&gt; f64
+  example area(Room { name: "hall", corner: Point { x: 0.0, y: 0.0, }, size: Point { x: 2.0, y: 3.0, }, }) == 6.0
+{
+    return r.size.x * r.size.y;
+}
+
+fn far_corner(r: Room) -&gt; Point
+  example far_corner(Room { name: "hall", corner: Point { x: 1.0, y: 1.0, }, size: Point { x: 2.0, y: 3.0, }, }) == Point { x: 3.0, y: 4.0, }
+{
+    return Point { x: r.corner.x + r.size.x, y: r.corner.y + r.size.y, };
+}</pre>
+<p>Every field must be given; there are no defaults. Inside an <code>example</code>, <code>==</code> compares whole structs field by field. Outside examples it doesn't: compare the fields you care about.</p>
+</section>
+
+<section>
+<h2 id="changing-a-struct">Changing a struct</h2>
+<p>A struct is a value. <code>let</code> makes it fully read-only; <code>var</code> lets you assign to its fields (<code>p.x = 1.0;</code>, <code>r.size.y += 2.0;</code>). Assigning it to another name copies it. A function can only change a struct its caller passed with <code>mut</code>, and the caller has to pass a <code>var</code>.</p>
+<pre class="vow" data-file="data_mut.vow"><span class="codelabel">data_mut.vow</span>struct Account { owner: str, pence: i64, }
+  invariant pence &gt;= 0
+
+fn deposit(mut a: Account, pence: i64)
+  requires pence &gt; 0
+  ensures a.pence == old(a.pence) + pence
+{
+    a.pence += pence;
+}
+
+example "a struct is a value" {
+    var acct = Account { owner: "ada", pence: 0, };
+    deposit(acct, 50);
+    let before = acct;          // a copy, not a second name
+    deposit(acct, 5);
+    check before.pence == 50;
+    check acct.pence == 55;
+}</pre>
+<p>The <code>invariant</code> line is a rule every <code>Account</code> keeps. It is checked whenever one is built, passed in, returned or changed through <code>mut</code>, in every build, and a broken one stops the program. See <a href="functions.html">Functions and contracts</a> for invariants and <code>old()</code>.</p>
+</section>
+
+<section>
+<h2 id="unions">Unions</h2>
+<p>A union is a value that is exactly one of a fixed set of variants. A variant may carry values (its payload) or nothing. Build one with the union's name: <code>Shape.Circle(2.0)</code>, <code>Shape.Empty</code>. Take it apart with <code>match</code>, which binds each payload to a name.</p>
+<pre class="vow" data-file="data_union.vow"><span class="codelabel">data_union.vow</span>union Shape { Circle(f64), Rect(f64, f64), Empty, }
+
+fn area(s: Shape) -&gt; f64
+  example area(Shape.Rect(2.0, 3.0)) == 6.0
+  example area(Shape.Empty) == 0.0
+  example area(Shape.Circle(1.0)) &gt; 3.14
+{
+    match s {
+        Circle(r) =&gt; { return 3.14159 * r * r; }
+        Rect(w, h) =&gt; { return w * h; }
+        Empty =&gt; { return 0.0; }
+    }
+}
+
+fn is_round(s: Shape) -&gt; bool
+  example is_round(Shape.Circle(1.0))
+  example not is_round(Shape.Empty)
+{
+    match s {
+        Circle(r) =&gt; { return true; }
+        _ =&gt; { return false; }
+    }
+}</pre>
+<p><code>_</code> covers every variant not named above it. <code>match</code> is a statement, not a value, so each arm does its own <code>return</code> or assignment. Payloads can be any type, structs and lists included.</p>
+<p>A union whose variants carry nothing can also be the answer type for an AI model: <code>classify(Topic, text, Topic.Other)</code> picks a variant. See the <a href="language.html#ai-models">language tour</a>.</p>
+</section>
+
+<section>
+<h2 id="match-covers-every-case">match covers every case</h2>
+<p>The compiler checks every <code>match</code> at compile time. Leave a variant out and the program doesn't build, so adding a variant to a union shows you every place that has to handle it.</p>
+<pre class="vow">union Shape { Circle(f64), Rect(f64, f64), Empty, }
+
+fn width(s: Shape) -&gt; f64 {
+    match s {
+        Circle(r) =&gt; { return 2.0 * r; }
+        Rect(w) =&gt; { return w; }
+    }
+    return 0.0;
+}</pre>
+<pre class="plain"><span class="codelabel">vowc check main.vow</span>{"severity": "error", "code": "E0603", "file": "main.vow", "line": 6, "col": 9, "msg": "Rect has 2 payload value(s) but the pattern binds 1"}
+{"severity": "error", "code": "E0601", "file": "main.vow", "line": 4, "col": 5, "msg": "match on Shape does not cover Empty; add those arms or '_ =&gt; { }'"}</pre>
+<p>The family: E0601 when a variant is missing, E0602 for a variant the union doesn't have, E0603 when a pattern binds the wrong number of values. Use <code>_</code> sparingly: it also hides variants added later.</p>
+</section>
+
+<section>
+<h2 id="missing-values-without-null">Missing values without null</h2>
+<p>Vow has no null. When a value may not be there, say so in the type or give a default:</p>
+<ul>
+<li>A union with a variant for "not there", so <code>match</code> makes the caller handle it.</li>
+<li><code>m.has(k)</code> before <code>m.get(k)</code>, or <code>m.get_or(k, default)</code>. <code>get</code> on a missing key stops the program.</li>
+<li>Library functions that can fail take a default: <code>try_read_file(path, "")</code>, <code>parse_i64(text, 0)</code>, <code>json_str(doc, "a.b", "?")</code>.</li>
+</ul>
+<pre class="vow" data-file="data_missing.vow"><span class="codelabel">data_missing.vow</span>struct User { name: str, age: i64, }
+union Lookup { Found(User), Missing, }
+
+fn find(users: List[User], name: str) -&gt; Lookup {
+    for u in users { if u.name == name { return Lookup.Found(u); } }
+    return Lookup.Missing;
+}
+
+fn age_or(users: List[User], name: str, fallback: i64) -&gt; i64
+  example age_or(list_of([User { name: "ada", age: 36, }]), "ada", -1) == 36
+  example age_or(list(User), "bo", -1) == -1
+{
+    match find(users, name) {
+        Found(u) =&gt; { return u.age; }
+        Missing =&gt; { return fallback; }
+    }
+}
+
+fn stock(counts: Map[str, i64], item: str) -&gt; i64
+  example stock(map(str, i64), "tea") == 0
+{
+    return counts.get_or(item, 0);
+}
+
+fn quantity(text: str) -&gt; i64
+  example quantity("12") == 12
+  example quantity("lots") == 1
+{
+    return parse_i64(text.trim(), 1);
+}</pre>
+<p>When the program can't go on, <code>panic("why")</code> stops it with exit code 101. There are no exceptions to catch.</p>
+</section>
+
+<section>
+<h2 id="arrays-and-slices">Arrays and slices</h2>
+<p>A fixed array <code>[N]T</code> holds exactly N items and is a value: <code>[1, 2, 3]</code>, or <code>[0.0; 16]</code> for sixteen zeros. Assigning it copies it. A slice <code>[]T</code> is a view: a pointer and a length. <code>make(T, n)</code> makes a slice of n zeros in the arena, and <code>a[i..j]</code> is the part from i up to, not including, j.</p>
+<pre class="vow" data-file="data_slices.vow"><span class="codelabel">data_slices.vow</span>fn total(xs: []i64) -&gt; i64
+  example total(make(i64, 3)) == 0
+{
+    var t = 0;
+    for x in xs { t += x; }
+    return t;
+}
+
+fn fill(mut xs: []i64, v: i64) {
+    for i in 0..xs.len { xs[i] = v; }
+}
+
+example "slices are views" {
+    let week = [3, 1, 4, 1, 5, 9, 2];   // a fixed array, [7]i64
+    check total(week) == 25;            // an array passes as a slice
+    check total(week[1..4]) == 6;       // items 1, 2 and 3
+    var buf = make(i64, 5);             // five zeros, []i64
+    fill(buf, 2);
+    var mid = buf[1..3];
+    fill(mid, 7);                       // writes through to buf
+    check total(buf) == 20;
+}</pre>
+<p>A sub-slice shares memory with what it came from, so writing through it changes the original. You can write to a slice from <code>make</code>, from a <code>mut</code> parameter, or one cut from a writable slice; text literals never. Slice only a stored array: <code>[1, 2, 3][0..2]</code> is an error, write <code>let a = [1, 2, 3]; a[0..2]</code>. Every index is bounds-checked (see <a href="memory.html">Memory and safety</a>), and <code>xs.len</code> is an <code>i64</code>.</p>
+</section>
+
+<section>
+<h2 id="lists">Lists</h2>
+<p><code>List[T]</code> grows as you push. Make one with <code>list(T)</code> or <code>list_of([a, b, c])</code>. To change it, it must be a <code>var</code> or a <code>mut</code> parameter.</p>
+<pre class="vow" data-file="data_lists.vow"><span class="codelabel">data_lists.vow</span>struct Item { name: str, pence: i64, }
+
+fn cheaper(a: Item, b: Item) -&gt; bool { return a.pence &lt; b.pence; }
+fn pricey(it: Item) -&gt; bool { return it.pence &gt; 100; }
+fn label(it: Item) -&gt; str { return f"{it.name} {it.pence}p"; }
+
+fn menu() -&gt; List[Item] {
+    return list_of([Item { name: "tea", pence: 250, }, Item { name: "bun", pence: 90, }, Item { name: "cake", pence: 320, }]);
+}
+
+fn pricey_labels(items: List[Item]) -&gt; List[str]
+  example pricey_labels(menu()) == list_of(["tea 250p", "cake 320p"])
+{
+    return items.filter(pricey).map(label);
+}
+
+example "sorting and editing a list" {
+    var items = menu();
+    items.sort_by(cheaper);
+    check items[0].name == "bun";
+    check items.any(pricey) and not items.all(pricey);
+    items.push(Item { name: "jam", pence: 150, });
+    let jam = items.pop();
+    check jam.name == "jam";
+    items.insert(0, Item { name: "water", pence: 0, });
+    items.remove_at(1);
+    items[0] = Item { name: "milk", pence: 60, };
+    check items.len == 3 and items.last().name == "cake";
+}</pre>
+<table>
+<thead><tr><th>Method</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><code>xs.push(v)</code>, <code>xs.pop()</code>, <code>xs.last()</code></td><td>Add to the end, take from the end, read the end</td></tr>
+<tr><td><code>xs.insert(i, v)</code>, <code>xs.remove_at(i)</code>, <code>xs.clear()</code></td><td>Edit anywhere</td></tr>
+<tr><td><code>xs[i]</code>, <code>xs[i] = v</code>, <code>xs.len</code>, <code>for x in xs</code></td><td>Read, replace, count, visit in order</td></tr>
+<tr><td><code>xs.extend(slice)</code></td><td>Append every item of a slice</td></tr>
+<tr><td><code>xs.sort()</code></td><td>Sort numbers or text in place</td></tr>
+<tr><td><code>xs.sort_by(less)</code></td><td>Stable sort in place, with <code>less: fn(T, T) -&gt; bool</code></td></tr>
+<tr><td><code>xs.filter(keep)</code>, <code>xs.map(f)</code></td><td>A new list of the items that pass; a new list of <code>f</code> of each</td></tr>
+<tr><td><code>xs.any(test)</code>, <code>xs.all(test)</code></td><td>Whether any or all pass (false and true on an empty list)</td></tr>
+</tbody>
+</table>
+<div class="note"><p>Unlike structs and arrays, a list is not copied when you assign it: <code>var b = a;</code> gives a second name for the same list, so <code>b.push(3)</code> changes <code>a</code> too. Maps work the same way.</p></div>
+</section>
+
+<section>
+<h2 id="maps">Maps</h2>
+<p><code>Map[K, V]</code> maps keys to values. Keys are <code>str</code> or <code>i64</code> (or a named type over one of them); values can be anything. <code>for k in m</code>, <code>m.keys()</code> and <code>m.values()</code> all go in insertion order, so output is the same every run.</p>
+<pre class="vow" data-file="data_maps.vow"><span class="codelabel">data_maps.vow</span>fn tally(words: List[str]) -&gt; Map[str, i64]
+  example tally(list_of(["a", "b", "a"])).get("a") == 2
+{
+    var m = map(str, i64);
+    for w in words { m.set(w, m.get_or(w, 0) + 1); }
+    return m;
+}
+
+example "maps keep insertion order" {
+    var m = tally("the cat and the hat".words());
+    check m.len == 4 and m.get("the") == 2;
+    check m.remove("cat") and not m.has("cat");
+    check m.keys() == list_of(["the", "and", "hat"]);
+    var out = "";
+    for k in m { out = f"{out}{k}={m.get(k)} "; }
+    check out == "the=2 and=1 hat=1 ";
+}</pre>
+<p>The methods: <code>set</code>, <code>get</code>, <code>get_or</code>, <code>has</code>, <code>remove</code> (true if the key was there), <code>clear</code>, <code>keys</code>, <code>values</code> and <code>m.len</code>. <code>m.set(k, m.get_or(k, 0) + 1)</code> costs one hash lookup, not two.</p>
+</section>
+
+<section>
+<h2 id="generics">Generics</h2>
+<p>Functions and structs can take type parameters. Declarations use <code>&lt;T&gt;</code>; using a generic type takes <code>[T]</code>, as in <code>Pair[i64]</code>. The types are worked out from the arguments. Each use gets its own specialised copy, checked in full for that type: <code>bigger</code> works on numbers and text because <code>&gt;</code> does, and calling it on a struct is a compile error at that use.</p>
+<pre class="vow" data-file="data_generics.vow"><span class="codelabel">data_generics.vow</span>struct Pair&lt;T&gt; { a: T, b: T, }
+
+fn swap&lt;T&gt;(p: Pair[T]) -&gt; Pair[T]
+  example swap(Pair { a: 1, b: 2, }).a == 2
+{
+    return Pair { a: p.b, b: p.a, };
+}
+
+fn bigger&lt;T&gt;(a: T, b: T) -&gt; T
+  example bigger(3, 7) == 7
+  example bigger("pear", "apple") == "pear"
+{
+    if a &gt; b { return a; }
+    return b;
+}
+
+fn first_or&lt;T&gt;(xs: List[T], fallback: T) -&gt; T
+  example first_or(list_of([3, 7]), 0) == 3
+{
+    if xs.len == 0 { return fallback; }
+    return xs[0];
+}
+
+// The largest item, then the first. Using the generic functions here makes their examples run.
+fn top_and_first(xs: List[i64]) -&gt; Pair[i64]
+  example top_and_first(list_of([4, 9, 2])) == Pair { a: 9, b: 4, }
+{
+    var top = first_or(xs, 0);
+    for x in xs { top = bigger(top, x); }
+    return swap(Pair { a: first_or(xs, 0), b: top, });
+}</pre>
+<p>What isn't allowed:</p>
+<ul>
+<li>Unions can't be generic.</li>
+<li>A generic function can't be passed as a value (E0204). Write a plain function that calls it.</li>
+<li>Generic structs can't have invariants yet.</li>
+<li>There are no constraints or traits: the body is checked against each type it is used with.</li>
+</ul>
+<div class="note"><p>A generic function's examples run only for the types the rest of the program uses it with. Make sure some ordinary function calls it, as <code>top_and_first</code> does above, or <code>vowc test</code> runs none of them.</p></div>
+<p>A struct may hold its own type inside a list, map or slice (<code>struct Node { val: i64, kids: List[Node], }</code>), but never directly (E0230).</p>
+</section>
+
+<section>
+<h2 id="type-names">Type names</h2>
+<p><code>type UserId = i64;</code> makes a new type with the values and operations of its base (a number type, <code>bool</code> or <code>str</code>). It is distinct: passing a plain <code>i64</code>, or a different named type, where a <code>UserId</code> is expected is a compile error (E0202). A literal takes the named type where one is expected, and <code>as</code> converts both ways at no cost.</p>
+<pre class="vow" data-file="data_types.vow"><span class="codelabel">data_types.vow</span>type UserId = i64;
+type Pence = i64;
+
+struct Order { id: i64, user: UserId, total: Pence, }
+
+fn with_vat(p: Pence) -&gt; Pence
+  example with_vat(1000) == 1200
+{
+    return p + p / 5;
+}
+
+fn owner_key(o: Order) -&gt; i64
+  example owner_key(Order { id: 1, user: 42, total: 250, }) == 42
+{
+    return o.user as i64;          // back to the base type, on purpose
+}</pre>
+<p>Library functions take plain types, so write <code>e as str</code> to call text functions on an <code>Email</code>. Named types work as fields, list items and map keys.</p>
+</section>
+
+<section>
+<h2 id="function-values">Function values</h2>
+<p>A named function used without <code>()</code> is a value. Its type lists parameters, result and effects: <code>fn(Item) -&gt; bool</code>, or <code>fn(str) -&gt; str uses Db(read)</code>. Store one in a variable, a struct field or a list, and call it like any function. <code>type Rule = fn(Item) -&gt; bool;</code> is just a short name, not a distinct type.</p>
+<pre class="vow" data-file="data_fnvalues.vow"><span class="codelabel">data_fnvalues.vow</span>struct Item { name: str, pence: i64, }
+
+type Rule = fn(Item) -&gt; bool;
+
+fn cheap(it: Item) -&gt; bool { return it.pence &lt; 100; }
+fn named_tea(it: Item) -&gt; bool { return it.name == "tea"; }
+
+fn count(items: List[Item], rule: Rule) -&gt; i64
+  example count(list_of([Item { name: "tea", pence: 250, }, Item { name: "bun", pence: 90, }]), cheap) == 1
+  example count(list(Item), named_tea) == 0
+{
+    var n = 0;
+    for it in items { if rule(it) { n += 1; } }
+    return n;
+}
+
+struct Check { title: str, rule: Rule, }
+
+fn first_match(checks: List[Check], it: Item) -&gt; str
+  example first_match(list_of([Check { title: "cheap", rule: cheap, }, Check { title: "tea", rule: named_tea, }]), Item { name: "tea", pence: 250, }) == "tea"
+  example first_match(list(Check), Item { name: "tea", pence: 250, }) == ""
+{
+    for c in checks { if c.rule(it) { return c.title; } }
+    return "";
+}</pre>
+<p>There are no lambdas or closures: every function value has a name, a header and a review card, and captures nothing. A function fits a type only if it does no more than the type's effects allow, and calling one needs the caller to declare those effects; see <a href="effects.html#effects-in-function-types">Effects</a>. <code>main</code>, generic, <code>extern</code> and library functions, and functions with <code>mut</code> parameters, can't be values (E0204). Function values can't be compared, printed, turned into JSON or used as map keys.</p>
+</section>
+
+<section>
+<h2 id="json">JSON</h2>
+<p><code>to_json(v)</code> turns numbers, bools, text, structs, and lists or slices of those, nested, into JSON text. <code>from_json(text, default)</code> reads it back into the default's type; anything missing from the text keeps the default's value, and the result never has a hole.</p>
+<pre class="vow" data-file="data_json.vow"><span class="codelabel">data_json.vow</span>struct Line { item: str, pence: i64, }
+struct Order { id: i64, lines: List[Line], paid: bool, }
+
+fn encode(o: Order) -&gt; str
+  example encode(Order { id: 7, lines: list_of([Line { item: "tea", pence: 250, }]), paid: true, }) == "{\"id\":7,\"lines\":[{\"item\":\"tea\",\"pence\":250}],\"paid\":true}"
+{
+    return to_json(o);
+}
+
+fn decode(text: str) -&gt; Order
+  example decode("{\"id\":7,\"lines\":[{\"item\":\"tea\",\"pence\":250}]}").lines[0].item == "tea"
+  example decode("{\"id\":7}").paid == false
+{
+    return from_json(text, Order { id: 0, lines: list(Line), paid: false, });
+}</pre>
+<p>To read JSON you have no struct for, use paths: <code>json_str(doc, "items.0.name", "?")</code>, <code>json_i64</code>, <code>json_len</code>, <code>json_keys</code>. To build it by hand, quote text with <code>json_quote</code>. See the <a href="stdlib.html">library</a>.</p>
+</section>
+
+<section>
+<h2 id="which-one-to-use">Which one to use</h2>
+<table>
+<thead><tr><th>You have</th><th>Use</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>A known, small number of items</td><td><code>[N]T</code></td><td>A value on the stack; copied on assignment</td></tr>
+<tr><td>Numbers for a hot loop, a buffer, <code>par for</code> output</td><td><code>[]T</code> from <code>make</code></td><td>Fixed size, no growth checks, each <code>par for</code> iteration can own its slot</td></tr>
+<tr><td>Items you add to as you go</td><td><code>List[T]</code></td><td>Grows, sorts, filters; the usual choice for general data</td></tr>
+<tr><td>Lookup by name or id</td><td><code>Map[K, V]</code></td><td>Keys <code>str</code> or <code>i64</code>; insertion order</td></tr>
+<tr><td>A record</td><td><code>struct</code></td><td>Named fields, optional invariants</td></tr>
+<tr><td>One of several shapes, or "maybe missing"</td><td><code>union</code></td><td><code>match</code> must handle every case</td></tr>
+</tbody>
+</table>
+<p>Making any of these, apart from a fixed array, allocates in the arena; see <a href="memory.html">Memory and safety</a> for freeing per loop with <code>arena { }</code>.</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="effects.html"><span>Previous</span>Effects</a><a class="next" href="memory.html"><span>Next</span>Memory and safety</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/data.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

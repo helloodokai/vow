@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Language tour · Vow</title>
+<meta name="description" content="Every part of Vow, each with a working program: types, effects, contracts, scenarios, generics, function values, modules, files, HTTP, JSON, SQLite and Postgres, AI models, MCP and C.">
+<meta property="og:title" content="Language tour · Vow">
+<meta property="og:description" content="Every part of Vow, each with a working program: types, effects, contracts, scenarios, generics, function values, modules, files, HTTP, JSON, SQLite and Postgres, AI models, MCP and C.">
+<meta name="theme-color" content="#0b0c0b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="install.html">Install</a><a href="tutorial.html">Tutorial</a><a href="language.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html" aria-current="page">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Learn</div>
+  <h1>Language tour</h1>
+  <p class="lead">All of Vow on one page, with a working program for each part. Every sample here is checked by the test suite. For a guided start, do the <a href="tutorial.html">tutorial</a> first; agents should read <code>AGENTS.md</code>, which <code>vowc new</code> puts in every project.</p>
+</section>
+<section>
+<h2 id="functions">Functions and contracts</h2>
+<p>A function's header is everything before its <code>{</code>: the name, the parameter and return types, what it may touch (<code>uses</code>), what callers must give it (<code>requires</code>), what it promises back (<code>ensures</code>) and worked examples. Reviewers read headers; agents write bodies.</p>
+<pre class="vow" data-file="clip.vow"><span class="codelabel">clip.vow</span>// Keep x between lo and hi.
+fn clip(x: i64, lo: i64, hi: i64) -&gt; i64
+  requires lo &lt;= hi
+  ensures result &gt;= lo and result &lt;= hi
+  example clip(7, 0, 5) == 5
+  example clip(-3, 0, 5) == 0
+{
+    if x &lt; lo { return lo; }
+    if x &gt; hi { return hi; }
+    return x;
+}</pre>
+<p><code>requires</code> and <code>ensures</code> are checked while the program runs in debug builds, and a broken one stops the program with the line. Every <code>example</code> runs under <code>vowc test</code>. Statements end in <code>;</code>, blocks always have braces, and <code>if</code> takes no parentheses.</p>
+<p><code>vowc test</code> also throws 100 generated inputs at each pure function with an <code>ensures</code> and shows the first one that breaks it.</p>
+</section>
+<section>
+<h2 id="scenarios">Scenarios: tests with steps</h2>
+<p>One-line examples sit in the header. A test with steps is a top-level <code>example "title" { ... }</code> with <code>check</code> lines.</p>
+<pre class="vow" data-file="bank.vow"><span class="codelabel">bank.vow</span>struct Account { owner: str, balance: i64, }
+
+fn open(owner: str) -&gt; Account {
+    return Account { owner: owner, balance: 0, };
+}
+
+fn deposit(mut a: Account, pence: i64)
+  requires pence &gt; 0
+  ensures a.balance == old(a.balance) + pence
+{
+    a.balance += pence;
+}
+
+example &quot;deposits add up&quot; {
+    var acct = open(&quot;ada&quot;);
+    deposit(acct, 50);
+    deposit(acct, 20);
+    check acct.balance == 70;
+}</pre>
+<p><code>old(x)</code> in an <code>ensures</code> is the value when the call began. A scenario may use files, a database and printing; each runs in its own fresh, empty folder that is removed afterwards, and <code>printed()</code> gives what it printed. Whole structs and lists compare with <code>==</code>.</p>
+</section>
+<section>
+<h2 id="invariants">Invariants</h2>
+<p>An <code>invariant</code> is a rule a struct always keeps.</p>
+<pre class="vow" data-file="range.vow"><span class="codelabel">range.vow</span>struct Range { lo: i64, hi: i64, }
+  invariant lo &lt;= hi
+
+fn widen(mut r: Range, by: i64)
+  requires by &gt;= 0
+{
+    r.lo -= by;     // for a moment lo may pass hi; only the end state counts
+    r.hi += by;
+}</pre>
+<p>Debug builds check it whenever a value is built, passed in, returned or changed through <code>mut</code>. Inside a function the rule may be broken for a moment; only the end state counts. A broken rule stops the program and names it: <code>invariant #1 of struct Range (range.vow:2)</code>.</p>
+</section>
+<section>
+<h2 id="control-flow">Variables and control flow</h2>
+<pre class="vow" data-file="flow.vow"><span class="codelabel">flow.vow</span>union Shape { Circle(f64), Rect(f64, f64), Empty, }
+
+fn area(s: Shape) -&gt; f64
+  example area(Shape.Rect(2.0, 3.0)) == 6.0
+{
+    match s {
+        Circle(r) =&gt; { return 3.14159 * r * r; }
+        Rect(w, h) =&gt; { return w * h; }
+        Empty =&gt; { return 0.0; }
+    }
+}
+
+fn main() uses Io {
+    let n = 10;                       // let never changes
+    var total = 0;                    // var can
+    for i in 0..n { total += i; }     // 0 to 9
+    while total &gt; 40 { total -= 1; }  // no ++ or --: use += 1
+    if total == 40 and n &gt; 5 {
+        println(&quot;forty&quot;);
+    } else {
+        println(&quot;something else&quot;);
+    }
+    let big = if n &gt; 5 { &quot;big&quot; } else { &quot;small&quot; };   // if is also a value
+    println(big);
+}</pre>
+<p>There is one way to write each thing: no <code>++</code>, no ternary (an <code>if</code> is a value instead), no chained comparisons, no operator overloading. A small diff is always a small change in behaviour.</p>
+</section>
+<section>
+<h2 id="types">Types</h2>
+<table class="dtable">
+<tr><th>Type</th><th>What it is</th></tr>
+<tr><td class="code">bool i32 i64 u8 u32 u64 f32 f64</td><td>Integer literals are <code>i64</code> and floats <code>f64</code>; suffix <code>5i32</code>, <code>7u8</code> for the rest. No silent conversions: cast with <code>as</code>.</td></tr>
+<tr><td class="code">str</td><td>UTF-8 text. <code>s[i]</code> is a <code>u8</code>, <code>s[i..j]</code> a piece of it. Text literals are read-only.</td></tr>
+<tr><td class="code">[N]T &nbsp; []T</td><td>Fixed arrays and slices. <code>make(T, n)</code> makes a zeroed slice.</td></tr>
+<tr><td class="code">List[T] &nbsp; Map[K, V]</td><td>A growable list, and a map with integer or <code>str</code> keys that keeps insertion order.</td></tr>
+<tr><td class="code">struct &nbsp; union</td><td>Records with named fields, and tagged unions taken apart with <code>match</code>.</td></tr>
+<tr><td class="code">type UserId = i64;</td><td>A named type: not interchangeable with <code>i64</code> or another named type. Free at run time.</td></tr>
+<tr><td class="code">fn(T) -&gt; R uses E</td><td>A function value; see <a href="#function-values">below</a>.</td></tr>
+<tr><td class="code">ptr</td><td>A raw C pointer, for <code>extern fn</code>.</td></tr>
+</table>
+<pre class="vow" data-file="types.vow"><span class="codelabel">types.vow</span>type UserId = i64;
+type OrderId = i64;
+
+struct Order { id: OrderId, user: UserId, pence: i64, }
+
+fn owner(o: Order) -&gt; UserId { return o.user; }
+
+fn main() uses Io, Alloc {
+    let o = Order { id: 7 as OrderId, user: 42 as UserId, pence: 250, };
+    let raw = owner(o) as i64;                 // converting back is explicit too
+    let small = 5i32;                          // integer literals are i64 unless suffixed
+    let ratio = (o.pence as f64) / 100.0;      // no mixed arithmetic: cast first
+    let grid = [1, 2, 3, 4];                   // a fixed array, [4]i64
+    let mid = grid[1..3];                      // a slice of it, []i64
+    let zeros = make(f64, 8);                  // a slice of 8 zeros, made in the arena
+    println(f&quot;{raw} {small} {ratio:.2} {mid.len} {zeros.len}&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="text">Text</h2>
+<p>Text is built, not changed: f-strings (<code>{x:.2}</code> for decimals, <code>{{</code> for a brace), <code>replace</code>, <code>concat</code>, <code>join</code>. Methods: <code>trim</code>, <code>contains</code>, <code>split</code>, <code>lines</code>, <code>words</code>, <code>find</code> (-1 if absent), <code>starts_with</code>, <code>to_upper</code>. Numbers: <code>is_i64(s)</code>, <code>parse_i64(s, default)</code>, <code>parse_f64(s, default)</code>.</p>
+<pre class="vow" data-file="text.vow"><span class="codelabel">text.vow</span>fn initials(name: str) -&gt; str
+  uses Alloc
+  example initials(&quot;ada lovelace&quot;) == &quot;AL&quot;
+{
+    var out = &quot;&quot;;
+    for w in name.words() { out = f&quot;{out}{w[0..1].to_upper()}&quot;; }
+    return out;
+}
+
+fn domain(email: str) -&gt; str
+  uses Alloc
+  example domain(&quot;ada@example.com&quot;) == &quot;example.com&quot;
+  example domain(&quot;nope&quot;) == &quot;&quot;
+{
+    let at = email.find(&quot;@&quot;);
+    if at &lt; 0 { return &quot;&quot;; }
+    return email[at + 1..email.len];
+}</pre>
+</section>
+<section>
+<h2 id="lists-and-maps">Lists and maps</h2>
+<pre class="vow" data-file="collections.vow"><span class="codelabel">collections.vow</span>fn tally(words: List[str]) -&gt; Map[str, i64]
+  uses Alloc
+  example tally(list_of([&quot;a&quot;, &quot;b&quot;, &quot;a&quot;])).get(&quot;a&quot;) == 2
+{
+    var m = map(str, i64);
+    for w in words { m.set(w, m.get_or(w, 0) + 1); }
+    return m;
+}
+
+fn main() uses Io, Alloc {
+    var xs = list(i64);
+    xs.push(3); xs.push(1); xs.push(2);
+    xs.sort();
+    xs[0] = 9;
+    let counts = tally(&quot;the cat and the hat&quot;.words());
+    for k in counts { println(f&quot;{k}={counts.get(k)}&quot;); }   // insertion order
+    if counts.has(&quot;dog&quot;) { println(&quot;dog&quot;); }
+    println(f&quot;{xs.len} items, first {xs[0]}&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="generics">Generics</h2>
+<pre class="vow" data-file="generics.vow"><span class="codelabel">generics.vow</span>fn first&lt;T&gt;(xs: List[T], def: T) -&gt; T
+  example first(list_of([3, 7]), 0) == 3
+  example first(list(str), &quot;none&quot;) == &quot;none&quot;
+{
+    if xs.len == 0 { return def; }
+    return xs[0];
+}
+
+struct Pair&lt;T&gt; { a: T, b: T, }
+
+fn swap&lt;T&gt;(p: Pair[T]) -&gt; Pair[T] {
+    return Pair { a: p.b, b: p.a, };
+}
+
+struct Node { val: i64, kids: List[Node], }   // a struct may hold itself through a list</pre>
+<p>Declarations take <code>&lt;T&gt;</code>; type uses take <code>[T]</code>. The types are worked out from the arguments, and every use gets its own specialised, fully checked copy: no boxing and no run-time type tags. A struct may contain itself through a list, map or slice, but not by value (E0230).</p>
+</section>
+<section>
+<h2 id="function-values">Function values</h2>
+<pre class="vow" data-file="fnvalues.vow"><span class="codelabel">fnvalues.vow</span>struct Item { name: str, pence: i64, }
+
+fn cheaper(a: Item, b: Item) -&gt; bool { return a.pence &lt; b.pence; }
+fn pricey(it: Item) -&gt; bool { return it.pence &gt; 100; }
+fn label(it: Item) -&gt; str uses Alloc { return f&quot;{it.name} {it.pence}p&quot;; }
+
+type Check = fn(Item) -&gt; bool;
+
+fn count(items: List[Item], test: Check) -&gt; i64 {
+    var n = 0;
+    for it in items { if test(it) { n += 1; } }
+    return n;
+}
+
+fn main() uses Io, Alloc {
+    var items = list_of([Item { name: &quot;tea&quot;, pence: 250, }, Item { name: &quot;bun&quot;, pence: 90, }]);
+    items.sort_by(cheaper);
+    let names = items.filter(pricey).map(label);
+    println(f&quot;{join(names, &quot;, &quot;)}; {count(items, pricey)} over a pound; any cheap: {items.any(cheaper_than_pound)}&quot;);
+}
+
+fn cheaper_than_pound(it: Item) -&gt; bool { return it.pence &lt; 100; }</pre>
+<p>A named function used without <code>()</code> is a value of its type, which includes its effects: a function fits a type only if it does no more than the type allows, and calling one needs the caller to declare those effects. There are no lambdas or closures, so every function value has a name, a header and a review card, and nothing is captured. Lists have <code>sort_by</code>, <code>filter</code>, <code>map</code>, <code>any</code> and <code>all</code>.</p>
+</section>
+<section>
+<h2 id="effects">Effects</h2>
+<p>Every function lists what it may touch, and callers must declare everything their callees use, so effects add up to <code>main</code>. Declaring one you never use is a warning.</p>
+<table class="dtable">
+<tr><th>Effect</th><th>Means</th><th>Narrower forms</th></tr>
+<tr><td class="code">Io</td><td>Terminal input and output</td><td></td></tr>
+<tr><td class="code">Alloc</td><td>Make slices, lists, maps or new text; any function returning one</td><td></td></tr>
+<tr><td class="code">Fs</td><td>Files</td><td class="code">Fs(read) &nbsp; Fs(write, "reports")</td></tr>
+<tr><td class="code">Net</td><td>Network</td><td class="code">Net("api.stripe.com/v1/charges")</td></tr>
+<tr><td class="code">Db</td><td>The SQLite database</td><td class="code">Db(read) &nbsp; Db(write, "orders")</td></tr>
+<tr><td class="code">Proc</td><td>Run other programs</td><td></td></tr>
+<tr><td class="code">Env &nbsp; Secret</td><td>Environment variables; secrets that only go to their host</td><td></td></tr>
+<tr><td class="code">Clock &nbsp; Rand</td><td>The time; randomness</td><td></td></tr>
+<tr><td class="code">Model &nbsp; Mcp</td><td>AI models; tools on MCP servers</td><td></td></tr>
+<tr><td class="code">Camera</td><td>The camera, in a <a href="#apps">desktop app</a></td><td></td></tr>
+<tr><td class="code">Par &nbsp; Ffi</td><td><code>par for</code> loops; C libraries</td><td></td></tr>
+</table>
+<pre class="vow" data-file="effects.vow"><span class="codelabel">effects.vow</span>// Pure: no uses at all. It can only work out an answer.
+fn vat(pence: i64) -&gt; i64 { return pence / 5; }
+
+// May read files, and only files.
+fn load(path: str) -&gt; str uses Fs(read), Alloc { return try_read_file(path, &quot;&quot;); }
+
+// May write files, and only under reports/.
+fn save(name: str, text: str) uses Fs(write, &quot;reports&quot;), Alloc { write_file(f&quot;reports/{name}&quot;, text); }
+
+// May reach one host, and the runtime refuses any other.
+fn rate() -&gt; str uses Net(&quot;api.frankfurter.app&quot;), Alloc {
+    return http_get(&quot;https://api.frankfurter.app/latest?from=GBP&amp;to=EUR&quot;);
+}
+
+// main may use anything; its review card shows what it actually does.
+fn main() uses Io, Fs, Net(&quot;api.frankfurter.app&quot;), Alloc {
+    save(&quot;vat.txt&quot;, f&quot;{vat(1000)}\n{load(&quot;prices.txt&quot;)}&quot;);
+    println(rate());
+}</pre>
+<p>Narrow forms are enforced, not just declared: a function with <code>Net("api.frankfurter.app")</code> that asks any other host is stopped at run time, and a <code>Db(read)</code> function cannot change anything. Plain <code>Fs</code>, <code>Db</code> or <code>Net</code> means unrestricted.</p>
+</section>
+<section>
+<h2 id="timeouts">Timeouts and retries</h2>
+<pre class="vow" data-file="failure.vow"><span class="codelabel">failure.vow</span>struct Order { id: i64, item: str, pence: i64, }
+
+// Gives up on each call after 5 seconds; repeats a failed read twice. Posts are never repeated.
+fn new_orders() -&gt; List[Order] uses Net(&quot;orders.internal/v1/orders&quot;), Alloc timeout 5 retries 2 {
+    let r = http_request(&quot;GET&quot;, &quot;https://orders.internal/v1/orders&quot;, list(str), &quot;&quot;);
+    if not r.ok { return list(Order); }
+    return from_json(r.body, list(Order));
+}</pre>
+<p><code>timeout 5</code> gives up on each network or model call in the function after five seconds (the defaults are 30, and 120 for models). <code>retries 2</code> repeats a read after a timeout, a refused connection, a 408, 429 or 5xx. Posts are never repeated, so nothing is charged twice. The review card says it in words: <i>gives up after 5s; retries reads 2 times</i>.</p>
+</section>
+<section>
+<h2 id="missing-values">Missing values and failure</h2>
+<p>There is no null and there are no exceptions. A value that may be missing is a union, a default (<code>m.get_or(k, 0)</code>, <code>try_read_file(p, "")</code>) or a check first (<code>m.has(k)</code>). A problem the program cannot go on from is <code>panic</code>, which stops with exit code 101.</p>
+<pre class="vow" data-file="missing.vow"><span class="codelabel">missing.vow</span>struct User { name: str, age: i64, }
+
+union Found { Yes(User), No, }
+
+fn find(users: List[User], name: str) -&gt; Found {
+    for u in users { if u.name == name { return Found.Yes(u); } }
+    return Found.No;
+}
+
+fn age_of(users: List[User], name: str) -&gt; i64
+  example age_of(list_of([User { name: &quot;ada&quot;, age: 36, }]), &quot;ada&quot;) == 36
+  example age_of(list(User), &quot;bo&quot;) == -1
+{
+    match find(users, name) {
+        Yes(u) =&gt; { return u.age; }
+        No =&gt; { return -1; }
+    }
+}
+
+fn must_be_positive(n: i64) -&gt; i64 {
+    if n &lt;= 0 { panic(f&quot;expected a positive number, got {n}&quot;); }   // stops with exit code 101
+    return n;
+}</pre>
+</section>
+<section>
+<h2 id="memory">Memory</h2>
+<p>Memory comes from an arena: making something is a pointer bump, and it is all freed when the program ends. A long loop that makes things wraps its body in <code>arena { }</code>, which frees what it made each time round. The compiler stops anything made inside from escaping (E0420).</p>
+<pre class="vow" data-file="memory.vow"><span class="codelabel">memory.vow</span>fn main() uses Io, Fs(read), Alloc {
+    var total = 0;
+    for name in list_dir(&quot;.&quot;) {
+        arena {                                        // everything made in here is freed each time round
+            let text = try_read_file(name, &quot;&quot;);
+            total += text.lines().len;                 // a number may leave the block; text may not
+        }
+    }
+    println(f&quot;{total} lines&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="files">Files and programs</h2>
+<pre class="vow" data-file="files.vow"><span class="codelabel">files.vow</span>fn main() uses Io, Fs, Proc, Alloc {
+    make_dir(&quot;out/logs&quot;);
+    write_file(&quot;out/logs/a.txt&quot;, &quot;first\n&quot;);
+    append_file(&quot;out/logs/a.txt&quot;, &quot;second\n&quot;);
+    let text = read_file(&quot;out/logs/a.txt&quot;);            // stops with a clear message if missing
+    let maybe = try_read_file(&quot;nope.txt&quot;, &quot;default&quot;);  // or give a default
+    for name in list_dir(&quot;out/logs&quot;) { println(name); }
+    let listing = run(f&quot;ls -l {shell_quote(&quot;out/logs&quot;)}&quot;);   // run a program, get what it printed
+    println(f&quot;{text.lines().len} lines, {maybe}, exit {last_status()}, {listing.lines().len} listing lines&quot;);
+}</pre>
+<p>Always pass outside text through <code>shell_quote</code>. <code>run</code> returns what the command printed and <code>last_status()</code> its exit code.</p>
+</section>
+<section>
+<h2 id="http">HTTP</h2>
+<p>The client is <code>http_get</code>, <code>http_post</code> and <code>http_request</code>, which returns a value with <code>ok</code>, <code>status</code>, <code>body</code> and <code>error</code>; failures are values, not crashes. It runs over TLS with certificates checked and follows redirects only to hosts the function may reach. For a server, <code>tcp_listen</code>, <code>http_read</code> and <code>http_reply_json</code> do the fiddly parsing; see the <a href="cookbook.html#a-small-json-api">cookbook</a>. <code>http_listen</code> and <code>http_next</code> add WebSockets and streaming.</p>
+</section>
+<section>
+<h2 id="json">JSON</h2>
+<pre class="vow" data-file="json.vow"><span class="codelabel">json.vow</span>struct Order { id: i64, item: str, pence: i64, }
+
+fn encode(o: Order) -&gt; str
+  uses Alloc
+  example encode(Order { id: 7, item: &quot;tea&quot;, pence: 250, }) == &quot;{\&quot;id\&quot;:7,\&quot;item\&quot;:\&quot;tea\&quot;,\&quot;pence\&quot;:250}&quot;
+{
+    return to_json(o);
+}
+
+fn decode(text: str) -&gt; Order
+  uses Alloc
+  example decode(&quot;{\&quot;id\&quot;:7,\&quot;item\&quot;:\&quot;tea\&quot;}&quot;).item == &quot;tea&quot;
+  example decode(&quot;{\&quot;id\&quot;:7}&quot;).pence == 0
+{
+    return from_json(text, Order { id: 0, item: &quot;&quot;, pence: 0, });   // missing fields keep the default
+}
+
+fn first_item(doc: str) -&gt; str
+  uses Alloc
+  example first_item(&quot;{\&quot;items\&quot;:[{\&quot;name\&quot;:\&quot;tea\&quot;}]}&quot;) == &quot;tea&quot;
+{
+    return json_str(doc, &quot;items.0.name&quot;, &quot;?&quot;);                     // read any JSON by path
+}</pre>
+<p><code>to_json</code> and <code>from_json</code> work on numbers, bools, text, structs, and lists of those, nested. Put the structs two services share in one <code>api.vow</code> and import it at both ends. To build JSON by hand, use <code>json_quote</code>.</p>
+</section>
+<section>
+<h2 id="databases">Databases: SQLite and Postgres</h2>
+<pre class="vow" data-file="db.vow"><span class="codelabel">db.vow</span>fn add(db: i64, title: str) -&gt; i64 uses Db(write), Alloc {
+    db_exec(db, &quot;INSERT INTO todo(title) VALUES (?)&quot;, list_of([title]));   // values always go in the list
+    return db_last_id(db);
+}
+
+fn titles(db: i64) -&gt; List[str] uses Db(read), Alloc {                 // Db(read) cannot change anything
+    let rows = db_query(db, &quot;SELECT title FROM todo ORDER BY id&quot;, list(str));
+    var out = list(str);
+    for i in 0..json_len(rows, &quot;&quot;) { out.push(json_str(rows, f&quot;{i}.title&quot;, &quot;&quot;)); }
+    return out;
+}
+
+fn main() uses Io, Db, Alloc {
+    let db = db_open(&quot;:memory:&quot;);
+    db_exec(db, &quot;CREATE TABLE todo(id INTEGER PRIMARY KEY, title TEXT)&quot;, list(str));
+    add(db, &quot;write the header&quot;);
+    add(db, &quot;let the agent write the body&quot;);
+    if not db_exec(db, &quot;INSERT INTO nope VALUES (1)&quot;, list(str)) { println(f&quot;error: {db_error(db)}&quot;); }
+    println(join(titles(db), &quot;; &quot;));
+    db_close(db);
+}</pre>
+<p>Rows come back as JSON. Values go in the list and the SQL uses <code>?</code>, so injection through values is impossible; never build SQL with f-strings.</p>
+<p>The same functions talk to Postgres: <code>db_open("postgres://user:pass@host:5432/name")</code>, usually from an environment variable, so one program runs on SQLite in tests and Postgres in production. libpq is loaded when the first Postgres database opens, so building needs nothing extra. A remote host gets TLS with certificate checks unless the URL says otherwise, and <code>Db(read)</code> runs each query in a read-only transaction the server enforces. If <code>db_open</code> fails, <code>db_error(-1)</code> says why. See <a href="https://github.com/helloodokai/vow/tree/main/examples/pg_todo"><code>examples/pg_todo</code></a>.</p>
+</section>
+<section>
+<h2 id="ai-models">AI models</h2>
+<pre class="vow" data-file="model.vow"><span class="codelabel">model.vow</span>fn classify(email: str) -&gt; str uses Model, Alloc {
+    return ask_system(&quot;Reply with one word: billing, bug or other.&quot;, email).trim();
+}
+
+fn triage(ticket: str) -&gt; str uses Model, Alloc {
+    let t = ask_json(&quot;&quot;, ticket, &quot;category: billing|bug|other, urgency: i64 &#x27;1 to 5&#x27;, lang: str &#x27;two-letter code&#x27;&quot;);
+    return f&quot;{json_str(t, &quot;category&quot;, &quot;?&quot;)} {json_i64(t, &quot;urgency&quot;, 0)}&quot;;
+}
+
+fn order_text(id: i64) -&gt; str uses Alloc { return f&quot;order {id}: 2 teas, shipped&quot;; }
+
+fn answer(question: str) -&gt; str uses Model, Alloc {
+    let tools = list_of([tool(&quot;find_order&quot;, &quot;Look up an order&quot;, &quot;id: i64&quot;)]);
+    var c = chat_add(chat_new(&quot;You work on an orders desk.&quot;), &quot;user&quot;, question);
+    var t = chat_turn(c, tools);
+    while t.stop == &quot;tool_use&quot; {
+        c = t.chat;
+        for call in t.calls { c = chat_tool_result(c, call.id, order_text(json_i64(call.input, &quot;id&quot;, 0))); }
+        t = chat_turn(c, tools);
+    }
+    return t.text;
+}</pre>
+<p>Every function that calls a model says <code>uses Model</code>. <code>VOW_MODEL</code> picks the model: a Claude model name, <code>openai:NAME</code>, or <code>ollama:NAME</code> for one on this machine with no key. A conversation is JSON text you can store and replay; <code>chat_turn</code> never stops the program (a failure is <code>t.stop == "error"</code>). There are also vision (<code>ask_image</code>), embeddings (<code>embed</code>, <code>cosine</code>) and streaming (<code>chat_stream</code>).</p>
+<p>Tests run offline: record answers once with <code>VOW_MODEL_MODE=record</code>, then <code>VOW_MODEL_CASSETTE=answers.cassette</code> replays them with no network and no cost.</p>
+</section>
+<section>
+<h2 id="mcp">MCP: tools for agents</h2>
+<pre class="vow" data-file="mcp.vow" data-mcp><span class="codelabel">mcp.vow</span>struct Note { title: str, body: str, }
+
+// Finds notes whose title contains the given text.
+pub fn find_notes(text: str) -&gt; List[Note] uses Alloc {
+    var out = list(Note);
+    if &quot;shopping&quot;.contains(text) { out.push(Note { title: &quot;shopping&quot;, body: &quot;milk&quot;, }); }
+    return out;
+}
+
+// Adds two whole numbers.
+pub fn add(a: i64, b: i64) -&gt; i64
+  requires a &gt;= 0 and b &gt;= 0
+{
+    return a + b;
+}</pre>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc build notes.vow --mcp -o notes
+$ claude mcp add notes -- /full/path/to/notes</pre>
+<p>With <code>--mcp</code>, every <code>pub fn</code> is a tool: its comment is the description, its parameter types the schema, and its effects tell the agent which tools only read. Arguments are checked before the call, <code>requires</code> lines on every call, and a failure or panic is that call's error, not the end of the server. To call another server's tools:</p>
+<pre class="vow" data-file="mcp_client.vow"><span class="codelabel">mcp_client.vow</span>fn main() uses Io, Proc, Mcp, Alloc {
+    let notes = mcp_start(&quot;./notes&quot;);                // or mcp_connect(&quot;https://...&quot;) over HTTP
+    for t in mcp_tools(notes) { println(json_str(t, &quot;name&quot;, &quot;?&quot;)); }
+    let r = mcp_call(notes, &quot;add&quot;, &quot;{\&quot;a\&quot;:2,\&quot;b\&quot;:3}&quot;);
+    if r.ok { println(r.text); } else { eprintln(r.text); }
+    mcp_close(notes);
+}</pre>
+</section>
+<section>
+<h2 id="apps">Desktop apps</h2>
+<p><code>vowc build main.vow --app</code> makes a real desktop app: a native window, menus and full screen, around the page in <code>ui/</code> next to the program. The page draws; Vow does the work. Every <code>pub fn</code> becomes an async JavaScript function on <code>vow</code>, its arguments checked against the types and <code>requires</code> lines. A panic rejects that one call and the app goes on. It is each system's own window and engine: WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux.</p>
+<pre class="vow" data-file="camera.vow" data-app><span class="codelabel">main.vow</span>struct Feed { label: str, smooth: bool, }
+
+// Opens the camera. macOS asks the person the first time.
+pub fn start_camera() -&gt; bool uses Camera {
+    return camera_start(1280, 720);
+}
+
+// Says what a feed of this size and speed is.
+pub fn describe(height: i64, fps: i64) -&gt; Feed
+  requires height &gt;= 0 and fps &gt;= 0
+  example describe(1080, 60).smooth
+{
+    var label = f&quot;{height}p&quot;;
+    if height &gt;= 2160 { label = &quot;4K&quot;; }
+    return Feed { label: label, smooth: fps &gt;= 24, };
+}</pre>
+<pre class="sh"><span class="codelabel">ui/app.js</span>if (await vow.start_camera()) {
+  vowCamera.preview(canvas, { mirror: true, onFps: async fps =&gt; {
+    const feed = await vow.describe(canvas.height, fps);
+    status.textContent = `${feed.label} at ${fps} fps`;
+  }});
+}</pre>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc run main.vow --app          # opens the window; Cmd-R reloads the page
+$ vowc build main.vow --app         # Camera App.app on a Mac, Camera App.exe on Windows, camera-app on Linux</pre>
+<p>The page can reach only its own files: no network, no disk, no devices. Devices are effects, so <code>vowc review</code> shows which functions touch the camera, and the OS asks the person before the first frame. Frames go straight to the page, drawn by the GPU, without passing through JSON. An <code>icon.png</code> beside the program becomes the app's icon. On macOS the page runs under the title bar as one surface; <code>var(--vow-titlebar)</code> is its height (0 elsewhere), for keeping content clear of the window buttons.</p>
+<p>The same app runs on an iPhone or iPad: <code>vowc run main.vow --app --target ios</code> opens it in the iOS Simulator, and <code>--target ios</code> on <code>vowc build</code> makes a signed app for a phone. There the page runs edge to edge, with <code>var(--vow-titlebar)</code> and <code>var(--vow-bottom)</code> as the status bar and home indicator. iOS starts no other programs, so <code>run()</code> gives nothing there (the build warns); <code>local_addresses()</code> finds the network and the page opens links itself. Start one with <code>vowc new NAME --app</code>; <code>examples/camera_app</code> is a full one.</p>
+</section>
+<section>
+<h2 id="dates">Dates</h2>
+<pre class="vow" data-file="dates.vow"><span class="codelabel">dates.vow</span>fn due(today: str) -&gt; str
+  uses Alloc
+  example due(&quot;2026-12-14&quot;) == &quot;2027-01-13&quot;
+{
+    return date_add_days(today, 30);
+}
+
+fn main() uses Io, Clock, Alloc {
+    let t = today_utc();                               // &quot;2026-12-14&quot;; the only part that reads the clock
+    println(f&quot;{now_utc()}: due {due(t)}, weekday {date_weekday(t)}, day {date_days(t)}&quot;);
+}</pre>
+<p>Dates are <code>YYYY-MM-DD</code> text. Only <code>today_utc</code> and <code>now_utc</code> read the clock; the arithmetic is pure, so it can have examples.</p>
+</section>
+<section>
+<h2 id="parallel">Parallel loops</h2>
+<pre class="vow" data-file="par.vow"><span class="codelabel">par.vow</span>fn main() uses Io, Par, Alloc {
+    let n = 1000000;
+    var out = make(i64, n);
+    par for i in 0..n {
+        out[i] = i * i % 7;                            // each iteration writes only its own slot
+    }
+    var total = 0;
+    for v in out { total += v; }
+    println(f&quot;{total}&quot;);
+}</pre>
+<p>Each iteration of <code>par for</code> may only write the slot it owns and may not allocate, so data races are compile errors (E0520 to E0523).</p>
+</section>
+<section>
+<h2 id="modules">Modules</h2>
+<p>Each file is a module. Declarations are private unless marked <code>pub</code>. Import a file by its path without <code>.vow</code>, with an alias to keep call sites clear:</p>
+<pre class="vow"><span class="codelabel">main.vow</span>import "lib/geometry" as geo;
+
+fn main() uses Io, Alloc {
+    println(f"{geo.dist2(0.0, 0.0, 3.0, 4.0)}");   // only geometry.vow's pub declarations
+}</pre>
+<p>A missing member is E0209 and a private one E0208, which <code>vowc fix</code> can solve by adding <code>pub</code>. Top-level names must be unique across the whole program; struct and union names are used without the alias.</p>
+</section>
+<section>
+<h2 id="c">Calling C</h2>
+<pre class="vow" data-file="ffi.vow"><span class="codelabel">ffi.vow</span>link &quot;sqlite3&quot;;                                        // -lsqlite3; link framework &quot;Cocoa&quot; on a Mac
+extern fn sqlite3_libversion() -&gt; ptr;
+
+fn main() uses Io, Ffi, Alloc {
+    println(from_cstr(sqlite3_libversion()));
+}</pre>
+<p>Extern parameters are numbers, <code>bool</code>, <code>ptr</code> and <code>str</code> (use <code>cstr(s)</code> for a NUL-terminated string). Everything that calls C says <code>uses Ffi</code>, and a <code>vow.policy</code> can forbid it.</p>
+</section>
+<section>
+<h2 id="refused">What the compiler refuses</h2>
+<table class="dtable">
+<tr><th>Rule</th><th>Instead</th></tr>
+<tr><td>No null</td><td>Unions, <code>has</code> and <code>get_or</code>, <code>try_</code> functions with defaults</td></tr>
+<tr><td>No exceptions</td><td><code>panic("why")</code> stops with exit code 101; <code>try_</code> functions return defaults</td></tr>
+<tr><td>No silent integer overflow</td><td>Debug builds stop; <code>wrap_add</code> and friends opt in on purpose</td></tr>
+<tr><td>No hidden mutation</td><td><code>let</code> never changes; parameters are read-only unless <code>mut</code>, and a <code>mut</code> argument may not share memory with another (E0701)</td></tr>
+<tr><td>No undeclared effects</td><td>Every effect is in the header, and callers inherit their callees' effects (E0501)</td></tr>
+<tr><td>No data races</td><td><code>par for</code> iterations write only their own slot</td></tr>
+<tr><td>No second way</td><td>No <code>++</code>, ternary or chained comparisons; casts are explicit</td></tr>
+</table>
+<div class="cta-row"><a class="btn pri" href="stdlib.html">Browse the library</a><a class="btn sec" href="cookbook.html">See the cookbook</a></div>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="tutorial.html"><span>Previous</span>Tutorial</a><a class="next" href="cookbook.html"><span>Next</span>Cookbook</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/language.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

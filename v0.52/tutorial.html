@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tutorial: build a real program · Vow</title>
+<meta name="description" content="Build a command-line expense tracker in Vow step by step: structs, examples, files, effects, tests and a release build.">
+<meta property="og:title" content="Tutorial: build a real program · Vow">
+<meta property="og:description" content="Build a command-line expense tracker in Vow step by step: structs, examples, files, effects, tests and a release build.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html" aria-current="page">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html" aria-current="page">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Tutorial</div>
+  <h1>Build a real program</h1>
+  <p class="lead">In about twenty minutes you will build <b>spend</b>, a small expense log for the terminal. Along the way you will use every idea that makes Vow different: examples that run as tests, effects in the header, errors with fixes, function values and the review card.</p>
+  <div class="howbar">You need Vow installed (<a href="install.html">Install</a>). Every snippet on this page is from one program that the test suite checks, so it works as written.</div>
+</section>
+
+<ol class="steps">
+<li>
+<h2 id="make-the-project">Make the project</h2>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc new spend
+$ cd spend</pre>
+<p>You get <code>main.vow</code>, a hello-world with one example, and <code>AGENTS.md</code>, the guide an agent reads. Replace <code>main.vow</code> as you go.</p>
+</li>
+
+<li>
+<h2 id="say-what-the-data-is">Say what the data is</h2>
+<p>Each line of the log is an amount and what it was for, like <code>3.20 coffee</code>. Money is kept as whole pence in an <code>i64</code>, so sums are exact. A line might not parse, and Vow has no null and no exceptions, so the result of parsing is a <b>union</b>: either an expense or the reason it failed.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>struct Expense { pence: i64, what: str, }
+
+union Parsed { Ok(Expense), Bad(str), }</pre>
+</li>
+
+<li>
+<h2 id="write-a-pure-function-with-examples">Write a pure function with examples</h2>
+<p>Turning <code>"3.20"</code> into <code>320</code> is pure: it touches nothing outside itself. The only thing in its header besides the types is <code>uses Alloc</code>, because <code>split</code> makes new text. The <code>example</code> lines are tests that sit in the header, where a reviewer sees them.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>// &quot;3.20&quot; is 320 pence; &quot;4&quot; is 400. -1 when the text is not an amount.
+fn to_pence(amount: str) -&gt; i64
+  uses Alloc
+  example to_pence(&quot;3.20&quot;) == 320
+  example to_pence(&quot;4&quot;) == 400
+  example to_pence(&quot;0.5&quot;) == 50
+  example to_pence(&quot;abc&quot;) == -1
+{
+    let parts = amount.split(&quot;.&quot;);
+    if parts.len &gt; 2 or not is_i64(parts[0]) { return -1; }
+    var pence = parse_i64(parts[0], 0) * 100;
+    if parts.len == 2 {
+        var cents = parts[1];
+        if cents.len == 1 { cents = f&quot;{cents}0&quot;; }
+        if cents.len != 2 or not is_i64(cents) { return -1; }
+        pence += parse_i64(cents, 0);
+    }
+    return pence;
+}</pre>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc test main.vow
+PASS main.vow:12  to_pence("3.20") == 320
+PASS main.vow:13  to_pence("4") == 400
+PASS main.vow:14  to_pence("0.5") == 50
+PASS main.vow:15  to_pence("abc") == -1
+4 of 4 examples passed</pre>
+<p>Add the helper that prints money back out. <code>requires</code> is a promise the caller must keep; break it and the program stops with a clear message instead of printing nonsense.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>fn money(pence: i64) -&gt; str
+  uses Alloc
+  requires pence &gt;= 0
+  example money(320) == &quot;3.20&quot;
+  example money(5) == &quot;0.05&quot;
+{
+    let p = pence % 100;
+    if p &lt; 10 { return f&quot;{pence / 100}.0{p}&quot;; }
+    return f&quot;{pence / 100}.{p}&quot;;
+}</pre>
+<p>Get an example wrong and the test says what it got:</p>
+<pre class="plain"><span class="codelabel">vowc test main.vow</span>FAIL main.vow:45  money(5) == "0.5"  (got "0.05")</pre>
+</li>
+
+<li>
+<h2 id="parse-a-line-into-the-union">Parse a line into the union</h2>
+<p><code>line.find(" ")</code> gives the first space, or -1. <code>line[0..at]</code> is the text before it. Each way out returns one of the union's variants.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>// One line of the log: &quot;3.20 coffee&quot;.
+fn parse_line(line: str) -&gt; Parsed
+  uses Alloc
+  example parse_line(&quot;3.20 coffee&quot;) == Parsed.Ok(Expense { pence: 320, what: &quot;coffee&quot;, })
+{
+    let at = line.find(&quot; &quot;);
+    if at &lt; 1 { return Parsed.Bad(f&quot;expected an amount and a word: {line}&quot;); }
+    let pence = to_pence(line[0..at]);
+    if pence &lt; 0 { return Parsed.Bad(f&quot;not an amount: {line[0..at]}&quot;); }
+    return Parsed.Ok(Expense { pence: pence, what: line[at + 1..line.len].trim(), });
+}</pre>
+</li>
+
+<li>
+<h2 id="touch-files-and-say-so-in-the-header">Touch files, and say so in the header</h2>
+<p>Now the parts that do something. <code>add</code> appends to the log and <code>report</code> reads it. Each says exactly what it may touch: <code>Fs(write)</code> for one, <code>Fs(read)</code> for the other, and <code>Io</code> for printing.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>// Add one expense to the log. It may only append to files, and print.
+fn add(log: str, amount: str, what: str) uses Io, Fs(write), Alloc {
+    match parse_line(f&quot;{amount} {what}&quot;) {
+        Ok(e) =&gt; {
+            append_file(log, f&quot;{amount} {e.what}\n&quot;);
+            println(f&quot;added {money(e.pence)} for {e.what}&quot;);
+        }
+        Bad(why) =&gt; { eprintln(why); exit(1); }
+    }
+}
+
+// Print the total per word, biggest first, then the grand total. It may only read files, and print.
+fn report(log: str) uses Io, Fs(read), Alloc {
+    var total = 0;
+    var per = map(str, i64);
+    for line in try_read_file(log, &quot;&quot;).lines() {
+        match parse_line(line) {
+            Ok(e) =&gt; { total += e.pence; per.set(e.what, per.get_or(e.what, 0) + e.pence); }
+            Bad(why) =&gt; { eprintln(f&quot;skipping: {why}&quot;); }
+        }
+    }
+    var rows = list(Expense);
+    for what in per { rows.push(Expense { pence: per.get(what), what: what, }); }
+    rows.sort_by(bigger);
+    for r in rows { println(f&quot;{money(r.pence)}\t{r.what}&quot;); }
+    println(f&quot;{money(total)}\ttotal&quot;);
+}</pre>
+<p>Leave an effect out and the compiler stops you, with the fix attached:</p>
+<pre class="plain"><span class="codelabel">vowc check main.vow --pretty</span>main.vow:74:30: error[E0501]: fn report calls try_read_file, which uses Fs(read), but report does not declare Fs(read)
+    fix: {"kind": "add_clause", "fn": "report", "text": "uses Fs(read)"}</pre>
+<p><code>vowc fix main.vow</code> applies that fix for you. But a function cannot quietly grow its powers: if <code>report</code> tried to write the log, the compiler refuses, because its header says it only reads.</p>
+<pre class="plain"><span class="codelabel">vowc check main.vow --pretty</span>main.vow:73:15: error[E0501]: fn report calls write_file, which uses Fs(write), but report does not declare Fs(write)
+    fix: "report is limited to Fs(read): narrow write_file to fit inside that, or widen report on purpose"</pre>
+</li>
+
+<li>
+<h2 id="sort-with-a-function">Sort with a function</h2>
+<p>The report should list the biggest spend first. <code>sort_by</code> takes a function that says whether one item goes before another. A function's name without <code>()</code> is a value you can pass. There are no hidden closures, so <code>bigger</code>'s header is still the whole truth about it: it is pure.</p>
+<pre class="vow"><span class="codelabel">main.vow</span>// Sort order for the report: the biggest spend first.
+fn bigger(a: Expense, b: Expense) -&gt; bool
+  example bigger(Expense { pence: 500, what: &quot;rent&quot;, }, Expense { pence: 20, what: &quot;gum&quot;, })
+{
+    return a.pence &gt; b.pence;
+}</pre>
+<p>In <code>report</code> above, <code>rows.sort_by(bigger);</code> does the sorting.</p>
+</li>
+
+<li>
+<h2 id="wire-up-main-and-run-it">Wire up main and run it</h2>
+<pre class="vow"><span class="codelabel">main.vow</span>fn main() uses Io, Fs, Alloc {
+    if arg_count() &gt; 3 and arg(1) == &quot;add&quot; {
+        add(&quot;spend.txt&quot;, arg(2), arg(3));
+    } else {
+        report(&quot;spend.txt&quot;);
+    }
+}</pre>
+<p><code>main</code> is the entry point, so it may do anything; its review card shows what it actually does.</p>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc run main.vow -- add 3.20 coffee
+added 3.20 for coffee
+$ vowc run main.vow -- add 12 lunch
+added 12.00 for lunch
+$ vowc run main.vow -- add 2.5 coffee
+added 2.50 for coffee
+$ vowc run main.vow
+12.00	lunch
+5.70	coffee
+17.70	total</pre>
+</li>
+
+<li>
+<h2 id="read-the-review-card">Read the review card</h2>
+<p>This is what a reviewer reads instead of the bodies: one line per function, what it may do in plain English, how much is pinned down by contracts and examples, and whether the last <code>vowc test</code> reached each contract (<code>tested: 2 calls</code>). A contract no test reaches makes <code>vowc test</code> fail.</p>
+<pre class="plain"><span class="codelabel">vowc review main.vow</span>to_pence(amount) -> i64 | allocates; otherwise pure | 4 examples | main.vow:10
+parse_line(line) -> Parsed | allocates; otherwise pure | 1 examples | main.vow:30
+money(pence) -> str | allocates; otherwise pure | 1 requires, 2 examples | tested: 2 calls (examples) | main.vow:41
+bigger(a, b) -> bool | pure | 1 examples | main.vow:53
+add(log, amount, what) | writes, creates or deletes files; terminal input and output | main.vow:60
+report(log) | reads files; terminal input and output | main.vow:71
+main() | reads and writes files; terminal input and output | main.vow:87</pre>
+<p>Four of the seven functions are pure, so they cannot touch anything. Only <code>add</code> can change a file. That is the whole risk surface, read in ten seconds.</p>
+</li>
+
+<li>
+<h2 id="build-it-for-real">Build it for real</h2>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc build main.vow -o spend --release
+$ ./spend add 4.10 bus</pre>
+<p>A release build is a single native program with full optimisation. Debug builds (<code>vowc run</code>) also stop on integer overflow and out-of-range indexes; release builds keep the contracts.</p>
+</li>
+</ol>
+
+<section>
+<h2 id="the-whole-program">The whole program</h2>
+<pre class="vow" data-file="spend.vow"><span class="codelabel">main.vow</span>// spend: a tiny expense log. Each line of spend.txt is an amount and what it was for.
+//   spend add 3.20 coffee      add an expense
+//   spend                      show the total, and the total per word
+
+struct Expense { pence: i64, what: str, }
+
+union Parsed { Ok(Expense), Bad(str), }
+
+// &quot;3.20&quot; is 320 pence; &quot;4&quot; is 400. -1 when the text is not an amount.
+fn to_pence(amount: str) -&gt; i64
+  uses Alloc
+  example to_pence(&quot;3.20&quot;) == 320
+  example to_pence(&quot;4&quot;) == 400
+  example to_pence(&quot;0.5&quot;) == 50
+  example to_pence(&quot;abc&quot;) == -1
+{
+    let parts = amount.split(&quot;.&quot;);
+    if parts.len &gt; 2 or not is_i64(parts[0]) { return -1; }
+    var pence = parse_i64(parts[0], 0) * 100;
+    if parts.len == 2 {
+        var cents = parts[1];
+        if cents.len == 1 { cents = f&quot;{cents}0&quot;; }
+        if cents.len != 2 or not is_i64(cents) { return -1; }
+        pence += parse_i64(cents, 0);
+    }
+    return pence;
+}
+
+// One line of the log: &quot;3.20 coffee&quot;.
+fn parse_line(line: str) -&gt; Parsed
+  uses Alloc
+  example parse_line(&quot;3.20 coffee&quot;) == Parsed.Ok(Expense { pence: 320, what: &quot;coffee&quot;, })
+{
+    let at = line.find(&quot; &quot;);
+    if at &lt; 1 { return Parsed.Bad(f&quot;expected an amount and a word: {line}&quot;); }
+    let pence = to_pence(line[0..at]);
+    if pence &lt; 0 { return Parsed.Bad(f&quot;not an amount: {line[0..at]}&quot;); }
+    return Parsed.Ok(Expense { pence: pence, what: line[at + 1..line.len].trim(), });
+}
+
+fn money(pence: i64) -&gt; str
+  uses Alloc
+  requires pence &gt;= 0
+  example money(320) == &quot;3.20&quot;
+  example money(5) == &quot;0.05&quot;
+{
+    let p = pence % 100;
+    if p &lt; 10 { return f&quot;{pence / 100}.0{p}&quot;; }
+    return f&quot;{pence / 100}.{p}&quot;;
+}
+
+// Sort order for the report: the biggest spend first.
+fn bigger(a: Expense, b: Expense) -&gt; bool
+  example bigger(Expense { pence: 500, what: &quot;rent&quot;, }, Expense { pence: 20, what: &quot;gum&quot;, })
+{
+    return a.pence &gt; b.pence;
+}
+
+// Add one expense to the log. It may only append to files, and print.
+fn add(log: str, amount: str, what: str) uses Io, Fs(write), Alloc {
+    match parse_line(f&quot;{amount} {what}&quot;) {
+        Ok(e) =&gt; {
+            append_file(log, f&quot;{amount} {e.what}\n&quot;);
+            println(f&quot;added {money(e.pence)} for {e.what}&quot;);
+        }
+        Bad(why) =&gt; { eprintln(why); exit(1); }
+    }
+}
+
+// Print the total per word, biggest first, then the grand total. It may only read files, and print.
+fn report(log: str) uses Io, Fs(read), Alloc {
+    var total = 0;
+    var per = map(str, i64);
+    for line in try_read_file(log, &quot;&quot;).lines() {
+        match parse_line(line) {
+            Ok(e) =&gt; { total += e.pence; per.set(e.what, per.get_or(e.what, 0) + e.pence); }
+            Bad(why) =&gt; { eprintln(f&quot;skipping: {why}&quot;); }
+        }
+    }
+    var rows = list(Expense);
+    for what in per { rows.push(Expense { pence: per.get(what), what: what, }); }
+    rows.sort_by(bigger);
+    for r in rows { println(f&quot;{money(r.pence)}\t{r.what}&quot;); }
+    println(f&quot;{money(total)}\ttotal&quot;);
+}
+
+fn main() uses Io, Fs, Alloc {
+    if arg_count() &gt; 3 and arg(1) == &quot;add&quot; {
+        add(&quot;spend.txt&quot;, arg(2), arg(3));
+    } else {
+        report(&quot;spend.txt&quot;);
+    }
+}</pre>
+</section>
+
+<section>
+<h2 id="where-next">Where next</h2>
+<div class="grid3">
+  <a class="card" href="cookbook.html"><div class="k">Recipes</div><h3 id="cookbook">Cookbook</h3><p>HTTP servers, JSON, SQLite, model calls, MCP tools and more, each a complete program.</p></a>
+  <a class="card" href="language.html"><div class="k">Everything</div><h3 id="language-tour">Language tour</h3><p>All of Vow, from types to scenarios, generics and C.</p></a>
+  <a class="card" href="install.html#set-up-your-agent"><div class="k">Agents</div><h3 id="let-an-agent-write-it">Let an agent write it</h3><p>Write the headers, let the agent fill in the bodies, and read the review card.</p></a>
+</div>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="start.html"><span>Previous</span>The idea in 5 minutes</a><a class="next" href="language.html"><span>Next</span>Language tour</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/tutorial.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

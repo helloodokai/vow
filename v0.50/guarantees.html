@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What Vow guarantees, and what it doesn&#x27;t · Vow</title>
+<meta name="description" content="Exactly what the compiler and runtime check, what tests add, and the escape hatches: Proc, Ffi, main, desktop effects and --unchecked.">
+<meta property="og:title" content="What Vow guarantees, and what it doesn&#x27;t · Vow">
+<meta property="og:description" content="Exactly what the compiler and runtime check, what tests add, and the escape hatches: Proc, Ffi, main, desktop effects and --unchecked.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html" aria-current="page">Guarantees</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Learn</div>
+  <h1>What Vow guarantees, and what it doesn't</h1>
+  <p class="lead">Vow asks you to trust a function by reading its header. This page says exactly how far that trust goes: what the compiler and the runtime hold every program to, what tests add, and where the holes are.</p>
+</section>
+
+<section>
+<h2 id="checked">What is checked</h2>
+<h3 id="effects">Effects</h3>
+<p>Every function lists what it may touch in <code>uses</code>. The compiler checks this at compile time: a function cannot call anything that uses more than it declares, and a caller must declare everything its callees use. A program that breaks the rule does not build.</p>
+<p>Some limits are also checked while the program runs, in every build. <code>Fs(read, "data")</code> and the like stop the program (exit 101) on a file outside the named folders. <code>Net("api.x.com")</code> refuses any other host, redirects included, and <code>Net(read)</code> refuses anything but GET and HEAD. <code>Db(read, "orders")</code> refuses other tables (SQLite only). A secret is only ever sent to the host named with it.</p>
+<h3 id="app-pages">App pages</h3>
+<p>An app's page reaches its own files, and with <code>page uses Net("host")</code> that one host over https and wss: the page's Content Security Policy says so, and every frame and worker the page makes inherits it. The microphone is granted only when <code>page uses Microphone</code> says so; the camera never. The page has no WebRTC, since a call's media goes wherever its offer and answer say and no CSP covers it. On macOS, iOS and Linux it is switched off in WebKit itself, for every frame. On Windows Chromium cannot remove it: the page's script replaces <code>RTCPeerConnection</code> in every frame, and underneath WebRTC has no UDP and only a proxy that answers nothing. That second layer is not exercised by the tests. Not covered: what the page shows, and what it sends to the host it names.</p>
+<h3 id="contracts">Contracts</h3>
+<p><code>requires</code>, <code>ensures</code> and struct <code>invariant</code>s are checked while the program runs, in every build, release too. A broken one stops the program. The only exception is <code>--release --unchecked</code>, which turns them into assumptions for the optimiser: a broken contract there is undefined behaviour.</p>
+<p>They are not proven. A contract is checked on the calls that actually happen, not on every call that could.</p>
+<h3 id="tests">Tests</h3>
+<p><code>vowc test</code> runs every <code>example</code> and scenario, and tries 100 made-up inputs on each pure function with an <code>ensures</code>. It fails on a contract no test reached, and on an <code>ensures</code> that only bounds the result without saying so (<code>ensures at least</code>).</p>
+<p>It then makes small deliberate changes to each function body (<code>&lt;</code> to <code>&lt;=</code>, <code>+</code> to <code>-</code>, a number off by one, <code>and</code> to <code>or</code>) and reruns the tests for each. Every change that still passes is a warning (W0610) naming the function, the line and the change. These are warnings, not failures, because some changes cannot be told apart by any test.</p>
+<p>Passing tests say the examples you wrote hold, and that the tests notice the changes listed. They do not say the function is correct for every input.</p>
+</section>
+
+<section>
+<h2 id="escape-hatches">Escape hatches</h2>
+<p>These are the places where a header says less than everything a body can do. Each one is visible on the review card.</p>
+<table class="dtable">
+<tr><th>Hatch</th><th>What it means</th></tr>
+<tr><td><code>Proc</code></td><td>Runs other programs. Vow cannot see inside them, so they can do anything you can, unless a <code>vow.policy</code> sandbox holds the program. The card says which.</td></tr>
+<tr><td><code>Ffi</code>, <code>link</code></td><td>Calls C code. The compiler cannot check C, so it can do anything you can, unless the <code>vow.policy</code> sandbox holds the program.</td></tr>
+<tr><td><code>main</code></td><td>The entry point may use any effect without declaring it. Its card shows what it actually does instead.</td></tr>
+<tr><td>Desktop effects</td><td>Ui, Clipboard, Notify, Open, Calendar, Reminders, Contacts, Screen, Control, Schedule, Overlay, Pick, Speech, Microphone, Location, Photos and Presence work through other apps, so a program that may use any of them runs without the OS sandbox. Vow's own checks still apply. <code>main</code>'s card says so.</td></tr>
+<tr><td>Apps</td><td>An <code>--app</code> build does not run in the OS sandbox yet.</td></tr>
+<tr><td><code>--unchecked</code></td><td>With <code>--release</code>, turns contracts into optimiser assumptions and removes them and the bounds checks. Nothing checks them then.</td></tr>
+<tr><td>Release builds</td><td>Integer overflow stops the program only in debug builds (<code>vowc run</code>, <code>vowc test</code>). A <code>--release</code> build wraps around instead. Bounds checks and contracts stay on.</td></tr>
+</table>
+</section>
+
+<section>
+<h2 id="vow-policy">What vow.policy adds</h2>
+<p>Without a <code>vow.policy</code>, effects are checked by the compiler and the Vow runtime only. Code outside Vow (other programs, C) is not held by them.</p>
+<p>With one, every function's <code>uses</code> must fit the policy, and the built program locks itself into an operating-system sandbox made from the same lines before <code>main</code> runs: the macOS sandbox, Landlock and seccomp on Linux, an AppContainer on Windows. That sandbox also holds programs started with <code>run</code> and C code. It sees folders and whether the network is on; it cannot see host names or table names, so a program run through <code>Proc</code> with network access can reach any host.</p>
+<p>Where it falls short: on Linux kernels before 5.13 there is no Landlock, and the program says so and runs with Vow's checks only. On Windows, a policy allowing any file runs without the file sandbox. See <a href="trust.html">Trust and policy</a> for the details.</p>
+</section>
+
+<section>
+<h2 id="not-promised">What is not promised</h2>
+<ul>
+<li>That a function is correct. Contracts and tests catch the mistakes they are written to catch.</li>
+<li>That code reached through <code>Proc</code> or <code>Ffi</code> behaves, without a <code>vow.policy</code>.</li>
+<li>That a model's answer is right. Model output is data; check it in code before acting on it.</li>
+<li>Speed on your machine. The <a href="index.html#fast-enough-that-review-is-the-only-cost">benchmark table</a> is one machine, with the flags and versions next to it, and <code>sh bench/run.sh</code> reproduces it.</li>
+</ul>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="trust.html"><span>Previous</span>Trust and policy</a><a class="next" href="basics.html"><span>Next</span>Basics</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/guarantees.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>
