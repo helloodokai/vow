@@ -2240,7 +2240,7 @@ def _app_checks():
              'const told = new Promise((r) => { addEventListener("message", (e) => { if (e.source === f.contentWindow) r(e.data); }); setTimeout(() => r({}), 5000); }); '
              'f.onload = () => { f.onload = null; f.contentWindow.postMessage("<p>hi<" + "/p><script>(async () => { const no = (p) => p.then(() => \\"yes\\", () => \\"no\\"), h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.vow; '
              'const late = (p) => Promise.race([p, new Promise((_, n) => setTimeout(n, 1500))]); '
-             'const blob = await new Promise((r) => { window.r = r; const x = document.createElement(\\"script\\"); x.src = URL.createObjectURL(new Blob([\\"r(7)\\"])); x.onerror = () => r(0); document.head.append(x); }); '
+             'const blob = await new Promise((r) => { window.r = r; const x = document.createElement(\\"script\\"); x.src = URL.createObjectURL(new Blob([\\"r(\'×\'.length + 6)\\"])); x.onerror = () => r(0); document.head.append(x); }); '
              'parent.postMessage({ run: eval(\\"2+3\\"), blob, words: document.body.textContent.slice(0, 2), own: typeof window.vow, '
              'door: h ? await no(late(h.postMessage({ name: \\"add\\", args: JSON.stringify({ a: 1, b: 2 }) }))) : \\"no\\", '
              'net: await no(late(fetch(\\"https://example.com/\\", { mode: \\"no-cors\\" }))), file: await no(late(fetch(\\"vow://app/index.html\\", { mode: \\"no-cors\\" }))) }, \\"*\\"); })()<" + "/script>", "*"); }; '

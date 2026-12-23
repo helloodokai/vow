@@ -10,7 +10,7 @@
     "img-src data: blob:; media-src data: blob:; font-src data: blob:; connect-src data: blob:; worker-src blob:; " \
     "frame-src 'none'; child-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
 static const char vow_app_sealed_page[] =
-    "<!doctype html><script>addEventListener('message', function once(e) {\n"
+    "<!doctype html><meta charset=\"utf-8\"><script>addEventListener('message', function once(e) {\n"
     "  if (e.source !== parent || typeof e.data !== 'string') return;\n"
     "  removeEventListener('message', once);\n"
     "  document.open(); document.write(e.data); document.close();\n"
