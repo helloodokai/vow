@@ -151,6 +151,7 @@ static bool tap_key(CGKeyCode k, CGEventFlags flags) {
     if (flags) { CGEventRef f = CGEventCreate(NULL); if (f) { CGEventSetType(f, kCGEventFlagsChanged); CGEventSetFlags(f, 0); post(f); usleep(8000); } }
     return ok;
 }
+bool vow_ctl_is_stopped(void);                            /* vow_control.h: Escape was pressed */
 bool vow_mac_type(const char *s, char *why) {
     if (!may_control(why)) return false;
     @autoreleasepool {
@@ -158,6 +159,7 @@ bool vow_mac_type(const char *s, char *why) {
         if (!text) { say(why, @"the text is not UTF-8"); return false; }
         NSUInteger at = 0, n = text.length;
         while (at < n) {
+            if (vow_ctl_is_stopped()) { say(why, @"Escape was pressed"); return false; }
             unichar c = [text characterAtIndex:at];
             if (c == '\n') { tap_key(36, 0); at++; continue; }
             if (c == '\r') { at++; continue; }

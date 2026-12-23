@@ -8,7 +8,8 @@
 
    Built in for every program, nothing to turn on:
      - you always win: while the person is using the mouse or keyboard, actions wait until they stop for 1.5 s
-     - the stop key: pressing Escape stops a program that controls the computer (exit 130)
+     - the stop key: pressing Escape stops a program that controls the computer (exit 130). One with a loop may take it
+       as a "stop" event instead (stop_events): it lives on, but every action does nothing until control_resume()
      - VOW_AUDIT logs every action (typed text never, only its length); VOW_CONFIRM=1 asks before each one
 
    Backends: macOS (vow_control_mac.m: ScreenCaptureKit, CGEvent, Accessibility), Windows (GDI, SendInput, UI
@@ -148,6 +149,9 @@ static void vow_ctl_say(const char *fn, const char *why) { vow_flush(); fprintf(
 static int64_t vow_ctl_last;            /* when this program last acted (vow_ev_now) */
 static int64_t vow_ctl_last_escape;     /* when it last pressed Escape itself */
 static bool vow_ctl_watching;
+static int vow_ctl_stop_heard;          /* stop_events(): Escape is an event, not the end (atomic, as the next) */
+static int vow_ctl_stopped;             /* it was pressed: nothing acts until control_resume() */
+bool vow_ctl_is_stopped(void) { return __atomic_load_n(&vow_ctl_stopped, __ATOMIC_SEQ_CST) != 0; }
 #ifdef _WIN32
 static DWORD WINAPI vow_ctl_watch(LPVOID unused)
 #else
@@ -155,8 +159,17 @@ static void *vow_ctl_watch(void *unused)
 #endif
 {
     (void)unused;
+    bool held = false;
     for (;;) {
-        if (vow_ctl_escape_down() && vow_ev_now() - vow_ctl_last_escape > 500) {
+        bool down = vow_ctl_escape_down(), fresh = down && !held;       /* held down it is one press */
+        held = down;
+        if (fresh && vow_ev_now() - vow_ctl_last_escape > 500 && __atomic_load_n(&vow_ctl_stop_heard, __ATOMIC_SEQ_CST)) {
+            __atomic_store_n(&vow_ctl_stopped, 1, __ATOMIC_SEQ_CST);
+            __atomic_store_n(&vow_stop_due, 1, __ATOMIC_SEQ_CST);
+            pthread_mutex_lock(&vow_job_mu); vow_ev_news++; pthread_cond_broadcast(&vow_ev_cv); pthread_mutex_unlock(&vow_job_mu);
+            fprintf(stderr, "stopped: Escape was pressed: nothing is typed or clicked until the program is asked for more\n");
+            vow_dt_audit("stop", "Escape", "ok");
+        } else if (fresh && vow_ev_now() - vow_ctl_last_escape > 500) {
             vow_flush();
             fprintf(stderr, "stopped: Escape was pressed (the stop key for programs that control the computer)\n");
             vow_dt_audit("stop", "Escape", "ok");
@@ -185,7 +198,7 @@ static void vow_ctl_start_watch(void) {
 /* waits while the person is using the computer: input newer than this program's own last action */
 static void vow_ctl_yield(void) {
     bool said = false;
-    for (;;) {
+    while (!vow_ctl_is_stopped()) {
         int64_t idle = vow_ctl_idle_ms();
         if (idle < 0) return;
         int64_t ours = vow_ctl_last ? vow_ev_now() - vow_ctl_last : INT64_MAX;
@@ -202,7 +215,15 @@ static void vow_ctl_yield(void) {
 static bool vow_ctl_begin(const char *action, const char *detail) {
     vow_ctl_start_watch();
     vow_ctl_yield();
+    if (vow_ctl_is_stopped()) { vow_ctl_say(action, "not done: Escape was pressed"); vow_dt_audit(action, detail, "stopped"); return false; }
     return vow_dt_allow(action, detail);
+}
+/* stop_events(): from now on Escape is a "stop" event; control_resume(): the person asked for more, so actions work again */
+static void vow_ctl_stop_events(const char *apps, VOW_LOCP) { (void)apps; (void)vf_; (void)vl_; __atomic_store_n(&vow_ctl_stop_heard, 1, __ATOMIC_SEQ_CST); }
+static void vow_ctl_control_resume(const char *apps, VOW_LOCP) {
+    (void)apps; (void)vf_; (void)vl_;
+    __atomic_store_n(&vow_ctl_stopped, 0, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&vow_stop_due, 0, __ATOMIC_SEQ_CST);      /* what they ask for now is newer than that press */
 }
 static bool vow_ctl_end(const char *action, const char *detail, bool ok) { vow_ctl_last = vow_ev_now(); return vow_dt_done(action, detail, ok); }
 
@@ -775,6 +796,7 @@ static bool vow_ctl_type_utf8(const char *s, char *why) {
     if (!w || !MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n)) { free(w); snprintf(why, 300, "the text is not UTF-8"); return false; }
     bool ok = true;
     for (int i = 0; ok && w[i]; i++) {
+        if (vow_ctl_is_stopped()) { free(w); snprintf(why, 300, "Escape was pressed"); return false; }
         if (w[i] == L'\r') continue;
         if (w[i] == L'\n') { ok = vow_win_send_vk(VK_RETURN, false) && vow_win_send_vk(VK_RETURN, true); continue; }
         INPUT in[2]; memset(in, 0, sizeof in);
@@ -1285,6 +1307,7 @@ static bool vow_ctl_type_utf8(const char *s, char *why) {
     const unsigned char *p = (const unsigned char *)s;
     bool ok = true;
     while (*p && ok) {
+        if (vow_ctl_is_stopped()) { snprintf(why, 300, "Escape was pressed"); ok = false; break; }
         uint32_t c = *p++;
         int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
         c &= more == 3 ? 0x07 : more == 2 ? 0x0F : more == 1 ? 0x1F : 0x7F;

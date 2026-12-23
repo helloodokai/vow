@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.61
+
+Escape can stop an app's work and leave the app open: `stop_events` and `control_resume`.
+
+- After `stop_events()` (Control), pressing Escape no longer ends the program. `next_event()` gives a `"stop"` event,
+  and from the moment the key is down every click, key and typed letter is refused (false), one half done included,
+  until the program calls `control_resume()`. An app drops the work it had going and carries on.
+- Programs that do not call it are as before: Escape ends them (exit 130).
+- macOS, Windows and Linux (X11).
+
 ## v0.60
 
 Programs can move and size windows: `window_place` and `screen_room`.

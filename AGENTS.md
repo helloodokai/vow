@@ -1043,7 +1043,7 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
   is no. Run agent-written desktop programs with `VOW_CONFIRM=1` until you trust them.
 - `next_event()` waits for the next thing: `"timer"` (`timer_every(ms)`, `timer_after(ms)`, `timer_at("2026-12-24 09:00")`
   in UTC, `timer_stop(id)`), `"clipboard"`, `"model"`/`"model_end"` (from `chat_stream`), job results and page
-  calls (below), `"shutdown"`. Call it inside `arena { }`; `keep(text)` keeps text that must outlast one event.
+  calls (below), `"stop"` (Escape, after `stop_events()`), `"shutdown"`. Call it inside `arena { }`; `keep(text)` keeps text that must outlast one event.
 - Test the logic as pure helpers with `example` clauses; see `examples/clipwatch`.
 
 ## Start now, answer later (many slow things at once)
@@ -1291,8 +1291,11 @@ front, so call `window_focus(app)` first; `ui_press` and `ui_scroll` work with t
   app is in front (and clicks only inside its window). Plain `Screen` and `Control` mean any app. The runtime
   enforces the names on every call, so a prompt cannot talk the program into another app.
 - Built into every program: while the person uses the mouse or keyboard, actions wait until they stop for
-  1.5 s; pressing Escape stops the program (exit 130). `VOW_AUDIT` logs each action (never typed text);
+  1.5 s; pressing Escape stops the program (exit 130; or its work, with `stop_events`, below). `VOW_AUDIT` logs each action (never typed text);
   `VOW_CONFIRM=1` asks before each one.
+- An app that should live on after Escape calls `stop_events()` once before its loop: `next_event()` then gives
+  `"stop"`, and from the moment Escape is pressed every action does nothing and gives false, even text half typed.
+  Drop the work that was going, and call `control_resume()` only when the person asks for something new.
 - Coordinates are the screen's own (points on macOS). `screen_shot(app, 0)` is that size, so a pixel in it is
   a place to click; with a smaller max_width, scale x and y up by screen width / image width.
 - `window_place(app, x, y, width, height)` takes the coordinates `windows()` gives. A minimised, maximised or full

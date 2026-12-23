@@ -124,6 +124,15 @@ fn main() uses Io, Alloc, Clock, Screen, Control, Clipboard {
         let started = type_text("");
         for i in 0..40 { sleep_ms(100); }
         println("not stopped");
+    } else if mode == "live" {
+        // with stop_events, Escape is an event: actions do nothing until control_resume, and the program lives on
+        stop_events();
+        let before = type_text("");
+        let late = timer_after(8000);
+        let e = next_event();
+        let after = type_text("");
+        control_resume();
+        println(f"live {before} {e.kind} {after} {type_text("")}");
     } else if mode == "yield" {
         // you always win: while the person moves the mouse, actions wait
         sleep_ms(400);
