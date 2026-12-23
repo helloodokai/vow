@@ -20,6 +20,7 @@
      "model"      a piece of a reply from chat_stream (id: the stream, text: the piece)
      "model_end"  that reply is complete (text: why, if it failed)
      "call"       in an app, or under --mcp, with fn main: a page call or tools/call (id, name, text: the arguments)
+     "stop"       after stop_events(), the person pressed Escape: nothing is typed or clicked until control_resume()
      "shutdown"   Ctrl-C or SIGTERM, or under --mcp stdin closed and every call answered: leave the loop
    Everything runs alongside; the program handles one event at a time, inside arena { } in its loop. */
 #include <fcntl.h>
@@ -705,6 +706,7 @@ static bool vow_reply_error(int64_t id, VS_u8 why, VOW_LOCP) { (void)id; (void)w
 static bool vow_run_call(int64_t id, VOW_LOCP) { (void)id; return vow_no_page("run_call", vf_, vl_); }
 static bool vow_page_send(VS_u8 text, VOW_LOCP) { (void)text; return vow_no_page("page_send", vf_, vl_); }
 #endif
+static int vow_stop_due;               /* Escape was pressed and the loop has not heard yet (atomic: vow_control.h's watch sets it) */
 static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
 #ifdef VOW_APP
     if (!vow_app_main) vow_panic("next_event: in an app, only fn main's loop takes events", vf_, vl_);
@@ -726,6 +728,7 @@ static S_LoopEvent vow_next_event(VowArena *a, VOW_LOCP) {
     for (;;) {
         vow_ev_looking();
         if (vow_srv_stop) return vow_ev(a, vow_lit("shutdown"), 0, "", 0, vf_, vl_);
+        if (__atomic_exchange_n(&vow_stop_due, 0, __ATOMIC_SEQ_CST)) return vow_ev(a, vow_lit("stop"), 0, "", 0, vf_, vl_);
         {   int64_t sid; VS_u8 txt; int k = vow_ai_stream_ready(a, &sid, &txt, vf_, vl_);
             if (k) { S_LoopEvent e = vow_ev(a, k == 1 ? vow_lit("model") : vow_lit("model_end"), sid, "", 0, vf_, vl_); e.text = txt; return e; } }
         {   S_LoopEvent e = vow_ev(a, vow_lit(""), 0, "", 0, vf_, vl_);

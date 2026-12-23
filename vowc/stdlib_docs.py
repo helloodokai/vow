@@ -512,7 +512,8 @@ GROUPS = [
                 "touch: Screen(\"Notes\") sees only Notes' windows and buttons, Control(\"Notes\") types and clicks only while "
                 "Notes is in front; plain Screen and Control mean any app. The named apps are enforced on every call, not "
                 "just checked by the compiler. Built in: while the person uses the mouse or keyboard every action waits until "
-                "they stop for 1.5 s, and pressing Escape stops the program (exit 130). VOW_AUDIT logs every action (typed "
+                "they stop for 1.5 s, and pressing Escape stops the program (exit 130), or, after stop_events, whatever it is "
+                "doing. VOW_AUDIT logs every action (typed "
                 "text never, only its length); VOW_CONFIRM=1 asks before each. Coordinates are the screen's own (points on "
                 "macOS), and screen_shot with max_width 0 is that size, so a pixel in it is a place to click. macOS asks "
                 "the person once for Screen Recording and for Accessibility; Linux needs an X11 session (Wayland lets no "
@@ -544,6 +545,10 @@ GROUPS = [
          "limits allow: read windows() for where it is. False if the app has no window or the system would not move it. "
          "This program's own window works too, by its app name. On Linux the window manager's title bar is outside these "
          "coordinates, as in windows()", ""),
+        ("stop_events()", "from now on Escape does not end the program: next_event gives a \"stop\" event, and from the "
+         "moment it is pressed every action does nothing and gives false, even one half done, until control_resume. Call "
+         "it once, before the loop, in a program that should live on; it must then stop the work it has going", ""),
+        ("control_resume()", "actions work again after Escape. Call it only when the person asks for something new", ""),
         ("mouse_click(x, y)", "moves the mouse there and clicks; with Control(\"app\"), only inside that app's window while "
          "it is in front", ""),
         ("type_text(text)", "types text into the app in front, as if on the keyboard (any language; \\n presses Enter)", ""),
@@ -603,7 +608,7 @@ GROUPS = [
                     "run alongside. Call next_event inside arena { } in the loop; keep(text) keeps text that must outlast "
                     "one event. A server gets the same timers and results from http_next.", [
         ("next_event()", "waits for the next LoopEvent: .kind is \"timer\", \"clipboard\", \"answer\", \"http\", "
-         "\"redirect\", \"call\", \"model\", \"model_end\" or \"shutdown\" (Ctrl-C or SIGTERM: leave the loop); .id is "
+         "\"redirect\", \"call\", \"model\", \"model_end\", \"stop\" (Escape, after stop_events) or \"shutdown\" (Ctrl-C or SIGTERM: leave the loop); .id is "
          "the timer, job, call or stream; .text the clipboard text, the result or the call's arguments as JSON; .name the "
          "pub fn a page called; .ok whether a job worked (.text then says why not); .code a web call's HTTP status. "
          "In an app, only fn main's loop takes events", ""),

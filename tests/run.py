@@ -1039,6 +1039,12 @@ def _control_checks():
         try: o, e = p.communicate(timeout=10)
         except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
         result(p.returncode == 130 and "stopped: Escape" in e and "not stopped" not in o, "control: pressing Escape stops the program", o + e[-300:])
+        p = subprocess.Popen([exe, "live"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
+        time.sleep(1)
+        subprocess.run(["xdotool", "keydown", "Escape"]); time.sleep(0.3); subprocess.run(["xdotool", "keyup", "Escape"])
+        try: o, e = p.communicate(timeout=20)
+        except subprocess.TimeoutExpired: p.kill(); o, e = p.communicate()
+        result(p.returncode == 0 and o == "live true stop false true\n", "control: with stop_events, Escape stops the work and not the program", o + e[-300:])
         p = subprocess.Popen([exe, "yield"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=tmp)
         for i in range(16):
             subprocess.run(["xdotool", "mousemove", str(100 + i * 10), "200"]); time.sleep(0.06)

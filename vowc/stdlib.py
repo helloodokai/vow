@@ -120,6 +120,8 @@ STD = {
     "screen_room":   ([STR], STR, A | {"Screen*"}, "vow_ctl_screen_room"),
     "window_focus":  ([STR], BOOL, {"Control*"}, "vow_ctl_window_focus"),
     "window_place":  ([STR, I64, I64, I64, I64], BOOL, {"Control*"}, "vow_ctl_window_place"),
+    "stop_events":    ([], None, {"Control*"}, "vow_ctl_stop_events"),
+    "control_resume": ([], None, {"Control*"}, "vow_ctl_control_resume"),
     "mouse_click":   ([I64, I64], BOOL, {"Control*"}, "vow_ctl_mouse_click"),
     "type_text":     ([STR], BOOL, {"Control*"}, "vow_ctl_type_text"),
     "press_keys":    ([STR], BOOL, {"Control*"}, "vow_ctl_press_keys"),
