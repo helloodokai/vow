@@ -415,3 +415,201 @@ bool vow_mac_scroll(const VowCtlWin *t, int pages, char *why) {
         return done;
     }
 }
+
+/* ---------- moving and sizing a window, and the room on its screen ---------- */
+/* The program's own window goes through AppKit on the main thread: Accessibility on one's own process runs AppKit on the
+   calling thread, or waits for a main thread that may be waiting for this one. */
+static void nap(void) {
+    if (NSThread.isMainThread) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.025]];
+    else usleep(25000);
+}
+static bool on_main(dispatch_block_t work) {                /* false if the main thread is too busy to do it within 3 s */
+    if (NSThread.isMainThread || !NSApp.isRunning) { work(); return true; }
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{ work(); dispatch_semaphore_signal(done); });
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) == 0;
+}
+static CGRect flipped(NSRect r) {                           /* AppKit counts up from the first screen's bottom left */
+    return CGRectMake(r.origin.x, NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(r), r.size.width, r.size.height);
+}
+static NSWindow *own_window(void) {                         /* on the main thread */
+    for (NSWindow *w in [NSApp.orderedWindows arrayByAddingObjectsFromArray:NSApp.windows])
+        if ((w.styleMask & NSWindowStyleMaskTitled) && ![w isKindOfClass:NSPanel.class] && (w.visible || w.miniaturized)) return w;
+    return nil;
+}
+static bool flag_of(AXUIElementRef e, CFStringRef attr) {
+    CFTypeRef v = NULL;
+    if (AXUIElementCopyAttributeValue(e, attr, &v) != kAXErrorSuccess || !v) return false;
+    bool yes = CFGetTypeID(v) == CFBooleanGetTypeID() && CFBooleanGetValue(v);
+    CFRelease(v);
+    return yes;
+}
+static bool ordinary(AXUIElementRef w) {                    /* a minimised window calls itself a dialog until it is back */
+    NSString *kind = text_of(w, kAXSubroleAttribute);
+    return [kind isEqualToString:(__bridge NSString *)kAXStandardWindowSubrole]
+        || ([kind isEqualToString:(__bridge NSString *)kAXDialogSubrole] && flag_of(w, kAXMinimizedAttribute));
+}
+static bool listed(AXUIElementRef app, AXUIElementRef win) {
+    CFArrayRef wins = NULL; bool yes = false;
+    if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, (CFTypeRef *)&wins) == kAXErrorSuccess && wins) {
+        yes = CFArrayContainsValue(wins, CFRangeMake(0, CFArrayGetCount(wins)), win); CFRelease(wins);
+    }
+    return yes;
+}
+/* the app's front ordinary window; one on another desktop is only given as its main window, and a minimised one comes last */
+static AXUIElementRef ordinary_window(AXUIElementRef app) {
+    AXUIElementRef got = NULL, small = NULL, first = NULL; CFArrayRef wins = NULL;
+    if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, (CFTypeRef *)&wins) == kAXErrorSuccess && wins) {
+        for (CFIndex i = 0; !got && i < CFArrayGetCount(wins); i++) {
+            AXUIElementRef w = (AXUIElementRef)CFArrayGetValueAtIndex(wins, i);
+            if (!ordinary(w)) continue;
+            if (!flag_of(w, kAXMinimizedAttribute)) got = (AXUIElementRef)CFRetain(w);
+            else if (!small) small = (AXUIElementRef)CFRetain(w);
+        }
+        CFRelease(wins);
+    }
+    if (!got && AXUIElementCopyAttributeValue(app, kAXMainWindowAttribute, (CFTypeRef *)&first) == kAXErrorSuccess && first) {
+        if (ordinary(first)) got = (AXUIElementRef)CFRetain(first);
+        CFRelease(first);
+    }
+    if (!got && small) got = (AXUIElementRef)CFRetain(small);
+    if (small) CFRelease(small);
+    return got;
+}
+/* the programs called name that have a window, front first; front is where the first one on screen is */
+static NSArray<NSNumber *> *programs(const char *name, CGRect *front) {
+    NSMutableArray *pids = [NSMutableArray array];
+    NSString *want = [NSString stringWithUTF8String:name] ?: @"";
+    *front = CGRectNull;
+    CGWindowListOption lists[] = { kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGWindowListOptionAll };
+    for (int i = 0; i < 2; i++) {                           /* the second for windows minimised, hidden or on another desktop */
+        for (NSDictionary *d in (NSArray *)CFBridgingRelease(CGWindowListCopyWindowInfo(lists[i], kCGNullWindowID))) {
+            NSString *owner = d[(id)kCGWindowOwnerName]; NSNumber *pid = d[(id)kCGWindowOwnerPID]; CGRect r;
+            if (!owner || !pid || [d[(id)kCGWindowLayer] intValue] != 0 || [owner caseInsensitiveCompare:want] != NSOrderedSame) continue;
+            if (i == 0 && CGRectIsNull(*front) && CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)d[(id)kCGWindowBounds], &r)) *front = r;
+            if (![pids containsObject:pid]) [pids addObject:pid];
+        }
+    }
+    return pids;
+}
+
+typedef CGRect (^Where)(void);                              /* null when the window is gone */
+static bool near(CGRect a, CGRect b) { return !CGRectIsNull(a) && fabs(a.origin.x - b.origin.x) <= 2 && fabs(a.origin.y - b.origin.y) <= 2; }
+static CGRect settled(Where where) {                        /* once it has stopped moving, waiting at most a second */
+    CGRect was = where();
+    for (int i = 0, same = 0; i < 40 && same < 4; i++) { nap(); CGRect now = where(); same = CGRectEqualToRect(now, was) ? same + 1 : 0; was = now; }
+    return was;
+}
+static bool put(CGRect want, Where where, dispatch_block_t move, const char *app, char *why) {
+    CGRect got = CGRectNull, last;
+    for (int i = 0; i < 3; i++) {                           /* again if it fell short, until asking changes nothing */
+        last = got; move(); got = settled(where);
+        if (CGRectEqualToRect(got, want) || CGRectEqualToRect(got, last)) break;
+    }
+    if (near(got, want)) return true;
+    if (CGRectIsNull(got)) snprintf(why, 300, "%s did not say where its window is", app);
+    else snprintf(why, 300, "macOS kept %s at %d,%d", app, (int)got.origin.x, (int)got.origin.y);
+    return false;
+}
+static Where own_where(void) {
+    return ^CGRect{
+        __block CGRect r = CGRectNull;
+        if (!on_main(^{ NSWindow *w = own_window(); if (w) r = flipped(w.frame); })) return CGRectNull;
+        return r;
+    };
+}
+static bool place_own(CGRect want, const char *app, char *why) {
+    __block bool found = false, full = false;
+    bool answered = on_main(^{
+        if (NSApp.hidden) [NSApp unhideWithoutActivation];
+        NSWindow *w = own_window();
+        if (!w) return;
+        found = true;
+        if (w.miniaturized) [w deminiaturize:nil];
+        full = (w.styleMask & NSWindowStyleMaskFullScreen) != 0;
+        if (!full) return;
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        __block id token = [nc addObserverForName:NSWindowDidExitFullScreenNotification object:w queue:nil
+                                       usingBlock:^(NSNotification *n) { (void)n; full = false; [nc removeObserver:token]; }];
+        [w toggleFullScreen:nil];
+    });
+    if (!answered || !found) { snprintf(why, 300, answered ? "%s has no window" : "%s is too busy to move its window", app); return false; }
+    for (int i = 0; full && i < 120; i++) nap();
+    return put(want, own_where(), ^{
+        on_main(^{
+            NSWindow *w = own_window();
+            /* setFrame does not hold a window to its size limits; a person's drag would */
+            NSSize lo = [w frameRectForContentRect:(NSRect){ NSZeroPoint, w.contentMinSize }].size, hi = [w frameRectForContentRect:(NSRect){ NSZeroPoint, w.contentMaxSize }].size;
+            CGFloat wide = fmin(fmax(want.size.width, fmax(lo.width, w.minSize.width)), fmin(hi.width, w.maxSize.width));
+            CGFloat high = fmin(fmax(want.size.height, fmax(lo.height, w.minSize.height)), fmin(hi.height, w.maxSize.height));
+            [w setFrame:flipped(CGRectMake(want.origin.x, want.origin.y, wide, high)) display:YES];
+        });
+    }, app, why);
+}
+static void set_value(AXUIElementRef e, CFStringRef attr, AXValueType type, const void *v) {
+    AXValueRef x = AXValueCreate(type, v);
+    if (x) { AXUIElementSetAttributeValue(e, attr, x); CFRelease(x); }
+}
+static bool place_other(AXUIElementRef app, AXUIElementRef win, CGRect want, const char *name, char *why) {
+    if (flag_of(app, kAXHiddenAttribute)) AXUIElementSetAttributeValue(app, kAXHiddenAttribute, kCFBooleanFalse);
+    if (flag_of(win, kAXMinimizedAttribute)) AXUIElementSetAttributeValue(win, kAXMinimizedAttribute, kCFBooleanFalse);
+    if (flag_of(win, CFSTR("AXFullScreen"))) {
+        AXUIElementSetAttributeValue(win, CFSTR("AXFullScreen"), kCFBooleanFalse);
+        /* the flag clears at once, but the app leaves the window out of its list until it has shrunk back */
+        nap();
+        for (int i = 0; i < 120 && (flag_of(win, CFSTR("AXFullScreen")) || !listed(app, win)); i++) nap();
+    }
+    return put(want, ^CGRect{ CGRect r = frame_of(win); return r.size.width > 0 ? r : CGRectNull; }, ^{
+        /* a window is held to the screen it is on, so the first size can fall short until it has moved */
+        set_value(win, kAXSizeAttribute, (AXValueType)kAXValueCGSizeType, &want.size);
+        set_value(win, kAXPositionAttribute, (AXValueType)kAXValueCGPointType, &want.origin);
+        set_value(win, kAXSizeAttribute, (AXValueType)kAXValueCGSizeType, &want.size);
+    }, name, why);
+}
+bool vow_mac_place(const char *name, const int r[4], char *why) {
+    @autoreleasepool {
+        CGRect front, want = CGRectMake(r[0], r[1], r[2], r[3]);
+        for (NSNumber *pid in programs(name, &front)) {
+            if (pid.intValue == getpid()) return place_own(want, name, why);
+            if (!may_control(why)) return false;
+            AXUIElementRef app = AXUIElementCreateApplication(pid.intValue);
+            AXUIElementSetMessagingTimeout(app, 2.0);
+            AXUIElementRef win = ordinary_window(app);
+            bool ok = win && place_other(app, win, want, name, why);
+            CFRelease(app);
+            if (win) { CFRelease(win); return ok; }
+        }
+        snprintf(why, 300, "%s has no window", name);
+        return false;
+    }
+}
+bool vow_mac_room(const char *name, int r[4], char *why) {
+    @autoreleasepool {
+        CGRect front, at = CGRectNull;
+        for (NSNumber *pid in programs(name, &front)) {
+            if (pid.intValue == getpid()) at = own_where()();
+            else if (AXIsProcessTrusted()) {                /* seeing needs no permission, so none is asked for here */
+                AXUIElementRef app = AXUIElementCreateApplication(pid.intValue);
+                AXUIElementSetMessagingTimeout(app, 2.0);
+                AXUIElementRef win = ordinary_window(app);
+                if (win) { CGRect f = frame_of(win); if (f.size.width > 0) at = f; CFRelease(win); }
+                CFRelease(app);
+            } else at = front;
+            if (!CGRectIsNull(at)) break;
+        }
+        if (CGRectIsNull(at)) { snprintf(why, 300, "%s has no window", name); return false; }
+        __block CGRect room = CGRectNull;
+        on_main(^{
+            [NSApplication sharedApplication];              /* without it, other screens' menu bars are not counted */
+            CGFloat most = -1;
+            for (NSScreen *s in NSScreen.screens) {
+                CGRect in = CGRectIntersection(flipped(s.frame), at);
+                CGFloat area = CGRectIsNull(in) ? 0 : in.size.width * in.size.height;
+                if (area > most) { most = area; room = flipped(s.visibleFrame); }
+            }
+        });
+        if (CGRectIsNull(room)) { say(why, @"macOS did not say how big the screen is"); return false; }
+        r[0] = (int)room.origin.x; r[1] = (int)room.origin.y; r[2] = (int)room.size.width; r[3] = (int)room.size.height;
+        return true;
+    }
+}

@@ -534,7 +534,16 @@ GROUPS = [
          "Includes what is scrolled out of view where the app exposes it (a whole web page or email thread). Never a "
          "password field. Chrome and Electron apps are asked to expose their web content (the first read can take a "
          "second). \"\" and why on stderr if it cannot. macOS Accessibility, Windows UI Automation, AT-SPI on Linux", ""),
+        ("screen_room(app)", "the usable part of the screen app's front window is mostly on, clear of the menu bar, Dock or "
+         "taskbar, as JSON in the same coordinates as windows(): {x, y, width, height}. This program's own window counts "
+         "too, by its app name. \"\" and why on stderr if the app has no window", ""),
         ("window_focus(app)", "brings app's front window forward; false if it has none or the system would not", ""),
+        ("window_place(app, x, y, width, height)", "moves and sizes app's front ordinary window (never a panel or popover) in "
+         "the coordinates windows() gives, on any screen, without bringing the app forward. A minimised, maximised or full "
+         "screen window comes out of that first. True when it is where you asked, at that size or as near as its own size "
+         "limits allow: read windows() for where it is. False if the app has no window or the system would not move it. "
+         "This program's own window works too, by its app name. On Linux the window manager's title bar is outside these "
+         "coordinates, as in windows()", ""),
         ("mouse_click(x, y)", "moves the mouse there and clicks; with Control(\"app\"), only inside that app's window while "
          "it is in front", ""),
         ("type_text(text)", "types text into the app in front, as if on the keyboard (any language; \\n presses Enter)", ""),

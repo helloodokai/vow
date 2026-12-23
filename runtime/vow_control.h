@@ -30,6 +30,10 @@ static bool vow_ctl_list(VowCtlWin *out, int *n, char *why);              /* fro
 static bool vow_ctl_grab(const VowCtlWin *w, uint8_t **rgba, int *pw, int *ph, char *why);   /* NULL: the screen */
 static bool vow_ctl_size(int *w, int *h, char *why);
 static bool vow_ctl_raise(const VowCtlWin *w, char *why);
+/* app's front ordinary window (not a panel or popover), this program's own included: moved and sized to r (x, y, width,
+   height), true when it got there or as near as its own size limits allow; and the usable area of the screen it is mostly on */
+static bool vow_ctl_place(const char *app, const int r[4], char *why);
+static bool vow_ctl_room(const char *app, int r[4], char *why);
 static bool vow_ctl_click_at(int x, int y, char *why);
 static bool vow_ctl_type_utf8(const char *s, char *why);
 static bool vow_ctl_key(int mods, const char *key, char *why);
@@ -384,6 +388,35 @@ static bool vow_ctl_window_focus(VS_u8 app, const char *apps, VOW_LOCP) {
     free(nm);
     return ok;
 }
+static bool vow_ctl_window_place(VS_u8 app, int64_t x, int64_t y, int64_t width, int64_t height, const char *apps, VOW_LOCP) {
+    if (app.len < 1 || app.len > 120 || vow_dt_has_nul(app)) vow_panic("window_place: the app name is 1 to 120 bytes", vf_, vl_);
+    if (x < -100000 || x > 100000 || y < -100000 || y > 100000) vow_panic("window_place: x and y are screen coordinates", vf_, vl_);
+    if (width < 1 || width > 100000 || height < 1 || height > 100000) vow_panic("window_place: width and height are 1 to 100000", vf_, vl_);
+    char *nm = vow_dt_cstr(app), why[300] = "", detail[200];
+    if (!vow_ctl_in(apps, nm)) vow_ctl_refuse("window_place", "app", nm, "Control", apps, vf_, vl_);
+    const int r[4] = { (int)x, (int)y, (int)width, (int)height };
+    snprintf(detail, sizeof detail, "%s: %d,%d %dx%d", nm, r[0], r[1], r[2], r[3]);
+    bool ok = false;
+    if (vow_ctl_begin("window_place", detail)) {
+        ok = vow_ctl_place(nm, r, why);
+        if (!ok) vow_ctl_say("window_place", why);
+        vow_ctl_end("window_place", detail, ok);
+    }
+    free(nm);
+    return ok;
+}
+static VS_u8 vow_ctl_screen_room(VowArena *a, VS_u8 app, const char *apps, VOW_LOCP) {
+    if (app.len < 1 || app.len > 120 || vow_dt_has_nul(app)) vow_panic("screen_room: the app name is 1 to 120 bytes", vf_, vl_);
+    char *nm = vow_dt_cstr(app), why[300] = "", out[120];
+    if (!vow_ctl_in(apps, nm)) vow_ctl_refuse("screen_room", "app", nm, "Screen", apps, vf_, vl_);
+    int r[4] = { 0, 0, 0, 0 }, n = 0;
+    bool ok = vow_ctl_room(nm, r, why);
+    if (ok) n = snprintf(out, sizeof out, "{\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d}", r[0], r[1], r[2], r[3]);
+    else vow_ctl_say("screen_room", why);
+    vow_dt_done("screen_room", nm, ok);
+    free(nm);
+    VS_u8 o = vow_str_new(a, n, vf_, vl_); memcpy(o.ptr, out, (size_t)n); return o;
+}
 /* with named apps, the app in front must be one of them (and a click must land in its window) */
 static bool vow_ctl_front_ok(const char *fn, const char *apps, bool point, int x, int y, char *front, size_t fn_n) {
     char why[300] = ""; int n;
@@ -570,6 +603,8 @@ bool vow_mac_list(VowCtlWin *out, int *n, int max, char *why);
 bool vow_mac_grab(const VowCtlWin *w, uint8_t **rgba, int *pw, int *ph, char *why);
 bool vow_mac_size(int *w, int *h);
 bool vow_mac_raise(const VowCtlWin *w, char *why);
+bool vow_mac_place(const char *app, const int r[4], char *why);
+bool vow_mac_room(const char *app, int r[4], char *why);
 bool vow_mac_click(int x, int y, char *why);
 bool vow_mac_type(const char *s, char *why);
 bool vow_mac_key(int mods, const char *key, char *why);
@@ -584,6 +619,8 @@ static bool vow_ctl_list(VowCtlWin *out, int *n, char *why) { return vow_mac_lis
 static bool vow_ctl_grab(const VowCtlWin *w, uint8_t **rgba, int *pw, int *ph, char *why) { return vow_mac_grab(w, rgba, pw, ph, why); }
 static bool vow_ctl_size(int *w, int *h, char *why) { (void)why; return vow_mac_size(w, h); }
 static bool vow_ctl_raise(const VowCtlWin *w, char *why) { return vow_mac_raise(w, why); }
+static bool vow_ctl_place(const char *app, const int r[4], char *why) { return vow_mac_place(app, r, why); }
+static bool vow_ctl_room(const char *app, int r[4], char *why) { return vow_mac_room(app, r, why); }
 static bool vow_ctl_click_at(int x, int y, char *why) { return vow_mac_click(x, y, why); }
 static bool vow_ctl_type_utf8(const char *s, char *why) { return vow_mac_type(s, why); }
 static bool vow_ctl_key(int mods, const char *key, char *why) { return vow_mac_key(mods, key, why); }
@@ -674,6 +711,50 @@ static bool vow_ctl_raise(const VowCtlWin *t, char *why) {
     SetForegroundWindow(h);
     for (int i = 0; i < 20 && GetForegroundWindow() != h; i++) Sleep(25);
     if (GetForegroundWindow() != h) { snprintf(why, 300, "Windows would not bring %s forward", t->app); return false; }
+    return true;
+}
+/* the front window of app, minimised ones included: the list leaves out owned and tool windows */
+static HWND vow_win_of(const char *app, char *why) {
+    int n; VowCtlWin *ws = vow_ctl_wins(&n, why);
+    const VowCtlWin *t = ws ? vow_ctl_front_of(ws, n, app) : NULL;
+    if (ws && !t) snprintf(why, 300, "%s has no window", app);
+    HWND h = t ? (HWND)(uintptr_t)t->id : NULL;
+    free(ws);
+    return h;
+}
+/* where h is once it has stopped moving, waiting at most a second */
+static RECT vow_win_settled(HWND h) {
+    RECT was = { 0, 0, 0, 0 }, r = was;
+    GetWindowRect(h, &was);
+    for (int i = 0, same = 0; i < 40 && same < 4; i++) { Sleep(25); GetWindowRect(h, &r); same = EqualRect(&r, &was) ? same + 1 : 0; was = r; }
+    return was;
+}
+static bool vow_ctl_place(const char *app, const int r[4], char *why) {
+    HWND h = vow_win_of(app, why);
+    if (!h) return false;
+    /* every change is posted, never sent: this program's own window belongs to a thread that may be waiting for this one */
+    for (int i = 0; i < 2 && (IsIconic(h) || IsZoomed(h)); i++) {       /* a minimised window may come back maximised */
+        ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+        for (int k = 0; k < 40 && (i ? IsZoomed(h) : IsIconic(h) || IsZoomed(h)); k++) Sleep(25);
+    }
+    RECT got = { 0, 0, 0, 0 };
+    for (int i = 0; i < 3; i++) {                /* again when a screen with another scale made the window resize itself */
+        if (!SetWindowPos(h, NULL, r[0], r[1], r[2], r[3], SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)) {
+            snprintf(why, 300, "Windows would not move %s (error %lu)", app, (unsigned long)GetLastError()); return false;
+        }
+        RECT last = got; got = vow_win_settled(h);
+        if (EqualRect(&got, &last) || (got.left == r[0] && got.top == r[1] && got.right - got.left == r[2] && got.bottom - got.top == r[3])) break;
+    }
+    if (abs((int)got.left - r[0]) <= 2 && abs((int)got.top - r[1]) <= 2) return true;
+    snprintf(why, 300, "Windows kept %s at %ld,%ld", app, (long)got.left, (long)got.top);
+    return false;
+}
+static bool vow_ctl_room(const char *app, int r[4], char *why) {
+    HWND h = vow_win_of(app, why);
+    if (!h) return false;
+    MONITORINFO m; memset(&m, 0, sizeof m); m.cbSize = sizeof m;
+    if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &m)) { snprintf(why, 300, "Windows did not say how big the screen is"); return false; }
+    r[0] = m.rcWork.left; r[1] = m.rcWork.top; r[2] = m.rcWork.right - m.rcWork.left; r[3] = m.rcWork.bottom - m.rcWork.top;
     return true;
 }
 static bool vow_ctl_click_at(int x, int y, char *why) {
@@ -889,6 +970,7 @@ typedef struct { char *res_name, *res_class; } VowXClassHint;
 typedef struct { int type; unsigned long serial; int send_event; void *display; VowXID window; VowXID message_type; int format; long l[5]; } VowXClient;
 typedef union { int type; VowXClient c; long pad[24]; } VowXEvent;
 typedef struct { VowXID window; int state, kind; unsigned long til_or_since, idle, mask; } VowXSaver;
+typedef struct { int number; short x, y, w, h; } VowXMonitor;
 static struct {
     bool tried, ok; void *dpy, *watch_dpy; char why[300];
     void *(*open)(const char *); VowXID (*root)(void *); VowXID (*atom)(void *, const char *, int);
@@ -905,6 +987,8 @@ static struct {
     int (*tree)(void *, VowXID, VowXID *, VowXID *, VowXID **, unsigned *); int (*getfocus)(void *, VowXID *, int *);
     int (*motion)(void *, int, int, int, unsigned long); int (*button)(void *, unsigned, int, unsigned long);
     int (*key)(void *, unsigned, int, unsigned long);
+    int (*move)(void *, VowXID, int, int, unsigned, unsigned); int (*map)(void *, VowXID);
+    int (*(*on_error)(int (*)(void *, void *)))(void *, void *); VowXMonitor *(*monitors)(void *, int *);
     VowXSaver *(*sav_alloc)(void); int (*sav_query)(void *, VowXID, VowXSaver *);
 } vx;
 static bool vow_x_load(void) {
@@ -927,6 +1011,9 @@ static bool vow_x_load(void) {
     VX(dw, x, "XDisplayWidth"); VX(dh, x, "XDisplayHeight"); VX(getmap, x, "XGetKeyboardMapping"); VX(setmap, x, "XChangeKeyboardMapping");
     VX(dispmin, x, "XDisplayKeycodes"); VX(tree, x, "XQueryTree"); VX(getfocus, x, "XGetInputFocus");
     VX(motion, t, "XTestFakeMotionEvent"); VX(button, t, "XTestFakeButtonEvent"); VX(key, t, "XTestFakeKeyEvent");
+    VX(move, x, "XMoveResizeWindow"); VX(map, x, "XMapWindow"); VX(on_error, x, "XSetErrorHandler");
+    void *xi = dlopen("libXinerama.so.1", RTLD_NOW);          /* without it, all screens count as one */
+    if (xi) VX(monitors, xi, "XineramaQueryScreens");
     if (s) { VX(sav_alloc, s, "XScreenSaverAllocInfo"); VX(sav_query, s, "XScreenSaverQueryInfo"); }
 #undef VX
     if (!vx.open || !vx.motion || !vx.image || !vx.getmap) { snprintf(vx.why, sizeof vx.why, "libX11 or libXtst is missing functions"); return false; }
@@ -1027,6 +1114,119 @@ static bool vow_ctl_raise(const VowCtlWin *t, char *why) {
     }
     snprintf(why, 300, "the window manager would not bring %s forward", t->app);
     return false;
+}
+/* an app's own window, not its dock, menu or tool palette: a window that does not say counts as one */
+static bool vow_x_ordinary(VowXID w) {
+    unsigned long n = 0; VowXID *types = (VowXID *)vow_x_prop(vx.dpy, w, "_NET_WM_WINDOW_TYPE", 4 /* XA_ATOM */, &n);
+    bool yes = !types || n == 0;
+    for (unsigned long i = 0; i < n; i++) if (types[i] == vx.atom(vx.dpy, "_NET_WM_WINDOW_TYPE_NORMAL", 0)) yes = true;
+    if (types) vx.xfree(types);
+    return yes;
+}
+static bool vow_x_of(const char *app, VowCtlWin *out, char *why) {
+    int n; VowCtlWin *ws = vow_ctl_wins(&n, why);
+    if (!ws) return false;
+    bool got = false;
+    for (int i = 0; i < n && !got; i++) if (vow_ctl_app_is(ws[i].app, app) && vow_x_ordinary((VowXID)ws[i].id)) { *out = ws[i]; got = true; }
+    free(ws);
+    if (!got) snprintf(why, 300, "%s has no window", app);
+    return got;
+}
+static void vow_x_tell(VowXID w, const char *message, long a, long b, long c, long d, long e) {       /* asks the window manager */
+    VowXEvent ev; memset(&ev, 0, sizeof ev);
+    ev.c.type = 33 /* ClientMessage */; ev.c.window = w; ev.c.message_type = vx.atom(vx.dpy, message, 0); ev.c.format = 32;
+    ev.c.l[0] = a; ev.c.l[1] = b; ev.c.l[2] = c; ev.c.l[3] = d; ev.c.l[4] = e;
+    vx.send(vx.dpy, vx.root(vx.dpy), 0, (1L << 20) | (1L << 19), &ev);
+}
+static bool vow_x_where(VowXID w, int r[4]) {
+    VowXID root, child; int x, y; unsigned gw, gh, bw, dep;
+    if (!vx.geom(vx.dpy, w, &root, &x, &y, &gw, &gh, &bw, &dep)) return false;
+    vx.trans(vx.dpy, w, root, 0, 0, &r[0], &r[1], &child); r[2] = (int)gw; r[3] = (int)gh;
+    return true;
+}
+/* where w is once it has stopped moving, waiting at most a second */
+static bool vow_x_settled(VowXID w, int r[4]) {
+    int was[4];
+    if (!vow_x_where(w, was)) return false;
+    for (int i = 0, same = 0; i < 40 && same < 4; i++) {
+        struct timespec t = { 0, 25 * 1000000L }; nanosleep(&t, NULL);
+        if (!vow_x_where(w, r)) return false;
+        same = memcmp(was, r, sizeof was) ? 0 : same + 1;
+        memcpy(was, r, sizeof was);
+    }
+    return true;
+}
+static int vow_x_quiet(void *d, void *e) { (void)d; (void)e; return 0; }
+static bool vow_x_place(const char *app, const int r[4], char *why) {
+    VowCtlWin t;
+    if (!vow_x_of(app, &t, why)) return false;
+    VowXID w = (VowXID)t.id, vert = vx.atom(vx.dpy, "_NET_WM_STATE_MAXIMIZED_VERT", 0), horz = vx.atom(vx.dpy, "_NET_WM_STATE_MAXIMIZED_HORZ", 0);
+    unsigned long n = 0; VowXID *can = (VowXID *)vow_x_prop(vx.dpy, vx.root(vx.dpy), "_NET_SUPPORTED", 4 /* XA_ATOM */, &n);
+    bool asks = false;                                 /* the window manager takes moves by message */
+    for (unsigned long i = 0; can && i < n; i++) if (can[i] == vx.atom(vx.dpy, "_NET_MOVERESIZE_WINDOW", 0)) asks = true;
+    if (can) vx.xfree(can);
+    vx.map(vx.dpy, w);                                 /* brings a minimised window back; nothing for any other */
+    vow_x_tell(w, "_NET_WM_STATE", 0 /* remove */, (long)vx.atom(vx.dpy, "_NET_WM_STATE_FULLSCREEN", 0), 0, 2, 0);
+    vow_x_tell(w, "_NET_WM_STATE", 0, (long)vert, (long)horz, 2, 0);
+    int got[4] = { 0, 0, 0, 0 }, last[4], x = r[0], y = r[1];
+    for (int i = 0; i < 3; i++) {
+        /* static gravity: x and y are the window's own corner, as windows() has it, not its title bar's; 2: from a tool */
+        if (asks) vow_x_tell(w, "_NET_MOVERESIZE_WINDOW", 10 | 0xF << 8 | 2 << 12, x, y, r[2], r[3]);
+        else vx.move(vx.dpy, w, x, y, (unsigned)r[2], (unsigned)r[3]);
+        vx.sync(vx.dpy, 0);
+        memcpy(last, got, sizeof got);
+        if (!vow_x_settled(w, got)) { snprintf(why, 300, "%s's window went away", app); return false; }
+        if (!memcmp(got, r, sizeof got) || !memcmp(got, last, sizeof got)) break;
+        x += r[0] - got[0]; y += r[1] - got[1];        /* a window manager that counts from the title bar: allow for it */
+    }
+    if (abs(got[0] - r[0]) <= 2 && abs(got[1] - r[1]) <= 2) return true;
+    snprintf(why, 300, "the window manager kept %s at %d,%d", app, got[0], got[1]);
+    return false;
+}
+static bool vow_ctl_place(const char *app, const int r[4], char *why) {
+    if (!vow_x_load()) { snprintf(why, 300, "%s", vx.why); return false; }
+    int (*was)(void *, void *) = vx.on_error(vow_x_quiet);      /* a window closed half way is a false, not the end of the program */
+    bool ok = vow_x_place(app, r, why);
+    vx.sync(vx.dpy, 0);
+    vx.on_error(was);
+    return ok;
+}
+static int64_t vow_x_shared(const int a[4], const int b[4], int out[4]) {      /* the overlap of two areas, and its size */
+    int x = a[0] > b[0] ? a[0] : b[0], y = a[1] > b[1] ? a[1] : b[1];
+    int right = a[0] + a[2] < b[0] + b[2] ? a[0] + a[2] : b[0] + b[2], bottom = a[1] + a[3] < b[1] + b[3] ? a[1] + a[3] : b[1] + b[3];
+    if (right <= x || bottom <= y) return 0;
+    out[0] = x; out[1] = y; out[2] = right - x; out[3] = bottom - y;
+    return (int64_t)out[2] * out[3];
+}
+static bool vow_ctl_room(const char *app, int r[4], char *why) {
+    VowCtlWin t;
+    if (!vow_x_of(app, &t, why)) return false;
+    void *d = vx.dpy;
+    const int win[4] = { t.x, t.y, t.w, t.h };
+    int part[4], screen[4] = { 0, 0, vx.dw(d, 0), vx.dh(d, 0) }, nm = 0; int64_t most = 0;
+    VowXMonitor *ms = vx.monitors ? vx.monitors(d, &nm) : NULL;
+    for (int i = 0; i < nm; i++) {
+        const int m[4] = { ms[i].x, ms[i].y, ms[i].w, ms[i].h };
+        int64_t area = vow_x_shared(win, m, part);
+        if (i == 0 || area > most) { memcpy(screen, m, sizeof m); most = area; }
+    }
+    if (ms) vx.xfree(ms);
+    memcpy(r, screen, sizeof screen);
+    unsigned long n = 0; long desk = 0;
+    unsigned long *now = (unsigned long *)vow_x_prop(d, vx.root(d), "_NET_CURRENT_DESKTOP", 6 /* XA_CARDINAL */, &n);
+    if (now) { if (n) desk = (long)now[0]; vx.xfree(now); }
+    /* GNOME gives an area for each screen; others give one for each desktop, across all screens */
+    char each[48]; snprintf(each, sizeof each, "_GTK_WORKAREAS_D%ld", desk);
+    unsigned long *areas = (unsigned long *)vow_x_prop(d, vx.root(d), each, 6, &n), first = 0, end = n;
+    if (!areas) { areas = (unsigned long *)vow_x_prop(d, vx.root(d), "_NET_WORKAREA", 6, &n); first = (unsigned long)desk * 4; end = first + 4; }
+    most = 0;
+    for (unsigned long i = first; areas && i + 4 <= end && i + 4 <= n; i += 4) {
+        const int a[4] = { (int)areas[i], (int)areas[i + 1], (int)areas[i + 2], (int)areas[i + 3] };
+        int64_t area = vow_x_shared(screen, a, part);
+        if (area > most) { memcpy(r, part, sizeof part); most = area; }
+    }
+    if (areas) vx.xfree(areas);
+    return true;
 }
 static bool vow_ctl_click_at(int x, int y, char *why) {
     if (!vow_x_load()) { snprintf(why, 300, "%s", vx.why); return false; }
@@ -1334,6 +1534,8 @@ static bool vow_ctl_list(VowCtlWin *out, int *n, char *why) { (void)out; *n = 0;
 static bool vow_ctl_grab(const VowCtlWin *w, uint8_t **rgba, int *pw, int *ph, char *why) { (void)w; (void)rgba; (void)pw; (void)ph; return vow_ios_no(why); }
 static bool vow_ctl_size(int *w, int *h, char *why) { *w = *h = 0; return vow_ios_no(why); }
 static bool vow_ctl_raise(const VowCtlWin *w, char *why) { (void)w; return vow_ios_no(why); }
+static bool vow_ctl_place(const char *app, const int r[4], char *why) { (void)app; (void)r; return vow_ios_no(why); }
+static bool vow_ctl_room(const char *app, int r[4], char *why) { (void)app; (void)r; return vow_ios_no(why); }
 static bool vow_ctl_click_at(int x, int y, char *why) { (void)x; (void)y; return vow_ios_no(why); }
 static bool vow_ctl_type_utf8(const char *s, char *why) { (void)s; return vow_ios_no(why); }
 static bool vow_ctl_key(int mods, const char *key, char *why) { (void)mods; (void)key; return vow_ios_no(why); }

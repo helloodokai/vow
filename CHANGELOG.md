@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.60
+
+Programs can move and size windows: `window_place` and `screen_room`.
+
+- `window_place(app, x, y, width, height) -> bool` (Control) moves and sizes an app's front ordinary window, in the
+  coordinates `windows()` gives, on any screen, without bringing the app forward. A minimised, maximised or full screen
+  window comes out of that first. True when it is where you asked, at that size or as near as its own size limits
+  allow. `Control("App")`, `VOW_AUDIT`, `VOW_CONFIRM`, waiting for the person and the Escape stop key all apply.
+- `screen_room(app) -> str` (Screen) is the usable part of the screen that window is mostly on, clear of the menu bar,
+  Dock or taskbar: `{"x", "y", "width", "height"}`, or `""` when the app has no window.
+- Both work on the program's own window too, by its app name, and never pick a panel or a menu bar popover.
+- macOS (Accessibility, AppKit for the program's own window), Windows and Linux (X11). iOS refuses both (E0593).
+
 ## v0.58
 
 A menu bar popover's arrow is the colour of its page; `ui_scroll` on Windows stops at the ends like elsewhere.
