@@ -2218,6 +2218,7 @@ def _app_checks():
         "pub fn add(a: i64, b: i64) -> i64\n  requires a >= 0\n{\n    return a + b;\n}\n"
         "pub fn slow(name: str) -> str uses Alloc {\n    return f\"now {name}\";\n}\n"
         "pub fn named(json: str, text: i64) -> str uses Alloc {\n    return f\"{json}{text}\";\n}\n"
+        "pub fn seen() -> str uses Ui, Alloc {\n    return base64_encode(page_picture(320));\n}\n"
         "fn main() uses Ui, Clock {\n    var held = 0;\n    while true {\n        let e = next_event();\n"
         "        if e.kind == \"call\" and e.name == \"slow\" {\n            held = e.id;\n            let t = timer_after(80);\n"
         "        } else if e.kind == \"call\" {\n            run_call(e.id);\n"
@@ -2231,7 +2232,8 @@ def _app_checks():
     probe = ('const heard = []; vow.on(t => heard.push(t)); const late = vow.slow("x"); const sum = await vow.add(2, 3); '
              'const bad = await vow.add(-1, 1).then(() => "ran", e => String(e.message)); const l = await late; '
              'const nm = await vow.named("j", 4); '
-             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad, nm];')
+             'const s = await vow.seen(); const i = new Image(); i.src = "data:image/jpeg;base64," + s; await i.decode().catch(() => 0); '
+             'await new Promise(r => setTimeout(r, 100)); await vowWindow.show(); return [sum, l, heard, bad, nm, s.slice(0, 4), i.naturalWidth];')
     try:
         p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=probe), capture_output=True, text=True, timeout=90) \
             if b.returncode == 0 else b
@@ -2244,7 +2246,9 @@ def _app_checks():
         got = []
     result(got[:3] == [5, "later", ["ready"]] and "a >= 0" in str(got[3:4]),
            "app: with fn main, page calls are events: one answered later, others run now, and page_send reaches vow.on", out)
-    result(got[4:] == ["j4"], "app: a parameter named json or text does not hide the page bridge's own helpers", out)
+    result(got[4:5] == ["j4"], "app: a parameter named json or text does not hide the page bridge's own helpers", out)
+    result(got[5:] == (["/9j/", 320] if system == "Darwin" else ["", 0]),
+           "app: page_picture gives the page as a JPEG of the width asked (macOS), nothing elsewhere", out)
 
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
     _page_checks(system, tmp)
@@ -2693,6 +2697,19 @@ if shutil.which("curl"):
                r.stdout + r.stderr[-300:])
     _srv.shutdown()
     shutil.rmtree(_tmp, ignore_errors=True)
+
+# a picture put to a model: its path is what the declared folder holds, not the chat or the words beside it
+_tmp = Path(tempfile.mkdtemp())
+(_tmp / "pics").mkdir()
+for _at in ("pics/a.jpg", "b.jpg"):
+    (_tmp / _at).write_bytes(b"\xff\xd8\xff\xe0")
+for _call, _in in (('println(f"{json_len(chat_add_image(chat_new("x"), "pics/a.jpg", "see"), "messages")}");', True),
+                   ('println(f"{json_len(chat_add_image(chat_new("x"), "b.jpg", "see"), "messages")}");', False)):
+    (_tmp / "main.vow").write_text('fn main() uses Io, Alloc, Fs(read, "pics") { ' + _call + ' }\n')
+    r = subprocess.run(VOWC + ["run", "main.vow"], cwd=_tmp, capture_output=True, text=True)
+    result(r.stdout.strip() == "1" if _in else r.returncode == 101 and "outside the declared Fs folders: b.jpg" in r.stderr,
+           f"chat_add_image reads a picture {'inside' if _in else 'only inside'} the declared folder", r.stdout + r.stderr[-300:])
+shutil.rmtree(_tmp, ignore_errors=True)
 
 # review cards are honest about escape hatches: Proc and Ffi can do anything unless the vow.policy sandbox holds
 # them, and desktop effects take the OS sandbox away

@@ -778,8 +778,9 @@ class ExprGen:
             args.append(loc)
             scopes = self.fs_scopes(eff) if any(x.startswith("Fs") for x in eff) else ""
             if scopes:
-                p, i = self.tmp(), 1 if "Alloc" in eff else 0
-                first, args[i] = args[i], p
-                return f'({{ VS_u8 {p} = {first}; vow_fs_check({p}, "{scopes}", {loc}); {cfn}({", ".join(args)}); }})'
+                # the path is the first argument, but for a picture put to a model, which comes after the words or the chat
+                p, i = self.tmp(), (1 if "Alloc" in eff else 0) + (1 if n in ("ask_image", "chat_add_image") else 0)
+                path, args[i] = args[i], p
+                return f'({{ VS_u8 {p} = {path}; vow_fs_check({p}, "{scopes}", {loc}); {cfn}({", ".join(args)}); }})'
             return f"{cfn}({', '.join(args)})"
         raise NotImplementedError(n)

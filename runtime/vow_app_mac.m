@@ -240,6 +240,28 @@ void vow_app_push(const char *quoted, size_t n) {
     dispatch_async(dispatch_get_main_queue(), ^{ [mainWeb evaluateJavaScript:js completionHandler:nil]; });
 }
 
+/* page_picture: the page as it looks now, a JPEG w points wide the caller frees; NULL when there is none to give.
+   Called on a Vow thread, never the main one, which draws it */
+char *vow_app_picture(int w, size_t *n) {
+    __block NSData *jpg = nil;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!mainWeb || !mainWeb.window) { dispatch_semaphore_signal(done); return; }
+        WKSnapshotConfiguration *c = [WKSnapshotConfiguration new];
+        CGFloat scale = mainWeb.window.backingScaleFactor;
+        c.snapshotWidth = @(w / (scale > 0 ? scale : 1));
+        [mainWeb takeSnapshotWithConfiguration:c completionHandler:^(NSImage *img, NSError *e) {
+            NSBitmapImageRep *r = img ? [NSBitmapImageRep imageRepWithData:img.TIFFRepresentation] : nil;
+            jpg = [r representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.8}];
+            dispatch_semaphore_signal(done);
+        }];
+    });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC)) || !jpg.length) return NULL;
+    char *out = malloc(jpg.length);
+    if (out) { memcpy(out, jpg.bytes, jpg.length); *n = jpg.length; }
+    return out;
+}
+
 @implementation VowBridge
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg
                  replyHandler:(void (^)(id, NSString *))reply {
@@ -271,7 +293,9 @@ void vow_app_push(const char *quoted, size_t n) {
     if ([u.scheme isEqualToString:@"vow"] || [u.scheme isEqualToString:@"about"] || [u.scheme isEqualToString:@"blob"] || [u.scheme isEqualToString:@"data"]) {
         decide(WKNavigationActionPolicyAllow); return;
     }
-    if (nav.navigationType == WKNavigationTypeLinkActivated && ([u.scheme isEqualToString:@"https"] || [u.scheme isEqualToString:@"http"] || [u.scheme isEqualToString:@"mailto"]))
+    /* only the app's own page opens the browser: a script in a sandboxed frame can press its own link, and an address
+       can carry out anything the frame was shown */
+    if (nav.sourceFrame.isMainFrame && nav.navigationType == WKNavigationTypeLinkActivated && ([u.scheme isEqualToString:@"https"] || [u.scheme isEqualToString:@"http"] || [u.scheme isEqualToString:@"mailto"]))
         [[NSWorkspace sharedWorkspace] openURL:u];
     decide(WKNavigationActionPolicyCancel);
 }

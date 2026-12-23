@@ -1100,6 +1100,8 @@ fn main() uses Ui, Model {
   whatever the app's pub fns may, so a function calling it must declare their effects. `reply(id, text)`
   answers as the pub fn would return it (JSON for structs and lists); `reply_error(id, why)` rejects the
   page's promise. `page_send(text)` reaches every `vow.on(f)` handler in the page, so the page never polls.
+- `page_picture(width)` is the app's own page as it looks now, a JPEG (macOS; "" elsewhere and under `--mcp`): show a
+  model what it made, with no screen recording permission.
 - macOS, Windows, Linux and iOS. See `examples/ask_app`.
 - The same loop runs under `--mcp` (`vowc run main.vow --mcp`, `vowc build --mcp`) when the file's `fn main`
   calls `next_event`: each `tools/call` is a `"call"` event, `run_call`/`reply`/`reply_error` answer its

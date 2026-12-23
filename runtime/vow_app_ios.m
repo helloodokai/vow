@@ -381,6 +381,8 @@ static void answered(void *ctx, bool ok, char *out, size_t n) {
     free(out);
     dispatch_async(dispatch_get_main_queue(), ^{ if (ok) reply(text ?: @"", nil); else reply(nil, text ?: @"failed"); });
 }
+/* page_picture: this shell has none to give yet */
+char *vow_app_picture(int w, size_t *n) { (void)w; (void)n; return NULL; }
 /* page_send: the page's vow.on handlers get the text */
 void vow_app_push(const char *quoted, size_t n) {
     NSString *q = [[NSString alloc] initWithBytes:quoted length:n encoding:NSUTF8StringEncoding];
@@ -407,7 +409,7 @@ void vow_app_push(const char *quoted, size_t n) {
     if ([s isEqualToString:@"vow"] || [s isEqualToString:@"about"] || [s isEqualToString:@"blob"] || [s isEqualToString:@"data"]) {
         decide(WKNavigationActionPolicyAllow); return;
     }
-    if (nav.navigationType == WKNavigationTypeLinkActivated && outsideScheme(s)) openOutside(u);
+    if (nav.sourceFrame.isMainFrame && nav.navigationType == WKNavigationTypeLinkActivated && outsideScheme(s)) openOutside(u);   /* never a frame's own script */
     decide(WKNavigationActionPolicyCancel);
 }
 
