@@ -38,6 +38,7 @@ USAGE = """usage:
   vowc manifest FILES...
   vowc map      SERVICE_DIRS... [-o map.html]   what a system of services may do, from their vow.policy files
   vowc doc [WORD]          every library function, optionally filtered; vowc doc E0501 explains a diagnostic
+  vowc explain CODE        the same as vowc doc CODE
   vowc build    FILE --app [-o OUT] [--release]        a desktop app: a native window around FILE's ui/ folder
                                                        (macOS .app, Windows .exe, Linux executable)
   vowc run      FILE --app                             build it and open the window; Ctrl/Cmd-R reloads the page
@@ -513,10 +514,12 @@ def test(ck, entry, emit_c):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] in ("-h", "--help"):
+    if not argv or argv[0] in ("-h", "--help", "help"):
         print(USAGE)
         return 0
     cmd, rest = argv[0], argv[1:]
+    if cmd == "explain":                         # rustc's habit: vowc explain E0202 is vowc doc E0202
+        cmd = "doc"
     if cmd == "doc":
         from .agent_cmds import doc
         if "--html" in rest:
@@ -570,7 +573,16 @@ def main(argv=None):
     if cmd == "map" and files:
         from .sysmap import run as system_map
         return system_map(files, out)
-    if cmd not in ("check", "build", "run", "test", "manifest", "fix", "review") or not files:
+    known = ("check", "build", "run", "test", "manifest", "fix", "review", "doc", "new", "deploy", "map")
+    if cmd not in known:
+        import difflib
+        near = [{"compile": "build", "lint": "check", "init": "new", "create": "new", "docs": "doc",
+                 "exec": "run", "start": "run"}.get(cmd)] if cmd in ("compile", "lint", "init", "create", "docs",
+                                                                     "exec", "start") else difflib.get_close_matches(cmd, known, n=1)
+        print(f"vowc: unknown command '{cmd}'" + (f"; did you mean 'vowc {near[0]}'?" if near else "")
+              + " (vowc --help lists them)", file=sys.stderr)
+        return 2
+    if cmd not in known[:7] or not files:
         print(USAGE, file=sys.stderr)
         return 2
     if cmd == "review":
