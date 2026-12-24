@@ -1,0 +1,3 @@
+// expect E0202 "handles such as a database"
+fn count(db: ptr) -> i64 uses Db, Alloc { return json_len(db_query(db, "SELECT 1", list(str)), ""); }
+fn main() uses Io, Alloc, Db { let db = db_open(":memory:"); println(f"{count(db)}"); }

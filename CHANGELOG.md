@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.73
+
+- Path helpers: `path_join(dir, name)`, `path_name(p)`, `path_dir(p)` and `path_ext(p)`. They are pure text and
+  give the same answers on every system: `/` and `\` both separate, `C:\` counts as a root, a join writes `/`
+  (which Windows accepts), and an absolute name wins a join. Every file tool used to cut paths by hand.
+- Passing a `ptr` where a handle is wanted (or the reverse) now says what handles are: "handles such as a
+  database from db_open or a socket from tcp_listen and tcp_accept are i64". AGENTS.md says so too. Found
+  writing a notes API the way an agent would; that, a CSV report and a folder walker otherwise worked first time.
+
 ## v0.72
 
 - New warning W0211: a `let` or `var` that nothing reads. It is dead code, or a result that was meant to be

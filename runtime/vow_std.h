@@ -2228,6 +2228,54 @@ static bool vow_date_parse(VS_u8 s, int64_t v[3]) {
     bool leap = (v[0] % 4 == 0 && v[0] % 100 != 0) || v[0] % 400 == 0;
     return v[2] <= days[v[1] - 1] + (v[1] == 2 && leap);
 }
+/* ---------- paths: pure text, the same on every system; '/' and '\\' both separate, a join writes '/' ---------- */
+static inline bool vow_path_sep(uint8_t c) { return c == '/' || c == '\\'; }
+static inline bool vow_path_abs(VS_u8 p) {
+    return (p.len > 0 && vow_path_sep(p.ptr[0])) ||
+           (p.len > 2 && isalpha(p.ptr[0]) && p.ptr[1] == ':' && vow_path_sep(p.ptr[2]));   /* C:\ or C:/ */
+}
+static inline int64_t vow_path_root(VS_u8 p) {          /* length of the root: "/" 1, "C:/" 3, none 0 */
+    if (p.len > 2 && isalpha(p.ptr[0]) && p.ptr[1] == ':' && vow_path_sep(p.ptr[2])) return 3;
+    return p.len > 0 && vow_path_sep(p.ptr[0]) ? 1 : 0;
+}
+static inline VS_u8 vow_path_trail(VS_u8 p) {           /* without trailing separators, keeping the root */
+    int64_t r = vow_path_root(p);
+    while (p.len > r && vow_path_sep(p.ptr[p.len - 1])) p.len--;
+    return p;
+}
+static VS_u8 vow_path_join(VowArena *a, VS_u8 x, VS_u8 y, VOW_LOCP) {
+    if (x.len == 0 || vow_path_abs(y)) return y;
+    if (y.len == 0) return x;
+    bool sep = vow_path_sep(x.ptr[x.len - 1]);
+    VS_u8 r = vow_str_new(a, x.len + y.len + (sep ? 0 : 1), vf_, vl_);
+    memcpy(r.ptr, x.ptr, (size_t)x.len);
+    if (!sep) r.ptr[x.len] = '/';
+    memcpy(r.ptr + x.len + (sep ? 0 : 1), y.ptr, (size_t)y.len);
+    return r;
+}
+static VS_u8 vow_path_name(VS_u8 p, VOW_LOCP) {
+    (void)vf_; (void)vl_;
+    p = vow_path_trail(p);
+    int64_t r = vow_path_root(p), i = p.len;
+    if (p.len == r) return (VS_u8){ p.ptr, 0 };
+    while (i > r && !vow_path_sep(p.ptr[i - 1])) i--;
+    return (VS_u8){ p.ptr + i, p.len - i };
+}
+static VS_u8 vow_path_dir(VS_u8 p, VOW_LOCP) {
+    (void)vf_; (void)vl_;
+    p = vow_path_trail(p);
+    int64_t r = vow_path_root(p), i = p.len;
+    if (p.len == r) return p;                            /* the root's folder is the root */
+    while (i > r && !vow_path_sep(p.ptr[i - 1])) i--;
+    VS_u8 d = { p.ptr, i };
+    return vow_path_trail(d);
+}
+static VS_u8 vow_path_ext(VS_u8 p, VOW_LOCP) {
+    VS_u8 n = vow_path_name(p, vf_, vl_);
+    for (int64_t i = n.len - 1; i > 0; i--)
+        if (n.ptr[i] == '.') return (VS_u8){ n.ptr + i, n.len - i };
+    return (VS_u8){ n.ptr, 0 };
+}
 static bool vow_date_valid(VS_u8 s, VOW_LOCP) { (void)vf_; (void)vl_; int64_t v[3]; return vow_date_parse(s, v); }
 static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
     int64_t v[3];

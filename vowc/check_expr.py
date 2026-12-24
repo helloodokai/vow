@@ -320,6 +320,9 @@ class ExprMixin:
 
     def cast_hint(self, want, got):
         """How to fix a mismatch between `want` (the type needed) and `got`."""
+        if {plain(want), plain(got)} == {I64, PTR}:
+            return ("; handles such as a database from db_open or a socket from tcp_listen and tcp_accept are i64: "
+                    "declare them i64 (ptr is only for C, with Ffi)")
         if plain(want) == plain(got) and want != got:
             return f"; {got} and {want} are different types, so convert on purpose with 'x as {want}'"
         if is_num(want) and is_num(got):

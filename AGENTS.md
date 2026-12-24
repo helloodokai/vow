@@ -299,6 +299,7 @@ type Check = fn(str) -> bool;              // a short name for a function type
 let text = read_file("in.txt");                 // Fs; stops with a clear message if missing
 let maybe = try_read_file("x.txt", "");         // default instead of stopping
 write_file("out.txt", text);  append_file(p, s);  list_dir(".");  make_dir("a/b");
+let p = path_join(dir, name);                   // pure text: path_name(p), path_dir(p), path_ext(p) == ".txt"
 real_path("node_modules/x");                     // absolute, symlinks followed; "" if missing
 let out = run(f"ls {shell_quote(path)}");       // Proc; stdout as text; last_status() for the code
 ```
@@ -479,7 +480,7 @@ Command line: `arg_count()` counts arg(0) too, like C argc, so the first user ar
 ## Database (SQLite built in; Postgres through the same functions)
 
 ```
-let db = db_open("app.db");                      // Db; ":memory:" for a scratch database
+let db = db_open("app.db");                      // Db; an i64 handle (fn f(db: i64)); ":memory:" for scratch
 let pg = db_open(env("DATABASE_URL", ""));       // postgres://user:pass@host:5432/name works the same way
 if pg < 0 { eprintln(db_error(-1)); exit(1); }   // db_error(-1): why db_open failed
 db_exec(db, "CREATE TABLE IF NOT EXISTS todo(id INTEGER PRIMARY KEY, title TEXT)", list(str));

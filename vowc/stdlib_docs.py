@@ -109,6 +109,13 @@ GROUPS = [
         ("make_dir(path)", "parents too", ""),
         ("list_dir(path)", "names, sorted", ""),
         ("real_path(path)", "absolute, symlinks followed; \"\" if missing", ""),
+        ("path_join(dir, name)", "dir/name; name if it is absolute. Pure text, the same on every system: '/' and '\\' "
+         "both separate, and a join writes '/', which Windows accepts too", 'path_join("logs", "a.txt") == "logs/a.txt"'),
+        ("path_name(path)", "the last part; trailing separators do not count", 'path_name("/tmp/a.txt") == "a.txt"'),
+        ("path_dir(path)", "everything before the last part; \"\" if there is none, the root for a file at the root",
+         'path_dir("/tmp/a.txt") == "/tmp"'),
+        ("path_ext(path)", "the last part's extension with its dot; \"\" for none and for a name starting with a dot",
+         'path_ext("a.tar.gz") == ".gz"'),
     ]),
     ("Processes and environment", "", [
         ("run(command)", "runs through the shell and returns stdout; last_status() gives the exit code", ""),

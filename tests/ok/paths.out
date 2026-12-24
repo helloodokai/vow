@@ -1,0 +1,18 @@
+logs/a.txt
+logs/a.txt
+C:\data/a.txt
+/etc/x
+D:\x
+a.txt
+logs
+/tmp/a.txt       name=a.txt dir=/tmp ext=.txt
+a.tar.gz         name=a.tar.gz dir= ext=.gz
+.bashrc          name=.bashrc dir= ext=
+dir/sub/         name=sub dir=dir ext=
+/                name= dir=/ ext=
+/a               name=a dir=/ ext=
+C:\Users\me\n.md name=n.md dir=C:\Users\me ext=.md
+C:\x             name=x dir=C:\ ext=
+                 name= dir= ext=
+noext.           name=noext. dir= ext=.
+a/b.c/d          name=d dir=a/b.c ext=
