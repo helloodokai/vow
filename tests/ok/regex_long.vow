@@ -1,0 +1,13 @@
+// long patterns compile in a loop, not a recursion per piece, so they cannot overflow the stack
+fn main() uses Io, Alloc {
+    println(f"{re_test("x a|b|c y", "a|b|c")} {re_find("hello world", "wor|hel")} {re_find("zzc", "a|b|c")}");
+    println(f"{re_groups("2026-12-15", "(\\d+)-(\\d+)")[2]} {re_replace("aXbXc", "X|Y", "-")} {re_test("ab", "^(a|b)+$")}");
+    var p = "";
+    for i in 0..5000 { p = f"{p}a"; }
+    var t = "";
+    for i in 0..5000 { t = f"{t}a"; }
+    println(f"{re_test(t, p)}");
+    var q = "x";
+    for i in 0..3000 { q = f"{q}|y{i}"; }
+    println(f"{re_test("y2999", q)} {re_test("y3000", q)} {re_valid("a***")}");
+}

@@ -1,0 +1,12 @@
+// date_valid checks text before the date functions see it; days a month does not have are not dates
+fn main() uses Io, Alloc {
+    let tries = list_of(["2026-12-24", "2024-02-29", "2026-02-29", "2026-02-30", "2000-02-29", "1900-02-29",
+                         "2026-04-31", "2026-13-01", "2026-12-2", "26-12-24", "", "2026-12-24x"]);
+    for t in tries {
+        if date_valid(t) {
+            println(f"{t} ok {date_weekday(t)}");
+        } else {
+            println(f"{t} no");
+        }
+    }
+}

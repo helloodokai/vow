@@ -272,6 +272,8 @@ GROUPS = [
         ("utc_time(local)", "the reverse. A local time a clock change skips or repeats gets the system's usual answer "
          "(mktime with tm_isdst -1; Windows' own conversion)", ""),
         ("sleep_ms(ms)", "pauses this many milliseconds (at most a day); for polling and backing off. A page cannot pause", ""),
+        ("date_valid(date)", "true if date is YYYY-MM-DD with a day that month has; check text from a person or a request "
+         "first, as the other date functions stop the program on a bad date", 'not date_valid("2026-02-30")'),
         ("date_days(date)", "days since 1970-01-01", 'date_days("1970-01-02") == 1'),
         ("date_from_days(days)", "", 'date_from_days(0) == "1970-01-01"'),
         ("date_add_days(date, days)", "", 'date_add_days("2026-12-31", 1) == "2027-01-01"'),
