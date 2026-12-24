@@ -287,6 +287,9 @@ static void push_ui(void *js) {
     }
     free(js);
 }
+/* menubar_icon: no menu bar item on this system yet (vow-menubar makes one on macOS) */
+bool vow_app_menubar_icon(const char *name) { (void)name; return false; }
+
 void vow_app_push(const char *quoted, size_t n) {
     char *js = (char *)malloc(n + 64);
     if (!js) return;

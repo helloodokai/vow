@@ -148,6 +148,7 @@ STD = {
     "reply_error":    ([I64, STR], BOOL, {"Ui"}, "vow_reply_error"),
     "run_call":       ([I64], BOOL, {"Ui"}, "vow_run_call"),
     "page_send":      ([STR], BOOL, {"Ui"}, "vow_page_send"),
+    "menubar_icon":   ([STR], BOOL, {"Ui"}, "vow_menubar_icon"),
     "page_picture":   ([I64], STR, A | {"Ui"}, "vow_page_picture"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
     "date_valid":   ([STR], BOOL, set(), "vow_date_valid"),

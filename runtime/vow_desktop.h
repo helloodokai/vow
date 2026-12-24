@@ -705,6 +705,7 @@ static bool vow_reply(int64_t id, VS_u8 text, VOW_LOCP) { (void)id; (void)text; 
 static bool vow_reply_error(int64_t id, VS_u8 why, VOW_LOCP) { (void)id; (void)why; return vow_no_page("reply_error", vf_, vl_); }
 static bool vow_run_call(int64_t id, VOW_LOCP) { (void)id; return vow_no_page("run_call", vf_, vl_); }
 static bool vow_page_send(VS_u8 text, VOW_LOCP) { (void)text; return vow_no_page("page_send", vf_, vl_); }
+static bool vow_menubar_icon(VS_u8 name, VOW_LOCP) { (void)name; (void)vf_; (void)vl_; return false; }
 static VS_u8 vow_page_picture(VowArena *a, int64_t width, VOW_LOCP) { (void)width; return vow_str_new(a, 0, vf_, vl_); }
 #endif
 static int vow_stop_due;               /* Escape was pressed and the loop has not heard yet (atomic: vow_control.h's watch sets it) */

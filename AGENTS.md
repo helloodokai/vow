@@ -1000,6 +1000,9 @@ links and fields inside still get their clicks, and so does anything marked `dat
 high; macOS tints it, `template=no` keeps its colours), `page` (optional) opens in a popover of `size`
 with the same `vow` functions, and `vowWindow.show()` there brings the main window forward. With a menu bar
 item the app keeps running when its window closes. A wrong setting is E0591, checked on every system.
+To change the icon while the app runs (busy, unread, recording), put each picture in `ui/` and call
+`menubar_icon("busy.png")` (`uses Ui`) from the program; it answers false if there is no such picture.
+macOS only for now: elsewhere there is no menu bar item yet and it answers false.
 
 iPhone and iPad (a Mac with Xcode):
 

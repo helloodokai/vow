@@ -390,6 +390,9 @@ static void answered(void *ctx, bool ok, char *out, size_t n) {
 /* page_picture: this shell has none to give yet */
 char *vow_app_picture(int w, size_t *n) { (void)w; (void)n; return NULL; }
 /* page_send: the page's vow.on handlers get the text */
+/* menubar_icon: no menu bar item on this system yet (vow-menubar makes one on macOS) */
+bool vow_app_menubar_icon(const char *name) { (void)name; return false; }
+
 void vow_app_push(const char *quoted, size_t n) {
     NSString *q = [[NSString alloc] initWithBytes:quoted length:n encoding:NSUTF8StringEncoding];
     if (!q) return;

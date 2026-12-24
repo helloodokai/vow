@@ -2279,22 +2279,27 @@ def _app_checks():
     # window chrome: a smallest size and a menu bar item with its own page still load the page and its helpers
     d = Path(tempfile.mkdtemp(dir=tmp), "chrome")
     (d / "ui").mkdir(parents=True)
-    (d / "main.vow").write_text("pub fn f() -> i64 { return 7; }\n")
+    (d / "main.vow").write_text("pub fn f() -> i64 { return 7; }\n"
+                                "pub fn icon(name: str) -> bool uses Ui { return menubar_icon(name); }\n")
     (d / "ui" / "index.html").write_text('<head><meta name="vow-window" content="min=360x640">'
                                          '<meta name="vow-menubar" content="icon=icon.png; page=bar.html"></head>'
                                          '<div data-vow-drag>top</div>')
     (d / "ui" / "bar.html").write_text("<p>bar</p>")
     shutil.copy(ROOT / "examples/camera_app/icon.png", d / "ui" / "icon.png")
+    shutil.copy(ROOT / "examples/camera_app/icon.png", d / "ui" / "busy.png")
     app = Path(tmp, "Chrome.app")
     b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(app)], capture_output=True, text=True)
     # the window closed with its red button, then brought back by vowWindow.show() (twice): it must not be freed
     probe = ('const f = await vow.f(); const close = () => window.webkit.messageHandlers.vow.postMessage({name: "_vow/close", args: ""}); '
              'const wait = () => new Promise(r => setTimeout(r, 300)); '
-             'for (let i = 0; i < 2; i++) { await close(); await wait(); await vowWindow.show(); await wait(); } return [f, typeof vowWindow.show];')
+             'for (let i = 0; i < 2; i++) { await close(); await wait(); await vowWindow.show(); await wait(); } '
+             'const icons = [await vow.icon("busy.png"), await vow.icon("../main.vow"), await vow.icon("nope.png"), await vow.icon("bar.html")]; '
+             'return [f, typeof vowWindow.show, icons];')
     p = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
                        env=dict(os.environ, VOW_APP_PROBE=probe)) if b.returncode == 0 else b
-    result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function"]'],
-           "app: with a menu bar item the page loads and calls Vow, and the window closes and opens again",
+    result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function",[true,false,false,false]]'],
+           "app: with a menu bar item the page loads and calls Vow, the window closes and opens again, and "
+           "menubar_icon swaps the picture (only a picture inside ui/)",
            f"exit {p.returncode}: " + p.stdout[-300:] + p.stderr[-500:])
 
 

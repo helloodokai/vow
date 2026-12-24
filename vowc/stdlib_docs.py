@@ -685,6 +685,9 @@ GROUPS = [
         ("page_send(text)", "sends text to the page unasked; it arrives at each vow.on(text => ...) handler. Under "
          "--mcp it is an MCP log message on stdout: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\","
          "\"params\":{\"level\":\"info\",\"logger\":\"page_send\",\"data\":TEXT}}", ""),
+        ("menubar_icon(name)", "shows another picture in ui/ as the app's menu bar item, at once (vow-menubar made the "
+         "item; it keeps that item's template setting). false when there is no such item or picture (under --mcp, "
+         "outside an app; for now, off macOS). Names stay inside ui/", "menubar_icon(\"busy.png\")"),
         ("page_picture(width)", "the app's own page as it looks now, a JPEG that many pixels wide (16 to 8192): no "
          "screen recording permission, and nothing of any other app's. \"\" when there is none (under --mcp; for now, "
          "off macOS)", ""),
