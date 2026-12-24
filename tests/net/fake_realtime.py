@@ -1,7 +1,8 @@
 """A stand-in realtime model for the test suite: a WebSocket server that speaks OpenAI's realtime events.
 Each connection: session.created; for each typed message and response.create, the reply "Hello there!" in two
 pieces (and 100 ms of quiet sound with "sound"); then, as if the person spoke, "How are you?" and the reply
-"Fine."; then it hangs up. Logs the key, the instructions and what was typed, one JSON line each.
+"Fine."; then it hangs up. On /v1/live/ it speaks the Live events instead: pieces of words with no end of turn, a
+delegation, and a goodbye when asked (or by itself). Logs the key, the instructions and what was typed, one JSON line each.
     python3 fake_realtime.py PORT LOG [sound]"""
 import base64, hashlib, json, socket, struct, sys, threading
 
@@ -48,6 +49,47 @@ def reply(c, words):
     send(c, {"type": "response.done", "response": {"status": "completed", "usage": {"input_tokens": 5, "output_tokens": 7}}})
 
 
+def live(c, lock=threading.Lock()):
+    """The Live protocol: session.start, then both sides at once."""
+    op, data = recv_frame(c)
+    start = json.loads(data)
+    log({"start": start})
+    if start["type"] != "session.start":
+        return send(c, {"type": "error", "error": {"message": "session.start comes first"}})
+    send(c, {"type": "session.started", "session": {"id": "live_1"}})
+    heard, done = [], threading.Event()
+
+    def listen():
+        try:
+            while True:
+                op, data = recv_frame(c)
+                if op == 8:
+                    break
+                ev = json.loads(data) if op == 1 else {}
+                if ev.get("type") == "session.input_audio.append":
+                    kind = "sound" if any(base64.b64decode(ev["audio"])) else "silence"
+                    if kind not in heard:
+                        heard.append(kind); log({"microphone": kind})
+                elif ev.get("type") == "session.close":
+                    log({"asked": "to close"}); break
+        except (ConnectionError, OSError):
+            pass
+        done.set()
+    threading.Thread(target=listen, daemon=True).start()
+
+    def say(words, kind="output", wait=1.6):
+        for w in words:
+            send(c, {"type": f"session.{kind}_transcript.delta", "delta": w})
+            if SOUND and kind == "output":
+                send(c, {"type": "session.output_audio.delta", "delta": base64.b64encode(b"\0\0" * 2400).decode()})
+        return done.wait(wait)
+    if not (say(["Hello", " there!"]) or say([" How are", " you? "], "input", 0.1) or say(["Fine."])):
+        send(c, {"type": "session.delegation.created", "delegation": {"id": "d1"}})
+    send(c, {"type": "session.closed", "reason": "requested", "usage": {"seconds": 3}})
+    send(c, b"\x03\xe8", 8)
+    done.wait(2)
+
+
 def serve(c):
     req = b""
     while b"\r\n\r\n" not in req:
@@ -61,6 +103,8 @@ def serve(c):
     acc = base64.b64encode(hashlib.sha1((hdrs["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
     c.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                f"Sec-WebSocket-Accept: {acc}\r\n\r\n").encode())
+    if head[0].split()[1].startswith("/v1/live/"):
+        return live(c)
     send(c, {"type": "session.created", "session": {}})
     while True:
         op, data = recv_frame(c)

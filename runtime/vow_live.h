@@ -8,6 +8,13 @@
    you stop talking and answers. realtime_say sends typed text instead. While the reply plays the microphone is
    not sent, so the model does not hear itself through the speakers.
 
+   Two protocols, told apart by the URL's path: OpenAI's Realtime (.../v1/realtime) and its Live API (.../v1/live/...,
+   for gpt-live models), which listens and speaks at once. VOW_REALTIME_MODEL names the model, and a gpt-live one picks
+   the Live URL by itself; VOW_REALTIME_EXTRA is a JSON object of more session fields. Live sends words in pieces with
+   no event at the end of a turn, so the pieces are gathered here: "heard" comes once you have stopped, "done" once the
+   reply has. It takes speech only, so realtime_say gives false. Its microphone stream may not pause: silence is sent
+   while a reply plays. VOW_REALTIME_HEADPHONES=1 sends the microphone all the time, so you can talk over the model.
+
    One thread per conversation owns the socket; capture and playback have their own (or the system's):
      macOS:   AudioQueue (AudioToolbox)
      Windows: waveIn and waveOut
@@ -55,6 +62,10 @@ typedef struct {
     VowMB said;             /* replay: what realtime_say said that the recording has not reached, each 4-byte length + text */
     VowWsc w; pthread_t th; bool th_on;
     bool out_on, in_on, mute;   /* mute: sound could not play, so only the words come */
+    bool phones;                /* VOW_REALTIME_HEADPHONES: the microphone is sent while a reply plays too */
+    bool live, ready, over;     /* the Live protocol: session.started has come; session.closed has */
+    bool talking, backend, told_ask, told_say; /* a reply is under way; a delegation backend was given; hints printed */
+    VowMB hear; int64_t last_heard, last_reply;   /* Live: the words of this turn so far, and when each side last spoke */
 #if defined(__APPLE__)
     AudioQueueRef oq, iq;
 #elif defined(_WIN32)
@@ -88,6 +99,26 @@ static void vow_live_event(VowLive *L, char kind, const char *p, size_t n) {
     vmb_put(&L->ev, &kind, 1); vmb_put(&L->ev, &len, 4); vmb_put(&L->ev, p, n);
     pthread_cond_broadcast(&L->cv);
 }
+/* a Live event, made from its pieces: the recording keeps these, so a replay does not depend on timing. L->mu held */
+static void vow_live_turn(VowLive *L, char kind, const char *p, size_t n) {
+    vow_live_event(L, kind, p, n);
+    if (L->mode != 2) return;
+    char head[48]; snprintf(head, sizeof head, "{\"type\":\"vow.%s\",\"text\":", kind == 'r' ? "reply" : kind == 'h' ? "heard" : "done");
+    vmb_str(&L->tape, head); vmb_json(&L->tape, (const uint8_t *)p, (int64_t)n); vmb_put(&L->tape, "}\n", 2);
+}
+static void vow_live_flush_heard(VowLive *L) {
+    size_t s = 0, e = L->hear.n;
+    while (s < e && isspace((uint8_t)L->hear.p[s])) s++;
+    while (e > s && isspace((uint8_t)L->hear.p[e - 1])) e--;
+    if (e > s) vow_live_turn(L, 'h', L->hear.p + s, e - s);
+    L->hear.n = 0;
+}
+/* Live has no event at the end of a turn: a second with nothing more said, and nothing left to play, ends one */
+static void vow_live_idle(VowLive *L, bool now) {
+    int64_t t = vow_http_now_ms(), spoke = L->last_reply > L->sounding ? L->last_reply : L->sounding;
+    if (L->hear.n && (now || t - L->last_heard > 1000)) vow_live_flush_heard(L);
+    if (L->talking && (now || (!L->play.n && t - spoke > 1000))) { L->talking = false; vow_live_turn(L, 'd', "", 0); }
+}
 static void vow_live_send(VowLive *L, VowMB *m) {
     uint32_t len = (uint32_t)m->n;
     pthread_mutex_lock(&L->mu);
@@ -106,14 +137,20 @@ static void vow_live_take(VowLive *L, uint8_t *dst, size_t n) {
 static void vow_live_heard(VowLive *L, const uint8_t *pcm, size_t n) {
     if (!n) return;
     pthread_mutex_lock(&L->mu);
-    bool quiet = !L->play.n && vow_http_now_ms() - L->sounding > 600 && !L->ended;
+    bool quiet = L->phones || (!L->play.n && vow_http_now_ms() - L->sounding > 600);
+    bool send = !L->ended && (L->live ? L->ready && !L->over : quiet);
     pthread_mutex_unlock(&L->mu);
-    if (!quiet) return;
+    if (!send) return;
     char *b = (char *)malloc(4 * ((n + 2) / 3) + 1);
     if (!b) return;
-    vow_b64_raw(pcm, n, b);
+    if (quiet) vow_b64_raw(pcm, n, b);
+    else {                                                     /* Live: a stream with no gaps, so silence and not the reply's echo */
+        uint8_t *hush = (uint8_t *)calloc(n, 1);
+        if (!hush) { free(b); return; }
+        vow_b64_raw(hush, n, b); free(hush);
+    }
     VowMB m = {0};
-    vmb_str(&m, "{\"type\":\"input_audio_buffer.append\",\"audio\":\""); vmb_str(&m, b); vmb_str(&m, "\"}");
+    vmb_str(&m, L->live ? "{\"type\":\"session.input_audio.append\",\"audio\":\"" : "{\"type\":\"input_audio_buffer.append\",\"audio\":\""); vmb_str(&m, b); vmb_str(&m, "\"}");
     free(b);
     vow_live_send(L, &m); vmb_free(&m);
 }
@@ -321,7 +358,7 @@ static void vow_live_server(VowLive *L, VowArena *a, const char *p, size_t n) {
     if (!vow_json_valid(d, "realtime", 0)) return;
     VowMark mk = vow_arena_mark(a);
     VS_u8 ty = ai_str(a, d, "type", "realtime", 0);
-    bool sound = ai_eq(ty, "response.output_audio.delta") || ai_eq(ty, "response.audio.delta");
+    bool sound = ai_eq(ty, "response.output_audio.delta") || ai_eq(ty, "response.audio.delta") || ai_eq(ty, "session.output_audio.delta");
     if (sound && L->mode != 1 && !L->mute) {                  /* replay has no sound; no speakers: the words still come */
         VS_u8 b = ai_str(a, d, "delta", "realtime", 0);
         uint8_t *pcm = (uint8_t *)malloc((size_t)b.len * 3 / 4 + 3);
@@ -337,7 +374,7 @@ static void vow_live_server(VowLive *L, VowArena *a, const char *p, size_t n) {
         free(pcm);
     }
     pthread_mutex_lock(&L->mu);
-    if (L->mode == 2 && !sound) { vmb_put(&L->tape, p, n); vmb_put(&L->tape, "\n", 1); }
+    if (L->mode == 2 && !sound && !L->live) { vmb_put(&L->tape, p, n); vmb_put(&L->tape, "\n", 1); }
     if (ai_eq(ty, "response.output_audio_transcript.delta") || ai_eq(ty, "response.audio_transcript.delta") ||
         ai_eq(ty, "response.output_text.delta") || ai_eq(ty, "response.text.delta")) {
         VS_u8 t = ai_str(a, d, "delta", "realtime", 0);
@@ -352,8 +389,30 @@ static void vow_live_server(VowLive *L, VowArena *a, const char *p, size_t n) {
         vow_live_event(L, 'd', "", 0);
     } else if (ai_eq(ty, "input_audio_buffer.speech_started")) {
         L->play.n = 0;                                          /* you spoke over the reply: it stops */
+    } else if (ai_eq(ty, "session.output_audio.delta")) {
+        L->talking = true; L->last_reply = vow_http_now_ms();
+    } else if (ai_eq(ty, "session.output_transcript.delta")) {
+        VS_u8 t = ai_str(a, d, "delta", "realtime", 0);
+        vow_live_flush_heard(L);                                /* the answer has begun: what was heard is complete */
+        L->talking = true; L->last_reply = vow_http_now_ms();
+        if (t.len) vow_live_turn(L, 'r', (const char *)t.ptr, (size_t)t.len);
+    } else if (ai_eq(ty, "session.input_transcript.delta")) {
+        VS_u8 t = ai_str(a, d, "delta", "realtime", 0);
+        vmb_put(&L->hear, t.ptr, (size_t)t.len); L->last_heard = vow_http_now_ms();
+    } else if (ai_eq(ty, "session.started")) {
+        L->ready = true;
+    } else if (ai_eq(ty, "session.closed")) {
+        vow_live_idle(L, true); L->over = true; pthread_cond_broadcast(&L->cv);
+    } else if (L->mode == 1 && ty.len > 4 && !memcmp(ty.ptr, "vow.", 4)) {      /* a recorded Live turn */
+        VS_u8 t = ai_str(a, d, "text", "realtime", 0);
+        if (!ai_eq(ty, "vow.live")) vow_live_event(L, ai_eq(ty, "vow.reply") ? 'r' : ai_eq(ty, "vow.heard") ? 'h' : 'd', (const char *)t.ptr, (size_t)t.len);
     }
     pthread_mutex_unlock(&L->mu);
+    if (ai_eq(ty, "session.delegation.created") && !L->backend && !L->told_ask) {
+        L->told_ask = true;
+        vow_live_cry("the model wants to look something up and has nothing to ask: name a backend, for example "
+                     "VOW_REALTIME_EXTRA={\"delegation\":{\"type\":\"responses\",\"responses\":{\"model\":\"...\"}}}", vow_lit(""));
+    }
     if (ai_eq(ty, "response.done")) {
         vow_ai_usage(vow_json_i64(d, ai_cs("response.usage.input_tokens"), 0, "realtime", 0),
                      vow_json_i64(d, ai_cs("response.usage.output_tokens"), 0, "realtime", 0));
@@ -386,10 +445,11 @@ static void *vow_live_main(void *p) {
         if (ok) r = vow_wsc_recv(&L->w, 20, &msg);
         else if (r == 0) while ((r = vow_wsc_recv(&L->w, 200, &msg)) > 0) vow_live_server(L, &a, msg.p, msg.n);   /* the send failed: what is left */
         if (r > 0) vow_live_server(L, &a, msg.p, msg.n);
+        if (L->live) { pthread_mutex_lock(&L->mu); vow_live_idle(L, r < 0 || !ok); pthread_mutex_unlock(&L->mu); }
         if (r < 0 || !ok) {
             if (r >= 0) vow_wsc_shut(&L->w);                      /* recv shuts the connection when it ends it */
             pthread_mutex_lock(&L->mu);
-            if (!L->stop) snprintf(L->why, sizeof L->why, "the connection to the model ended");
+            if (!L->stop && !L->over) snprintf(L->why, sizeof L->why, "the connection to the model ended");
             L->ended = true; pthread_cond_broadcast(&L->cv);
             pthread_mutex_unlock(&L->mu);
             break;
@@ -408,6 +468,25 @@ static void vow_live_text(VS_u8 t, const char *fn, VOW_LOCP) {
         char m[120]; snprintf(m, sizeof m, "%s: the text is at most %d bytes", fn, VOW_LIVE_TEXT_MAX); vow_panic(m, vf_, vl_);
     }
 }
+/* VOW_REALTIME_EXTRA: the text of a JSON object of more session fields, or NULL */
+static const char *vow_live_extra(VowLive *L, bool *audio, VOW_LOCP) {
+    const char *x = getenv("VOW_REALTIME_EXTRA");
+    while (x && isspace((uint8_t)*x)) x++;
+    if (!x || !*x) return NULL;
+    VS_u8 v = { (uint8_t *)x, (int64_t)strlen(x) };
+    if (x[0] != '{' || !vow_json_valid(v, vf_, vl_))
+        vow_panic("VOW_REALTIME_EXTRA must be a JSON object of session fields, e.g. {\"speech_eagerness\":\"low\"}", vf_, vl_);
+    if (vow_json_has(v, ai_cs("model"), vf_, vl_) || vow_json_has(v, ai_cs("instructions"), vf_, vl_))
+        vow_panic("VOW_REALTIME_EXTRA: the model is VOW_REALTIME_MODEL, and the instructions are realtime_open's", vf_, vl_);
+    L->backend = vow_json_has(v, ai_cs("delegation"), vf_, vl_);
+    *audio = vow_json_has(v, ai_cs("audio"), vf_, vl_);
+    return x;
+}
+/* the protocol, from the URL's path: .../v1/live/... or not */
+static bool vow_live_is_live(const char *url) {
+    const char *q = strchr(url, '?'), *p = strstr(url, "/live/");
+    return p && (!q || p < q);
+}
 static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
     vow_live_text(instructions, "realtime_open", vf_, vl_);
     int slot = -1; for (int i = 0; i < VOW_LIVE_MAX; i++) if (!vow_lives[i]) { slot = i; break; }
@@ -420,13 +499,25 @@ static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
     snprintf(L->key, sizeof L->key, "%016llx", (unsigned long long)vow_fnv(instructions.ptr, instructions.len, k));
     L->mode = vow_ai_mode();
     const char *url = getenv("VOW_REALTIME_URL");
-    if (!url || !*url) url = "wss://api.openai.com/v1/realtime?model=gpt-realtime";
+    const char *model = getenv("VOW_REALTIME_MODEL"); if (model && !*model) model = NULL;
+    const char *ph = getenv("VOW_REALTIME_HEADPHONES"); L->phones = ph && !strcmp(ph, "1");
+    if (model) for (const char *c = model; *c; c++) if (!isalnum((uint8_t)*c) && !strchr("-_.:/", *c))
+        vow_panic("VOW_REALTIME_MODEL is a model's name, like gpt-live-1.2", vf_, vl_);
+    char made[400];
+    if (!url || !*url) {
+        if (model && !strncmp(model, "gpt-live", 8)) snprintf(made, sizeof made, "wss://api.openai.com/v1/live/sessions");
+        else snprintf(made, sizeof made, "wss://api.openai.com/v1/realtime?model=%.200s", model ? model : "gpt-realtime");
+        url = made;
+    }
+    L->live = vow_live_is_live(url);
+    bool own_audio = false; const char *extra = vow_live_extra(L, &own_audio, vf_, vl_);
     char hu[4096], detail[200];
     snprintf(detail, sizeof detail, "a live voice conversation with %.150s", L->mode == 1 ? "a recording" : url);
     if (L->mode == 1) {
         L->rec = vow_ai_cas_get(L->key);
         if (!L->rec) snprintf(L->why, sizeof L->why, "no recorded conversation for these instructions in VOW_MODEL_CASSETTE (record it once with VOW_MODEL_MODE=record)");
         L->ended = !L->rec;
+        L->live = L->rec && !strncmp(L->rec, "{\"type\":\"vow.live\"", 18);
         vow_dt_done("realtime_open", detail, L->rec != NULL);
         return slot + 1;
     }
@@ -436,6 +527,7 @@ static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
     if (!key || !*key) key = kv = vow_kc_get("OPENAI_API_KEY", &kl);   /* typed into an app once */
     VS_u8 u = { (uint8_t *)url, (int64_t)strlen(url) };
     if (!vow_ws_as_http(u, hu, sizeof hu)) snprintf(L->why, sizeof L->why, "VOW_REALTIME_URL must start with ws:// or wss://");
+    else if (L->live && !model) snprintf(L->why, sizeof L->why, "set VOW_REALTIME_MODEL to the live model to talk with, like gpt-live-1.2");
     else if ((!key || !*key) && !vow_ai_local(hu))
         snprintf(L->why, sizeof L->why, "set OPENAI_API_KEY, VOW_REALTIME_URL for another service, or VOW_MODEL_CASSETTE to replay a recorded conversation");
     else if (!vow_dt_allow("realtime_open", detail)) snprintf(L->why, sizeof L->why, "declined");
@@ -448,10 +540,25 @@ static int64_t vow_live_open(VS_u8 instructions, VOW_LOCP) {
     if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
     if (L->why[0]) { L->ended = true; vow_dt_done("realtime_open", detail, false); return slot + 1; }
     VowMB m = {0};
-    vmb_str(&m, "{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\",\"instructions\":"); vmb_q(&m, instructions);
-    vmb_str(&m, ",\"output_modalities\":[\"audio\"],\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000},"
+    if (L->live) {
+        vmb_str(&m, "{\"type\":\"session.start\",\"session\":{\"model\":"); vmb_q(&m, ai_cs(model));
+        vmb_str(&m, ",\"instructions\":"); vmb_q(&m, instructions);
+        if (!own_audio) vmb_str(&m, ",\"audio\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}");
+        if (L->mode == 2) vmb_str(&L->tape, "{\"type\":\"vow.live\"}\n");
+    } else {
+        vmb_str(&m, "{\"type\":\"session.update\",\"session\":{\"type\":\"realtime\",\"instructions\":"); vmb_q(&m, instructions);
+        vmb_str(&m, ",\"output_modalities\":[\"audio\"]");
+        if (!own_audio) vmb_str(&m, ",\"audio\":{\"input\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000},"
                 "\"transcription\":{\"model\":\"gpt-4o-mini-transcribe\"},\"turn_detection\":{\"type\":\"server_vad\"}},"
-                "\"output\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}}}");
+                "\"output\":{\"format\":{\"type\":\"audio/pcm\",\"rate\":24000}}}");
+    }
+    if (extra) {                                               /* its fields, without its braces */
+        size_t n = strlen(extra), i = 1;
+        while (n && extra[n - 1] != '}') n--;
+        while (isspace((uint8_t)extra[i])) i++;
+        if (extra[i] != '}') { vmb_put(&m, ",", 1); vmb_put(&m, extra + i, n - 1 - i); }
+    }
+    vmb_str(&m, "}}");
     vow_live_send(L, &m); vmb_free(&m);
     vow_http_warm();
     L->th_on = pthread_create(&L->th, NULL, vow_live_main, L) == 0;
@@ -475,6 +582,10 @@ static bool vow_live_say(int64_t h, VS_u8 text, VOW_LOCP) {
     vow_live_text(text, "realtime_say", vf_, vl_);
     VowLive *L = vow_live_get(h);
     if (!L || L->ended) return false;
+    if (L->live) {                                             /* no text from the person in this protocol; instructions are not the same thing */
+        if (!L->told_say) { L->told_say = true; vow_flush(); vow_live_cry("realtime_say: a live model takes speech only; what it should know goes in realtime_open's instructions", vow_lit("")); }
+        return false;
+    }
     if (L->mode == 1) { uint32_t n = (uint32_t)text.len; vmb_put(&L->said, &n, 4); vmb_put(&L->said, text.ptr, (size_t)text.len); return true; }
     VowMB m = {0};
     vmb_str(&m, "{\"type\":\"conversation.item.create\",\"item\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":");
@@ -542,6 +653,13 @@ static void vow_live_close(int64_t h, VOW_LOCP) {
     if (!L) return;
     if (L->in_on) vow_live_in_stop(L);
     if (L->th_on) {
+        if (L->live && L->ready && !L->ended) {                /* Live says goodbye: its last words, and what it charges for */
+            VowMB m = {0}; vmb_str(&m, "{\"type\":\"session.close\"}"); vow_live_send(L, &m); vmb_free(&m);
+            struct timespec until; clock_gettime(CLOCK_REALTIME, &until); until.tv_sec += 5;
+            pthread_mutex_lock(&L->mu);
+            while (!L->over && !L->ended && pthread_cond_timedwait(&L->cv, &L->mu, &until) == 0) {}
+            pthread_mutex_unlock(&L->mu);
+        }
         pthread_mutex_lock(&L->mu); L->stop = true; pthread_mutex_unlock(&L->mu);
         pthread_join(L->th, NULL);
         if (L->w.open) vow_wsc_close(&L->w);
@@ -550,7 +668,7 @@ static void vow_live_close(int64_t h, VOW_LOCP) {
     if (L->mode == 2 && L->tape.n) vow_ai_cas_put(L->key, (const uint8_t *)L->tape.p, (int64_t)L->tape.n);
     vow_lives[h - 1] = NULL;
     pthread_mutex_destroy(&L->mu); pthread_cond_destroy(&L->cv);
-    vmb_free(&L->out); vmb_free(&L->ev); vmb_free(&L->play); vmb_free(&L->tape); vmb_free(&L->said); free(L->rec);
+    vmb_free(&L->out); vmb_free(&L->ev); vmb_free(&L->play); vmb_free(&L->tape); vmb_free(&L->said); vmb_free(&L->hear); free(L->rec);
     free(L);
 }
 
