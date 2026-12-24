@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.82
+
+- `vowc --web` works with clang 19 and older. It needs WebAssembly's bulk memory instructions, which only newer
+  clangs turn on by themselves; without them every page stopped with "Maximum call stack size exceeded".
+
 ## v0.81
 
 - Different kinds of model call on the go at once. `classify_start(Union, text)` and `embed_start(text)` join
