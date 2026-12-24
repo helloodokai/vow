@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memory and safety · Vow</title>
+<meta name="description" content="How Vow manages memory with arenas, and what it checks at run time: bounds, overflow, aliasing, read-only text, panics and release builds.">
+<meta property="og:title" content="Memory and safety · Vow">
+<meta property="og:description" content="How Vow manages memory with arenas, and what it checks at run time: bounds, overflow, aliasing, read-only text, panics and release builds.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html" aria-current="page">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<div class="eyebrow">Language</div>
+<h1>Memory and safety</h1>
+<p class="lead">Vow has no <code>free</code>, no garbage collector and no borrow checker. Memory comes from an arena, and a short list of rules, checked when compiling or while running, covers the rest. This page says what each rule catches and what it costs.</p>
+
+<section>
+<h2 id="where-values-live">Where values live</h2>
+<p>Numbers, bools, structs, unions, fixed arrays and slice headers (a pointer and a length) are values. They live on the stack and are copied when you assign or pass them. What a slice, text, list or map holds lives in the arena. Text literals live in static memory and are read-only.</p>
+<pre class="vow" data-file="mem_values.vow">struct Point { x: i64, y: i64, }
+
+fn moved(p: Point, dx: i64) -&gt; Point
+  example moved(Point { x: 1, y: 2, }, 3) == Point { x: 4, y: 2, }
+{
+    var q = p;                 // a copy: p itself never changes
+    q.x += dx;
+    return q;
+}
+
+fn main() uses Io {
+    let a = Point { x: 1, y: 2, };
+    let b = moved(a, 10);
+    let name = "ada";              // static memory, read-only
+    let greeting = f"hi {name}";   // new text, made in the arena
+    println(f"{a.x} {b.x} {greeting}");
+}</pre>
+<p><code>var q = p</code> copies the struct, so changing <code>q</code> leaves <code>p</code> alone. Nothing is freed one item at a time and there are no destructors. There are no pointers either: a struct can hold itself only through a list, map or slice, never by value (E0230), and graphs are a list of nodes that refer to each other by index.</p>
+</section>
+
+<section>
+<h2 id="the-arena">The arena</h2>
+<p>Making a slice, list, map or new text takes memory from the arena: round a pointer up, compare it with the end of the current chunk, move it on. The first chunk is 1 MiB and each new one is twice the size of the last. <code>main</code> makes the arena, and all of it goes back when the program ends.</p>
+<p>The effect for this is <code>Alloc</code>. The compiler works it out from the body, so you never have to write it; writing it in a header for the reader is fine too. A list or map keeps its items in a separate block that grows by doubling, freed with the arena it was made in. If memory runs out, the program stops with exit code 101.</p>
+</section>
+
+<section>
+<h2 id="arena-blocks">Arena blocks</h2>
+<p>For a program that runs and ends, the one arena is all you need. A loop that runs for a long time and makes things each time round (a server, a file walker, a batch job) would grow without end. Wrap its body in <code>arena { }</code>: the block remembers where the arena was on the way in and goes back there on the way out, which frees everything made inside in one step.</p>
+<pre class="vow" data-file="mem_lines.vow">fn main() uses Io, Fs(read) {
+    var count = 0;
+    var longest = 0;
+    for name in list_dir(".") {
+        arena {                                   // freed at the end of every turn
+            let text = try_read_file(name, "");
+            for line in text.lines() {
+                count += 1;
+                if line.len &gt; longest { longest = line.len; }
+            }
+        }
+    }
+    println(f"{count} lines, the longest {longest} bytes");
+}</pre>
+<p>An early <code>return</code>, <code>break</code> or <code>continue</code> resets the block too, and nested blocks reset innermost first. Numbers and bools leave the block freely: <code>count</code> and <code>longest</code> are plain <code>i64</code>s declared outside it.</p>
+</section>
+
+<section>
+<h2 id="escape-rule">What may leave an arena block</h2>
+<p>Anything that holds arena memory may not outlive the block: a slice, text, list or map, or a struct, array or union with one inside. You can't assign it to a variable declared outside, store it in an outer list or map, or <code>return</code> it from inside. The compiler refuses with <a href="errors.html#E0420">E0420</a>. The check reads the code, not what happens at run time, so it stays on the safe side and now and then refuses code that would have been fine.</p>
+<pre class="vow">var last = "";
+for name in list_dir(".") {
+    arena {
+        let text = try_read_file(name, "");
+        last = text;              // E0420: text is freed when the block ends
+    }
+}</pre>
+<p>To hold on to text, store <code>keep(text)</code>: a copy in memory that outlives every arena block, made once per distinct text. <code>vowc fix</code> adds it for you.</p>
+<pre class="vow" data-file="mem_keep.vow">fn main() uses Io, Fs(read) {
+    var seen = map(str, i64);
+    for name in list_dir(".") {
+        arena {
+            let text = try_read_file(name, "");
+            for w in text.words() {
+                let k = w.to_lower();
+                seen.set(keep(k), seen.get_or(k, 0) + 1);   // keep(k) outlives the block
+            }
+        }
+    }
+    println(f"{seen.len} different words");
+}</pre>
+<p>Write the <code>keep</code> where the text is stored, as above: a <code>let</code> that holds a kept copy is still read as arena text. For anything bigger than text, make it before the block, or put it in a database (<code>db_open(":memory:")</code> works well for state that changes a lot).</p>
+</section>
+
+<section>
+<h2 id="why-arenas">Why no free, GC or borrow checker</h2>
+<p>Each usual answer has a cost that agents and reviewers pay. <code>free</code> brings use after free and double free. A garbage collector brings pauses and a runtime. A borrow checker puts lifetimes in signatures, a puzzle agents often get wrong and reviewers can't check at a glance. An arena plus one rule (nothing escapes a block) fits in your head, and allocating is about as cheap as it gets.</p>
+<p>What it costs you:</p>
+<ul>
+<li>Memory goes back only at the end of an arena block or of the program. A structure that lives long and keeps changing holds on to every old version until then; keep that kind of state in a database.</li>
+<li>No pointers. Linked and shared data is a list plus indices.</li>
+<li>A list's <code>to_slice()</code> view is good only until the next <code>push</code>. Index the list instead.</li>
+<li>The escape rule is cautious, so sometimes you move an allocation to satisfy it.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="bounds">Slices and bounds checks</h2>
+<p>Every <code>xs[i]</code> and <code>xs[i..j]</code>, on slices, text and lists, is checked against the length in every build. A bad index stops the program with exit code 101 and the line:</p>
+<pre class="plain">panic: index 7 out of bounds for length 3 (main.vow:4)</pre>
+<p>The check is one unsigned compare, and the compiler leaves it out when it can prove it can't fail. <code>for x in xs</code> never needs one. In <code>for i in 0..xs.len</code>, <code>xs[i]</code> needs none, and a <code>requires xs.len == ys.len</code> clears <code>ys[i]</code> as well.</p>
+<pre class="vow" data-file="mem_dot.vow">fn dot(xs: []f64, ys: []f64) -&gt; f64
+  requires xs.len == ys.len
+  example dot(make(f64, 3), make(f64, 3)) == 0.0
+{
+    var total = 0.0;
+    for i in 0..xs.len {
+        total += xs[i] * ys[i];      // no checks: the loop and the requires prove both
+    }
+    return total;
+}
+
+fn third(xs: []i64) -&gt; i64
+  requires xs.len &gt; 2
+  example third(make(i64, 5)) == 0
+{
+    return xs[2];                    // checked: one compare, stops with exit 101 if wrong
+}</pre>
+<p>Neither index in <code>dot</code> is checked. The one in <code>third</code> is, and its <code>requires</code> tells callers how to pass it. Only <code>--release --unchecked</code> removes the checks that are left.</p>
+</section>
+
+<section>
+<h2 id="overflow">Integer overflow</h2>
+<p>In debug builds (<code>vowc run</code>, <code>vowc test</code>, and <code>vowc build</code> without <code>--release</code>), <code>+</code>, <code>-</code> and <code>*</code> on integers stop the program with exit code 101 when the result doesn't fit:</p>
+<pre class="plain">panic: integer overflow (use wrap_add, wrap_sub or wrap_mul if wrap-around is intended) (main.vow:3)</pre>
+<p>A <code>--release</code> build wraps around instead: defined, but wrong. Your tests run in debug, which is where overflow gets caught. Division by zero stops the program in every build, and shift counts are masked to the type's width.</p>
+<p>When wrapping is the point, as in a hash, say so with <code>wrap_add</code>, <code>wrap_sub</code> and <code>wrap_mul</code>:</p>
+<pre class="vow" data-file="mem_hash.vow">// FNV-1a: wrapping is the point, so it says so.
+fn fnv1a(text: str) -&gt; u64
+  example fnv1a("") == 14695981039346656037u64
+  example fnv1a("a") == 12638187200555641996u64
+{
+    var h = 14695981039346656037u64;
+    for b in text {
+        h = wrap_mul(h ^ (b as u64), 1099511628211u64);
+    }
+    return h;
+}
+
+fn total_pence(prices: List[i64]) -&gt; i64
+  example total_pence(list_of([250, 90])) == 340
+{
+    var t = 0;
+    for p in prices { t += p; }      // debug builds stop if this ever overflows
+    return t;
+}</pre>
+</section>
+
+<section>
+<h2 id="read-only">Read-only by default</h2>
+<p>Three rules keep every change in plain sight:</p>
+<ul>
+<li><code>let</code> never changes; <code>var</code> can. Assigning to a <code>let</code> is E0301.</li>
+<li>Text literals are read-only. <code>var s = "cat"; s = f"{s}s";</code> is fine, since it makes new text, but <code>s[0] = 98u8;</code> is E0310. Build new text with f-strings, <code>concat</code> or <code>replace</code>, or start from <code>make(u8, n)</code> when you need bytes to write.</li>
+<li>Parameters are read-only. Mark a slice, array, struct, union, list or map parameter <code>mut</code> to change the caller's value, and the header says so. The argument must be a <code>var</code>, or a field, element or slice of one, not an expression.</li>
+</ul>
+<pre class="vow" data-file="mem_mut.vow">struct Basket { items: List[str], pence: i64, }
+
+fn add(mut b: Basket, item: str, pence: i64)
+  requires pence &gt; 0
+  ensures b.pence == old(b.pence) + pence
+{
+    b.items.push(item);
+    b.pence += pence;
+}
+
+fn shout(text: str) -&gt; str
+  example shout("hi") == "HI!"
+{
+    return f"{text.to_upper()}!";    // new text; text itself is read-only
+}
+
+example "adding changes the basket the caller passed" {
+    var b = Basket { items: list(str), pence: 0, };
+    add(b, "tea", 250);
+    add(b, "bun", 90);
+    check b.items.len == 2 and b.pence == 340;
+}</pre>
+<p>Without <code>mut</code>, <code>b.pence += pence</code> doesn't compile, and every caller of a function without it knows their basket comes back untouched. Numbers and bools can't be <code>mut</code>: return the new value, as <code>shout</code> does with text. More on <code>mut</code> and contracts in <a href="functions.html">Functions and contracts</a>.</p>
+</section>
+
+<section>
+<h2 id="aliasing">mut arguments can't share memory</h2>
+<p>At a call, an argument passed to a <code>mut</code> parameter may not share memory with any other slice, struct, array or union argument of the same call (<a href="errors.html#E0701">E0701</a>). The compiler follows each argument back to the variable it came from (<code>a.b[i]</code> and <code>a[i..j]</code> both come from <code>a</code>) and refuses the call if two meet.</p>
+<pre class="vow">fn copy_into(mut dst: []i64, src: []i64) {
+    for i in 0..src.len { dst[i] = src[i]; }
+}
+
+var a = make(i64, 4);
+copy_into(a, a);                 // E0701: src may share memory with dst
+copy_into(a, make(i64, 4));      // fine</pre>
+<p>Passing the same data to two read-only parameters is fine. What the rule buys is speed: every slice parameter becomes a C <code>restrict</code> pointer (and <code>const</code> when it isn't <code>mut</code>), so clang may assume a write through one never changes another. That lets it keep values in registers and vectorise loops, the promise Rust's <code>&amp;mut</code> gives LLVM. Without the rule, those <code>restrict</code>s would be undefined behaviour.</p>
+</section>
+
+<section>
+<h2 id="no-null">No null, no exceptions</h2>
+<p>A value that may be missing is a union, a default or a check first: <code>m.get_or(k, 0)</code>, <code>m.has(k)</code>, <code>try_read_file(path, "")</code>, <code>is_i64(s)</code> before <code>parse_i64(s, 0)</code>. A function that can fail returns a union, and <code>match</code> must cover every case (E0601). See <a href="data.html">Data</a> for unions.</p>
+<pre class="vow" data-file="mem_missing.vow">union Parsed { Number(i64), Bad(str), }
+
+fn parse(text: str) -&gt; Parsed
+  example parse("42") == Parsed.Number(42)
+  example parse("4x") == Parsed.Bad("4x")
+{
+    let t = text.trim();
+    if is_i64(t) { return Parsed.Number(parse_i64(t, 0)); }
+    return Parsed.Bad(t);
+}
+
+fn port_or(text: str, def: i64) -&gt; i64
+  requires def &gt; 0
+  example port_or("8080", 80) == 8080
+  example port_or("nope", 80) == 80
+{
+    match parse(text) {
+        Number(n) =&gt; { return n; }
+        Bad(why) =&gt; { return def; }
+    }
+}
+
+fn main() uses Io {
+    let ages = map(str, i64);
+    println(f"{ages.get_or("bo", 0)} {port_or("x", 80)}");
+    if ages.len &gt; 10 { panic("too many ages"); }   // stops with exit code 101
+}</pre>
+<p>When the program can't go on, <code>panic("why")</code> prints the message and stops with exit code 101. The same exit comes from a broken contract or invariant, a bad index, overflow in a debug build, division by zero, <code>get</code> on a missing map key, a file, host or table outside a function's limits, and running out of memory. A broken contract names itself:</p>
+<pre class="plain">contract violated: requires #1 of fn half (main.vow:2)</pre>
+<p>There is no catch. Functions that talk to the outside world come in <code>try_</code> forms (<code>try_read_file</code>, <code>try_ask_system</code>) that return your default instead of stopping, for loops and servers. In an MCP tool server or a desktop app, a panic fails the one call and the program goes on.</p>
+</section>
+
+<section>
+<h2 id="builds">Debug, release and unchecked</h2>
+<p><code>vowc run</code> and <code>vowc test</code> build in debug mode; <code>vowc build</code> does too unless you pass <code>--release</code>. Here is exactly what each build checks.</p>
+<table>
+<thead><tr><th>Check</th><th>Debug</th><th><code>--release</code></th><th><code>--release --unchecked</code></th></tr></thead>
+<tbody>
+<tr><td>Bounds checks (where not proven)</td><td>on</td><td>on</td><td>removed</td></tr>
+<tr><td>Integer overflow</td><td>stops (101)</td><td>wraps</td><td>wraps</td></tr>
+<tr><td>Division by zero</td><td>stops (101)</td><td>stops (101)</td><td>stops (101)</td></tr>
+<tr><td><code>requires</code></td><td>checked</td><td>checked</td><td>assumed true: breaking one is undefined behaviour</td></tr>
+<tr><td><code>ensures</code> and invariants</td><td>checked</td><td>checked</td><td>removed</td></tr>
+<tr><td>Effect limits (folders, hosts, tables)</td><td>checked</td><td>checked</td><td>checked</td></tr>
+<tr><td>Optimisation</td><td><code>-O1 -g</code></td><td><code>-O3</code></td><td><code>-O3</code></td></tr>
+</tbody>
+</table>
+<p><code>--unchecked</code> is for benchmarking code whose tests reach every contract. Nothing checks a broken <code>requires</code> there; the optimiser trusts it. <a href="guarantees.html">What Vow guarantees</a> has the full list.</p>
+</section>
+
+<section>
+<h2 id="par-for">Parallel loops</h2>
+<p><code>par for i in 0..n { }</code> runs the iterations in any order across every core, and needs <code>uses Par</code>. Four rules turn data races into compile errors:</p>
+<table>
+<thead><tr><th>Code</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td><a href="errors.html#E0520">E0520</a></td><td>No calls that use <code>Io</code>, <code>Alloc</code>, <code>Clock</code>, <code>Rand</code> or <code>Par</code>, and no function values: no printing, no allocating, no nested <code>par for</code>.</td></tr>
+<tr><td><a href="errors.html#E0521">E0521</a></td><td>Variables from outside are read-only; the body gets copies. Lists and maps can't be changed.</td></tr>
+<tr><td><a href="errors.html#E0522">E0522</a></td><td>An outer slice may be written only at <code>[i]</code>, with <code>i</code> exactly the loop variable, or through a row view declared as <code>let row = xs[i * K .. i * K + K];</code>.</td></tr>
+<tr><td><a href="errors.html#E0523">E0523</a></td><td>No <code>break</code>, <code>continue</code> or <code>return</code> out of the body.</td></tr>
+</tbody>
+</table>
+<pre class="vow" data-file="mem_par.vow">fn main() uses Io, Par, Alloc {
+    let rows = 1000;
+    let cols = 64;
+    var grid = make(f64, rows * cols);
+    var sums = make(f64, rows);
+    par for i in 0..rows {
+        let row = grid[i * cols .. i * cols + cols];   // this iteration's own row
+        var s = 0.0;
+        for j in 0..cols {
+            row[j] = (i + j) as f64;
+            s += row[j];
+        }
+        sums[i] = s;                                  // and its own slot
+    }
+    var total = 0.0;
+    for s in sums { total += s; }
+    println(f"{total:.0}");
+}</pre>
+<p>Make the output with <code>make</code> before the loop. Sums and other reductions are by hand: each iteration writes its part to <code>sums[i]</code>, and you add them up afterwards. In a web build, <code>par for</code> runs on one core.</p>
+</section>
+
+<section>
+<h2 id="not-protected">What Vow does not protect you from</h2>
+<ul>
+<li><strong>C code.</strong> An <code>extern fn</code> reached through <code>link</code> and <code>Ffi</code> can write anywhere, free twice or crash, and the compiler can't see inside it. Every caller says <code>uses Ffi</code>, and its review card says it can do anything you can, unless a <code>vow.policy</code> sandbox holds the program. See <a href="modules.html#calling-c">Calling C</a>.</li>
+<li><strong><code>--release --unchecked</code>.</strong> No bounds checks, and a broken <code>requires</code> is undefined behaviour.</li>
+<li><strong>Overflow in release builds.</strong> It wraps instead of stopping.</li>
+<li><strong>Other programs.</strong> What <code>run</code> starts (<code>Proc</code>) is outside Vow.</li>
+<li><strong>Very deep recursion.</strong> It can run out of stack, which ends the program without Vow's message.</li>
+<li><strong>Memory that only grows.</strong> The arena shrinks only at the end of a block or the program.</li>
+</ul>
+<p><a href="guarantees.html">Guarantees</a> says exactly how far the checks go, and <a href="trust.html">Trust and policy</a> how a <code>vow.policy</code> sandbox holds code Vow can't check.</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="data.html"><span>Previous</span>Data</a><a class="next" href="modules.html"><span>Next</span>Modules and programs</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/memory.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>
