@@ -368,7 +368,7 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
     while true {
         arena {
             let ev = next_event();
-            if ev.kind == &quot;clipboard&quot; and link_in(ev.text) != &quot;&quot; { let shown = notify(&quot;Link copied&quot;, link_in(ev.text)); }
+            if ev.kind == &quot;clipboard&quot; and link_in(ev.text) != &quot;&quot; { notify(&quot;Link copied&quot;, link_in(ev.text)); }
             if ev.kind == &quot;timer&quot; and ev.id == minute { println(&quot;still watching&quot;); }
             if ev.kind == &quot;shutdown&quot; { return; }
         }
