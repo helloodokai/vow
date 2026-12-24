@@ -743,6 +743,7 @@ def permissions(ck):
     page = getattr(ck, "page", None)
     if page is not None and page.in_english():
         out["page"] = page.in_english()
+    out.update({f"page {p.name}": p.in_english() for p in getattr(ck, "side_pages", [])})
     if pol is not None:
         out.update({"policy allow " + e + (f' in "{f}"' if f else ""): "" for e, f in pol.entries})
         out.update({f'policy allow link "{lib}"': "" for lib in pol.links})
@@ -961,6 +962,7 @@ def review_cards(ck, caught=None, rec=None):
     page = getattr(ck, "page", None)
     if page is not None and page.in_english():
         cards.append(f"page | {page.in_english()} | {page.file}:{page.line}")
+    cards += [f"page {p.name} | {p.in_english()} | {p.file}:{p.line}" for p in getattr(ck, "side_pages", [])]
     for kind, lib in getattr(ck, "links", []):
         name = f"framework {lib}" if kind == "framework" else lib
         cards.append(f"link {name} | {link_in_english(pol)}")

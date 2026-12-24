@@ -255,6 +255,20 @@ class Parser:
                 uses.append(self.effect(self.peek()))
             self.expect(";")
             return A.Page(uses, at=t)
+        if t.kind == "id" and t.text == "page" and self.peek(1).kind == "str":     # page "call.html" uses ... calls f, g;
+            self.next()
+            n = A.Page([], self.next().val.decode(), [], at=t)
+            if self.accept("uses"):
+                n.uses.append(self.effect(self.peek()))
+                while self.accept(","):
+                    n.uses.append(self.effect(self.peek()))
+            if self.peek().kind == "id" and self.peek().text == "calls":
+                self.next()
+                n.calls.append(self.ident())
+                while self.accept(","):
+                    n.calls.append(self.ident())
+            self.expect(";")
+            return n
         if t.kind == "id" and t.text in ("link", "framework") and self.peek(1).kind == "str":
             self.next()
             lib = self.next().val.decode()

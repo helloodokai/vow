@@ -26,6 +26,44 @@ WEBKITGTK = "webkit2gtk-4.1"
 WIN_LIBS = ["-lole32", "-loleaut32", "-luuid", "-lshlwapi", "-lshell32", "-ldwmapi", "-luser32", "-lgdi32", "-ladvapi32",
             "-lmfplat", "-lmf", "-lmfreadwrite", "-lmfuuid"]
 
+# one end of a line that carries text both ways: vowSocket, vowPage and vowMain are each one
+LINE = r"""
+  const line = (send, close) => {
+    let state = 1, onmessage = null, onclose = null, end = null, told = false, clear = () => {};
+    const early = [];                               // what came before a handler was set waits for it, and so does the end
+    const tell = (f, e) => { try { if (typeof f === "function") f(e); } catch (err) { console.error(err); } };
+    const closed = () => { if (state === 3 && onclose && !told) { told = true; tell(onclose, { code: end[0], reason: end[1] }); } };
+    const drain = () => {
+      while (early.length && (onmessage || state !== 1)) { const data = early.shift(); if (state === 1) tell(onmessage, { data }); }
+      if (early.length) return;
+      clear();
+      if (end && state !== 3) { state = 3; closed(); }
+    };
+    const s = {
+      get onmessage() { return onmessage; }, set onmessage(f) { onmessage = f; if (f) queueMicrotask(drain); },
+      get onclose() { return onclose; }, set onclose(f) { onclose = f; if (f) queueMicrotask(closed); },
+      get readyState() { return state; },
+      send(text) {
+        if (typeof text !== "string") throw new TypeError("send takes text; for JSON, JSON.stringify it first");
+        if (text.includes("\0")) throw new TypeError("send: a message cannot hold a zero character");
+        if (state === 1) send(text.replace(/[\ud800-\udfff]/gu, "\ufffd")).catch(() => {});
+      },
+      close() { if (state === 1) { state = 2; close().catch(() => {}); drain(); } },
+    };
+    return { s, hear(data) { early.push(data); drain(); }, finish(code, reason) { end = [code, reason]; drain(); },
+             heard: () => early.length ? new Promise(r => { clear = r; }) : undefined };
+  };
+"""
+
+# what a second page (page "call.html" uses ...) gets besides the functions it may call: the line to the app's own page
+SIDE_HELPERS = r"""
+  // vowMain: the page that opened this one. onmessage (e.data), send(text), close() (ends this page)
+  const main = line(text => raw("_page/say", text), () => raw("_page/bye", ""));
+  Object.defineProperty(window, "__vowPage", { value: (id, data) => main.hear(data) });
+  Object.defineProperty(window, "vowMain", { value: main.s });
+  raw("_page/ready", "").catch(() => {});
+"""
+
 # helpers the page gets besides the program's own functions
 PAGE_HELPERS = r"""
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -68,50 +106,50 @@ PAGE_HELPERS = r"""
   // onmessage (e.data), onclose (e.code, e.reason), send(text), close(), readyState. It is open already.
   const live = new Set();
   const socket = id => {
-    let state = 1, onmessage = null, onclose = null, ready = () => {}, end = null;
-    const tell = (f, e) => { try { if (typeof f === "function") f(e); } catch (err) { console.error(err); } };
-    const s = {
-      // what comes before a handler is set waits for it: a message, and the end
-      get onmessage() { return onmessage; }, set onmessage(f) { onmessage = f; if (f) ready(); },
-      get onclose() { return onclose; }, set onclose(f) { onclose = f; if (f && state === 3) queueMicrotask(closed); },
-      get readyState() { return state; },
-      send(text) {
-        if (typeof text !== "string") throw new TypeError("vowSocket sends text; for JSON, JSON.stringify it first");
-        if (text.includes("\0")) throw new TypeError("vowSocket: a message cannot hold a zero character");
-        if (state === 1) raw(`_ws/send/${id}`, text.replace(/[\ud800-\udfff]/gu, "\ufffd")).catch(() => {});
-      },
-      close() { if (state === 1) { state = 2; ready(); raw(`_ws/close/${id}`, "").catch(() => {}); } },
-    };
-    let told = false;
-    const closed = () => { if (onclose && !told) { told = true; tell(onclose, { code: end[0], reason: end[1] }); } };
+    const l = line(text => raw(`_ws/send/${id}`, text), () => raw(`_ws/close/${id}`, ""));
     (async () => {
-      let over = Number.isSafeInteger(id) && id >= 0 ? null : [1006, "not connected"];
+      let end = Number.isSafeInteger(id) && id >= 0 ? null : [1006, "not connected"];
       await null;                                   // the handlers are usually set by now
-      live.add(s);
-      while (!over) {
+      live.add(l.s);
+      while (!end) {
         let got;
         try { got = JSON.parse(await raw(`_ws/next/${id}`, "")); } catch (e) { got = { msgs: [], end: [1006, "the app did not answer"] }; }
-        for (const data of got.msgs) {
-          if (state === 1 && !onmessage) await new Promise(r => { ready = r; });
-          if (state === 1) tell(onmessage, { data });
-        }
-        over = got.end;
+        for (const data of got.msgs) l.hear(data);
+        await l.heard();                            // a page that is not listening yet is not sent more
+        end = got.end;
       }
-      live.delete(s);
-      state = 3;
-      end = over;
-      closed();
+      live.delete(l.s);
+      l.finish(...end);
     })();
-    return s;
+    return l.s;
   };
   window.addEventListener("pagehide", () => live.forEach(s => s.close()));
   Object.defineProperty(window, "vowSocket", { value: socket });
+  // vowPage("call.html"): opens a second page the program declares (page "call.html" uses ...), and talks with it the
+  // same way; the page itself has vowMain. The app closes it when this page reloads or goes.
+  const pages = new Map();
+  let opened = 0;
+  const page = name => {
+    const id = ++opened, l = line(text => raw("_page/send", `${id}\n${text}`), () => raw("_page/close", String(id)));
+    pages.set(id, l);
+    raw("_page/open", `${id}\n${name}`).catch(e => { pages.delete(id); l.finish(1006, String(e && e.message || e)); });
+    return l.s;
+  };
+  Object.defineProperty(window, "__vowPage", { value: (id, data, code, reason) => {
+    const l = pages.get(id);
+    if (!l) return;
+    if (data !== null) l.hear(data); else { pages.delete(id); l.finish(code, reason); }
+  } });
+  Object.defineProperty(window, "vowPage", { value: page });
   Object.defineProperty(window, "vowWindow", { value: Object.freeze({ show: () => shell("show") }) });
 """
 
 
-def page_js(ck, tools):
-    """vow.js: window.vow with one async function per pub fn, taking the Vow parameters in order."""
+def page_js(ck, tools, side=None):
+    """vow.js: window.vow with one async function per pub fn, taking the Vow parameters in order. side: the second page
+    (PageReach) it is for, which gets only the functions its declaration lists."""
+    if side:
+        tools = [f for f in tools if f.name in side.calls]
     out = ["// written by vowc --app: each pub fn of the program, as an async function",
            "(() => {",
            # WebKit (macOS, Linux) answers a message itself; WebView2 (Windows) answers with a message carrying the same id
@@ -148,9 +186,12 @@ def page_js(ck, tools):
         # positional names in JS ($0, $1...), so a parameter called json, text or new is still fine
         args = "{ " + ", ".join(f"{json.dumps(n)}: ${i}" for i, n in enumerate(params)) + " }" if params else "{}"
         out.append(f"    {f.name}: ({', '.join(f'${i}' for i in range(len(params)))}) => {how}({json.dumps(f.name)}, {args}),")
-    if "on" not in {f.name for f in tools}:
+    if not side and "on" not in {f.name for f in tools}:
         # vow.on(fn): fn(text) for each page_send from the program's main loop
         out.append("    on: f => { if (typeof f === \"function\") heard.push(f); },")
+    if side:
+        return "\n".join(out + ["  };", '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
+                                LINE.rstrip("\n"), SIDE_HELPERS.rstrip("\n"), "})();"]) + "\n" + side.guard_js()
     out += ["  };",
             '  Object.defineProperty(window, "__vowPush", { value: t => heard.forEach(f => { try { f(t); } catch (e) { console.error(e); } }) });',
             '  Object.defineProperty(window, "vow", { value: Object.freeze(fns) });',
@@ -159,7 +200,7 @@ def page_js(ck, tools):
             '    save: (name, value) => Promise.resolve(post("_secret/set", { name, value: String(value) })).then(t => t === "true"),',
             '    forget: name => Promise.resolve(post("_secret/forget", { name })).then(t => t === "true"),',
             '  }) });',
-            PAGE_HELPERS.rstrip("\n"),
+            LINE.rstrip("\n"), PAGE_HELPERS.rstrip("\n"),
             "})();"]
     return "\n".join(out) + "\n" + ck.page.guard_js()
 
@@ -284,7 +325,7 @@ def title(name):
 
 
 def _uses_camera(ck):
-    return ck.page.cam or any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
+    return any(p.cam for p in (ck.page, *ck.side_pages)) or any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
 
 
 def _icns(png, out):
@@ -333,7 +374,7 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
         info["CFBundleIconFile"] = "AppIcon"
     if _uses_camera(ck):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
-    if ck.page.rtc:                                     # a call first looks for a way through this network
+    if any(p.rtc for p in (ck.page, *ck.side_pages)):                                     # a call first looks for a way through this network
         info["NSLocalNetworkUsageDescription"] = f"{shown} makes calls, which can go straight to devices on your network."
     info.update(pim_usage(csrc, shown))
     with open(bundle / "Contents" / "Info.plist", "wb") as fh:

@@ -225,6 +225,7 @@ class CGen(ExprGen):
             from .app import embedded
             from .page import PageReach
             page = getattr(self.ck, "page", None) or PageReach()
+            sides = getattr(self.ck, "side_pages", [])
             files, icon = embedded(app)
             table = ",\n".join(f'    {{"{c_str(p.encode())}", (const unsigned char *)"{c_str(d)}", {len(d)}}}' for p, d in files)
             return ["typedef struct { const char *path; const unsigned char *data; unsigned long len; } VowAppFile;",
@@ -243,6 +244,14 @@ class CGen(ExprGen):
                     f"const bool vow_app_cam = {str(page.cam).lower()};",
                     f"const bool vow_app_screen = {str(page.screen).lower()};",
                     f"const bool vow_app_rtc = {str(page.rtc).lower()};",
+                    # page "call.html" uses ...: each second page, with a script, a host, devices and functions of its own
+                    f"const bool vow_app_side_mic = {str(any(p.mic for p in sides)).lower()};",
+                    "typedef struct { const char *name, *js, *connect, *calls; bool mic, cam, screen, rtc; } VowAppPage;",
+                    "const VowAppPage vow_app_pages[] = {\n" + ",\n".join(
+                        [f'    {{"{c_str(p.name.encode())}", "{c_str(app["side_js"][p.name].encode())}", "{c_str(p.connect_src().encode())}", '
+                         f'",{"".join(c + "," for c in p.calls)}", {", ".join(str(b).lower() for b in (p.mic, p.cam, p.screen, p.rtc))}}}'
+                         for p in sides] + ["    {0}"]) + "\n};",
+                    f"const unsigned long vow_app_npages = {len(sides)};",
                     f'const char vow_app_secrets[] = "{page.secrets_c()}";',
                     "static VS_u8 vow_mcp_tool_call(VowArena *arena, VS_u8 name, VS_u8 args) {",
                     "    return v_mcp_dispatch(arena, name.ptr, name.len, args.ptr, args.len);",

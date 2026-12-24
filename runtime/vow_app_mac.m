@@ -120,18 +120,24 @@ void vow_app_camera_stop(void) {
 
 /* ---------- the page ---------- */
 #include "vow_app_sealed.h"
+/* page "call.html" uses ... calls f;: a second page, in a web view of its own (VowSide, below) */
+typedef struct { const char *name, *js, *connect, *calls; bool mic, cam, screen, rtc; } VowAppPage;
+extern const VowAppPage vow_app_pages[];
+extern const unsigned long vow_app_npages;
+bool vow_app_page_media_ok(const char *page, bool mic, bool cam, bool own_page, bool audio, bool video);
+bool vow_app_page_screen_ok(const char *page, bool screen, bool own_page);
 extern const char vow_app_connect[];     /* page uses Net("host"): "https://host wss://host", or "" */
 extern const bool vow_app_rtc;           /* page uses WebRTC */
 bool vow_app_media_ok(bool own_page, bool audio, bool video);
 bool vow_app_screen_ok(bool own_page);
 extern const bool vow_app_screen;        /* page uses Screen */
-static NSString *CSP;                    /* nothing but the app's own files, and the host page uses Net names */
-static void makeCSP(void) {
-    CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
+/* nothing but the app's own files, and the host page uses Net names. Only the app's own page may frame the sealed page */
+static NSString *cspFor(const char *connect, bool sealed) {
+    return [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
                                      @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
                                      @"worker-src vow: blob:; frame-src %s; object-src 'none'",
-                                     vow_app_connect[0] ? " " : "", vow_app_connect,
-                                     vow_app_rtc ? "'none'" : "vow://app" VOW_APP_SEALED_PATH];
+                                     connect[0] ? " " : "", connect,
+                                     sealed ? "vow://app" VOW_APP_SEALED_PATH : "'none'"];
 }
 
 static NSString *mimeFor(NSString *ext) {
@@ -146,6 +152,8 @@ static NSString *mimeFor(NSString *ext) {
 
 @interface VowScheme : NSObject <WKURLSchemeHandler>
 @property (strong) NSMutableSet<NSValue *> *live;     /* tasks the page still wants; answer only these */
+@property (copy) NSString *csp;                       /* sent with every file */
+@property const VowAppPage *page;                     /* a second page's files; NULL for the app's own page */
 @end
 
 @implementation VowScheme
@@ -156,7 +164,7 @@ static NSString *mimeFor(NSString *ext) {
     if (![self.live containsObject:key]) return;          /* the page gave up on it (navigated, aborted) */
     [self.live removeObject:key];
     NSMutableDictionary *h = [@{@"Content-Type": type, @"Content-Length": [@(body.length) stringValue],
-                                @"Content-Security-Policy": CSP, @"Cache-Control": @"no-store",
+                                @"Content-Security-Policy": self.csp, @"Cache-Control": @"no-store",
                                 @"X-Content-Type-Options": @"nosniff"} mutableCopy];
     [h addEntriesFromDictionary:extra ?: @{}];
     NSHTTPURLResponse *r = [[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:h];
@@ -171,13 +179,16 @@ static NSString *mimeFor(NSString *ext) {
     NSString *path = u.path.length ? u.path : @"/";
     if (![u.host isEqualToString:@"app"]) { [self answer:task status:404 type:@"text/plain" body:nil extra:nil]; return; }
     if ([path isEqualToString:@VOW_APP_SEALED_PATH]) {
-        if (vow_app_rtc) {
+        if (self.page || vow_app_rtc) {
             [self answer:task status:403 type:@"text/plain" body:[@VOW_APP_SEALED_NONE dataUsingEncoding:NSUTF8StringEncoding] extra:nil];
             return;
         }
         [self answer:task status:200 type:@"text/html" body:[NSData dataWithBytes:vow_app_sealed_page length:sizeof vow_app_sealed_page - 1]
                extra:@{@"Content-Security-Policy": @VOW_APP_SEALED_CSP}];
         return;
+    }
+    if (self.page && [path hasPrefix:@"/_vow/"]) {               /* the program's own camera is not a second page's to see */
+        [self answer:task status:403 type:@"text/plain" body:nil extra:nil]; return;
     }
     if ([path isEqualToString:@"/_vow/camera/frame"]) { [self cameraFrame:task url:u]; return; }
     if ([path hasSuffix:@"/"]) path = [path stringByAppendingString:@"index.html"];
@@ -219,8 +230,8 @@ static NSString *mimeFor(NSString *ext) {
    names and no CSP covers it, so page uses Net could not hold it to one host; a script guard is no answer either, since
    an empty iframe brings a fresh RTCPeerConnection. This is WebKit's own switch, for every frame of the view. A WebKit
    without it would leave the page that way out, so the app does not open. */
-static void peerConnections(WKPreferences *p) {
-    if (vow_app_rtc) {
+static void peerConnections(WKPreferences *p, bool rtc) {
+    if (rtc) {
         SEL on = NSSelectorFromString(@"_setPeerConnectionEnabled:");
         if ([p respondsToSelector:on]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, on, YES);
         return;
@@ -248,7 +259,83 @@ static NSEvent *lastDown;
 @end
 
 /* ---------- the bridge ---------- */
+@class VowSide;
 @interface VowBridge : NSObject <WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate>
+@property const VowAppPage *page;                    /* a second page's bridge; NULL for the app's own page and its popover */
+@property (weak) VowSide *side;
+@end
+
+/* ---------- a second page ----------
+   Opened by the app's own page with vowPage("call.html"), for what that page must not have itself: WebRTC beside a
+   sealed frame. It has a web view, a policy, a script and a bridge of its own, so nothing its line allows reaches the
+   page that opened it, and it may call only the functions its line lists. The two exchange text, both ways, here on the
+   main thread and past the queue of calls; no frame in either page can (each bridge answers its main frame only).
+   WebKit lets a page capture and play sound only while it can be seen, so its view sits in a window of its own that is
+   there but clear, takes no clicks and stays when the app hides. It ends, and lets go of the microphone, camera and
+   screen, when either page closes it or the page that opened it reloads or goes. */
+#define VOW_SIDE_MAX (8u << 20)                      /* text on its way to a page that is not taking it */
+@interface VowSide : NSObject
+@property const VowAppPage *page;
+@property (weak) WKWebView *owner;
+@property NSInteger number;                          /* the opening page's own name for it */
+@property (strong) WKWebView *web;
+@property (strong) NSWindow *window;
+@property (strong) VowBridge *bridge;
+@property (strong) VowScheme *scheme;
+@property (strong) id<NSObject> awake;                    /* keeps the app from being slowed down while nothing of it shows */
+@property (strong) NSMutableArray<NSString *> *early;     /* for the second page, before it has loaded */
+@property BOOL ready, ended;
+@property NSUInteger down, up;
+@end
+static NSMutableArray<VowSide *> *sides;             /* the open ones; main thread */
+static void endSides(WKWebView *owner);
+static BOOL openSide(WKWebView *owner, NSString *args, NSString **why);
+@implementation VowSide
+/* text for window.__vowPage(...) in wv: arguments as JSON */
+- (void)tell:(WKWebView *)wv args:(NSArray *)args done:(void (^)(void))done {
+    NSData *j = [NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
+    if (!j || !wv) { if (done) done(); return; }
+    NSString *js = [NSString stringWithFormat:@"window.__vowPage && window.__vowPage(...%@)", [[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding]];
+    [wv evaluateJavaScript:js completionHandler:^(id r, NSError *e) { if (done) done(); }];
+}
+- (void)toSide:(NSString *)text {
+    if (self.ended) return;
+    self.down += text.length + 1;
+    if (self.down > VOW_SIDE_MAX) { [self end:1009 why:@"more waiting for the page than fits (8 MiB)"]; return; }
+    if (!self.ready) { [self.early addObject:text]; return; }
+    [self tell:self.web args:@[@0, text] done:^{ self.down -= text.length + 1; }];
+}
+- (void)toOwner:(NSString *)text {
+    if (self.ended) return;
+    self.up += text.length + 1;
+    if (self.up > VOW_SIDE_MAX) { [self end:1009 why:@"more waiting for the app's page than fits (8 MiB)"]; return; }
+    [self tell:self.owner args:@[@(self.number), text] done:^{ self.up -= text.length + 1; }];
+}
+- (void)loaded {
+    self.ready = YES;
+    NSArray *first = self.early;
+    self.early = [NSMutableArray array];
+    for (NSString *t in first) { self.down -= t.length + 1; [self toSide:t]; }
+}
+- (void)end:(int)code why:(NSString *)why {
+    if (self.ended) return;
+    self.ended = YES;
+    [self tell:self.owner args:@[@(self.number), NSNull.null, @(code), why] done:nil];
+    WKWebView *web = self.web;
+    [web setMicrophoneCaptureState:WKMediaCaptureStateNone completionHandler:nil];
+    [web setCameraCaptureState:WKMediaCaptureStateNone completionHandler:nil];
+    [web stopLoading];
+    dispatch_async(dispatch_get_main_queue(), ^{               /* not from inside one of its own messages */
+        [web.configuration.userContentController removeAllScriptMessageHandlers];
+        [web removeFromSuperview];
+        SEL shut = NSSelectorFromString(@"_close");          /* now, not when the last reference goes */
+        if ([web respondsToSelector:shut]) ((void (*)(id, SEL))objc_msgSend)(web, shut);
+        [self.window orderOut:nil];
+        [NSProcessInfo.processInfo endActivity:self.awake];
+        self.web = nil; self.window = nil;
+        [sides removeObject:self];
+    });
+}
 @end
 
 /* the answer to a page call, from any thread, now or later */
@@ -296,6 +383,29 @@ char *vow_app_picture(int w, size_t *n) {
     if (![msg.body isKindOfClass:[NSDictionary class]]) { reply(nil, @"vow: bad message"); return; }
     NSString *name = msg.body[@"name"], *args = msg.body[@"args"];
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
+    if (self.page) {                                     /* a second page: its line to the page that opened it, and the functions it was given */
+        VowSide *side = self.side;
+        if (!side || side.ended) { reply(nil, @"vow: this page has ended"); return; }
+        if ([name isEqualToString:@"_page/say"]) { [side toOwner:args]; reply(@"", nil); return; }
+        if ([name isEqualToString:@"_page/ready"]) { [side loaded]; reply(@"", nil); return; }
+        if ([name isEqualToString:@"_page/bye"]) { [side end:1000 why:@""]; reply(@"", nil); return; }
+        if ([name containsString:@","] || !strstr(self.page->calls, [NSString stringWithFormat:@",%@,", name].UTF8String ?: "?")) {
+            reply(nil, [NSString stringWithFormat:@"vow: %s may not call %@; the program lists what it may: page \"%s\" uses ... calls %@;",
+                        self.page->name, name, self.page->name, name]);
+            return;
+        }
+    } else if ([name hasPrefix:@"_page/"]) {
+        NSString *why = nil;
+        if ([name isEqualToString:@"_page/open"]) { if (openSide(msg.webView, args, &why)) reply(@"", nil); else reply(nil, why); return; }
+        NSScanner *sc = [NSScanner scannerWithString:args];
+        NSInteger number = 0; [sc scanInteger:&number];
+        for (VowSide *side in sides.copy) if (side.owner == msg.webView && side.number == number && !side.ended) {
+            NSRange cut = [args rangeOfString:@"\n"];
+            if ([name isEqualToString:@"_page/close"]) [side end:1000 why:@""];
+            else if (cut.length) [side toSide:[args substringFromIndex:cut.location + 1]];
+        }
+        reply(@"", nil); return;
+    }
     if ([name isEqualToString:@"_vow/click"] && vow_app_debug && getenv("VOW_APP_PROBE")) {   /* probes only */
         [self probeClick:args in:msg.webView]; reply(@"", nil); return;
     }
@@ -338,6 +448,11 @@ char *vow_app_picture(int w, size_t *n) {
 /* the page stays on vow://app; anything else opens in the default browser */
 - (void)webView:(WKWebView *)wv decidePolicyForNavigationAction:(WKNavigationAction *)nav decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
     NSURL *u = nav.request.URL;
+    if (self.page) {                                             /* a second page stays itself, and opens nothing */
+        BOOL itself = [u.scheme isEqualToString:@"vow"] && [u.host isEqualToString:@"app"]
+                      && [u.path isEqualToString:[NSString stringWithFormat:@"/%s", self.page->name]];
+        decide(itself ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel); return;
+    }
     if ([u.scheme isEqualToString:@"vow"] || [u.scheme isEqualToString:@"about"] || [u.scheme isEqualToString:@"blob"] || [u.scheme isEqualToString:@"data"]) {
         decide(WKNavigationActionPolicyAllow); return;
     }
@@ -346,6 +461,21 @@ char *vow_app_picture(int w, size_t *n) {
     if (nav.sourceFrame.isMainFrame && nav.navigationType == WKNavigationTypeLinkActivated && ([u.scheme isEqualToString:@"https"] || [u.scheme isEqualToString:@"http"] || [u.scheme isEqualToString:@"mailto"]))
         [[NSWorkspace sharedWorkspace] openURL:u];
     decide(WKNavigationActionPolicyCancel);
+}
+
+/* the page that opened a second one has reloaded or gone somewhere else: its calls end with it */
+- (void)webView:(WKWebView *)wv didCommitNavigation:(WKNavigation *)nav {
+    if (self.page) self.side.ready = NO;                         /* a second page that reloads says when it listens again */
+    else endSides(wv);
+}
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)wv {
+    if (self.page) [self.side end:1006 why:@"the page stopped working"];
+    else {                                                       /* what WebKit does by itself when nobody asks to be told: */
+        static NSDate *last;                                     /* once, not for ever for a page that crashes as it loads */
+        endSides(wv);
+        if (!last || -last.timeIntervalSinceNow > 30) [wv reload];
+        last = [NSDate date];
+    }
 }
 
 /* VOW_APP_PROBE (debug builds only): run this JavaScript in the page once it loads, print what it returns as
@@ -370,6 +500,7 @@ char *vow_app_picture(int w, size_t *n) {
    for Cancel: how the tests and agents check a picker without anyone clicking. */
 - (void)webView:(WKWebView *)wv runOpenPanelWithParameters:(WKOpenPanelParameters *)params
         initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))done {
+    if (self.page) { done(nil); return; }                        /* a page nobody sees asks nobody anything */
     const char *pick = vow_app_debug && getenv("VOW_APP_PROBE") ? getenv("VOW_APP_PICK") : NULL;
     if (pick) {
         NSMutableArray<NSURL *> *urls = [NSMutableArray array];
@@ -392,7 +523,7 @@ char *vow_app_picture(int w, size_t *n) {
 /* target=_blank links: the same rule */
 - (WKWebView *)webView:(WKWebView *)wv createWebViewWithConfiguration:(WKWebViewConfiguration *)c forNavigationAction:(WKNavigationAction *)nav windowFeatures:(WKWindowFeatures *)f {
     NSURL *u = nav.request.URL;
-    if ([u.scheme isEqualToString:@"https"] || [u.scheme isEqualToString:@"http"]) [[NSWorkspace sharedWorkspace] openURL:u];
+    if (!self.page && ([u.scheme isEqualToString:@"https"] || [u.scheme isEqualToString:@"http"])) [[NSWorkspace sharedWorkspace] openURL:u];
     return nil;
 }
 
@@ -402,27 +533,31 @@ char *vow_app_picture(int w, size_t *n) {
     bool own = [origin.protocol isEqualToString:@"vow"] && [origin.host isEqualToString:@"app"];
     bool audio = type == WKMediaCaptureTypeMicrophone || type == WKMediaCaptureTypeCameraAndMicrophone;
     bool video = type == WKMediaCaptureTypeCamera || type == WKMediaCaptureTypeCameraAndMicrophone;
-    decide(vow_app_media_ok(own, audio, video) ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
+    const VowAppPage *p = self.page;
+    decide((p ? vow_app_page_media_ok(p->name, p->mic, p->cam, own, audio, video) : vow_app_media_ok(own, audio, video)) ? WKPermissionDecisionGrant : WKPermissionDecisionDeny);
 }
 
 /* the screen: with page uses Screen this method is hidden from WebKit (respondsToSelector below), which then shows the
    system's own picker of screens and windows; without it every request ends here, refused */
 - (void)_webView:(WKWebView *)wv requestDisplayCapturePermissionForOrigin:(WKSecurityOrigin *)origin initiatedByFrame:(WKFrameInfo *)frame
  withSystemAudio:(BOOL)audio decisionHandler:(void (^)(NSInteger))decide {
-    vow_app_screen_ok([origin.protocol isEqualToString:@"vow"] && [origin.host isEqualToString:@"app"]);
+    bool own = [origin.protocol isEqualToString:@"vow"] && [origin.host isEqualToString:@"app"];
+    if (self.page) vow_app_page_screen_ok(self.page->name, self.page->screen, own); else vow_app_screen_ok(own);
     decide(0);                                                          /* WKDisplayCapturePermissionDecisionDeny */
 }
 - (BOOL)respondsToSelector:(SEL)s {
-    if (vow_app_screen && s == @selector(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)) return NO;
+    if ((self.page ? self.page->screen : vow_app_screen) && s == @selector(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)) return NO;
     return [super respondsToSelector:s];
 }
 
 /* alert, confirm and prompt as real sheets */
 - (void)webView:(WKWebView *)wv runJavaScriptAlertPanelWithMessage:(NSString *)m initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(void))done {
+    if (self.page) { done(); return; }
     NSAlert *a = [[NSAlert alloc] init]; a.messageText = m;
     [a beginSheetModalForWindow:wv.window completionHandler:^(NSModalResponse r) { done(); }];
 }
 - (void)webView:(WKWebView *)wv runJavaScriptConfirmPanelWithMessage:(NSString *)m initiatedByFrame:(WKFrameInfo *)f completionHandler:(void (^)(BOOL))done {
+    if (self.page) { done(NO); return; }
     NSAlert *a = [[NSAlert alloc] init]; a.messageText = m; [a addButtonWithTitle:@"OK"]; [a addButtonWithTitle:@"Cancel"];
     [a beginSheetModalForWindow:wv.window completionHandler:^(NSModalResponse r) { done(r == NSAlertFirstButtonReturn); }];
 }
@@ -517,18 +652,24 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
 - (void)reload:(id)sender { [self.web reload]; [self.popWeb reload]; }
 
 /* a web view on the app's vow:// pages, with window.vow; the main window and the menu bar popover each have one */
-- (WKWebView *)webView:(NSRect)frame store:(WKWebsiteDataStore *)store {
+- (WKWebView *)webView:(NSRect)frame store:(WKWebsiteDataStore *)store { return [self webView:frame store:store scheme:self.scheme bridge:self.bridge]; }
+/* bridge.page: which page it is for; a second page gets what its own line says and nothing of the app's page's */
+- (WKWebView *)webView:(NSRect)frame store:(WKWebsiteDataStore *)store scheme:(VowScheme *)scheme bridge:(VowBridge *)bridge {
+    const VowAppPage *page = bridge.page;
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
-    [cfg setURLSchemeHandler:self.scheme forURLScheme:@"vow"];
-    [cfg.userContentController addScriptMessageHandlerWithReply:self.bridge contentWorld:WKContentWorld.pageWorld name:@"vow"];
-    WKUserScript *js = [[WKUserScript alloc] initWithSource:[NSString stringWithUTF8String:vow_app_js]
+    [cfg setURLSchemeHandler:scheme forURLScheme:@"vow"];
+    [cfg.userContentController addScriptMessageHandlerWithReply:bridge contentWorld:WKContentWorld.pageWorld name:@"vow"];
+    WKUserScript *js = [[WKUserScript alloc] initWithSource:[NSString stringWithUTF8String:page ? page->js : vow_app_js]
                                               injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
     [cfg.userContentController addUserScript:js];
     cfg.websiteDataStore = store;                                /* no cookies or storage outlive the run */
     cfg.preferences.elementFullscreenEnabled = YES;
-    peerConnections(cfg.preferences);
+    peerConnections(cfg.preferences, page ? page->rtc : vow_app_rtc);
+    /* WebKit puts a page to sleep once it is in no window, as the menu bar's is when closed. In an app with a second
+       page either of its pages may have a call going, and must hear it */
+    if (@available(macOS 14.0, *)) if (vow_app_npages) cfg.preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
     SEL share = NSSelectorFromString(@"_setScreenCaptureEnabled:");
-    if ([cfg.preferences respondsToSelector:share]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cfg.preferences, share, vow_app_screen);
+    if ([cfg.preferences respondsToSelector:share]) ((void (*)(id, SEL, BOOL))objc_msgSend)(cfg.preferences, share, page ? page->screen : vow_app_screen);
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     if (@available(macOS 15.0, *)) cfg.writingToolsBehavior = NSWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
     /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, so tests reach the decision with no microphone */
@@ -539,12 +680,49 @@ static NSMenuItem *item(NSString *title, SEL action, NSString *key, NSEventModif
     }
     WKWebView *web = [[VowWebView alloc] initWithFrame:frame configuration:cfg];
     web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    web.navigationDelegate = self.bridge;
-    web.UIDelegate = self.bridge;
+    web.navigationDelegate = bridge;
+    web.UIDelegate = bridge;
     web.allowsMagnification = NO;
     [web setValue:@NO forKey:@"drawsBackground"];                /* no white flash before the page paints */
     if (@available(macOS 13.3, *)) web.inspectable = vow_app_debug;
     return web;
+}
+
+- (BOOL)open:(NSString *)name number:(NSInteger)number for:(WKWebView *)owner why:(NSString **)why {
+    const VowAppPage *page = NULL;
+    for (unsigned long i = 0; i < vow_app_npages; i++) if (!strcmp(vow_app_pages[i].name, name.UTF8String ?: "")) page = &vow_app_pages[i];
+    if (!page) { *why = [NSString stringWithFormat:@"the program declares no page \"%@\": page \"%@\" uses ...;", name, name]; return NO; }
+    for (VowSide *s in sides) if (s.page == page && !s.ended) { *why = [NSString stringWithFormat:@"%@ is open already; close it first", name]; return NO; }
+    VowSide *s = [[VowSide alloc] init];
+    s.page = page; s.owner = owner; s.number = number; s.early = [NSMutableArray array];
+    s.scheme = [[VowScheme alloc] init];
+    s.scheme.csp = cspFor(page->connect, false); s.scheme.page = page;
+    s.bridge = [[VowBridge alloc] init];
+    s.bridge.page = page; s.bridge.side = s;
+    s.web = [self webView:NSMakeRect(0, 0, 1280, 720) store:WKWebsiteDataStore.nonPersistentDataStore scheme:s.scheme bridge:s.bridge];
+    /* it is never looked at, so nothing about it may slow down when the app is hidden or behind others */
+    WKPreferences *p = s.web.configuration.preferences;
+    for (NSString *n in @[@"_setHiddenPageDOMTimerThrottlingEnabled:", @"_setPageVisibilityBasedProcessSuppressionEnabled:"]) {
+        SEL off = NSSelectorFromString(n);
+        if ([p respondsToSelector:off]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, off, NO);
+    }
+    SEL cover = NSSelectorFromString(@"_setWindowOcclusionDetectionEnabled:");
+    if ([s.web respondsToSelector:cover]) ((void (*)(id, SEL, BOOL))objc_msgSend)(s.web, cover, NO);
+    NSRect at = NSScreen.screens.firstObject.frame;
+    NSWindow *w = s.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(at), NSMinY(at), 2, 2) styleMask:NSWindowStyleMaskBorderless
+                                                           backing:NSBackingStoreBuffered defer:NO];
+    w.releasedWhenClosed = NO; w.opaque = NO; w.backgroundColor = NSColor.clearColor; w.alphaValue = 0; w.hasShadow = NO;
+    w.ignoresMouseEvents = YES; w.canHide = NO; w.excludedFromWindowsMenu = YES; w.sharingType = NSWindowSharingNone;
+    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
+                         | NSWindowCollectionBehaviorIgnoresCycle | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    w.accessibilityElement = NO;
+    s.web.autoresizingMask = 0;                                  /* the page keeps its size in a window of two points */
+    [w.contentView addSubview:s.web];
+    [w orderBack:nil];
+    [sides addObject:s];
+    s.awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep reason:name];
+    [s.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[@"vow://app/" stringByAppendingString:name]]]];
+    return YES;
 }
 
 /* Screens: the window stays on the screen it was last on. Opened from the menu bar (its item, or its popover's
@@ -713,6 +891,7 @@ static const struct { const char *name; UInt32 code; } menuKeyCodes[] = {
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     [self buildMenus];
     self.scheme = [[VowScheme alloc] init];
+    self.scheme.csp = cspFor(vow_app_connect, !vow_app_rtc);
     self.bridge = [[VowBridge alloc] init];
     WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore];   /* shared by both pages, for this run */
     NSData *cj = [NSData dataWithBytes:vow_app_chrome length:strlen(vow_app_chrome)];
@@ -759,8 +938,9 @@ static const struct { const char *name; UInt32 code; } menuKeyCodes[] = {
     [self.web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:@"vow://app/"]]];
     const char *probe = vow_app_debug ? getenv("VOW_APP_PROBE") : NULL;
     if (probe && *probe) {                                       /* a probe runs without showing the window */
-        /* except with stand-in devices: WebKit holds getUserMedia back until the page can be seen */
-        if (getenv("VOW_APP_FAKE_MIC")) [self.window orderFrontRegardless];
+        /* except with stand-in devices: WebKit holds getUserMedia back until the page can be seen
+           (a second page is, in its own window: VOW_APP_FAKE_MIC=hidden) */
+        if (getenv("VOW_APP_FAKE_MIC") && strcmp(getenv("VOW_APP_FAKE_MIC"), "hidden")) [self.window orderFrontRegardless];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             if (probeLoaded) return;                                 /* loaded: the probe runs as long as it needs */
             fprintf(stdout, "{\"probe_error\": \"the page did not load within 30 seconds\"}\n"); fflush(stdout); exit(1);
@@ -775,6 +955,11 @@ static const struct { const char *name; UInt32 code; } menuKeyCodes[] = {
 - (void)windowWillEnterFullScreen:(NSNotification *)n { self.strip.hidden = YES; [self.web evaluateJavaScript:insetJS(0) completionHandler:nil]; }
 - (void)windowDidExitFullScreen:(NSNotification *)n { self.strip.hidden = NO; [self.web evaluateJavaScript:insetJS(self.titlebar) completionHandler:nil]; }
 
+/* a second page's window is there but unseen, so it must not keep an app going that the person has closed */
+- (void)windowWillClose:(NSNotification *)n {
+    if (n.object == self.window && !self.status && sides.count) dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+}
+
 /* with a menu bar item the app keeps running when its window closes; the item or the Dock icon brings it back */
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return self.status == nil; }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
@@ -784,6 +969,15 @@ static const struct { const char *name; UInt32 code; } menuKeyCodes[] = {
 - (void)applicationWillTerminate:(NSNotification *)n { dispatch_sync(vowq, ^{ vow_app_camera_stop(); }); fflush(stdout); }
 @end
 
+static BOOL openSide(WKWebView *owner, NSString *args, NSString **why) {      /* "NUMBER\nNAME" */
+    NSArray<NSString *> *a = [args componentsSeparatedByString:@"\n"];
+    if (a.count != 2) { *why = @"vow: bad message"; return NO; }
+    if (!sides) sides = [NSMutableArray array];
+    return [(VowAppDelegate *)NSApp.delegate open:a[1] number:a[0].integerValue for:owner why:why];
+}
+static void endSides(WKWebView *owner) {
+    for (VowSide *s in sides.copy) if (s.owner == owner) { s.owner = nil; [s end:1000 why:@""]; }
+}
 static void showMain(void) { [(VowAppDelegate *)NSApp.delegate showMain:nil]; }
 static NSString *menuKeyProbe(bool press) {
     if (press) menuKeyPressed(NULL, NULL, NULL);
@@ -794,7 +988,6 @@ static NSString *menuKeyProbe(bool press) {
 int vow_app_run(const char *name) {
     @autoreleasepool {
         vowq = dispatch_queue_create("dev.vow.app", DISPATCH_QUEUE_SERIAL);
-        makeCSP();
         dispatch_set_target_queue(vowq, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
         camq = dispatch_queue_create("dev.vow.camera", DISPATCH_QUEUE_SERIAL);
         camCond = [[NSCondition alloc] init];

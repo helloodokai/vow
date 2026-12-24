@@ -1,0 +1,6 @@
+// expect E0598 "is not a page"
+page "../call.html" uses Microphone;
+
+pub fn f() -> i64 {
+    return 1;
+}

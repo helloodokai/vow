@@ -101,6 +101,10 @@ interface VowSocket {
 }
 /** id: the number ws_to_page returned. */
 declare const vowSocket: (id: number) => VowSocket;
+/** Opens a second page the program declares, page "call.html" uses ...; it is seen by nobody and ends with this page. */
+declare const vowPage: (name: string) => VowSocket;
+/** In such a page: the line to the page that opened it; close() ends this page. */
+declare const vowMain: VowSocket;
 /** The app's window: show() brings it forward, from a menu bar popover. */
 declare const vowWindow: { readonly show: () => Promise<void> };
 """
@@ -270,6 +274,7 @@ def check_calls(ck, entry, d):
         except OSError:
             continue
         code = code_of(path, text)
+        side = next((p for p in getattr(ck, "side_pages", []) if path == ui / p.name), None)
         shown = os.path.relpath(path) if path.is_relative_to(Path.cwd()) else str(path)
         for m in _CALL.finditer(code):
             name = m.group(1)
@@ -286,6 +291,10 @@ def check_calls(ck, entry, d):
                     d.err("E0599", where, f"the page calls vow.{name}, and {Path(entry).name} has no pub fn {name} "
                           f"(its pub functions: {have})",
                           f"add pub fn {name} to {Path(entry).name}, or call one it has")
+                continue
+            if side and name in fns and name not in side.calls:
+                d.err("E0599", where, f"{side.name} calls vow.{name}, which its declaration does not list",
+                      f'add it: page "{side.name}" uses ... calls {", ".join((*side.calls, name))};')
                 continue
             given = _args(code, m.end() - 1)
             want = names[name]

@@ -702,6 +702,13 @@ GROUPS = [
           "secret(\"OPENAI_API_KEY\", \"api.openai.com\") and returns the answer, so the key stays in the program; "
           "replaceTrack(track or null) turns the camera or screen on and off. The whole app is examples/live_video. macOS, iOS "
           "(no screen sharing there) and Windows; most Linux builds of WebKitGTK have no WebRTC and the page is told so"),
+        B("page \"call.html\" uses Microphone, Camera, Screen, WebRTC calls offer;", "",
+          "a call in a second page, ui/call.html, so the app's own page keeps its sealed frame and has no WebRTC. The app's "
+          "page (or its menu bar page) opens it with const c = vowPage(\"call.html\") and uses c.onmessage, c.send(text), "
+          "c.close() and c.onclose; the second page has vowMain, the same. Nobody sees it; it captures, plays sound and keeps "
+          "time with every window hidden. It may call only the pub fns after calls, and ends when either page closes it or "
+          "the page that opened it reloads. vow.policy can allow it alone: allow WebRTC in \"ui/call.html\";. macOS for now; "
+          "elsewhere c.onclose gives 1006 and says so"),
         B("page uses Secret(\"OPENAI_API_KEY\", \"STRIPE_KEY\");", "",
           "the page keeps these keys in the system keychain itself: await vowSecret.save(name, value) is true once it is "
           "kept, and vowSecret.forget(name) takes it out. The value goes from the page to the keychain without passing "

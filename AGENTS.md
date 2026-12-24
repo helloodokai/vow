@@ -1170,7 +1170,8 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
   has no screen sharing for pages.
 - `WebRTC` lets the page make calls (`RTCPeerConnection`): sound and video both ways and a data channel. It is the wide
   one: a call's media goes to whatever address its offer and answer name, which no CSP covers, so `Net("host")` does
-  not hold it. The review card says so, and `vow.policy` must `allow WebRTC;`. Such an app has no sealed frame (below).
+  not hold it. The review card says so, and `vow.policy` must `allow WebRTC;`. Such an app has no sealed frame (below);
+  to have both, give the call a page of its own (below).
   Keep the key in the program: the page passes its offer to a `pub fn`, which posts it with `secret()` and returns the
   answer. See `examples/live_video` (a video call with GPT-Live: camera, screen, transcript). macOS, iOS and Windows;
   most Linux builds of WebKitGTK have no WebRTC, and the page is told so: use a WebSocket or `realtime_open` there.
@@ -1209,6 +1210,42 @@ Messages pass straight between the page and the service, never behind the page's
 only. The program may still `ws_send` and `ws_close` it; `ws_next` is a mistake once it is the page's. The page may send
 that service anything the key allows, so hand it over only where that is meant. It closes when the page reloads or goes,
 and if more than 8 MiB waits to be sent. macOS, Windows and Linux; on iOS `ws_connect` gives -1 for now.
+
+### A call in a page of its own
+
+An app that wants both a sealed frame and calls gives the call a second page. It is a file in `ui/` with a line of its
+own, saying what it may have and which `pub fn`s it may call (none listed, none allowed):
+
+`page "call.html" uses Microphone, Camera, Screen, WebRTC calls offer;`
+
+The app's page opens it, and the two send each other text, never waiting behind a function call:
+
+```js
+// the app's page (or its menu bar page)
+const call = vowPage("call.html");               // send at once: what comes before it has loaded waits for it
+call.onmessage = e => heard(e.data);
+call.onclose = e => ended(e.code, e.reason);     // 1000: closed; 1006: it could not open, and why
+call.send("start");
+call.close();                                    // lets go of the microphone, camera and screen
+
+// ui/call.html
+vowMain.onmessage = e => { if (e.data === "start") start(); };
+vowMain.send("ready");
+vowMain.close();                                 // ends this page
+```
+
+- Nobody sees it: it is for the call, and what to show goes to the app's page as text. It captures, plays sound with no
+  click and keeps time while every window is hidden, so a call may begin from the menu bar page.
+- It has what its own line says, and the app's page gains none of it: that page keeps its sealed frame and has no
+  WebRTC. A sealed frame can reach neither. The second page has no sealed frame, `vowSocket` or `vowSecret`, storage of
+  its own, no camera frames from the program, and it cannot leave its file, open windows or ask with `confirm`.
+- To share the screen, call `getDisplayMedia` straight from `vowMain.onmessage`: the app's message counts as the click.
+- One of each name is open at a time. It ends when either page closes it, when the page that opened it reloads or goes,
+  when the app quits, or when more than 8 MiB waits to be read.
+- `vow.policy` must allow what it uses, and can allow it there alone: `allow WebRTC in "ui/call.html";`. The review card
+  has a line for each page. A file that is not in `ui/`, `index.html`, `Secret`, or a function that is not a `pub fn` of
+  the main file is E0598; calling one its line does not list is E0599.
+- macOS for now. On Windows, Linux and iOS it closes at once with 1006 and says so.
 
 ### Showing a page the app did not write (the sealed frame)
 

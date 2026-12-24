@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.86
+
+- A call in a page of its own: `page "call.html" uses Microphone, Camera, Screen, WebRTC calls offer;`. The app's page
+  opens it with `vowPage("call.html")` and the two send each other text; the call page has `vowMain`. Nobody sees it, and
+  it captures, plays sound and keeps time while every window is hidden, so a call can begin from the menu bar. The app's
+  own page keeps its sealed frame and still has no WebRTC, the call page may call only the functions its line lists, and
+  `vow.policy` and the review card treat each page separately. It ends, letting go of the microphone, camera and screen,
+  when either page closes it or the page that opened it reloads. macOS for now; other systems close it at once and say so.
+
 ## v0.85
 
 - `vowSocket`: a message that arrives before the page sets `onmessage` waits for it, and so does the end for `onclose`,
