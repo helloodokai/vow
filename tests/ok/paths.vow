@@ -1,0 +1,24 @@
+// path helpers: pure text, the same answers on every system
+fn show(p: str) uses Io, Alloc {
+    println(f"{p:<16} name={path_name(p)} dir={path_dir(p)} ext={path_ext(p)}");
+}
+fn main() uses Io, Alloc {
+    println(path_join("logs", "a.txt"));
+    println(path_join("logs/", "a.txt"));
+    println(path_join("C:\\data", "a.txt"));
+    println(path_join("logs", "/etc/x"));
+    println(path_join("logs", "D:\\x"));
+    println(path_join("", "a.txt"));
+    println(path_join("logs", ""));
+    show("/tmp/a.txt");
+    show("a.tar.gz");
+    show(".bashrc");
+    show("dir/sub/");
+    show("/");
+    show("/a");
+    show("C:\\Users\\me\\n.md");
+    show("C:\\x");
+    show("");
+    show("noext.");
+    show("a/b.c/d");
+}

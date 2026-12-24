@@ -54,7 +54,11 @@ STD = {
     "remove_dir":   ([STR], BOOL, {"Fs(write)"}, "vow_remove_dir"),
     "make_dir":     ([STR], BOOL, {"Fs(write)"}, "vow_make_dir"),
     "list_dir":     ([STR], ListT(STR), A | {"Fs(read)"}, "vow_list_dir"),
-    "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),   # symlinks followed, absolute; "" if missing
+    "real_path":    ([STR], STR, A | {"Fs(read)"}, "vow_real_path"),
+    "path_join":    ([STR, STR], STR, A, "vow_path_join"),          # pure: text only, no file is touched
+    "path_name":    ([STR], STR, set(), "vow_path_name"),
+    "path_dir":     ([STR], STR, set(), "vow_path_dir"),
+    "path_ext":     ([STR], STR, set(), "vow_path_ext"),   # symlinks followed, absolute; "" if missing
     "read_stdin":   ([], STR, A | {"Io"}, "vow_read_stdin"),
     "stdin_line":   ([], STR, A | {"Io"}, "vow_stdin_line"),
     "stdin_eof":    ([], BOOL, {"Io"}, "vow_stdin_eof"),

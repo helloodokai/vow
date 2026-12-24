@@ -171,6 +171,10 @@
       <tr id="fn-make_dir"><td class="code">make_dir(path: str) -&gt; bool</td><td>Fs(write)</td><td>parents too</td></tr>
       <tr id="fn-list_dir"><td class="code">list_dir(path: str) -&gt; List[str]</td><td>Fs(read)</td><td>names, sorted</td></tr>
       <tr id="fn-real_path"><td class="code">real_path(path: str) -&gt; str</td><td>Fs(read)</td><td>absolute, symlinks followed; &quot;&quot; if missing</td></tr>
+      <tr id="fn-path_join"><td class="code">path_join(dir: str, name: str) -&gt; str</td><td>pure</td><td>dir/name; name if it is absolute. Pure text, the same on every system: &#x27;/&#x27; and &#x27;\&#x27; both separate, and a join writes &#x27;/&#x27;, which Windows accepts too<br><span class="ex">path_join(&quot;logs&quot;, &quot;a.txt&quot;) == &quot;logs/a.txt&quot;</span></td></tr>
+      <tr id="fn-path_name"><td class="code">path_name(path: str) -&gt; str</td><td>pure</td><td>the last part; trailing separators do not count<br><span class="ex">path_name(&quot;/tmp/a.txt&quot;) == &quot;a.txt&quot;</span></td></tr>
+      <tr id="fn-path_dir"><td class="code">path_dir(path: str) -&gt; str</td><td>pure</td><td>everything before the last part; &quot;&quot; if there is none, the root for a file at the root<br><span class="ex">path_dir(&quot;/tmp/a.txt&quot;) == &quot;/tmp&quot;</span></td></tr>
+      <tr id="fn-path_ext"><td class="code">path_ext(path: str) -&gt; str</td><td>pure</td><td>the last part&#x27;s extension with its dot; &quot;&quot; for none and for a name starting with a dot<br><span class="ex">path_ext(&quot;a.tar.gz&quot;) == &quot;.gz&quot;</span></td></tr>
   </table>
   <h3 class="sub" id="processes-and-environment">Processes and environment</h3>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
