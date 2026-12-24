@@ -19,6 +19,8 @@
    thread, now or later: an app with fn main answers when its loop does) */
 typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
 void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
+/* a message named _ws/...: the page's own sockets (vow_page_ws.h), answered past the queue of calls */
+void vow_app_socket(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
 typedef struct { const char *path; const unsigned char *data; unsigned long len; } VowAppFile;
 extern const char vow_app_js[];          /* window.vow: one function per pub fn */
 extern const char vow_app_ui[];          /* the ui/ folder on disk, read when no files are embedded (vowc run) */
@@ -208,6 +210,7 @@ static void vow_app_call(char *name, size_t nl, char *args, size_t al, void *ctx
     VowCall *c = (VowCall *)calloc(1, sizeof *c);
     if (!c) { free(name); free(args); return; }
     c->name = name; c->nl = nl; c->args = args; c->al = al; c->ctx = ctx; c->done = done;
+    if (nl > 4 && !memcmp(name, "_ws/", 4)) { vow_app_socket(name, nl, args, al, c, vow_app_answered); return; }
     pthread_mutex_lock(&vow_q_mu);
     if (vow_q_tail) vow_q_tail->next = c; else vow_q_head = c;
     vow_q_tail = c;

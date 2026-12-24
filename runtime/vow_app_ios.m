@@ -19,6 +19,7 @@
 
 typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
 void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
+void vow_app_socket(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);   /* _ws/...: vow_page_ws.h */
 extern const char vow_app_js[];          /* generated: window.vow with one function per pub fn */
 extern const bool vow_app_debug;         /* debug build: the Web Inspector and VOW_APP_PROBE are on */
 
@@ -421,6 +422,7 @@ void vow_app_push(const char *quoted, size_t n) {
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
     NSData *n = [name dataUsingEncoding:NSUTF8StringEncoding], *a = [args dataUsingEncoding:NSUTF8StringEncoding];
     void *ctx = (__bridge_retained void *)[reply copy];
+    if ([name hasPrefix:@"_ws/"]) { vow_app_socket(n.bytes, n.length, a.bytes, a.length, ctx, answered); return; }   /* the page's sockets do not wait for calls */
     dispatch_async(vowq, ^{ vow_app_request(n.bytes, n.length, a.bytes, a.length, ctx, answered); });
 }
 

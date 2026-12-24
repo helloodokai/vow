@@ -200,6 +200,10 @@ GROUPS = [
          "The key goes to its own host only, and a redirect is not followed", ""),
         ("ws_next(ws, ms)", "the next event on a WebSocket you connected to: kind \"ws_message\", \"ws_close\", or "
          "\"timeout\" after ms", ""),
+        ("ws_to_page(ws)", "hands a WebSocket you connected to over to the app's page and returns its number (-1 if it has "
+         "gone, or there is no page). In the page, vowSocket(number) is used like the browser's WebSocket: onmessage, "
+         "send(text), close(), onclose. Messages pass straight between the page and the service, never waiting behind the "
+         "page's function calls, and the page never sees the key. ws_send and ws_close still work here; ws_next does not", ""),
 
         ("http_read(sock)", "", ""),
         ("http_method(request)", "", 'http_method("GET / HTTP/1.1\\r\\n\\r\\n") == "GET"'),

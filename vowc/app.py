@@ -64,6 +64,40 @@ PAGE_HELPERS = r"""
     e.preventDefault();
     shell(e.detail === 2 ? "zoom" : "drag");
   }, true);
+  // vowSocket(id): the WebSocket the program opened and handed over with ws_to_page, used like the browser's own:
+  // onmessage (e.data), onclose (e.code, e.reason), send(text), close(), readyState. It is open already.
+  const live = new Set();
+  const socket = id => {
+    let state = 1;
+    const tell = (f, e) => { try { if (typeof f === "function") f(e); } catch (err) { console.error(err); } };
+    const s = {
+      onmessage: null, onclose: null,
+      get readyState() { return state; },
+      send(text) {
+        if (typeof text !== "string") throw new TypeError("vowSocket sends text; for JSON, JSON.stringify it first");
+        if (text.includes("\0")) throw new TypeError("vowSocket: a message cannot hold a zero character");
+        if (state === 1) raw(`_ws/send/${id}`, text.replace(/[\ud800-\udfff]/gu, "\ufffd")).catch(() => {});
+      },
+      close() { if (state === 1) { state = 2; raw(`_ws/close/${id}`, "").catch(() => {}); } },
+    };
+    (async () => {
+      let end = Number.isSafeInteger(id) && id >= 0 ? null : [1006, "not connected"];
+      await null;                                   // the handlers are set by now
+      live.add(s);
+      while (!end) {
+        let got;
+        try { got = JSON.parse(await raw(`_ws/next/${id}`, "")); } catch (e) { got = { msgs: [], end: [1006, "the app did not answer"] }; }
+        for (const data of got.msgs) if (state === 1) tell(s.onmessage, { data });
+        end = got.end;
+      }
+      live.delete(s);
+      state = 3;
+      tell(s.onclose, { code: end[0], reason: end[1] });
+    })();
+    return s;
+  };
+  window.addEventListener("pagehide", () => live.forEach(s => s.close()));
+  Object.defineProperty(window, "vowSocket", { value: socket });
   Object.defineProperty(window, "vowWindow", { value: Object.freeze({ show: () => shell("show") }) });
 """
 
@@ -88,11 +122,12 @@ def page_js(ck, tools):
            "    waiting.delete(m.id);",
            "    if (m.ok) w[0](m.text); else w[1](new Error(m.text));",
            "  });",
-           "  const post = (name, args) => wk ? wk.postMessage({ ...own, name, args: JSON.stringify(args) }) : new Promise((ok, no) => {",
+           "  const raw = (name, args) => wk ? wk.postMessage({ ...own, name, args }) : new Promise((ok, no) => {",
            "    const id = ++next;",
            "    waiting.set(id, [ok, no]);",
-           "    cw.postMessage(`${id}\\n${name}\\n${JSON.stringify(args)}`);",
+           "    cw.postMessage(`${id}\\n${name}\\n${args}`);",
            "  });",
+           "  const post = (name, args) => raw(name, JSON.stringify(args));",
            # $-names: a Vow name never has a $, so no parameter can hide these
            "  const $text = (name, args) => post(name, args);",
            "  const $json = (name, args) => post(name, args).then(t => JSON.parse(t));",

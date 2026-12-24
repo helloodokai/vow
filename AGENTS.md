@@ -1185,6 +1185,31 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
   (some Linux builds) answers `NotSupportedError` saying to use `record_audio` in the program. See
   `examples/live_voice`: the microphone to OpenAI Realtime over a WebSocket.
 
+### A WebSocket the program opens and the page uses
+
+When a service takes only the real key, or the page makes and plays the sound itself, let the program connect and hand
+the socket to the page. The page never sees the key and needs no `page uses Net`, and the sealed frame stays:
+
+```
+pub fn voice() -> i64 uses Net("api.openai.com"), Secret, Ui, Alloc {
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let ws = ws_connect_with("wss://api.openai.com/v1/live/sessions", list_of([f"Authorization: Bearer {key}"]));
+    return ws_to_page(ws);                       // its number, or -1 if there is no connection
+}
+```
+
+```js
+const s = vowSocket(await vow.voice());          // open already: no onopen
+s.onmessage = e => heard(JSON.parse(e.data));    // set it here: nothing arrives before this code has run
+s.onclose = e => ended(e.code, e.reason);        // 1006: no connection, or it was lost
+s.send(JSON.stringify({ type: "session.close" }));
+```
+
+Messages pass straight between the page and the service, never behind the page's function calls or main's loop. Text
+only. The program may still `ws_send` and `ws_close` it; `ws_next` is a mistake once it is the page's. The page may send
+that service anything the key allows, so hand it over only where that is meant. It closes when the page reloads or goes,
+and if more than 8 MiB waits to be sent. macOS, Windows and Linux; on iOS `ws_connect` gives -1 for now.
+
 ### Showing a page the app did not write (the sealed frame)
 
 A page a model wrote, or one someone pasted, runs in a frame of its own at `/_vow/sealed`. Frame it, and post it the

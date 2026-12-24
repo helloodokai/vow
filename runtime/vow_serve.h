@@ -817,6 +817,7 @@ typedef struct {
     HINTERNET ws; pthread_t th; pthread_mutex_t mu; pthread_cond_t cv;
     VowMB q;                       /* complete messages: 4-byte length, then the bytes */
     bool closed;
+    void (*tell)(void *); void *tell_ctx;   /* ws_to_page: called after each message and at the end */
 } VowWscRx;
 static void *vow_wsc_rx_main(void *p) {
     VowWscRx *r = (VowWscRx *)p; VowMB frag = {0}; char buf[16384];
@@ -830,17 +831,22 @@ static void *vow_wsc_rx_main(void *p) {
             uint32_t n = (uint32_t)frag.n;
             pthread_mutex_lock(&r->mu);
             vmb_put(&r->q, &n, 4); vmb_put(&r->q, frag.p, frag.n);
-            pthread_cond_broadcast(&r->cv); pthread_mutex_unlock(&r->mu);
+            pthread_cond_broadcast(&r->cv);
+            void (*tell)(void *) = r->tell; pthread_mutex_unlock(&r->mu);
+            if (tell) tell(r->tell_ctx);
             frag.n = 0;
         }
     }
     vmb_free(&frag);
-    pthread_mutex_lock(&r->mu); r->closed = true; pthread_cond_broadcast(&r->cv); pthread_mutex_unlock(&r->mu);
+    pthread_mutex_lock(&r->mu); r->closed = true; pthread_cond_broadcast(&r->cv);
+    void (*tell)(void *) = r->tell; pthread_mutex_unlock(&r->mu);
+    if (tell) tell(r->tell_ctx);
     return NULL;
 }
 #endif
 typedef struct {
     int64_t id; bool open; VowMB in, frag; int frag_op;
+    int code; char why[124];       /* why it ended, once it has: the other side's close code and reason, or 1006 */
 #ifdef _WIN32
     HINTERNET ses, con, req, ws; VowWscRx *rx;
 #else
@@ -1068,19 +1074,28 @@ static int vow_wsc_recv(VowWsc *w, int64_t ms, VowMB *msg) {
     }
     bool closed = r->closed;
     pthread_mutex_unlock(&r->mu);
-    if (closed) { vow_wsc_shut(w); return -1; }
+    if (closed) {
+        USHORT code = 0; DWORD got = 0;
+        w->code = 1006;
+        if (WinHttpWebSocketQueryCloseStatus(w->ws, &code, w->why, sizeof w->why - 1, &got) == 0 && code) { w->code = code; w->why[got] = 0; }
+        vow_wsc_shut(w); return -1;
+    }
     return 0;
 #else
     int64_t until = vow_http_now_ms() + ms;
     for (;;) {
         int op; bool fin; const uint8_t *pl; size_t pn, used;
         int r = vow_ws_parse((const uint8_t *)w->in.p, w->in.n, false, 8 << 20, &op, &fin, &pl, &pn, &used, NULL);
-        if (r < 0) { VowMB o = {0}; vow_ws_close_with(&o, -r, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
+        w->code = 1006;
+        if (r == 1 && op < 8 && w->frag.n + pn > (8u << 20)) r = -1009;                  /* many pieces, one message too long */
+        if (r < 0) { w->code = -r; VowMB o = {0}; vow_ws_close_with(&o, -r, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
                      vow_wsc_shut(w); return -1; }
         if (r == 1) {
             VowMB o = {0};
             if (op == 9) { vow_ws_frame(&o, 10, pl, pn, true); vow_wsc_write(w, o.p, o.n); }
-            else if (op == 8) { vow_ws_close_with(&o, 1000, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
+            else if (op == 8) { w->code = pn >= 2 ? pl[0] << 8 | pl[1] : 1005;
+                                if (pn > 2) { memcpy(w->why, pl + 2, pn - 2); w->why[pn - 2] = 0; }
+                                vow_ws_close_with(&o, 1000, true); vow_wsc_write(w, o.p, o.n); vmb_free(&o);
                                 vow_wsc_shut(w); return -1; }
             else if (op == 0 || op == 1 || op == 2) {
                 if (op) w->frag_op = op;
@@ -1117,8 +1132,23 @@ static void vow_wsc_close(VowWsc *w) {
 #endif
     vow_wsc_shut(w);
 }
+#ifdef VOW_APP
+static char *vow_pws_text(const char *s) { size_t n = strlen(s) + 1; char *t = (char *)malloc(n); if (t) memcpy(t, s, n); return t; }
+#include "vow_page_ws.h"
+#else
+/* there is no page to use it (vowc run without --app, --mcp, a test) */
+static int64_t vow_ws_to_page(int64_t id, VOW_LOCP) {
+    (void)vf_; (void)vl_;
+    VowWsc *w = vow_wsc_find(id);
+    if (w) vow_wsc_close(w);
+    return -1;
+}
+#endif
 /* the next message from a WebSocket you connected to: kind "ws_message", "ws_close", or "timeout" after ms */
 static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
+#ifdef VOW_APP
+    if (vow_pws_has(id)) vow_panic("ws_next: this WebSocket is the page's now (ws_to_page); its messages go to vowSocket there", vf_, vl_);
+#endif
     VowWsc *w = vow_wsc_find(id);
     if (!w) return vow_wsc_event(a, "ws_close", id, NULL, 0, vf_, vl_);
     vow_flush();
@@ -1131,6 +1161,9 @@ static S_HttpEvent vow_ws_next(VowArena *a, int64_t id, int64_t ms, VOW_LOCP) {
 static bool vow_ws_send(int64_t id, VS_u8 text, VOW_LOCP) {
     (void)vf_; (void)vl_;
     if (id >= VOW_WSC_BASE) {
+#ifdef VOW_APP
+        if (vow_pws_has(id)) return vow_pws_send(id, text.ptr, (size_t)text.len);
+#endif
         VowWsc *w = vow_wsc_find(id);
         return w && vow_wsc_send(w, text.ptr, (size_t)text.len);
     }
@@ -1145,6 +1178,9 @@ static bool vow_ws_send(int64_t id, VS_u8 text, VOW_LOCP) {
 static void vow_ws_close(int64_t id, VOW_LOCP) {
     (void)vf_; (void)vl_;
     if (id >= VOW_WSC_BASE) {
+#ifdef VOW_APP
+        if (vow_pws_close(id)) return;
+#endif
         VowWsc *w = vow_wsc_find(id);
         if (w) vow_wsc_close(w);
         return;
