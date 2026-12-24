@@ -232,9 +232,16 @@ static inline void *vow_arena_alloc(VowArena *a, int64_t n, size_t elem, const c
     return p;
 }
 
+/* The text that `s = f"{s}..."` and `s += t` last grew, which owns spare room right after it at the top of its
+   arena: the next append to exactly that text (same bytes, same length) writes into the room instead of copying,
+   so building text in a loop is linear. Only bytes no one has seen are written, so a copy of an earlier value
+   still reads the same. One per thread; resetting an arena forgets it. */
+typedef struct { VowArena *a; uint8_t *p; int64_t len, cap; } VowGrow;
+static _Thread_local VowGrow vow_grow;
 static inline VowMark vow_arena_mark(VowArena *a) { VowMark m = { a->cur, a->cur->used, a->fin }; return m; }
 
 static inline void vow_arena_reset(VowArena *a, VowMark m) {
+    vow_grow.a = NULL;
     while (a->fin != m.fin) { VowFin *f = a->fin; a->fin = f->next; f->fn(f->obj); }
     while (a->cur != m.chunk) {
         VowChunk *c = a->cur;

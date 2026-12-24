@@ -225,10 +225,16 @@ class ExprGen:
         return f"(({self.cty(e.ty)})({e.op}{a}))"
 
     def g_FString(self, e):
+        b, out = self.fstring_sb(e.parts)
+        out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
+        return "({ " + " ".join(out) + " })"
+
+    def fstring_sb(self, parts):
+        """C statements building an f-string's parts into a new VowSB; returns its name and the statements."""
         quote, self.log_quote = getattr(self, "log_quote", False), False   # only this f-string, not ones inside it
         b = self.tmp()
         out = [f"VowSB {b} = vow_sb_new();"]
-        for p in e.parts:
+        for p in parts:
             if isinstance(p, bytes):
                 out.append(f'vow_sb_add(&{b}, (const uint8_t *)"{c_str(p)}", {len(p)});')
                 continue
@@ -243,8 +249,7 @@ class ExprGen:
             out.append(f"int64_t {start} = {b}.len;")
             out.append(self.sb_add(b, x.ty, self.g(x), digits, quote))
             out.append(f"vow_sb_pad(&{b}, {start}, {width}, {ord(fill.encode()[:1] or b' ')}, '{align}');")
-        out.append(f"vow_sb_finish(&{b}, arena, {self.loc(e)});")
-        return "({ " + " ".join(out) + " })"
+        return b, out
 
     def sb_add(self, b, t, v, digits=None, quote=False):
         """C statement appending value v of type t to string builder b, as an f-string shows it."""
