@@ -507,6 +507,8 @@ class Checker(ExprMixin):
     def use_effects(self, effects, where, callee, callee_sig=None):
         if getattr(self, "collect", None) is not None:  # what a let's value does, for W0211
             self.collect |= set(effects)
+        if callee in ("tcp_accept", "http_next") and getattr(self, "loop_watch", None):
+            self.loop_watch[-1]["accept"] = self.loop_watch[-1]["accept"] or (where, callee)
         if callee_sig is not None or "Alloc" in effects:
             self.note_alloc(where, callee, callee_sig)
         if callee_sig is not None and "Secret" in effects and self.ctx == "body" and self.fn is not None:
@@ -909,8 +911,22 @@ class Checker(ExprMixin):
         if not same(self.check(s.cond, BOOL), BOOL):
             self.d.err("E0202", s.cond, "a 'while' condition must be a bool")
         self.loop_depth += 1
-        self.block(s.body)
+        self.watched(lambda: self.block(s.body))
         self.loop_depth -= 1
+
+    def watched(self, body):
+        """W0212: a loop outside any arena that takes connections keeps every request's memory until exit."""
+        if self.arena_depth:
+            return body()
+        self.loop_watch = getattr(self, "loop_watch", [])
+        self.loop_watch.append({"accept": None, "arena": False})
+        body()
+        w = self.loop_watch.pop()
+        if w["accept"] and not w["arena"]:
+            where, callee = w["accept"]
+            self.d.warn("W0212", where, f"this loop takes a connection with {callee} each time round but has no "
+                                        "arena, so every request's memory is kept until the program exits; "
+                                        "wrap the loop body in arena { ... }")
 
     def range_types(self, lo, hi):
         lt, ht = self.operands(lo, hi, None)
@@ -939,7 +955,7 @@ class Checker(ExprMixin):
             info = self.declare(s.var, vt, "loop", s)
             info.writable = writable
             s.info = info
-        self.block(s.body, pre)
+        self.watched(lambda: self.block(s.body, pre))
         self.loop_depth -= 1
 
     def s_ParFor(self, s):
@@ -961,6 +977,8 @@ class Checker(ExprMixin):
         self.loop_depth, self.par_base = saved
 
     def s_ArenaB(self, s):
+        for w in getattr(self, "loop_watch", []):
+            w["arena"] = True
         self.use_effects({"Alloc"}, s, "arena")
         self.arena_depth += 1
         self.block(s.body)

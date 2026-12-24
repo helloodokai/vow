@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.76
+
+- W0212: a loop that takes a connection each time round (`tcp_accept`, `http_next`) with no `arena` warns
+  that every request's memory is kept until the program exits. Found by sending 4,000 requests to a notes API
+  written the way an agent would: memory grew to 38 MB without an arena and stayed at 2.7 MB with one. The
+  server template and every example already use an arena, and none of them warn.
+
 ## v0.75
 
 - `vowc explain E0202` explains a diagnostic, the same as `vowc doc E0202` (rustc's habit).

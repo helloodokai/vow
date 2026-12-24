@@ -243,6 +243,14 @@ CODES = [
      "types being checked.",
      "Run npm install in ui/ (the React starter's package.json has typescript), or install typescript on PATH.",
      "", ""),
+    ("W0212", "Server loop without an arena",
+     "A loop that takes a connection each time round (tcp_accept, http_next) but has no arena keeps every "
+     "request's text, JSON and lists until the program exits, so a long-running server's memory grows with every request.",
+     "Wrap the loop body in arena { ... }: what is made inside is freed at the end of each turn. Anything that must "
+     "outlive one request (a count, a cache) belongs in a var declared before the loop.",
+     "while true {\n    let fd = tcp_accept(sock);\n    http_reply(fd, 200, http_path(http_read(fd)));\n    sock_close(fd);\n}",
+     "while true {\n    arena {\n        let fd = tcp_accept(sock);\n        http_reply(fd, 200, http_path(http_read(fd)));\n"
+     "        sock_close(fd);\n    }\n}"),
     ("W0211", "Local never used",
      "A let or var that nothing reads: dead code, or a value that was meant to be checked.",
      "Remove it. If the value is a call kept for what it does, let the call stand alone (vowc fix drops 'let x = '); "
