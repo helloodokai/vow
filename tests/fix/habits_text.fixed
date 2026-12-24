@@ -1,0 +1,10 @@
+fn main() uses Io, Alloc {
+    let n = 3;
+    let s = "abc";
+    println(f"n={n}");
+    println(f"total {n}");
+    println("x");
+    if s[0] == 'a' {
+        println("starts with a");
+    }
+}

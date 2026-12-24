@@ -37,7 +37,6 @@ Str = node("Str", "val")
 Bool = node("Bool", "val")
 Name = node("Name", "id")
 Unary = node("Unary", "op e")
-Try = node("Try", "e")
 Binary = node("Binary", "op l r")
 Cast = node("Cast", "e tyx")
 IfE = node("IfE", "cond a b")                     # if c { a } else { b } as a value

@@ -1,0 +1,2 @@
+// expect E0101
+fn main() uses Io { for (i in 0..3) { println(f"{i}"); } }

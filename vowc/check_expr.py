@@ -69,6 +69,9 @@ class ExprMixin:
         return lt, self.check(r, lt)
 
     def e_Int(self, e, exp):
+        if getattr(e, "char", None) and plain(exp) == STR:
+            self.char_as_text(e)
+            return exp
         if e.suffix:
             t = PRIMS[e.suffix]
         elif is_int(exp):
@@ -230,7 +233,21 @@ class ExprMixin:
         if op in CMPS:
             lt, rt = self.operands(e.l, e.r, None)
             if not same(lt, rt):
-                self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(*self.named_first(lt, rt)))
+                byte_side = e.l if plain(lt) == U8 else e.r if plain(rt) == U8 else None
+                text_side = e.r if byte_side is e.l else e.l
+                one = isinstance(text_side, A.Str) and H.src(text_side) and len(text_side.val) == 1 \
+                    and text_side.val not in (b"'", b"\\")
+                if byte_side is not None and plain(lt if text_side is e.l else rt) == STR:
+                    c = text_side.val.decode("latin-1") if one else "a"
+                    self.d.err("E0202", e, f"cannot compare u8 with str: s[i] is one byte, so compare it with a byte, "
+                                           f"'{c}', or compare text with s[i..i + 1] == \"{c}\"",
+                               {"kind": "rename", "line": text_side.line, "col": text_side.col, "old": f'"{c}"',
+                                "new": f"'{c}'"} if one else None)
+                elif STR in (plain(lt), plain(rt)) and (is_num(lt) or is_num(rt)):
+                    self.d.err("E0202", e, f"cannot compare {lt} with {rt}: read the number from the text first, "
+                                           f"parse_i64(s, 0) == 3, or compare text with text, s == \"3\"")
+                else:
+                    self.d.err("E0202", e, f"cannot compare {lt} with {rt}" + self.cast_hint(*self.named_first(lt, rt)))
             elif op in ("==", "!=") and (plain(lt) == STR or (self.testing() and self.comparable(lt))) \
                     and not (is_num(lt) or plain(lt) == BOOL):
                 e.deep_eq = True
@@ -246,6 +263,9 @@ class ExprMixin:
                 self.d.err("E0202", e, f"'{op}' works on numbers and text, not {lt}")
             return BOOL
         lt, rt = self.operands(e.l, e.r, exp)
+        if not same(lt, rt) and op == "+" and STR in (plain(lt), plain(rt)) and ERR not in (lt, rt):
+            self.text_join_hint(e, lt, rt)
+            return ERR
         if not same(lt, rt):
             self.d.err("E0202", e, f"'{op}' needs both sides the same type, but got {lt} and {rt}" + self.cast_hint(*self.named_first(lt, rt)))
             return ERR
@@ -258,6 +278,32 @@ class ExprMixin:
         if (op == "%" or op in BITS) and not (is_int(lt) or lt == ERR):
             self.d.err("E0202", e, f"'{op}' works on integers, not {lt}")
         return lt
+
+    def char_as_text(self, e):
+        """'x' where text is meant: single quotes make one byte, a u8."""
+        inner = e.char[1:-1]
+        ok = '"' not in inner and "\\" not in inner
+        self.d.err("E0202", e, f"{e.char} is one byte (the number {e.val}), not text; text goes in double quotes: "
+                               f"\"{inner}\"", {"kind": "rename", "line": e.line, "col": e.col, "old": e.char,
+                                                "new": f'"{inner}"'} if ok else None)
+
+    def text_join_hint(self, e, lt, rt):
+        """'+' between text and a number: an f-string says it, and a fix writes one when both sides are simple."""
+        def part(x):
+            if isinstance(x, A.Str):
+                s = H.src(x)
+                return s[1:-1] if s else None
+            s = H.src(x)
+            return "{" + s + "}" if s else None
+        a, b = part(e.l), part(e.r)
+        la, lb = H.src(e.l), H.src(e.r)
+        fix = None
+        if a is not None and b is not None and la and lb:
+            fix = {"kind": "rename", "line": e.line, "col": e.col, "old": f"{la} + {lb}", "new": f'f"{a}{b}"',
+                   "search": True}
+        show = f'f"{a}{b}"' if fix else 'f"n={n}"'
+        self.d.err("E0202", e, f"'+' joins text only with text, and this side is {rt if plain(lt) == STR else lt}: "
+                               f"build it with an f-string, {show}", fix)
 
     def named_first(self, a, b):
         """For a hint on `p + n`: suggest converting to the named side, Pence rather than i64."""
@@ -947,7 +993,19 @@ class ExprMixin:
             if name == "println" and not args:
                 return VOID
             if len(args) != 1:
-                self.d.err("E0203", e, f"{name} takes one argument")
+                parts = [H.src(a) for a in args]
+                fix = None
+                if all(parts):
+                    body = " ".join(p[1:-1] if isinstance(a, A.Str) else "{" + p + "}" for a, p in zip(args, parts))
+                    fix = {"kind": "rename", "line": e.line, "col": e.col, "old": f"{name}({', '.join(parts)})",
+                           "new": f'{name}(f"{body}")', "search": True}
+                self.d.err("E0203", e, f"{name} takes one argument: put several in one f-string, "
+                                       f"{name}(f\"{{a}} {{b}}\")", fix)
+                for a in args:
+                    self.check(a)
+                return VOID
+            if getattr(args[0], "char", None):
+                self.char_as_text(args[0])
                 return VOID
             t = plain(self.check(args[0]))
             if not (t in (STR, BOOL, ERR) or is_int(t)):

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.71
+
+More mistakes get a plain answer, and most of the mechanical ones a `vow fix`.
+
+- Fixed automatically: a missing `;` at the end of a line, a missing `->` before a return type, `#` comments,
+  `const X = 3` without a type, `"n=" + n` (becomes `f"n={n}"`), `println(a, b)` (one f-string),
+  `println('x')` (single quotes make the byte 120, so this printed `120`; now an error with the fix `"x"`), and
+  `s[0] == "a"` (becomes `'a'`). A char literal anywhere text is wanted gets the same error and fix.
+- Explained: `for (i in ...)`, `for k, v in m`, `if c stmt` without braces, `switch`, `try`/`catch`, `?` and
+  optional types, lambdas, `uses` after the body, and comparing text with a number.
+- `try f()` crashed the compiler with a Python traceback: it was parsed but never checked. It is now an error
+  saying Vow has no exceptions and what to use instead.
+
 ## v0.70
 
 - A local variable no longer hides a library method of the same name: `var keys = 0; keys += m.keys().len;`

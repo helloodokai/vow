@@ -1,0 +1,2 @@
+// expect E0101
+fn main() uses Io { try { println("x"); } catch e { println("y"); } }

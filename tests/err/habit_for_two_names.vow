@@ -1,0 +1,2 @@
+// expect E0101
+fn main() uses Io, Alloc { var m = map(str, i64); m.set("a", 1); for k, v in m { println(k); } }

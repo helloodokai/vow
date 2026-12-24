@@ -1,0 +1,3 @@
+// expect E0101
+fn f() -> i64 { return 1; }
+fn main() uses Io { let x = try f(); println(f"{x}"); }
