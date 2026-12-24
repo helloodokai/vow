@@ -1,0 +1,6 @@
+// expect E0202 "takes the i64 id classify_start gave"
+union Mood { Happy, Sad, }
+fn main() uses Io, Model {
+    let m = classify_take(Mood, "not an id", Mood.Happy);
+    match m { Happy => { println("h"); } Sad => { println("s"); } }
+}

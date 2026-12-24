@@ -8,7 +8,7 @@ LEVELS = {1: ("or",), 2: ("and",), 4: ("==", "!=", "<", "<=", ">", ">="), 5: ("|
 CMP = LEVELS[4]
 ASSIGN_OPS = ("=", "+=", "-=", "*=", "/=")
 TOP = ("fn", "struct", "union", "const", "type", "extern", "import", "pub")
-TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2, "classify": 1, "classify_p": 1}
+TYPE_ARG_FNS = {"make": 1, "list": 1, "map": 2, "classify": 1, "classify_p": 1, "classify_start": 1, "classify_take": 1, "classify_p_take": 1}
 GENERIC_TYPES = {"List": 1, "Map": 2, "Res": 1}
 
 

@@ -516,7 +516,7 @@ class Checker(ExprMixin):
         if "Model" in effects and self.ctx == "body" and self.fn is not None:     # for review cards: what the model does
             if callee_sig is not None:
                 self.fn.model_calls = getattr(self.fn, "model_calls", set()) | {callee_sig}
-            elif callee not in ("classify", "classify_p"):
+            elif callee not in ("classify", "classify_p", "classify_start", "classify_take", "classify_p_take"):
                 self.fn.model_uses = getattr(self.fn, "model_uses", set()) | {MODEL_USES.get(callee, "calls AI models")}
         for eff in sorted(effects):
             if eff == "Alloc":

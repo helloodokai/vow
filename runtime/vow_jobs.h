@@ -17,20 +17,23 @@
 #define VOW_JOBS_MAX 10000          /* started and not yet taken: a loop starting jobs without reading them stops */
 #define VOW_REDIRECT_WAIT_MS 600000 /* ten minutes for the person to sign in */
 
-enum { VJ_ASK = 1, VJ_JSON, VJ_DECIDE, VJ_HTTP, VJ_REDIRECT };
+enum { VJ_ASK = 1, VJ_JSON, VJ_DECIDE, VJ_HTTP, VJ_REDIRECT, VJ_CLASSIFY, VJ_EMBED };
 typedef struct VowJob {
     int64_t id; int kind;
     char *in[3]; size_t inn[3];     /* text inputs, the job's own copies */
     VowHttpJob http;                /* VJ_HTTP: checked and prepared on the caller's thread */
     int64_t port, sock;             /* VJ_REDIRECT: the port, listening already */
+    const VowLabels *labels;        /* VJ_CLASSIFY: the union's labels (static) */
     bool ok; int64_t code; char *out; size_t outn;
-    struct VowJob *next;
+    int64_t k; double p;            /* VJ_CLASSIFY and VJ_DECIDE: the pick and how sure, at full precision */
+    bool fin;                       /* finished: on the done list */
+    struct VowJob *next, *all;      /* the todo or done list; every job not yet taken */
 } VowJob;
 
 static pthread_mutex_t vow_job_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t vow_job_cv = PTHREAD_COND_INITIALIZER;   /* workers wait here for work */
 static pthread_cond_t vow_ev_cv = PTHREAD_COND_INITIALIZER;    /* the event loop waits here for results */
-static VowJob *vow_job_todo, *vow_job_todo_end, *vow_job_done, *vow_job_done_end;
+static VowJob *vow_job_todo, *vow_job_todo_end, *vow_job_done, *vow_job_done_end, *vow_job_all;
 static int vow_job_threads, vow_job_idle;
 static int64_t vow_job_open;        /* started, not yet taken */
 static int64_t vow_ev_ids;          /* ids for jobs and timers, so no two things waiting share one */
@@ -68,7 +71,7 @@ static void vow_job_say(VowJob *j, bool ok, const void *p, size_t n) { j->ok = o
 static void vow_job_finish(VowJob *j) {
     pthread_mutex_lock(&vow_job_mu);
     if (vow_job_done_end) vow_job_done_end->next = j; else vow_job_done = j;
-    vow_job_done_end = j; j->next = NULL;
+    vow_job_done_end = j; j->next = NULL; j->fin = true;
     vow_ev_news++; pthread_cond_broadcast(&vow_ev_cv);
     pthread_mutex_unlock(&vow_job_mu);
 }
@@ -90,8 +93,28 @@ static void vow_job_run(VowArena *a, VowJob *j) {
         VS_u8 yn[2] = { vow_lit("yes"), vow_lit("no") }, none[2] = { vow_lit(""), vow_lit("") };
         double p = 0;
         int64_t k = vow_dec_pick(a, 'Y', x, y, 2, yn, none, (VS_u8){ (uint8_t *)"", 0 }, &p, &err, __FILE__, __LINE__);
-        if (k >= 0) { char t[32]; int n = snprintf(t, sizeof t, "%.4f", k == 0 ? p : 1 - p); r = ai_copy(a, t, (size_t)n, __FILE__, __LINE__); }
+        if (k >= 0) { j->p = k == 0 ? p : 1 - p; char t[32]; int n = snprintf(t, sizeof t, "%.4f", j->p); r = ai_copy(a, t, (size_t)n, __FILE__, __LINE__); }
         else if (!err.len) err = vow_lit("decide: the model call failed");
+        break;
+    }
+    case VJ_CLASSIFY: {                           /* asked exactly as classify asks, so recordings match */
+        const VowLabels *L = j->labels;
+        VS_u8 *labels = (VS_u8 *)vow_arena_alloc(a, L->n, sizeof(VS_u8), __FILE__, __LINE__), *notes = (VS_u8 *)vow_arena_alloc(a, L->n, sizeof(VS_u8), __FILE__, __LINE__);
+        for (int i = 0; i < L->n; i++) { labels[i] = ai_cs(L->labels[i]); notes[i] = ai_cs(L->notes[i] ? L->notes[i] : ""); }
+        char q[200]; snprintf(q, sizeof q, "Classify the text: pick the %s that fits it.", L->name);
+        double p = 0;
+        j->k = vow_dec_pick(a, 'C', ai_cs(q), x, L->n, labels, notes, z, &p, &err, __FILE__, __LINE__);
+        if (j->k >= 0) { j->p = p; char t[300]; int n = snprintf(t, sizeof t, "%s %.4f", L->labels[j->k], p); r = ai_copy(a, t, (size_t)n, __FILE__, __LINE__); }
+        else if (!err.len) err = vow_lit("the model call failed");
+        break;
+    }
+    case VJ_EMBED: {                              /* the vector as a JSON array, every digit kept */
+        VS_f64 v = vow_embed_core(a, x, &err, __FILE__, __LINE__);
+        if (!err.len) {
+            VowMB b = {0}; vmb_str(&b, "[");
+            for (int64_t i = 0; i < v.len; i++) { char t[40]; snprintf(t, sizeof t, i ? ",%.17g" : "%.17g", v.ptr[i]); vmb_str(&b, t); }
+            vmb_str(&b, "]"); r = ai_copy(a, b.p, b.n, __FILE__, __LINE__); free(b.p);
+        }
         break;
     }
     case VJ_HTTP: {
@@ -148,6 +171,7 @@ static int64_t vow_job_start(VowJob *j, const char *fn, VOW_LOCP) {
         vow_panic(m, vf_, vl_);
     }
     j->id = ++vow_ev_ids; vow_job_open++;
+    j->all = vow_job_all; vow_job_all = j;
     int64_t id = j->id;
     if (j->kind == VJ_REDIRECT) {
         pthread_mutex_unlock(&vow_job_mu);
@@ -172,19 +196,45 @@ static VowJob *vow_job_new(int kind, VS_u8 a, VS_u8 b, VS_u8 c) {
     return j;
 }
 
+/* take j off the list of jobs not yet taken (vow_job_mu held) */
+static void vow_job_unall(VowJob *j) {
+    for (VowJob **q = &vow_job_all; *q; q = &(*q)->all) if (*q == j) { *q = j->all; return; }
+}
+static void vow_job_free(VowJob *j) { for (int i = 0; i < 3; i++) free(j->in[i]); free(j->out); free(j); }
+/* a take: wait for job id (started by start, of this kind) to finish, and hand it over; it is no longer an event */
+static VowJob *vow_job_wait(int64_t id, int kind, const char *take, const char *start, VOW_LOCP) {
+    pthread_mutex_lock(&vow_job_mu);
+    VowJob *j = vow_job_all;
+    while (j && j->id != id) j = j->all;
+    char m[240];
+    if (!j || j->kind != kind) {
+        pthread_mutex_unlock(&vow_job_mu);
+        if (j) snprintf(m, sizeof m, "%s: %lld was not started by %s", take, (long long)id, start);
+        else snprintf(m, sizeof m, "%s: nothing is waiting with the id %lld (each result is taken once, by a take or by next_event)", take, (long long)id);
+        vow_panic(m, vf_, vl_);
+    }
+    while (!j->fin) pthread_cond_wait(&vow_ev_cv, &vow_job_mu);
+    VowJob *prev = NULL;
+    for (VowJob *d = vow_job_done; d && d != j; d = d->next) prev = d;
+    if (prev) prev->next = j->next; else vow_job_done = j->next;
+    if (vow_job_done_end == j) vow_job_done_end = prev;
+    vow_job_open--; vow_job_unall(j);
+    pthread_mutex_unlock(&vow_job_mu);
+    return j;
+}
+
 /* the next finished job, copied into a: 0 when none has finished */
 static int vow_job_take(VowArena *a, int64_t *id, VS_u8 *kind, VS_u8 *text, bool *ok, int64_t *code, VOW_LOCP) {
     pthread_mutex_lock(&vow_job_mu);
     VowJob *j = vow_job_done;
-    if (j) { vow_job_done = j->next; if (!vow_job_done) vow_job_done_end = NULL; vow_job_open--; }
+    if (j) { vow_job_done = j->next; if (!vow_job_done) vow_job_done_end = NULL; vow_job_open--; vow_job_unall(j); }
     pthread_mutex_unlock(&vow_job_mu);
     if (!j) return 0;
     *id = j->id; *ok = j->ok; *code = j->code;
     *kind = j->kind == VJ_HTTP ? vow_lit("http") : j->kind == VJ_REDIRECT ? vow_lit("redirect") : vow_lit("answer");
     *text = vow_str_new(a, (int64_t)j->outn, vf_, vl_);
     if (j->outn) memcpy(text->ptr, j->out, j->outn);
-    for (int i = 0; i < 3; i++) free(j->in[i]);
-    free(j->out); free(j);
+    vow_job_free(j);
     return 1;
 }
 
@@ -196,7 +246,54 @@ static int64_t vow_ask_json_start(VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW_LOCP
     return vow_job_start(vow_job_new(VJ_JSON, sys, prompt, shape), "ask_json_start", vf_, vl_);
 }
 static int64_t vow_decide_start(VS_u8 question, VS_u8 text, VOW_LOCP) {
+    if (vow_shot_cap) return 0;                   /* while worked examples are made nothing is asked */
     return vow_job_start(vow_job_new(VJ_DECIDE, question, text, vow_lit("")), "decide_start", vf_, vl_);
+}
+/* the take for each: wait for that one result. A failed call prints why and gives what the plain call gives. */
+static double vow_decide_take(int64_t id, VOW_LOCP) {
+    if (vow_shot_cap) return -1;
+    VowJob *j = vow_job_wait(id, VJ_DECIDE, "decide_take", "decide_start", vf_, vl_);
+    double p = j->ok ? j->p : -1;
+    if (!j->ok) vow_dec_warn("decide", (VS_u8){ (uint8_t *)j->out, (int64_t)j->outn });
+    vow_job_free(j);
+    return p;
+}
+/* classify_start(Union, text): the worked examples are made here, on the caller's thread, as classify makes them */
+static int64_t vow_classify_start(const VowLabels *L, VS_u8 text, VOW_LOCP) {
+    if (vow_shot_cap) {
+        if (!vow_shot_cap->got && !strcmp(vow_shot_cap->name, L->name)) { vmb_raw(&vow_shot_cap->text, text); vow_shot_cap->got = true; }
+        return 0;
+    }
+    VS_u8 shots = L->shots ? L->shots() : (VS_u8){ (uint8_t *)"", 0 };
+    VowJob *j = vow_job_new(VJ_CLASSIFY, text, vow_lit(""), shots);
+    j->labels = L;
+    return vow_job_start(j, "classify_start", vf_, vl_);
+}
+static int64_t vow_classify_take(const VowLabels *L, int64_t id, double *p, VOW_LOCP) {
+    *p = 0;
+    if (vow_shot_cap) return -1;
+    VowJob *j = vow_job_wait(id, VJ_CLASSIFY, "classify_take", "classify_start", vf_, vl_);
+    if (j->labels != L) {
+        char m[300]; snprintf(m, sizeof m, "classify_take: %lld was started to pick a %s, not a %s", (long long)id, j->labels->name, L->name);
+        vow_job_free(j); vow_panic(m, vf_, vl_);
+    }
+    int64_t k = j->ok ? j->k : -1;
+    if (k >= 0) *p = j->p;
+    else { char w[160]; snprintf(w, sizeof w, "classify %s", L->name); vow_dec_warn(w, (VS_u8){ (uint8_t *)j->out, (int64_t)j->outn }); }
+    vow_job_free(j);
+    return k;
+}
+static int64_t vow_embed_start(VS_u8 text, VOW_LOCP) {
+    if (vow_shot_cap) return 0;
+    return vow_job_start(vow_job_new(VJ_EMBED, text, vow_lit(""), vow_lit("")), "embed_start", vf_, vl_);
+}
+static VS_f64 vow_embed_take(VowArena *a, int64_t id, VOW_LOCP) {   /* empty if it failed, as try_embed */
+    if (vow_shot_cap) return (VS_f64){ NULL, 0 };
+    VowJob *j = vow_job_wait(id, VJ_EMBED, "embed_take", "embed_start", vf_, vl_);
+    VS_f64 v = { NULL, 0 };
+    if (j->ok) v = ai_vec_parse(a, (VS_u8){ (uint8_t *)j->out, (int64_t)j->outn }, vf_, vl_);
+    vow_job_free(j);
+    return v;
 }
 /* decide_all(asks): every decide at once, up to VOW_DECIDE_AT_ONCE side by side; answers in the same order, -1 for
    one that failed. Each question is asked exactly as decide asks it, so recordings match either way. */

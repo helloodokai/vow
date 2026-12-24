@@ -1,0 +1,34 @@
+// classify_start, decide_start and embed_start at once against tests/net/fake_model.py (each answer takes 3 s),
+// then each take; then the plain calls, which must agree. `misuse` takes a result with the wrong take.
+union Mood {
+    Happy 'pleased or glad',
+    Sad 'down or upset',
+    Neutral,
+}
+
+fn name(m: Mood) -> str {
+    match m {
+        Happy => { return "Happy"; }
+        Sad => { return "Sad"; }
+        Neutral => { return "Neutral"; }
+    }
+}
+
+fn main() uses Io, Model, Alloc, Clock {
+    if arg_count() > 1 and arg(1) == "misuse" {
+        let id = classify_start(Mood, "x");
+        println(f"{decide_take(id)}");
+    }
+    let t0 = now_ns();
+    let c = classify_start(Mood, "slow me: so happy today");
+    let d = decide_start("Is this a question?", "slow me: is it raining?");
+    let e = embed_start("slow me: hello");
+    let p = classify_start(Mood, "slow me: what sad news");
+    let m = classify_take(Mood, c, Mood.Neutral);
+    let q = decide_take(d);
+    let v = embed_take(e);
+    let r = classify_p_take(Mood, p, Mood.Neutral);
+    eprintln(f"took {(now_ns() - t0) / 1000000} ms");
+    println(f"{name(m)} {q:.2} {v.len} {name(r.label)} {r.p:.2}");
+    println(f"{name(classify(Mood, "slow me: so happy today", Mood.Neutral))} {decide("Is this a question?", "slow me: is it raining?"):.2} {try_embed("slow me: hello").len} {classify_p(Mood, "slow me: what sad news", Mood.Neutral).p:.2}");
+}

@@ -883,6 +883,40 @@ def _decide_all_checks():
 alongside(_decide_all_checks)
 
 
+def _start_take_checks():
+    """classify_start, decide_start and embed_start on the go at once, each taken by its own take; same recordings."""
+    port, tmp = 8812, tempfile.mkdtemp()
+    exe = os.path.join(tmp, "start_take" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/start_take.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "start/take: the test program builds", b.stderr[-800:])
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "VOW_DECIDE", "VOW_EMBED", "ANTHROPIC_", "OPENAI_", "SUBQ_", "TYPESAFE_", "AIML_"))}
+    cas, want = os.path.join(tmp, "s.cassette"), "Happy 0.80 3 Sad 0.90\nHappy 0.80 3 0.90\n"
+    url = f"http://127.0.0.1:{port}"
+    live = dict(base, VOW_DECIDE_MODEL=f"snap-1.3@{url}/v1/systemone", VOW_EMBED_URL=f"{url}/v1/embeddings", VOW_EMBED_MODEL="openai:e")
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), os.devnull])
+    try:
+        wait_port(port)
+        r = subprocess.run([exe], capture_output=True, text=True, env=dict(live, VOW_MODEL_MODE="record", VOW_MODEL_CASSETTE=cas), timeout=120)
+        bad = subprocess.run([exe, "misuse"], capture_output=True, text=True, env=live, timeout=60)
+    finally:
+        srv.kill()
+    took = re.search(r"took (\d+) ms", r.stderr)
+    result(r.returncode == 0 and r.stdout == want and took and int(took.group(1)) < 7000,
+           "start/take: a classify, a decide, an embed and a classify_p that take 3 s each are answered side by side",
+           r.stdout + r.stderr[-300:])
+    keys = {l.split("\t")[0] for l in open(cas)} if os.path.exists(cas) else set()
+    rep = subprocess.run([exe], capture_output=True, text=True, env=dict(base, VOW_MODEL_CASSETTE=cas), timeout=60)
+    result(len(keys) == 4 and rep.returncode == 0 and rep.stdout == want,
+           "start/take: each is asked as the plain call asks it, so one recording replays both with no model",
+           f"{len(keys)} keys; " + rep.stdout + rep.stderr[-300:])
+    result(bad.returncode == 101 and "decide_take: 1 was not started by decide_start" in bad.stderr,
+           "start/take: a result taken with the wrong take stops the program and says so", bad.stderr[-300:])
+
+
+alongside(_start_take_checks)
+
+
 def _jobs_checks():
     """Start now, answer later: ask_start, decide_start, ask_json_start, http_start, redirect_wait and timer_at, each
     result an event matched by id, from next_event and from a server's http_next. Model answers replay from a cassette."""
