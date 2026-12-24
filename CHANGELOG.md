@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.68
+
+Reading a JSON array item by item is linear.
+
+- `json_str(doc, f"items.{i}.name")` in a loop walked the array from its start on every call, so reading every
+  item took quadratic time: 16,000 items (1 MB) took 22 s. A lookup now resumes from the element the last one
+  found, when it is the same text and the same array: the same loop takes 9 ms. Out-of-order and nested reads
+  work as before, just without the shortcut.
+- An array index too big for an integer (`items.99999999999999999999`) is "not there" instead of overflowing.
+- Checked against the old runtime on 300 random documents (some cut off mid-way) with 500 paths each, and under
+  AddressSanitizer. `tests/ok/json_walk.vow` keeps a smaller run.
+
 ## v0.67
 
 Building text in a loop is linear.

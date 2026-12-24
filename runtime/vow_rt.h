@@ -238,10 +238,16 @@ static inline void *vow_arena_alloc(VowArena *a, int64_t n, size_t elem, const c
    still reads the same. One per thread; resetting an arena forgets it. */
 typedef struct { VowArena *a; uint8_t *p; int64_t len, cap; } VowGrow;
 static _Thread_local VowGrow vow_grow;
+/* Where the last JSON path lookup found an array element: reading "items.0", "items.1", ... in a loop resumes from
+   the last element instead of walking from the start each time. Text never changes once made, and arena memory
+   is only reused after a reset, which forgets this. */
+typedef struct { const uint8_t *doc; int64_t len; const uint8_t *arr; int64_t idx; const uint8_t *at; } VowJsonSeen;
+static _Thread_local VowJsonSeen vow_json_seen;
 static inline VowMark vow_arena_mark(VowArena *a) { VowMark m = { a->cur, a->cur->used, a->fin }; return m; }
 
 static inline void vow_arena_reset(VowArena *a, VowMark m) {
     vow_grow.a = NULL;
+    vow_json_seen.doc = NULL;
     while (a->fin != m.fin) { VowFin *f = a->fin; a->fin = f->next; f->fn(f->obj); }
     while (a->cur != m.chunk) {
         VowChunk *c = a->cur;

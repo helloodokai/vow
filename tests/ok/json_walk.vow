@@ -1,0 +1,19 @@
+// reading an array item by item resumes where the last lookup stopped; out of order and nested reads still match
+fn main() uses Alloc, Io {
+    var doc = "{\"items\":[";
+    for i in 0..2000 {
+        if i > 0 { doc += ","; }
+        doc += f"{{\"id\":{i},\"tags\":[\"t{i}\",\"u{i}\"]}}";
+    }
+    doc += "]}";
+    var sum = 0;
+    for i in 0..json_len(doc, "items") { sum += json_i64(doc, f"items.{i}.id", 0); }
+    println(sum);
+    println(f"{json_str(doc, "items.1500.tags.1", "?")} {json_str(doc, "items.3.tags.0", "?")} {json_i64(doc, "items.1999.id", -1)}");
+    var back = "";
+    for k in 0..4 { let i = 3 - k; back = f"{back}{json_str(doc, f"items.{i}.tags.1", "?")},"; }
+    println(back);
+    let small = "{\"items\":[{\"id\":7}]}";
+    println(f"{json_i64(small, "items.0.id", -1)} {json_has(small, "items.1")} {json_has(doc, "items.2000")}");
+    println(json_has(doc, "items.99999999999999999999"));
+}
