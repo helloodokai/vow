@@ -82,8 +82,28 @@ class Parser:
         return self.next()
 
     def fail(self, msg):
-        self.d.err("E0101", self.peek(), msg)
+        hint, fix, at = self.habit(msg)
+        self.d.err("E0101", at or self.peek(), f"{msg}: {hint}" if hint else msg, fix=fix)
         raise ParseError()
+
+    def habit(self, msg):
+        """A habit from another language behind this parse error: what to write instead, a fix, where it is."""
+        here, prev = self.peek(), self.t[self.i - 1] if self.i > 0 else None
+        if prev is not None and prev.kind == "id" and prev.text == "elif":
+            return ("write 'else if'", {"kind": "rename", "line": prev.line, "col": prev.col, "old": "elif", "new": "else if"},
+                    prev)
+        if prev is not None and prev.text in ("+", "-") and here.text == prev.text and here.line == prev.line \
+                and here.col == prev.col + 1:
+            op = prev.text
+            return (f"Vow has no {op}{op}: write x {op}= 1",
+                    {"kind": "rename", "line": prev.line, "col": prev.col, "old": op + op, "new": f" {op}= 1"}, prev)
+        if here.kind == "kw" and here.text == "if" and msg.startswith("expected ';'"):
+            return ("Vow has no 'a if c else b': write 'if c { a } else { b }' as the value", None, None)
+        if here.text == "?":
+            return ("Vow has no 'c ? a : b': write 'if c { a } else { b }' as the value", None, None)
+        if here.text == "," and msg.startswith("expected ')'"):
+            return ("Vow has no tuples: use a struct, and return a struct to give back several values", None, None)
+        return None, None, None
 
     # -- program
     def program(self):

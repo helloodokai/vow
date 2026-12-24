@@ -1,0 +1,2 @@
+// expect E0204
+fn main() uses Io, Alloc { let s = "banana"; println(f"{s.count("a")}"); }

@@ -1,0 +1,2 @@
+// expect E0201
+fn main() uses Io, Alloc { let xs = list_of([1, 2]); println(f"{sum(xs)}"); }

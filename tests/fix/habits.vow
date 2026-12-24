@@ -1,0 +1,20 @@
+// habits from Python, JavaScript, Rust and Go: one vowc fix pass leaves working Vow
+fn main() uses Io, Alloc {
+    var xs = list_of([3, 1, 2]);
+    xs.append(4);
+    let n = int("42");
+    let s = str(n);
+    for i in range(len(xs)) {
+        println(f"{i} {s} {xs.length}");
+    }
+    var k = 0;
+    k++;
+    if k > 1 {
+        println("a");
+    } elif k == 1 {
+        println("b");
+    }
+    let t = "Hi".toUpperCase();
+    let ok = True;
+    println(f"{t} {ok} {s.size()} {t.strip()}");
+}

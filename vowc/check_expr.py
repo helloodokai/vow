@@ -1,6 +1,7 @@
 import re
 """Expression typing for the checker (mixed into Checker)."""
 import difflib
+from . import habits as H
 from . import ast as A
 from .types import *
 
@@ -89,7 +90,8 @@ class ExprMixin:
         if is_float(exp):
             return exp
         if is_int(exp):
-            self.d.err("E0202", e, f"float literal where {exp} is expected")
+            self.d.err("E0202", e, f"float literal where {exp} is expected; Vow does not mix integers and floats, "
+                                   f"so cast the integer side: n as f64")
             return exp
         return F64
 
@@ -128,6 +130,11 @@ class ExprMixin:
             new = f"{owner}.{e.id}"
             self.d.err("E0201", e, f"'{e.id}' is a variant of union {owner}: write {new}",
                        {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": new})
+            return ERR
+        if e.id in H.NAMES:
+            msg, new = H.NAMES[e.id]
+            self.d.err("E0201", e, f"unknown name '{e.id}': {msg}",
+                       {"kind": "rename", "line": e.line, "col": e.col, "old": e.id, "new": new} if new else None)
             return ERR
         opts = [n for s in self.scopes for n in s] + list(self.consts)
         s = _sugg(e.id, opts)
@@ -301,6 +308,12 @@ class ExprMixin:
 
     def e_Index(self, e, exp):
         bt = self.check(e.base)
+        if isinstance(bt, MapT):
+            self.check(e.idx, bt.key)
+            b = H.src(e.base) or "m"
+            self.d.err("E0202", e, f"maps are not indexed with []: read with {b}.get(k) or {b}.get_or(k, default), "
+                                   f"write with {b}.set(k, v), test with {b}.has(k)")
+            return ERR
         it = self.check(e.idx, I64)
         if not (is_int(it) or it == ERR):
             self.d.err("E0202", e.idx, f"an index must be an integer, not {it}")
@@ -356,6 +369,11 @@ class ExprMixin:
             s = _sugg(e.name, [f for f, _ in flds])
             self.d.err("E0205", e, f"struct {bt.name} has no field '{e.name}'",
                        {"kind": "rename", "line": e.line, "col": e.col, "old": e.name, "new": s} if s else None)
+            return ERR
+        if bt != ERR and e.name in H.FIELDS:
+            at = getattr(e, "name_at", None) or (e.line, e.col)
+            self.d.err("E0205", e, f"a value of type {bt} has no field '{e.name}': lengths are .len",
+                       {"kind": "rename", "line": at[0], "col": at[1], "old": e.name, "new": "len", "search": True})
             return ERR
         if bt != ERR:
             self.d.err("E0205", e, f"a value of type {bt} has no field '{e.name}'")
@@ -505,6 +523,19 @@ class ExprMixin:
                 for a in e.args:
                     self.check(a)
                 return ERR
+            elif f.name in H.METHODS and not (f.name in ("count", "index", "size", "length") and e.args
+                                              and H.METHODS[f.name][1] == ".len"):
+                msg, new = H.METHODS[f.name]
+                at = getattr(f, "name_at", None)
+                fix = None
+                if new == ".len" and not e.args and at:
+                    fix = {"kind": "rename", "line": at[0], "col": at[1], "old": f"{f.name}()", "new": "len"}
+                elif new and new != ".len" and at:
+                    fix = {"kind": "rename", "line": at[0], "col": at[1], "old": f.name, "new": new}
+                self.d.err("E0204", f, f"no method '{f.name}': {msg}", fix)
+                for a in e.args:
+                    self.check(a)
+                return ERR
             else:
                 self.d.err("E0204", f, f"no function named '{f.name}'")
                 for a in e.args:
@@ -538,6 +569,16 @@ class ExprMixin:
             new = f"{owner}.{name}"
             self.d.err("E0201", f, f"'{name}' is a variant of union {owner}: write {new}(...)",
                        {"kind": "rename", "line": f.line, "col": f.col, "old": name, "new": new})
+            for a in e.args:
+                self.check(a)
+            return ERR
+        if name in H.CALLS:
+            msg, rw = H.CALLS[name]
+            args = [H.src(a) for a in e.args]
+            new = rw(args) if rw and all(args) else None
+            self.d.err("E0201", f, f"Vow has no '{name}': {msg}",
+                       {"kind": "rename", "line": f.line, "col": f.col, "old": f"{name}({', '.join(args)})", "new": new,
+                        "search": True} if new else None)
             for a in e.args:
                 self.check(a)
             return ERR

@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.64
+
+The compiler knows the habits agents bring from other languages, says what to write instead, and `vowc fix`
+rewrites them.
+
+- `len(xs)`, `range(n)` / `range(a, b)`, `str(x)`, `int(s)`, `float(s)`, `input()`, `append(xs, v)` and similar get
+  "Vow has no 'len': lengths are a field: write x.len" with a fix, instead of "unknown function" or a wrong guess
+  (`int` used to suggest `print`, `str` suggested `cstr`). `sum`, `sorted`, `round`, `assert` and `printf` say what
+  to write.
+- Methods and fields: `.length`, `.size()`, `.count()` -> `.len`; `append`/`add` -> `push`; `toUpperCase`/`upper`,
+  `toLowerCase`, `strip`, `indexOf`, `startsWith`/`startswith`, `endsWith`, `includes` -> their Vow names.
+- `null`/`nil`/`None`/`undefined`, `True`/`False`, `self`/`this` name the Vow way.
+- Parse errors name the habit behind them: `elif` (fixed to `else if`), `n++` (fixed to `n += 1`), tuples,
+  `a if c else b` and `c ? a : b` (write `if c { a } else { b }`, which is a value).
+- `m["k"]` on a map says to use `get`, `get_or`, `set` and `has`; a float literal where an integer is expected says
+  to cast the integer side.
+
 ## v0.63
 
 **Security: a frame in an app's page could call the program's functions.** Update if your app shows pages it did not write.
