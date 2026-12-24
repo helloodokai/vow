@@ -8,6 +8,8 @@
      "ollama:NAME"                           a local Ollama (OLLAMA_HOST, default 127.0.0.1:11434), no key
      "ollama-cloud:NAME"                     Ollama's cloud models at ollama.com, with OLLAMA_API_KEY
                                              (OLLAMA_CLOUD_URL for another address)
+     "google:NAME"                           Google's Gemini models, with GEMINI_API_KEY
+     "subq:NAME"                             SubQuadratic's language models, with SUBQ_API_KEY
      "NAME@http://HOST:PORT"                 any OpenAI-compatible server (Ollama, LM Studio, vLLM), no key sent
    A bare name goes to Claude when ANTHROPIC_API_KEY is set, else to OpenAI. VOW_MODEL_URL replaces the
    endpoint (any OpenAI-compatible service); a server on this machine needs no key.
@@ -25,10 +27,11 @@
    chat_think(chat, false) asks a reasoning model to answer without thinking first (OpenAI's gpt-5, Ollama...).
    model_set(setting, value) sets any of these from the program (an app keeps them in its own settings), over the
    environment's: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model.
-   Keys stay in the keychain under their own names (OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_API_KEY, SUBQ_API_KEY). */
+   Keys stay in the keychain under their own names (OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_API_KEY, GEMINI_API_KEY,
+   SUBQ_API_KEY). */
 
 #define VOW_AI_MAX_TOKENS 16000
-typedef struct { bool anth; bool keyless; bool resp; char url[1024]; char model[256]; char key[600]; } VowAiCfg;   /* resp: OpenAI's Responses API */
+typedef struct { bool anth; bool keyless; bool resp; bool google; char url[1024]; char model[256]; char key[600]; } VowAiCfg;   /* resp: OpenAI's Responses API */
 static int64_t vow_ai_calls, vow_ai_tokens_in, vow_ai_tokens_out;
 static pthread_mutex_t vow_ai_mu = PTHREAD_MUTEX_INITIALIZER;   /* usage counters and the cassette file */
 
@@ -78,6 +81,28 @@ static bool vow_ai_local(const char *url) {
     const char *h = strstr(url, "://"); h = h ? h + 3 : url;
     return ai_prefix(h, "127.0.0.1") || ai_prefix(h, "localhost") || ai_prefix(h, "[::1]");
 }
+/* c->key from a service's own key: the environment, one secret() took out of it, or the keychain. missing: what to say
+   when there is none (NULL: go without) */
+static const char *vow_ai_own_key(VowAiCfg *c, const char *env, const char *missing) {
+    const char *k = getenv(env);
+    if (!k || !*k) k = vow_secret_value(env);
+    char *kv = NULL; size_t kl = 0;
+#ifndef VOW_WASM
+    if ((!k || !*k) && missing) k = kv = vow_kc_get(env, &kl);   /* typed into an app once */
+#endif
+    if (!k || !*k) return missing;
+    int n = snprintf(c->key, sizeof c->key, "Authorization: Bearer %s", k);
+    if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
+    return n >= (int)sizeof c->key || strchr(c->key, '\n') || strchr(c->key, '\r') ? "the API key is not valid" : NULL;
+}
+/* services with an OpenAI-compatible API, each with its own address and key (never the OpenAI or Anthropic one) */
+typedef struct { const char *prefix, *base, *key, *noname, *nokey; bool google; } VowAiService;
+static const VowAiService vow_ai_services[] = {
+    { "google:", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", "the model name after google: is missing or too long",
+      "set GEMINI_API_KEY (a key from Google AI Studio) to use a google: model", true },
+    { "subq:", "https://api.subq.ai/v1", "SUBQ_API_KEY", "the model name after subq: is missing or too long",
+      "set SUBQ_API_KEY (a key from subq.ai) to use a subq: model", false },
+};
 static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
     memset(c, 0, sizeof *c);
     char wm[256] = ""; if (want.len > 0 && want.len < (int64_t)sizeof wm) { memcpy(wm, want.ptr, (size_t)want.len); wm[want.len] = 0; }
@@ -113,17 +138,19 @@ static const char *vow_ai_cfg(VowAiCfg *c, VS_u8 want, bool embed) {
         memcpy(c->url, cu, ul); strcpy(c->url + ul, path);
         if (!m[13] || strlen(m + 13) >= sizeof c->model) return "the model name after ollama-cloud: is missing or too long";
         strcpy(c->model, m + 13);
-        const char *k = getenv("OLLAMA_API_KEY");
-        if (!k || !*k) k = vow_secret_value("OLLAMA_API_KEY");
-        char *kv = NULL; size_t kl = 0;
-#ifndef VOW_WASM
-        if (!k || !*k) k = kv = vow_kc_get("OLLAMA_API_KEY", &kl);   /* typed into an app once */
-#endif
-        if (!k || !*k) return "set OLLAMA_API_KEY (a key from ollama.com) to use an ollama-cloud: model";
-        int n = snprintf(c->key, sizeof c->key, "Authorization: Bearer %s", k);
-        if (kv) { volatile char *z = kv; for (size_t i = 0; i < kl; i++) z[i] = 0; free(kv); }
-        if (n >= (int)sizeof c->key || strchr(c->key, '\n') || strchr(c->key, '\r')) return "the API key is not valid";
-        return NULL;
+        return vow_ai_own_key(c, "OLLAMA_API_KEY", "set OLLAMA_API_KEY (a key from ollama.com) to use an ollama-cloud: model");
+    }
+    for (size_t i = 0; i < sizeof vow_ai_services / sizeof *vow_ai_services; i++) {
+        const VowAiService *s = &vow_ai_services[i];
+        if (!ai_prefix(m, s->prefix)) continue;
+        const char *nm = m + strlen(s->prefix);
+        if (!*nm || strlen(nm) >= sizeof c->model) return s->noname;
+        strcpy(c->model, nm);
+        if (u && strlen(u) >= sizeof c->url) return "VOW_MODEL_URL is too long";
+        if (u && *u) strcpy(c->url, u); else snprintf(c->url, sizeof c->url, "%s%s", s->base, path + 3);   /* path less its /v1 */
+        c->google = s->google;
+        c->keyless = vow_ai_local(c->url);
+        return vow_ai_own_key(c, s->key, c->keyless ? NULL : s->nokey);
     }
     if (ai_prefix(m, "ollama:")) {
         const char *oh = vow_ai_env("OLLAMA_HOST"); if (!oh || !*oh) oh = "127.0.0.1:11434";
@@ -275,7 +302,33 @@ static void vow_ai_text_of(VowArena *a, VowMB *b, VS_u8 v, VOW_LOCP) {
     }
     vmb_json(b, (const uint8_t *)t.p, (int64_t)t.n); free(t.p);
 }
-static void vow_ai_oai_messages(VowArena *a, VowMB *b, VS_u8 sys, VS_u8 msgs, VOW_LOCP) {
+/* Claude's messages as they are, less what Google put on its tool calls (extra_content), which Claude refuses: a
+   conversation may change model half way */
+static void vow_ai_anth_messages(VowArena *a, VowMB *b, VS_u8 msgs, VOW_LOCP) {
+    VS_u8 m, cont, blk, v;
+    if (!vow_contains(msgs, vow_lit("\"extra_content\""), vf_, vl_)) { vmb_raw(b, msgs); return; }
+    vmb_put(b, "[", 1);
+    for (int i = 0; ; i++) {
+        char p[24]; snprintf(p, sizeof p, "%d", i); if (!ai_raw(msgs, p, &m)) break;
+        if (i) vmb_put(b, ",", 1);
+        if (!ai_raw(m, "content", &cont) || cont.ptr[0] != '[') { vmb_raw(b, m); continue; }
+        vmb_str(b, "{\"role\":"); vmb_q(b, ai_str(a, m, "role", vf_, vl_)); vmb_str(b, ",\"content\":[");
+        for (int k = 0; ; k++) {
+            snprintf(p, sizeof p, "%d", k); if (!ai_raw(cont, p, &blk)) break;
+            if (k) vmb_put(b, ",", 1);
+            if (!ai_eq(ai_str(a, blk, "type", vf_, vl_), "tool_use") || !ai_raw(blk, "extra_content", &v)) { vmb_raw(b, blk); continue; }
+            vmb_str(b, "{\"type\":\"tool_use\"");
+            static const char *const keep[] = { "id", "name", "input" };
+            for (int j = 0; j < 3; j++) if (ai_raw(blk, keep[j], &v)) { vmb_str(b, ",\""); vmb_str(b, keep[j]); vmb_str(b, "\":"); vmb_raw(b, v); }
+            vmb_put(b, "}", 1);
+        }
+        vmb_str(b, "]}");
+    }
+    vmb_put(b, "]", 1);
+}
+/* google: a tool call carries back the signature Google sent with it; without it the next turn is refused, and no other
+   server is sent it */
+static void vow_ai_oai_messages(VowArena *a, VowMB *b, VS_u8 sys, VS_u8 msgs, bool google, VOW_LOCP) {
     bool first = true;
     if (sys.len > 2) { vmb_str(b, "{\"role\":\"system\",\"content\":"); vmb_raw(b, sys); vmb_str(b, "}"); first = false; }
     VS_u8 m;
@@ -313,7 +366,9 @@ static void vow_ai_oai_messages(VowArena *a, VowMB *b, VS_u8 sys, VS_u8 msgs, VO
                 ai_raw(blk, "id", &id); ai_raw(blk, "name", &nm); ai_raw(blk, "input", &in);
                 if (ncalls++) vmb_put(&calls, ",", 1);
                 vmb_str(&calls, "{\"id\":"); vmb_raw(&calls, id); vmb_str(&calls, ",\"type\":\"function\",\"function\":{\"name\":");
-                vmb_raw(&calls, nm); vmb_str(&calls, ",\"arguments\":"); vmb_q(&calls, in); vmb_str(&calls, "}}");
+                vmb_raw(&calls, nm); vmb_str(&calls, ",\"arguments\":"); vmb_q(&calls, in); vmb_str(&calls, "}");
+                if (google && ai_raw(blk, "extra_content", &v)) { vmb_str(&calls, ",\"extra_content\":"); vmb_raw(&calls, v); }
+                vmb_str(&calls, "}");
             }                                                 /* thinking blocks stay with Claude */
         }
         if (nparts || ncalls) {
@@ -353,7 +408,7 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
     } else if (c->anth) {
         vmb_str(&b, stream ? ",\"max_tokens\":32000" : ",\"max_tokens\":16000");   /* a streamed reply may be a long document */
         if (sys.len > 2) { vmb_str(&b, ",\"system\":"); vmb_raw(&b, sys); }
-        vmb_str(&b, ",\"messages\":"); vmb_raw(&b, msgs);
+        vmb_str(&b, ",\"messages\":"); vow_ai_anth_messages(a, &b, msgs, vf_, vl_);
         bool search = vow_ai_searching(chat);
         if (tools.len > 2 || search) {                /* Claude searches with its own server tool, beside the program's tools */
             vmb_str(&b, ",\"tools\":[");
@@ -366,7 +421,7 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
             ai_prefix(c->model, "claude-sonnet-5-5") || ai_prefix(c->model, "claude-fable-5")) && !strstr(b.p, "\"fallbacks\""))
             vmb_str(&b, ",\"fallbacks\":\"default\"");      /* a declined answer is retried on a fallback model by the API */
     } else {
-        vmb_str(&b, ",\"messages\":["); vow_ai_oai_messages(a, &b, sys, msgs, vf_, vl_); vmb_str(&b, "]");
+        vmb_str(&b, ",\"messages\":["); vow_ai_oai_messages(a, &b, sys, msgs, c->google, vf_, vl_); vmb_str(&b, "]");
         if (tools.len > 2) {
             vmb_str(&b, ",\"tools\":["); VS_u8 t;
             for (int i = 0; ; i++) {
@@ -380,10 +435,11 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
         }
         if (schema.len) { vmb_str(&b, ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"answer\",\"strict\":true,\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
     }
-    /* chat_think(chat, false): OpenAI's older models refuse the field, so there only gpt-5 models get it */
+    /* chat_think(chat, false): OpenAI's older models refuse the field, so there only gpt-5 models get it. Gemini cannot
+       stop thinking and most of its models refuse "none"; "low" is the least they all take */
     if (!c->anth && !vow_ai_thinks(chat) && (!strstr(c->url, "://api.openai.com/") || ai_prefix(c->model, "gpt-5"))
         && !strstr(b.p, c->resp ? "\"reasoning\"" : "\"reasoning_effort\""))      /* VOW_MODEL_EXTRA set it already */
-        vmb_str(&b, c->resp ? ",\"reasoning\":{\"effort\":\"none\"}" : ",\"reasoning_effort\":\"none\"");
+        vmb_str(&b, c->resp ? ",\"reasoning\":{\"effort\":\"none\"}" : c->google ? ",\"reasoning_effort\":\"low\"" : ",\"reasoning_effort\":\"none\"");
     vmb_str(&b, "}");
     *bn = b.n; return b.p;
 }
@@ -435,6 +491,7 @@ static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *bo
 }
 static VS_u8 vow_ai_fail(VowArena *a, const char *what, S_HttpResponse hr, VOW_LOCP) {
     VS_u8 e = vow_json_text(a, hr.body, ai_cs("error.message"), hr.body, vf_, vl_);
+    if (hr.body.len && hr.body.ptr[0] == '[') e = vow_json_text(a, hr.body, ai_cs("0.error.message"), e, vf_, vl_);   /* Google's */
     if (hr.body.len == 0) e = hr.error.len ? hr.error : vow_lit("no response (see VOW_MODEL_TIMEOUT)");
     char msg[420]; int n = snprintf(msg, sizeof msg, "%s: model call failed%s%ld: %.*s", what, hr.status ? " with HTTP " : "", hr.status ? (long)hr.status : 0L,
                                     (int)(e.len > 300 ? 300 : e.len), (const char *)e.ptr);
@@ -491,7 +548,10 @@ static VowAiReply vow_ai_parse(VowArena *a, const VowAiCfg *c, VS_u8 resp, VOW_L
         if (nb++) vmb_put(&o, ",", 1);
         vmb_str(&o, "{\"type\":\"tool_use\",\"id\":");
         if (id.len) vmb_q(&o, id); else { char g[32]; snprintf(g, sizeof g, "\"call_%d\"", i); vmb_str(&o, g); }
-        vmb_str(&o, ",\"name\":"); vmb_q(&o, nm); vmb_str(&o, ",\"input\":"); vmb_raw(&o, in); vmb_str(&o, "}");
+        vmb_str(&o, ",\"name\":"); vmb_q(&o, nm); vmb_str(&o, ",\"input\":"); vmb_raw(&o, in);
+        VS_u8 extra;                                              /* Google's signature, to go back with the call */
+        if (c->google && ai_raw(call, "extra_content", &extra)) { vmb_str(&o, ",\"extra_content\":"); vmb_raw(&o, extra); }
+        vmb_str(&o, "}");
         ncalls++;
     }
     if (!nb) vmb_str(&o, "{\"type\":\"text\",\"text\":\"\"}");

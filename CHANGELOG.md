@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.87
+
+- `google:NAME` runs a conversation on Google's Gemini models, such as `google:gemini-helium`, with `GEMINI_API_KEY`
+  from the environment, `secret()` or the keychain, and never your OpenAI key. Text, streams, typed answers, images,
+  tools, embeddings and recordings work as with the others. The signature Google puts on a tool call goes back to Google
+  with it, and to no other model the conversation moves to. `chat_think(chat, false)` asks Gemini for low thinking, since
+  it cannot stop.
+- `subq:NAME` does the same for SubQuadratic's language models, such as `subq:subq-savant-1.4`, with `SUBQ_API_KEY`, the
+  key its decision models already use. `VOW_DECIDE_MODEL` names are unchanged.
+
 ## v0.86
 
 - A call in a page of its own: `page "call.html" uses Microphone, Camera, Screen, WebRTC calls offer;`. The app's page

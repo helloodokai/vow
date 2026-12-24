@@ -23,11 +23,13 @@ class H(BaseHTTPRequestHandler):
         with open(LOG, "a") as f:
             f.write(json.dumps({"path": self.path, "version": self.headers.get("anthropic-version"),
                                 "key": bool(self.headers.get("x-api-key") or self.headers.get("Authorization")),
-                                "body": body}) + "\n")
+                                "google": self.headers.get("Authorization") == "Bearer gem", "subq": self.headers.get("Authorization") == "Bearer sub", "body": body}) + "\n")
         if "slow me" in json.dumps(body):                      # outlasts a function's timeout clause
             time.sleep(3)
         if body.get("model") == "unknown":                        # a decision model the service no longer knows
             return self.reply(422, {"detail": {"error_type": "validation_error", "message": "Unknown model 'unknown'."}})
+        if body.get("model") == "refused":                         # Google's errors come in a list
+            return self.reply(400, [{"error": {"code": 400, "message": "Thinking level MINIMAL is not supported"}}])
         if body.get("model") == "broken" or body.get("input") == "fail me":
             return self.reply(500, {"error": {"message": "the model is down"}})
         if self.path.endswith(("/systemone", "/decisions")):     # a decision model (SubQ Snap, Jev)
@@ -96,6 +98,8 @@ class H(BaseHTTPRequestHandler):
         if want_tool:
             msg = {"role": "assistant", "content": None, "tool_calls": [
                 {"id": "call_1", "type": "function", "function": {"name": body["tools"][0]["function"]["name"], "arguments": '{"city": "Paris"}'}}]}
+            if body["model"].startswith("gemini"):                 # Google signs its tool calls
+                msg["tool_calls"][0]["extra_content"] = {"google": {"thought_signature": "sig/A+b=="}}
             fin = "tool_calls"
         else:
             text = label_json or ('```json\n{"name": "Ada", "age": 36}\n```' if want_json else "oai:" + last_text())

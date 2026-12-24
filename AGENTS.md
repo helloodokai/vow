@@ -553,7 +553,7 @@ system's own fingerprint, face or password prompt and is true only if they pass 
 
 ## AI models (the Model effect)
 
-One API for large, small and vision models: Claude, OpenAI, and local models through Ollama.
+One API for large, small and vision models: Claude, OpenAI, Google, and local models through Ollama.
 Every function that calls a model must say `uses Model`, so a reviewer sees each place a model is used.
 
 ```
@@ -566,6 +566,8 @@ Pick the model with `VOW_MODEL` (or per conversation with `chat_model`):
 `claude-opus-5-5` (needs `ANTHROPIC_API_KEY`), `openai:gpt-4o-mini` (needs `OPENAI_API_KEY`),
 `ollama:llama3.2` (a small model on this machine, no key), `ollama:qwen2.5vl:3b` (local vision).
 `ollama-cloud:gpt-oss:120b` runs on Ollama's cloud (needs `OLLAMA_API_KEY`, kept in the keychain once with `keychain_set`).
+`google:gemini-helium` is Google's Gemini (needs `GEMINI_API_KEY`, kept the same way; never sent your OpenAI key).
+`subq:subq-savant-1.4` is a SubQuadratic language model (needs `SUBQ_API_KEY`, the key its decision models use too).
 `VOW_MODEL_URL` points at any OpenAI-compatible server (a server on this machine needs no key).
 
 One-shot calls:
@@ -680,7 +682,7 @@ println(t.text);
   OpenAI's Responses API). Local and other servers cannot.
 - `chat_think(c, false)` asks a reasoning model to answer without thinking first, which is much quicker on
   a local model. It reaches OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only
-  thinks when asked, so it changes nothing there.
+  thinks when asked, so it changes nothing there. Google's Gemini cannot stop thinking and is asked for "low".
 - `chat_model(c, "NAME@http://HOST:PORT")` uses any OpenAI-compatible server, such as Ollama on another
   machine, LM Studio or vLLM. It is never sent your OpenAI or Anthropic key.
 - Embeddings for search: `let v = embed(text);` (stops the program on failure; `try_embed` gives `.len == 0`) then `cosine(v, w)` (1.0 means the same meaning). Store a
