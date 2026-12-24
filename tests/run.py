@@ -793,6 +793,65 @@ def _ai_cloud_checks():
 alongside(_ai_cloud_checks)
 
 
+def _ai_google_checks():
+    """google:NAME: Google's address and key, and what differs from OpenAI's shapes: signed tool calls, no "none", errors."""
+    port, tmp = 8815, tempfile.mkdtemp()
+    log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai_google" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai_google.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ai: google test builds", b.stderr[-800:])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    at = f"http://127.0.0.1:{port}"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "ANTHROPIC_", "OPENAI_", "OLLAMA_", "GEMINI_", "SUBQ_"))}
+    env.update(VOW_MODEL="google:gemini-test", OPENAI_API_KEY="oai", ANTHROPIC_API_KEY="ant")
+    here = dict(env, VOW_MODEL_URL=at + "/v1/chat/completions")
+    try:
+        wait_port(port)
+        r = subprocess.run([exe, at], capture_output=True, text=True, env=dict(here, GEMINI_API_KEY="gem"), timeout=60)
+        reqs = [json.loads(l) for l in open(log)]
+        open(log, "w").close()
+        both = dict(here, GEMINI_API_KEY="gem", SUBQ_API_KEY="sub", VOW_MODEL="subq:subq-savant-1.4")
+        sq = subprocess.run([exe], capture_output=True, text=True, env=both, timeout=60)
+        sqs = [json.loads(l) for l in open(log)]
+        result(sq.stdout == "oai:hi\n" and [(q["subq"], q["path"], q["body"]["model"]) for q in sqs] == [(True, "/v1/chat/completions", "subq-savant-1.4")],
+               "ai: subq:NAME sends SUBQ_API_KEY and no other service's key", sq.stdout + sq.stderr[-300:] + json.dumps(sqs)[:300])
+        seen = []
+        for model, path, extra in (("claude-test", "messages", '{ "output_config": {"effort": "high", "format": {}}, "top_k": 3 }'),
+                                   ("claude-test", "messages", '{"output_config":{}}'), ("openai:x", "chat/completions", '{"reasoning_effort":"low","seed":7}')):
+            open(log, "w").close()
+            subprocess.run([exe, "typed"], capture_output=True, timeout=60, env=dict(env, VOW_MODEL=model, VOW_MODEL_URL=f"{at}/v1/{path}", VOW_MODEL_EXTRA=extra))
+            seen.append([json.loads(l) for l in open(log)])
+        (cj, ct), (ej, _), (oj, _) = seen
+        conf = cj["body"]["output_config"]
+        result(not any(q["twice"] for s in seen for q in s) and conf["effort"] == "high" and conf["format"]["type"] == "json_schema" and cj["body"]["top_k"] == 3
+               and ct["body"]["output_config"] == {"effort": "high", "format": {}} and list(ej["body"]["output_config"]) == ["format"]
+               and oj["body"]["reasoning_effort"] == "low" and oj["body"]["seed"] == 7 and "response_format" in oj["body"],
+               "ai: an effort in the extra fields joins a typed answer's output_config, and no key is sent twice", json.dumps(seen)[:900])
+        open(log, "w").close()
+        bare = subprocess.run([exe], capture_output=True, text=True, env=here, timeout=60)
+        unkeyed = [json.loads(l)["key"] for l in open(log)]
+        if platform.system() != "Darwin" or os.environ.get("CI"):    # someone's own keychain may hold the key: that would be a real call
+            none = subprocess.run([exe, "nokey"], capture_output=True, text=True, env=env, timeout=60)
+            sqn = subprocess.run([exe, "nokey"], capture_output=True, text=True, env=dict(env, VOW_MODEL="subq:x"), timeout=60)
+            result("set GEMINI_API_KEY" in none.stdout and "set SUBQ_API_KEY" in sqn.stdout, "ai: google: and subq: with no key name the one they need",
+                   none.stdout + sqn.stdout + none.stderr[-300:])
+    finally:
+        srv.kill()
+    lines = r.stdout.splitlines()
+    result(lines[:1] == ["oai:hi"] and reqs[0]["google"] and reqs[0]["body"]["model"] == "gemini-test" and bare.stdout == "oai:hi\n" and unkeyed == [False],
+           "ai: google:NAME sends GEMINI_API_KEY and never the OpenAI key", r.stdout + r.stderr[-300:] + json.dumps(unkeyed))
+    sent = [[c for m in q["body"]["messages"] for c in (m.get("tool_calls") or [])] for q in reqs]
+    result(lines[1:3] == ["tool_use oai:14C", "oai:14C"] and sent[2][0].get("extra_content") == {"google": {"thought_signature": "sig/A+b=="}}
+           and sent[3] and "extra_content" not in json.dumps(reqs[3]) and lines[-1:] == ["anth:"] and "toolu" not in json.dumps(reqs[-1])
+           and reqs[-1]["path"] == "/v1/messages" and "call_1" in json.dumps(reqs[-1]) and "extra_content" not in json.dumps(reqs[-1]),
+           "ai: a Google tool call's signature goes back to Google, and to no other model the conversation moves to",
+           r.stdout + r.stderr[-300:] + json.dumps(sent)[:500] + json.dumps(reqs[-1])[:400])
+    result(reqs[4]["body"].get("reasoning_effort") == "low" and "HTTP 400: Thinking level MINIMAL is not supported" in lines[4],
+           "ai: chat_think(false) asks Google for low thinking, and its errors read plainly", r.stdout + json.dumps(reqs[4])[:300])
+
+alongside(_ai_google_checks)
+
+
 def _ai_set_checks():
     """model_set: a program sets the model, its address and extra fields itself, over the environment's."""
     port, tmp = 8781, tempfile.mkdtemp()

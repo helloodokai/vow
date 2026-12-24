@@ -1,0 +1,30 @@
+// google:NAME (and subq:NAME), against tests/net/fake_model.py standing in for Google (VOW_MODEL_URL): its own key, a tool call whose
+// signature goes back, "low" for no thinking, its errors, and the same conversation moved to Claude and to another server.
+fn after_tool(model: str, c: str) -> str uses Model, Alloc {
+    return chat_turn(chat_model(c, model), list(str)).text;
+}
+
+fn main() uses Io, Model, Alloc {
+    if arg_count() > 1 and arg(1) == "nokey" {
+        println(chat_turn(chat_add(chat_new(""), "user", "hi"), list(str)).text);
+        return;
+    }
+    if arg_count() > 1 and arg(1) == "typed" {
+        println(json_str(ask_json("", "Make up a person.", "name: str, age: i64"), "name", "?"));
+        println(try_ask_system("", "hi", "no answer"));
+        return;
+    }
+    println(try_ask_system("", "hi", "no answer"));
+    if arg_count() > 1 {
+        let tools = list_of([tool("weather", "Current weather for a city", "city: str")]);
+        var t = chat_turn(chat_add(chat_new(""), "user", "Weather in Paris?"), tools);
+        var c = t.chat;
+        for call in t.calls { c = chat_tool_result(c, call.id, "14C"); }
+        println(f"{t.stop} {chat_turn(c, tools).text}");
+        println(after_tool(f"other@{arg(1)}", c));
+        println(chat_turn(chat_think(chat_add(chat_new(""), "user", "quick"), false), list(str)).text);
+        println(chat_turn(chat_model(chat_add(chat_new(""), "user", "x"), "google:refused"), list(str)).text);
+        println(f"{model_set("url", f"{arg(1)}/v1/messages")}");
+        println(after_tool("claude-test", c));
+    }
+}

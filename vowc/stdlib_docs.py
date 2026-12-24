@@ -349,9 +349,9 @@ GROUPS = [
          "under another key", 'unseal("k", "not sealed", "?") == "?"'),
         B("rand_u64() -> u64 / rand_seed(s: u64)", "Rand", "seeded, repeatable; not for secrets"),
     ]),
-    ("AI models", "One API for Claude, OpenAI and local models (Ollama: small and vision models). The Model effect "
-                  "shows every call in a header. VOW_MODEL picks the model: claude-opus-5-5, openai:NAME or ollama:NAME "
-                  "(local, no key). A conversation is JSON text: store it, log it, test it. VOW_MODEL_CASSETTE replays "
+    ("AI models", "One API for Claude, OpenAI, Google and local models (Ollama: small and vision models). The Model effect "
+                  "shows every call in a header. VOW_MODEL picks the model: claude-opus-5-5, openai:NAME, google:NAME "
+                  "(Gemini, GEMINI_API_KEY), subq:NAME (SUBQ_API_KEY) or ollama:NAME (local, no key). A conversation is JSON text: store it, log it, test it. VOW_MODEL_CASSETTE replays "
                   "recorded answers with no network.", [
         ("ask(prompt)", "stops the program if the call fails", ""),
         ("ask_system(system, prompt)", "", ""),
