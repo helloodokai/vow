@@ -33,6 +33,7 @@ static BOOL probeLoaded;                 /* the page VOW_APP_PROBE waits for has
 static void showMain(void);              /* brings the main window forward (the app delegate, below) */
 static NSStatusItem *menuItem;           /* the menu bar item, once vow-menubar has made it (main thread) */
 static int menuReady;                    /* 1 once menuItem is set (atomic: the program's thread reads it) */
+static NSString *menuDefault;            /* vow-menubar's icon, which menubar_icon("") goes back to */
 static BOOL menuTemplate = YES;          /* its picture is tinted to match the menu bar (template=no: its own colours) */
 
 /* ---------- camera ---------- */
@@ -527,6 +528,7 @@ static NSImage *menuPicture(NSString *name) {
 bool vow_app_menubar_icon(const char *name) {
     NSString *n = [NSString stringWithUTF8String:name];
     if (!n || !__atomic_load_n(&menuReady, __ATOMIC_ACQUIRE)) return false;
+    if (n.length == 0) n = menuDefault;
     NSImage *img = menuPicture(n);
     if (!img) return false;
     dispatch_async(dispatch_get_main_queue(), ^{ menuItem.button.image = img; });
@@ -538,6 +540,7 @@ bool vow_app_menubar_icon(const char *name) {
    With a page, a click opens that page in a popover; without one, a click brings the window forward. */
 - (void)menuBar:(NSDictionary *)mb store:(WKWebsiteDataStore *)store {
     menuTemplate = ![mb[@"template"] isEqual:@"no"];
+    menuDefault = mb[@"icon"];
     NSImage *img = menuPicture(mb[@"icon"]);
     if (!img) { fprintf(stderr, "menu bar: could not read ui/%s as a picture\n", [mb[@"icon"] UTF8String]); return; }
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];

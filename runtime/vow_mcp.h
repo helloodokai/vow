@@ -1004,12 +1004,12 @@ static VS_u8 vow_page_picture(VowArena *a, int64_t width, VOW_LOCP) {
 /* page_send(text): the page's vow.on handlers get text, unasked */
 void vow_app_push(const char *quoted, size_t n);          /* the shell: window.__vowPush(<quoted>) in the page */
 bool vow_app_menubar_icon(const char *name);              /* the shell: the menu bar item shows ui/<name> */
-/* menubar_icon(name): a relative name inside ui/, checked here and again by the shell */
+/* menubar_icon(name): a relative name inside ui/, checked here and again by the shell; "" is vow-menubar's own icon */
 static bool vow_menubar_icon(VS_u8 name, VOW_LOCP) {
-    if (name.len < 1 || name.len > 255) vow_panic("menubar_icon: the name is 1 to 255 bytes", vf_, vl_);
+    if (name.len > 255) vow_panic("menubar_icon: the name is at most 255 bytes", vf_, vl_);
     char b[256];
     memcpy(b, name.ptr, (size_t)name.len); b[name.len] = 0;
-    if (strlen(b) != (size_t)name.len || b[0] == '/' || b[0] == '\\' || strstr(b, "..")) return false;
+    if (strlen(b) != (size_t)name.len || (name.len && b[0] == '/') || b[0] == '\\' || strstr(b, "..")) return false;
     return vow_app_menubar_icon(b);
 }
 static bool vow_page_send(VS_u8 text, VOW_LOCP) {

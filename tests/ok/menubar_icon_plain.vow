@@ -1,4 +1,4 @@
 // menubar_icon outside an app: there is no menu bar item, so false (an app test checks the real one)
 fn main() uses Io, Ui {
-    println(f"{menubar_icon("busy.png")} {menubar_icon("../x.png")}");
+    println(f"{menubar_icon("busy.png")} {menubar_icon("../x.png")} {menubar_icon("")}");
 }
