@@ -257,6 +257,7 @@ Ranges are half-open: `for i in 1..n + 1` includes n; there is no `..=`.
 
 ```
 var xs = list(i64);   xs.push(3);  xs.sort();  for x in xs { ... }   xs[0] = 9;
+xs.contains(3);  xs.find(3);  xs.reverse();      // find: first index or -1, as for text
 items.sort_by(cheaper);  items.filter(pricey);  items.map(name_of);   // see "Functions as values"
 var m = map(str, i64);  m.set("a", m.get_or("a", 0) + 1);  if m.has("a") { ... }
 for k in m { println(f"{k}={m.get(k)}"); }   // insertion order

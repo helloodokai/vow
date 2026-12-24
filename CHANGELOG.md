@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.74
+
+- Lists get `xs.contains(v)`, `xs.find(v)` (the first index, -1 if absent, as for text) and `xs.reverse()`, for
+  lists of numbers, bools and text. `xs.contains(3)` used to fail with "contains expects str here, not
+  List[i64]".
+- W0211 offers "drop 'let x = '" only when the call does something (prints, writes, runs a program...). An
+  unused `var xs = list_of([1, 2])` is just "remove it".
+
 ## v0.73
 
 - Path helpers: `path_join(dir, name)`, `path_name(p)`, `path_dir(p)` and `path_ext(p)`. They are pure text and
