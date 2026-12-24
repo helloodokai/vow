@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vow and Rattle · Vow</title>
+<meta name="description" content="How Vow compares with Anthropic&#x27;s Rattle: proved contracts down to the machine against checked contracts and enforced effects, and which to use when.">
+<meta property="og:title" content="Vow and Rattle · Vow">
+<meta property="og:description" content="How Vow compares with Anthropic&#x27;s Rattle: proved contracts down to the machine against checked contracts and enforced effects, and which to use when.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html" aria-current="page">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Learn</div>
+  <h1>Vow and Rattle</h1>
+  <p class="lead">In December 2026 Anthropic published <a href="https://github.com/anthropics/rattle">Rattle</a>, a research language for proving programs correct down to the bytes the processor runs. Vow and Rattle start from the same worry and answer it in very different ways. This page compares them plainly, including where Rattle goes much further than Vow.</p>
+</section>
+
+<section>
+<h2 id="the-same-bet">The same bet</h2>
+<p>Both languages assume that models will write most code, and that people cannot read all of it. Both answer by putting intent in the function header, as <code>requires</code> and <code>ensures</code>, so that a tool can hold the body to it and a person only has to read the header.</p>
+<p>The difference is what "hold the body to it" means. Rattle proves it. Vow checks it, tests it and limits what the body can touch.</p>
+</section>
+
+<section>
+<h2 id="at-a-glance">At a glance</h2>
+<table class="dtable">
+<tr><th></th><th>Rattle</th><th>Vow</th></tr>
+<tr><td>Contracts</td><td>Proved for every input, in a proof assistant (AnTT)</td><td>Checked on every call while the program runs, in every build; tested with examples, generated inputs and deliberate mistakes</td></tr>
+<tr><td>What a function may touch</td><td>Can be stated in contracts, each kind its own way; an effect system is listed as an open question</td><td>Declared in every header (<code>uses Fs(read)</code>, <code>Net("api.stripe.com")</code>, <code>Secret</code>, <code>Model</code>...), checked by the compiler and enforced while it runs</td></tr>
+<tr><td>Who reads the contracts</td><td>Written in AnTT; making them legible to people is listed as an open question</td><td>Plain Vow expressions, and a review card per function in plain English</td></tr>
+<tr><td>How far down</td><td>From its intermediate form (MIR) to the x86 bytes, through verified backends, against a model of x86 and Linux</td><td>The Vow source; the compiler, the C runtime and clang are trusted</td></tr>
+<tr><td>Platforms</td><td>x86-64 Linux</td><td>macOS, Windows, Linux and iOS; desktop apps, servers, command-line tools</td></tr>
+<tr><td>Size</td><td>Rust's syntax, type system and standard library, plus a proof language</td><td>A small language with one way to write each thing</td></tr>
+<tr><td>Built in</td><td>A systems language and its standard library</td><td>HTTP, JSON, SQLite, model calls, the keychain, app windows, MCP</td></tr>
+<tr><td>Status</td><td>Research preview: unmaintained, not security audited, not for production</td><td>Maintained and in use: <a href="built-with.html">apps built with it</a></td></tr>
+</table>
+</section>
+
+<section>
+<h2 id="where-rattle-is-ahead">Where Rattle is ahead</h2>
+<p>Proof. A Rattle contract holds for every input, not just the inputs a test tried. Vow's contracts are checked on the calls that actually happen, and its tests show the examples hold and that they notice the deliberate mistakes Vow tries. Neither says a Vow function is correct for every input.</p>
+<p>Trust. Rattle's proofs reach the processor through backends that each prove they keep the program's meaning, and its threat model lists what is still assumed: the step from source to MIR, the proof checker, and the model of x86 and Linux. Vow trusts much more: its own compiler, its C runtime, clang, and the libraries and system calls underneath. A proof about a Vow program, if Vow had one, would only cover the Vow code as written.</p>
+<p>Speed and reach. Rattle aims at kernels, drivers and runtimes, with a verified optimising backend it compares to LLVM's. Vow compiles through C with arena memory: fast enough for everyday tools, not built for an operating system.</p>
+</section>
+
+<section>
+<h2 id="where-vow-is-ahead">Where Vow is ahead</h2>
+<p>Effects. Rattle lists a single effect system as an open question. In Vow it is the core: every header says what the body may touch, down to the host it may call and the folder it may write, and a secret only ever reaches the host named with it. A reviewer can see what a function can do without reading it, and the program cannot do more.</p>
+<pre class="vow">fn refund(order: str, pence: i64) -> bool
+  requires pence > 0
+  uses Net("api.stripe.com"), Secret, Alloc
+{
+    let key = secret("STRIPE_KEY", "api.stripe.com");
+    let r = http_request("POST", "https://api.stripe.com/v1/refunds",
+                         list_of([f"Authorization: Bearer {key}"]), f"charge={order}&amp;amount={pence}");
+    return r.ok;
+}</pre>
+<pre class="plain"><span class="codelabel">vowc review refund.vow</span>refund(order, pence) -&gt; bool | network only to api.stripe.com; secret STRIPE_KEY only to api.stripe.com | 1 requires | untestable: uses Net, Secret | refund.vow:1</pre>
+<p>Legibility. Rattle lists making contracts readable by people who do not know its proof language as an open question. Vow contracts are ordinary Vow, and the review card puts each function's reach in plain English.</p>
+<p>Use today. Rattle says plainly it is a research preview on one platform. Vow runs on four, builds desktop apps and servers, and has the parts everyday programs need built in.</p>
+</section>
+
+<section>
+<h2 id="which-to-use">Which to use</h2>
+<p>They are not rivals. Rattle is for code where a proof is worth its cost: a compression library, a compiler, a kernel. Vow is for the everyday programs agents write, where the useful promise is that you can see what each function may do, and that it can do no more.</p>
+<p>Vow does not prove contracts today, and does not claim to. <a href="guarantees.html">What Vow guarantees</a> lists exactly what is checked, what tests add, and where the holes are.</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="guarantees.html"><span>Previous</span>Guarantees</a><a class="next" href="basics.html"><span>Next</span>Basics</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/rattle.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>
