@@ -272,6 +272,9 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="W0600"><h3 id="w0600-the-page-x27-s-types-were-not-checked"><span class="code w">W0600</span> The page&#x27;s types were not checked</h3>
 <p>The page in ui/ is TypeScript and there is no tsc, in ui/node_modules or on PATH, so it was bundled without its types being checked.</p><p><b>Fix.</b> Run npm install in ui/ (the React starter&#x27;s package.json has typescript), or install typescript on PATH.</p>
 </div>
+<div class="err" id="W0211"><h3 id="w0211-local-never-used"><span class="code w">W0211</span> Local never used</h3>
+<p>A let or var that nothing reads: dead code, or a value that was meant to be checked.</p><p><b>Fix.</b> Remove it. If the value is a call kept for what it does, let the call stand alone (vowc fix drops &#x27;let x = &#x27;); name it _x to keep it on purpose.</p>
+</div>
 <div class="err" id="W0502"><h3 id="w0502-effect-declared-but-not-used"><span class="code w">W0502</span> Effect declared but not used</h3>
 <p>A function lists an effect it never uses. Headers should say exactly what a function does.</p><p><b>Fix.</b> Remove it from uses.</p>
 </div>

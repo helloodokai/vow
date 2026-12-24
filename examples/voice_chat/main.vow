@@ -5,13 +5,13 @@ import "talk" as talk;
 
 fn main() uses Io, Alloc, Model, Speech, Microphone {
     var chat = chat_new("You are a friendly voice assistant. Answer in one to three short spoken sentences, no lists.");
-    let ok = speak("Hello. Say something, or say goodbye to stop.");
+    speak("Hello. Say something, or say goodbye to stop.");
     for turn in 0..20 {
         println("listening (5 seconds)...");
         let heard = transcribe(record_audio(5));
         if heard == "" { continue; }
         println(f"you: {heard}");
-        if heard.to_lower().contains("goodbye") { let bye = speak("Goodbye."); return; }
+        if heard.to_lower().contains("goodbye") { speak("Goodbye."); return; }
         chat = chat_add(chat, "user", heard);
         let reply = talk.answer_aloud(chat);
         println(f"model: {reply}");

@@ -4,4 +4,4 @@ fn f(ok: bool) -> Outcome {
     if not ok { return Failed("x"); }
     return Refused;
 }
-fn main() uses Io { let o = f(true); println("hi"); }
+fn main() uses Io { let _o = f(true); println("hi"); }

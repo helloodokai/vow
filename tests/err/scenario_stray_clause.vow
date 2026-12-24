@@ -1,0 +1,8 @@
+// expect E0101 "title in double quotes"
+fn main() uses Io { println("x"); }
+
+example "a scenario" {
+    check 1 == 1;
+}
+
+example each scen

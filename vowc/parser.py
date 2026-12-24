@@ -120,6 +120,9 @@ class Parser:
             ty = {"int": "i64", "float": "f64", "str": "str"}.get(self.peek(1).kind)
             fix = {"kind": "insert_text", "line": prev.line, "col": prev.col + len(prev.text), "text": f": {ty}"} if ty else None
             return (f"a const names its type: const {prev.text}: {ty or 'i64'} = ...;", fix, None)
+        if here.kind == "kw" and here.text == "example" and msg.startswith("expected 'fn'"):
+            return ("a scenario at the top level gives its title in double quotes: example \"what it shows\" { ... }; "
+                    "an example clause belongs in a function's header", None, None)
         if here.kind == "kw" and here.text == "uses" and msg.startswith("expected 'fn'"):
             return ("effects go in the header, before the body: fn main() uses Io { ... }", None, None)
         if here.text == "|" and msg.startswith("expected an expression"):
@@ -152,8 +155,8 @@ class Parser:
         while self.peek().kind != "eof":
             try:
                 items.append(self.item())
-                if isinstance(items[-1], A.Fn) and items[-1].body is not None:
-                    self.stray_clauses(items[-1])
+                if isinstance(items[-1], A.Fn) and getattr(items[-1], "brace", None) is not None:
+                    self.stray_clauses(items[-1])        # a scenario has no header to move a clause into
             except ParseError:
                 self.i += 1
                 while self.peek().kind != "eof" and not (self.peek().kind == "kw" and self.peek().text in TOP) \
