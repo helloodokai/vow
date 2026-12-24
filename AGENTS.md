@@ -78,6 +78,12 @@ What the compiler and runtime hold a program to, and where they don't, is in `do
   surrogate pair like `\uD83D\uDE00` is one emoji).
 - A chained comparison like `0 < x < 10` -> Vow does not chain; `vowc fix` rewrites it to `0 < x and x < 10`.
 - An integer where a float is expected (`let r: f64 = 3 / 4`) -> `vowc fix` appends `.0`.
+- Habits from other languages are named and, where the rewrite is mechanical, fixed by `vowc fix`:
+  `len(xs)` -> `xs.len`, `range(n)` -> `0..n`, `str(n)` -> `f"{n}"`, `int(s)` -> `parse_i64(s, 0)`,
+  `input()` -> `stdin_line()`, `xs.append(v)` -> `xs.push(v)`, `.length`/`.size()` -> `.len`,
+  `toUpperCase`/`strip`/`indexOf`/`startsWith` -> `to_upper`/`trim`/`find`/`starts_with`, `elif` -> `else if`,
+  `n++` -> `n += 1`, `True` -> `true`. `null`, tuples, `m["k"]` on a map and `a if c else b` get a message
+  saying what to write (`if c { a } else { b }` is a value).
 
 ## Generics (v0.9)
 
