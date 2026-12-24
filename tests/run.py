@@ -2198,6 +2198,19 @@ PAGE_SOCKET_PROBE = r"""
   await until(() => a.got.length === 500); out.order = a.got.length === 500 && a.got.every((m, i) => m === `n${i}`);
   a.got.length = 0; a.s.send("x".repeat(1500000)); await until(() => a.got.length); out.big = a.got.length && a.got[0].length;
   a.got.length = 0; out.said = await vow.say(a.id, "from the program"); await until(() => a.got.length); out.program = a.got[0];
+  // a call: sound up ten times a second and down fifty, with no break, while a function runs
+  const m = await open("call"), at = []; let ups = 0, running = true; m.s.onmessage = e => { at.push([performance.now(), e.data]);
+    if (running && at.length % 5 === 0) { m.s.send("u" + "A".repeat(6400)); ups++; } };   // by the sound: a hidden page's timers are slowed
+  const busy = vow.slow().then(() => { running = false; });
+  m.s.send("start"); await busy; m.s.send("stop"); await until(() => at.length && at[at.length - 1][1].startsWith("end"));
+  const down = at.filter(x => x[1][0] === "d");
+  out.call = { ups, seen: Number(at[at.length - 1][1].slice(3)), down: down.length, order: down.every((x, i) => parseInt(x[1].slice(1)) === i),
+               gap: Math.round(Math.max(...down.slice(1).map((x, i) => x[0] - down[i][0]))) };
+  m.s.close();
+  // handlers set late still hear what came first, and the end
+  const l = vowSocket(await vow.join("echo")); out.late = [l.readyState]; await new Promise(r => setTimeout(r, 300));
+  l.onmessage = e => { out.late.push(e.data); }; await until(() => out.late.length > 1);
+  l.send("bye"); await until(() => l.readyState === 3); l.onclose = e => { out.late.push(e.code); }; await until(() => out.late.length > 2);
   // a sealed page may not use it
   const f = document.createElement("iframe"); f.src = "/_vow/sealed"; document.body.append(f);
   await new Promise(r => f.onload = r);
@@ -2265,6 +2278,16 @@ def _page_socket_checks(system, tmp):
             if h[0] & 15 == 8: break
             if h[0] & 15 != 1: continue
             texts.append(b[:60])
+            if b == b"start":                            # fifty 1.3 KB pieces a second, sent by the clock, until "stop"
+                stop, sent, ups = threading.Event(), [0], 0
+                def pour():
+                    t = time.monotonic()
+                    while not stop.is_set():
+                        say(1, f"d{sent[0]} ".encode() + b"B" * 1300); sent[0] += 1
+                        time.sleep(max(0, t + sent[0] * 0.02 - time.monotonic()))
+                pouring = threading.Thread(target=pour, daemon=True); pouring.start(); continue
+            if b[:1] == b"u" and n == 6401: ups += 1; continue
+            if b == b"stop": stop.set(); pouring.join(); say(1, f"end{ups}".encode()); continue
             if b == b"bye": say(8, struct.pack(">H", 4001) + "s\u00f3 long".encode()); break
             if b == b"drop": break
             if b == b"binary": say(2, b"\xff\xfe"); continue
@@ -2293,6 +2316,10 @@ def _page_socket_checks(system, tmp):
     result(got.get("during") is True and got.get("first") == ["hello", "quick \u00e9 \"q\" \n\U0001f600 \ufffd"],
            "app: vowSocket: messages pass while a pub fn is still running, the first one kept for the page", out)
     result(got.get("order") is True and got.get("big") == 1500000, "app: vowSocket: 500 messages in order, and one of 1.5 MB", out)
+    call = got.get("call", {})
+    result(call.get("ups", 0) >= 15 and call.get("seen") == call.get("ups") and call.get("down", 0) >= 80 and call.get("order") is True
+           and call.get("gap", 9999) < 1000, "app: vowSocket: sound passes both ways without a break while a pub fn runs", out)
+    result(got.get("late") == [1, "hello", 4001], "app: vowSocket: what comes before a handler is set waits for it", out)
     result(got.get("said") is True and got.get("program") == "from the program", "app: ws_send still works after ws_to_page", out)
     result(got.get("closed") == [[1000, ""], 3] and got.get("bye") == [4001, "s\u00f3 long"] and got.get("left") == [1000, ""]
            and got.get("drop") == 1006 and got.get("binary") == [1003, "a message that is not text"] and b"late" not in texts,

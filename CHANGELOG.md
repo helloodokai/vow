@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.85
+
+- `vowSocket`: a message that arrives before the page sets `onmessage` waits for it, and so does the end for `onclose`,
+  so a page may do something else first. Before, both were lost.
+
 ## v0.84
 
 - `ws_to_page(ws)` hands a WebSocket the program opened to the app's page, where `vowSocket(number)` is used like the
