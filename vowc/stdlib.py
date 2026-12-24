@@ -22,6 +22,7 @@ HTTP_EVENT = StructT("HttpEvent")
 STRUCTS["ToolCall"] = [("id", STR), ("name", STR), ("input", STR)]
 STRUCTS["ModelTurn"] = [("text", STR), ("calls", ListT(StructT("ToolCall"))), ("stop", STR), ("chat", STR),
                         ("tokens_in", I64), ("tokens_out", I64), ("ms", I64)]
+STRUCTS["Decide"] = [("question", STR), ("text", STR)]   # one question for decide_all
 STRUCTS["McpResult"] = [("ok", BOOL), ("text", STR), ("data", STR)]
 STRUCTS["ModelUsage"] = [("calls", I64), ("tokens_in", I64), ("tokens_out", I64)]
 GENERIC_STRUCTS = {"Classified": (["T"], [("label", TypeVar("T")), ("p", F64)])}   # classify_p: the label and how sure
@@ -223,6 +224,7 @@ STD = {
     "ask_system":   ([STR, STR], STR, {"Model", "Alloc"}, "vow_ask_system"),
     "try_ask_system": ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_system"),
     "decide":       ([STR, STR], F64, {"Model"}, "vow_decide"),
+    "decide_all":   ([ListT(StructT("Decide"))], ListT(F64), A | {"Model"}, "vow_decide_all"),
     "choose":       ([STR, ListT(STR)], I64, {"Model"}, "vow_choose"),
     "ask_json":     ([STR, STR, STR], STR, {"Model", "Alloc"}, "vow_ask_json"),
     "try_ask_json": ([STR, STR, STR, STR], STR, {"Model", "Alloc"}, "vow_try_ask_json"),

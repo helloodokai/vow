@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.80
+
+- `decide_all(asks: List[Decide]) -> List[f64]` asks several yes/no questions at once, up to 8 side by side, so
+  they take about as long as the slowest. `Decide { question: q, text: t, }` is one question. Answers come back
+  in the same order, -1 for one that failed, as for `decide`. Each question is asked exactly as `decide` asks it,
+  so a recording made with either replays with the other, and replayed tests need no key. Three questions that
+  take a test model 3 s each come back in 3 s, not 9. ThreadSanitizer is clean.
+
 ## v0.79
 
 - `<input type="file">` works in macOS apps. It opens the system's picker for one file, `multiple`, or a folder

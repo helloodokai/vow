@@ -198,6 +198,65 @@ static int64_t vow_ask_json_start(VS_u8 sys, VS_u8 prompt, VS_u8 shape, VOW_LOCP
 static int64_t vow_decide_start(VS_u8 question, VS_u8 text, VOW_LOCP) {
     return vow_job_start(vow_job_new(VJ_DECIDE, question, text, vow_lit("")), "decide_start", vf_, vl_);
 }
+/* decide_all(asks): every decide at once, up to VOW_DECIDE_AT_ONCE side by side; answers in the same order, -1 for
+   one that failed. Each question is asked exactly as decide asks it, so recordings match either way. */
+#define VOW_DECIDE_AT_ONCE 8
+typedef struct { VS_u8 q, t; double p; } VowDecAsk;
+typedef struct { VowDecAsk *asks; size_t n, next; } VowDecPool;       /* every thread takes the next question */
+typedef struct { VowDecPool *pool; VowArena *a; } VowDecSlot;         /* one thread: the pool and its own arena */
+static pthread_mutex_t vow_decide_all_mu = PTHREAD_MUTEX_INITIALIZER; /* one decide_all at a time: the arenas are kept */
+static VowArena vow_decide_all_arena[VOW_DECIDE_AT_ONCE];
+static bool vow_decide_all_arena_on[VOW_DECIDE_AT_ONCE];
+static void *vow_decide_all_worker(void *p) {
+    VowDecSlot *s = (VowDecSlot *)p;
+    VS_u8 yn[2] = { vow_lit("yes"), vow_lit("no") }, none[2] = { vow_lit(""), vow_lit("") };
+    for (;;) {
+        size_t k = __atomic_fetch_add(&s->pool->next, 1, __ATOMIC_RELAXED);
+        if (k >= s->pool->n) break;
+        VowDecAsk *d = &s->pool->asks[k];
+        VowMark m = vow_arena_mark(s->a);
+        jmp_buf jb; vow_guard = &jb;
+        if (VOW_SETJMP(jb) == 0) {                /* a stop inside the library fails this question, not the program */
+            VS_u8 err = { (uint8_t *)"", 0 }; double pr = 0;
+            int64_t r = vow_dec_pick(s->a, 'Y', d->q, d->t, 2, yn, none, (VS_u8){ (uint8_t *)"", 0 }, &pr, &err, __FILE__, __LINE__);
+            if (r < 0) vow_dec_warn("decide", err); else d->p = r == 0 ? pr : 1 - pr;
+        } else {
+            const char *g = vow_guard_msg; if (!strncmp(g, "panic: ", 7)) g += 7;
+            vow_dec_warn("decide", ai_cs(g));
+        }
+        vow_guard = NULL;
+        vow_arena_reset(s->a, m);
+    }
+    return NULL;
+}
+static VowList *vow_decide_all(VowArena *a, VowList *asks, VOW_LOCP) {
+    size_t n = asks ? (size_t)asks->len : 0;
+    VowList *L = vow_list_new(a, vf_, vl_);
+    if (!n) return L;
+    VowDecAsk *d = (VowDecAsk *)vow_arena_alloc(a, (int64_t)n, sizeof(VowDecAsk), vf_, vl_);
+    for (size_t i = 0; i < n; i++) {
+        S_Decide x = ((S_Decide *)asks->ptr)[i];
+        d[i].q = x.question; d[i].t = x.text; d[i].p = -1;
+    }
+    if (!vow_shot_cap) {                          /* while worked examples are made nothing is asked, as for decide */
+        vow_http_warm();                          /* load the HTTP library here, before any thread needs it */
+        pthread_mutex_lock(&vow_decide_all_mu);
+        VowDecPool pool = { d, n, 0 };
+        size_t nt = n < VOW_DECIDE_AT_ONCE ? n : VOW_DECIDE_AT_ONCE, started = 0;
+        VowDecSlot slot[VOW_DECIDE_AT_ONCE]; pthread_t th[VOW_DECIDE_AT_ONCE];
+        for (size_t i = 0; i < nt; i++) {
+            if (!vow_decide_all_arena_on[i]) { vow_decide_all_arena[i] = vow_arena_new(); vow_decide_all_arena_on[i] = true; }
+            slot[i] = (VowDecSlot){ &pool, &vow_decide_all_arena[i] };
+        }
+        for (size_t i = 0; i < nt; i++)
+            if (pthread_create(&th[i], NULL, vow_decide_all_worker, &slot[i]) == 0) started++; else break;
+        if (!started) vow_decide_all_worker(&slot[0]);   /* no threads to be had: one at a time */
+        for (size_t i = 0; i < started; i++) pthread_join(th[i], NULL);
+        pthread_mutex_unlock(&vow_decide_all_mu);
+    }
+    for (size_t i = 0; i < n; i++) vow_list_append(L, &d[i].p, 1, sizeof(double));
+    return L;
+}
 static int64_t vow_http_start(VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
     VowJob *j = vow_job_new(VJ_HTTP, vow_lit(""), vow_lit(""), vow_lit(""));
     vow_http_prep(&j->http, method, url, headers, body, hosts, vf_, vl_);   /* refuses here, as http_request would */

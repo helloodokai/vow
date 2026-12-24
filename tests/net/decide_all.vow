@@ -1,0 +1,21 @@
+// decide_all against tests/net/fake_model.py: three questions the model takes 3 s each to answer ("slow me"),
+// asked at once; then the same questions one at a time with decide, which must agree
+fn asks() -> List[Decide] uses Alloc {
+    var xs = list(Decide);
+    xs.push(Decide { question: "Is this a question?", text: "slow me: is it raining?", });
+    xs.push(Decide { question: "Is this a question?", text: "slow me: it is raining", });
+    xs.push(Decide { question: "Is this a question?", text: "slow me: really?", });
+    return xs;
+}
+
+fn main() uses Io, Model, Alloc, Clock {
+    let t0 = now_ns();
+    let ps = decide_all(asks());
+    let ms = (now_ns() - t0) / 1000000;
+    println(f"{ps.len} {ps[0]:.2} {ps[1]:.2} {ps[2]:.2}");
+    eprintln(f"decide_all took {ms} ms");
+    if arg_count() > 1 and arg(1) == "one-by-one" {
+        for a in asks() { println(f"{decide(a.question, a.text):.2}"); }
+    }
+    println(f"{decide_all(list(Decide)).len}");
+}

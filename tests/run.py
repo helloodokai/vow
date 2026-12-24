@@ -849,6 +849,40 @@ def _classify_checks():
 alongside(_classify_checks)
 
 
+def _decide_all_checks():
+    """decide_all: questions asked side by side, answers in order, recordings shared with decide."""
+    port, tmp = 8811, tempfile.mkdtemp()
+    exe = os.path.join(tmp, "decide_all" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/decide_all.vow"), "-o", exe], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "decide_all: the test program builds", b.stderr[-800:])
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "VOW_DECIDE", "ANTHROPIC_", "OPENAI_", "SUBQ_", "TYPESAFE_", "AIML_"))}
+    cas = os.path.join(tmp, "d.cassette")
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), os.devnull])
+    try:
+        wait_port(port)
+        live = dict(base, VOW_DECIDE_MODEL=f"snap-1.3@http://127.0.0.1:{port}/v1/systemone")
+        t0 = time.time()
+        r = subprocess.run([exe], capture_output=True, text=True, env=dict(live, VOW_MODEL_MODE="record", VOW_MODEL_CASSETTE=cas), timeout=60)
+        took = time.time() - t0
+    finally:
+        srv.kill()
+    result(r.returncode == 0 and r.stdout == "3 0.80 0.10 0.80\n0\n" and took < 7,
+           "decide_all: three questions that take the model 3 s each are answered side by side, in order",
+           f"{took:.1f} s: " + r.stdout + r.stderr[-300:])
+    rep = subprocess.run([exe, "one-by-one"], capture_output=True, text=True, env=dict(base, VOW_MODEL_CASSETTE=cas), timeout=60)
+    result(rep.returncode == 0 and rep.stdout == "3 0.80 0.10 0.80\n0.80\n0.10\n0.80\n0\n",
+           "decide_all: what it recorded replays with no model, for decide_all and for decide one at a time",
+           rep.stdout + rep.stderr[-300:])
+    down = subprocess.run([exe], capture_output=True, text=True, timeout=60,
+                          env=dict(base, VOW_DECIDE_MODEL=f"snap-1.3@http://127.0.0.1:{port}/v1/systemone", VOW_MODEL=f"m@http://127.0.0.1:{port}"))
+    result(down.returncode == 0 and down.stdout.startswith("3 -1.00 -1.00 -1.00") and down.stderr.count("decide:") == 3,
+           "decide_all: with no model each question is -1, and each says why", down.stdout + down.stderr[-300:])
+
+
+alongside(_decide_all_checks)
+
+
 def _jobs_checks():
     """Start now, answer later: ask_start, decide_start, ask_json_start, http_start, redirect_wait and timer_at, each
     result an event matched by id, from next_event and from a server's http_next. Model answers replay from a cassette."""

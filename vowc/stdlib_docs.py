@@ -357,6 +357,11 @@ GROUPS = [
          "(0 when the call failed)", ""),
         ("decide(question, text)", "the probability, 0 to 1, that the answer to a yes-or-no question about the text is "
          "yes; -1 if the call failed", ""),
+        B("struct Decide { question: str, text: str, }", "",
+          "one question for decide_all: Decide { question: \"Is it urgent?\", text: t, }"),
+        ("decide_all(asks)", "decide for every Decide at once (up to 8 side by side), so it takes about as long as the "
+         "slowest: the probabilities in the same order, -1 for one that failed. Recordings are kept per question, as "
+         "for decide, so a recording made with decide replays here and the other way round", ""),
         ("choose(text, options)", "the index of the option (a List[str] known at run time) that fits the text; -1 if "
          "the call failed", ""),
         ("ask_image(prompt, path)", "about a PNG, JPEG, GIF or WebP file (under 5 MB) with the VOW_MODEL model, which must "
