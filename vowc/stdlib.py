@@ -199,6 +199,7 @@ STD = {
     "ws_accept":         ([I64], BOOL, {"Net*(write)"}, "vow_ws_accept"),
     "ws_connect":        ([STR], I64, {"Net*(write)"}, "vow_ws_connect"),
     "ws_connect_with":   ([STR, ListT(STR)], I64, {"Net*(write)"}, "vow_ws_connect_with"),
+    "ws_to_page":        ([I64], I64, {"Net*(write)", "Ui"}, "vow_ws_to_page"),
     "ws_next":           ([I64, I64], HTTP_EVENT, A | {"Net*(write)"}, "vow_ws_next"),
     "ws_send":           ([I64, STR], BOOL, {"Net*(write)"}, "vow_ws_send"),
     "ws_close":          ([I64], None, {"Net*(write)"}, "vow_ws_close"),

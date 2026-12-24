@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.84
+
+- `ws_to_page(ws)` hands a WebSocket the program opened to the app's page, where `vowSocket(number)` is used like the
+  browser's own: `onmessage`, `send`, `close`, `onclose`. For live voice with a service that takes only the real key:
+  the key stays in the program, the page keeps its microphone, speakers and echo cancellation, and the sealed frame
+  stays. Messages never wait behind the page's function calls. macOS, Windows and Linux.
+- A WebSocket message sent in many pieces is held to 8 MiB in all, as one sent whole already was.
+
 ## v0.83
 
 - `realtime_open` and friends talk with GPT-Live from a program with no page, on macOS, Windows and Linux:

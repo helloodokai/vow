@@ -2184,6 +2184,126 @@ def _page_secret_checks(system, tmp):
             print(f"NOTE  app: this {system} has no keychain the page could write to ({got.get('save')})")
 
 
+PAGE_SOCKET_PROBE = r"""
+  const until = async f => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 20)); return f(); };
+  const open = async path => { const id = await vow.join(path), s = vowSocket(id), got = [];
+    s.onmessage = e => got.push(e.data); s.onclose = e => { s.end = [e.code, e.reason]; }; return { id, s, got }; };
+  const out = {}, a = await open("echo");
+  // apart from the calls: a round trip while a function is still running
+  let done = false; const slow = vow.slow().then(() => { done = true; });
+  a.s.send("quick \u00e9 \"q\" \n\ud83d\ude00 \ud800");
+  await until(() => a.got.length > 1); out.during = !done; out.first = a.got.slice(0, 2); await slow;
+  // order and size
+  a.got.length = 0; for (let i = 0; i < 500; i++) a.s.send(`n${i}`);
+  await until(() => a.got.length === 500); out.order = a.got.length === 500 && a.got.every((m, i) => m === `n${i}`);
+  a.got.length = 0; a.s.send("x".repeat(1500000)); await until(() => a.got.length); out.big = a.got.length && a.got[0].length;
+  a.got.length = 0; out.said = await vow.say(a.id, "from the program"); await until(() => a.got.length); out.program = a.got[0];
+  // a sealed page may not use it
+  const f = document.createElement("iframe"); f.src = "/_vow/sealed"; document.body.append(f);
+  await new Promise(r => f.onload = r);
+  const heard = new Promise(r => { addEventListener("message", e => r(e.data)); setTimeout(() => r("nothing"), 4000); });
+  f.contentWindow.postMessage(`<script>(async () => { let r = typeof vowSocket;
+    const wk = window.webkit && webkit.messageHandlers && webkit.messageHandlers.vow, cw = window.chrome && chrome.webview;
+    try { if (wk) r += " " + await wk.postMessage({ name: "_ws/send/${a.id}", args: "evil" }); else if (cw) cw.postMessage("1\\n_ws/send/${a.id}\\nevil"); } catch (e) { r += " refused"; }
+    parent.postMessage(r, "*"); })()<\/script>`, "*");
+  out.sealed = await heard;
+  // how it ends: by the page, by the other side, by the program, broken, never there
+  a.s.close(); a.s.send("late"); await until(() => a.s.end); out.closed = [a.s.end, a.s.readyState];
+  const b = await open("echo"); b.s.send("bye"); await until(() => b.s.end); out.bye = b.s.end;
+  const c = await open("echo"); await vow.leave(c.id); await until(() => c.s.end); out.left = c.s.end;
+  const d = await open("echo"); d.s.send("drop"); await until(() => d.s.end); out.drop = d.s.end[0];
+  const e = await open("echo"); e.s.send("binary"); await until(() => e.s.end); out.binary = e.s.end;
+  const g = await open("refuse"); await until(() => g.s.end); out.refused = [g.id, g.s.end];
+  const h = vowSocket(a.id); await until(() => { h.onclose = x => { h.end = x.code; }; return h.end; }); out.again = h.end;
+  const k = await open("echo"); out.next = await vow.next(k.id).catch(x => String(x));
+  try { k.s.send({}); } catch (x) { out.type = x.name; }
+  return out;"""
+
+
+def _page_socket_checks(system, tmp):
+    """ws_to_page: the program's WebSocket, key and all, used by the page through vowSocket while a function runs."""
+    import base64, hashlib, socket, struct
+    d = Path(tempfile.mkdtemp(dir=tmp), "relay")
+    (d / "ui").mkdir(parents=True)
+    (d / "ui/index.html").write_text("<p>relay</p>")
+    srv = socket.create_server(("127.0.0.1", 0))
+    port, heads, texts = srv.getsockname()[1], [], []
+    (d / "main.vow").write_text(
+        'pub fn join(path: str) -> i64 uses Net("127.0.0.1"), Secret, Ui, Alloc {\n'
+        '    let key = secret("TEST_WS_KEY", "127.0.0.1");\n'
+        f'    return ws_to_page(ws_connect_with(f"ws://127.0.0.1:{port}/{{path}}", list_of([f"Authorization: Bearer {{key}}"])));\n}}\n'
+        'pub fn say(ws: i64, text: str) -> bool uses Net("127.0.0.1") {\n    return ws_send(ws, text);\n}\n'
+        'pub fn leave(ws: i64) uses Net("127.0.0.1") {\n    ws_close(ws);\n}\n'
+        'pub fn next(ws: i64) -> str uses Net("127.0.0.1"), Alloc {\n    return ws_next(ws, 10).body;\n}\n'
+        "pub fn slow() uses Clock {\n    sleep_ms(2500);\n}\n")
+    def talk(c):
+        f = c.makefile("rb")
+        req = b""
+        while not req.endswith(b"\r\n\r\n"):
+            line = f.readline()
+            if not line: return
+            req += line
+        heads.append(req.decode())
+        if b"/refuse" in req:
+            c.sendall(b"HTTP/1.1 401 no\r\nContent-Length: 0\r\n\r\n"); c.close(); return
+        key = next(x.split(": ")[1] for x in heads[-1].split("\r\n") if x.lower().startswith("sec-websocket-key"))
+        acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        def say(op, b):
+            n = len(b)
+            c.sendall(bytes([0x80 | op]) + (bytes([n]) if n < 126 else b"\x7e" + struct.pack(">H", n) if n < 65536 else b"\x7f" + struct.pack(">Q", n)) + b)
+        c.sendall(f"HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode())
+        say(1, b"hello")                                 # before the page has the number
+        while True:
+            h = f.read(2)
+            if len(h) < 2: break
+            n = h[1] & 127
+            if n == 126: n = struct.unpack(">H", f.read(2))[0]
+            elif n == 127: n = struct.unpack(">Q", f.read(8))[0]
+            k = f.read(4); b = f.read(n)
+            key4 = (k * (n // 4 + 1))[:n]
+            b = (int.from_bytes(b, "big") ^ int.from_bytes(key4, "big")).to_bytes(n, "big")
+            if h[0] & 15 == 8: break
+            if h[0] & 15 != 1: continue
+            texts.append(b[:60])
+            if b == b"bye": say(8, struct.pack(">H", 4001) + "s\u00f3 long".encode()); break
+            if b == b"drop": break
+            if b == b"binary": say(2, b"\xff\xfe"); continue
+            say(1, b)
+        f.close(); c.close()
+    def serve():
+        while True:
+            try: c, _ = srv.accept()
+            except OSError: return
+            threading.Thread(target=talk, args=(c,), daemon=True).start()
+    threading.Thread(target=serve, daemon=True).start()
+    exe = Path(tmp, "Relay.app") if system == "Darwin" else Path(tmp, "relay-app" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(exe)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "app: ws_to_page builds", b.stderr[-800:])
+    if system == "Darwin":
+        exe = exe / "Contents/MacOS" / plistlib.loads((exe / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+    try:
+        p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=PAGE_SOCKET_PROBE, TEST_WS_KEY="sk-relay-1"),
+                           capture_output=True, text=True, timeout=120)
+        got, log = json.loads(p.stdout.strip().splitlines()[-1]), p.stderr
+    except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        got, log = {}, str(e)
+    srv.close()
+    out = json.dumps(got) + log[-900:]
+    result(got.get("during") is True and got.get("first") == ["hello", "quick \u00e9 \"q\" \n\U0001f600 \ufffd"],
+           "app: vowSocket: messages pass while a pub fn is still running, the first one kept for the page", out)
+    result(got.get("order") is True and got.get("big") == 1500000, "app: vowSocket: 500 messages in order, and one of 1.5 MB", out)
+    result(got.get("said") is True and got.get("program") == "from the program", "app: ws_send still works after ws_to_page", out)
+    result(got.get("closed") == [[1000, ""], 3] and got.get("bye") == [4001, "s\u00f3 long"] and got.get("left") == [1000, ""]
+           and got.get("drop") == 1006 and got.get("binary") == [1003, "a message that is not text"] and b"late" not in texts,
+           "app: vowSocket: onclose says who ended it and why", out)
+    result(got.get("refused") == [-1, [1006, "not connected"]] and got.get("again") == 1006 and "page's now" in got.get("next", "")
+           and got.get("type") == "TypeError", "app: vowSocket: no connection, an old number and wrong uses are said plainly", out)
+    result(got.get("sealed", "").startswith("undefined") and b"evil" not in texts, "app: a sealed page cannot send on the page's socket", out)
+    result(heads and all("Authorization: Bearer sk-relay-1\r\n" in h for h in heads) and "sk-relay-1" not in json.dumps(got) + log,
+           "app: ws_to_page: the service gets the key and the page never does", out)
+
+
 def _page_checks(system, tmp):
     """page uses Net("host"), Microphone in a real app web view: the named host is reachable, any other is refused by
     the page's CSP, and getUserMedia has the microphone only when declared. The microphone half runs in CI only (a fake
@@ -2509,6 +2629,7 @@ def _app_checks():
 
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
     _page_checks(system, tmp)
+    _page_socket_checks(system, tmp)
     _page_secret_checks(system, tmp)
 
     if system != "Darwin":

@@ -90,6 +90,17 @@ declare const vowSecret: {
 declare const vowCamera: {
   readonly preview: (canvas: HTMLCanvasElement, opts?: { mirror?: boolean; onFps?: (fps: number) => void }) => () => void;
 };
+/** A WebSocket the program opened and handed over with ws_to_page. It is open already: set onmessage and onclose, then send. */
+interface VowSocket {
+  onmessage: ((e: { data: string }) => void) | null;
+  onclose: ((e: { code: number; reason: string }) => void) | null;
+  /** 1 open, 2 closing, 3 closed */
+  readonly readyState: number;
+  send(text: string): void;
+  close(): void;
+}
+/** id: the number ws_to_page returned. */
+declare const vowSocket: (id: number) => VowSocket;
 /** The app's window: show() brings it forward, from a menu bar popover. */
 declare const vowWindow: { readonly show: () => Promise<void> };
 """
