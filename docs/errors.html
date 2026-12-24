@@ -247,7 +247,7 @@ xs.sort_by(by_len);</pre>
 <pre class="vow"><span class="codelabel">Write</span>const hello: string = await vow.greet(&quot;Ada&quot;);</pre>
 </div>
 <div class="err" id="E0598"><h3 id="e0598-a-page-declaration-that-cannot-be-kept"><span class="code">E0598</span> A page declaration that cannot be kept</h3>
-<p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the one host it may connect to (over https and wss), Microphone, and Secret with the names of the keys it may keep in the keychain. Plain Net (anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a name that is not like OPENAI_API_KEY, any other effect or a second page line is refused.</p><p><b>Fix.</b> Name the one host: page uses Net(&quot;api.openai.com&quot;), Microphone; anything else the page needs goes through a pub fn it calls.</p>
+<p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the one host it may connect to (over https and wss), Microphone, Camera, Screen, WebRTC, and Secret with the names of the keys it may keep in the keychain. Plain Net (anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a name that is not like OPENAI_API_KEY, any other effect or a second page line is refused.</p><p><b>Fix.</b> Name the one host: page uses Net(&quot;api.openai.com&quot;), Microphone; anything else the page needs goes through a pub fn it calls.</p>
 <pre class="vow"><span class="codelabel">Instead of</span>page uses Net, Microphone;</pre>
 <pre class="vow"><span class="codelabel">Write</span>page uses Net(&quot;api.openai.com&quot;), Microphone;</pre>
 </div>

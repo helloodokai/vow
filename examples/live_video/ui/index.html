@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Live video</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 -apple-system, system-ui, sans-serif; }
+  body { margin: 0; padding: calc(var(--vow-titlebar, 0px) + 32px) 32px 32px; display: grid; gap: 16px; justify-items: start; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; padding: 8px 18px; border-radius: 8px; border: 1px solid #8884; background: none; }
+  button:disabled { opacity: .4; }
+  video { width: min(100%, 480px); border-radius: 12px; }
+  #said { opacity: .7; white-space: pre-wrap; max-width: 60ch; }
+</style>
+<nav>
+  <button id="go">Start talking</button>
+  <button id="camera" disabled>Share camera</button>
+  <button id="screen" disabled>Share screen</button>
+</nav>
+<video id="view" autoplay muted playsinline hidden></video>
+<audio id="voice" autoplay></audio>
+<p id="state" role="status"></p>
+<p id="said"></p>
+<script>
+const $ = id => document.getElementById(id);
+
+const gathered = peer => new Promise((ok, no) => {
+  const late = setTimeout(() => no(new Error("no way out to the network was found")), 10000);
+  const look = () => { if (peer.iceGatheringState === "complete") { clearTimeout(late); ok(); } };
+  peer.addEventListener("icegatheringstatechange", look);
+  look();
+});
+
+// One call: the microphone from the start; the camera or the screen comes and goes on the same line (replaceTrack),
+// with no second offer. Events and transcripts arrive on the data channel.
+const talk = {
+  peer: null, events: null, mic: null, video: null, seen: null, ready: false,
+
+  async start(answer = offer => vow.call(offer)) {
+    const peer = this.peer = new RTCPeerConnection();
+    peer.ontrack = e => { $("voice").srcObject = new MediaStream([e.track]); };
+    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    this.mic.getTracks().forEach(t => peer.addTrack(t, this.mic));
+    this.video = peer.addTransceiver("video", { direction: "sendonly" }).sender;   // agreed now, sent when shared
+    this.events = peer.createDataChannel("oai-events");
+    this.events.onmessage = e => this.hear(JSON.parse(e.data));
+    this.events.onclose = () => { if (this.peer === peer) this.end("The call ended."); };
+    await peer.setLocalDescription(await peer.createOffer());
+    await gathered(peer);
+    const got = await answer(peer.localDescription.sdp);
+    if (got.error) throw new Error(got.error);
+    await peer.setRemoteDescription({ type: "answer", sdp: got.sdp });
+  },
+
+  hear(m) {
+    if (m.type === "session.started") { this.ready = true; show("Talk whenever you like."); }
+    else if (m.type === "session.output_transcript.delta") $("said").textContent = ($("said").textContent + m.delta).slice(-600);
+    else if (m.type === "session.closed") this.end("The call ended.");
+    else if (m.type === "error") $("state").textContent = m.error && m.error.message || "the model said no";
+  },
+
+  // stream: from the camera, the screen or a canvas; null stops sharing
+  async share(stream) {
+    const track = stream ? stream.getVideoTracks()[0] : null, old = this.seen;
+    await this.video.replaceTrack(track);
+    this.seen = stream;
+    if (old) old.getTracks().forEach(t => t.stop());
+    if (track) track.onended = () => { if (this.seen === stream) this.share(null); };   // stopped from the system's own controls
+    $("view").srcObject = stream;
+    this.tell(stream ? "Sharing has started. Use new frames to describe the current view. Don't announce this change."
+                     : "Sharing has stopped. Treat earlier images as history. Don't announce this change.");
+    show();
+  },
+
+  tell(content) {
+    if (this.events.readyState !== "open") return;
+    this.events.send(JSON.stringify({ type: "session.instructions.append", event_id: crypto.randomUUID(), delegation_id: null, content }));
+  },
+
+  stop() {                                       // ask, then wait for session.closed: the last words and the usage
+    this.events.send(JSON.stringify({ type: "session.close" }));
+    const peer = this.peer;
+    setTimeout(() => { if (this.peer === peer) this.end("The call ended."); }, 15000);
+  },
+
+  end(why) {
+    const { peer, mic, seen } = this;
+    Object.assign(this, { peer: null, events: null, mic: null, video: null, seen: null, ready: false });
+    for (const s of [mic, seen]) if (s) s.getTracks().forEach(t => t.stop());
+    if (peer) peer.close();
+    $("voice").srcObject = $("view").srcObject = null;
+    show(why);
+  },
+};
+
+function show(state) {
+  if (state !== undefined) $("state").textContent = state;
+  const from = talk.seen && talk.seen.from;
+  $("go").textContent = talk.peer ? "Stop" : "Start talking";
+  $("camera").disabled = $("screen").disabled = !talk.ready;
+  $("camera").textContent = from === "camera" ? "Stop camera" : "Share camera";
+  $("screen").textContent = from === "screen" ? "Stop sharing" : "Share screen";
+  $("view").hidden = !talk.seen;
+}
+
+$("go").onclick = async () => {
+  if (talk.ready) { show("Finishing…"); return talk.stop(); }
+  if (talk.peer) return talk.end("");
+  try {
+    const started = talk.start();
+    show("Connecting…");
+    await started;
+  } catch (e) { talk.end(e.message); }           // says what is missing: the key, the microphone, WebRTC or the network
+};
+
+const share = (from, ask) => async () => {
+  try {
+    if (talk.seen && talk.seen.from === from) return await talk.share(null);
+    await talk.share(Object.assign(await ask(), { from }));
+  } catch (e) { show(e.message); }               // saying no to the camera leaves the voice call going
+};
+$("camera").onclick = share("camera", () => navigator.mediaDevices.getUserMedia({ video: true }));
+$("screen").onclick = share("screen", () => navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }));
+</script>

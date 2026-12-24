@@ -1,0 +1,56 @@
+// A video call with a live model, from an app's page: the microphone, and the camera or the screen when you share it,
+// go to the model over WebRTC, and its voice comes back the same way. The page makes the offer; this program swaps it
+// for the answer, so the key never reaches the page. Build: vowc build main.vow --app. Needs OPENAI_API_KEY.
+// WebRTC is in the web view on macOS, iOS and Windows. Most Linux builds of WebKitGTK leave it out: the page says so.
+
+// The page connects to no host by itself. A WebRTC call may go to any address its answer names: the review card says so.
+page uses Microphone, Camera, Screen, WebRTC;
+
+pub struct Call {
+    sdp: str,                      // the answer to the page's offer; "" when error says why not
+    error: str,
+}
+
+// The request that starts a call: the model that talks, the one it asks when a question needs looking up, and the page's offer.
+fn request(model: str, backend: str, offer: str) -> str uses Alloc
+  requires model.len > 0 and backend.len > 0
+  example json_str(request("m", "b", "v=0\r\n"), "transport.sdp", "") == "v=0\r\n"
+  example json_str(request("m", "b", "v=0"), "session.model", "") == "m"
+  example json_str(request("m", "b", "v=0"), "session.delegation.responses.model", "") == "b"
+{
+    let instructions = "Be concise. Use what the camera or the screen shows when it is shared. Delegate anything that needs current information.";
+    let look_up = f"{{\"type\":\"responses\",\"responses\":{{\"model\":{json_quote(backend)},\"tools\":[{{\"type\":\"web_search\"}}]}}}}";
+    let session = f"{{\"model\":{json_quote(model)},\"instructions\":{json_quote(instructions)},\"delegation\":{look_up}}}";
+    return f"{{\"session\":{session},\"transport\":{{\"type\":\"webrtc\",\"sdp\":{json_quote(offer)}}}}}";
+}
+
+// What came back, as the page needs it.
+fn answered(status: i64, body: str) -> Call uses Alloc
+  ensures (result.sdp == "") == (result.error != "")
+  example answered(201, "{\"transport\":{\"sdp\":\"v=0\"}}").sdp == "v=0"
+  example answered(500, "{\"transport\":{\"sdp\":\"v=0\"}}").sdp == ""
+  example answered(401, "{\"error\":{\"message\":\"bad key\"}}").error == "bad key"
+  example answered(0, "").error == "no answer (0)"
+{
+    let sdp = json_str(body, "transport.sdp", "");
+    if status == 201 and sdp != "" {
+        return Call { sdp: sdp, error: "", };
+    }
+    let why = json_str(body, "error.message", "");
+    if why != "" {
+        return Call { sdp: "", error: why, };
+    }
+    return Call { sdp: "", error: f"no answer ({status})", };
+}
+
+// Swap the page's offer for the model's answer; the call has then started.
+pub fn call(offer: str) -> Call uses Secret, Net("api.openai.com"), Alloc timeout 20 {
+    if not has_secret("OPENAI_API_KEY") {
+        return Call { sdp: "", error: "Set OPENAI_API_KEY and open the app again.", };
+    }
+    let key = secret("OPENAI_API_KEY", "api.openai.com");
+    let r = http_request("POST", "https://api.openai.com/v1/live/sessions",
+                         list_of([f"Authorization: Bearer {key}", "Content-Type: application/json"]),
+                         request("gpt-live-1.2", "gpt-6-luna", offer));
+    return answered(r.status, r.body);
+}

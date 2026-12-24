@@ -242,6 +242,7 @@ static void on_scheme(WebKitURISchemeRequest *req, gpointer unused) {
         return;
     }
     if (!strcmp(path, VOW_APP_SEALED_PATH)) {
+        if (vow_app_rtc) { finish(req, 403, "text/plain", (unsigned char *)strdup(VOW_APP_SEALED_NONE), sizeof VOW_APP_SEALED_NONE - 1, NULL, NULL); return; }
         finish(req, 200, "text/html", (unsigned char *)strdup(vow_app_sealed_page), sizeof vow_app_sealed_page - 1, "Content-Security-Policy", VOW_APP_SEALED_CSP);
         return;
     }
@@ -327,13 +328,20 @@ static gboolean on_message(WebKitUserContentManager *m, JSCValue *value, WebKitS
     return TRUE;
 }
 
-/* the microphone: only when page uses Microphone declares it, only for the app's own page; every other permission is refused */
+/* the microphone, camera and screen: each only when the page declares it, only for the app's own page; every other
+   permission is refused. The desktop itself then asks which screen or window to share. */
 static gboolean on_permission(WebKitWebView *v, WebKitPermissionRequest *req, gpointer unused) {
     (void)unused;
     if (!WEBKIT_IS_USER_MEDIA_PERMISSION_REQUEST(req)) { webkit_permission_request_deny(req); return TRUE; }
     WebKitUserMediaPermissionRequest *m = WEBKIT_USER_MEDIA_PERMISSION_REQUEST(req);
     const char *uri = webkit_web_view_get_uri(v);
     bool own = uri && !strncmp(uri, "vow://app/", 10);
+#if WEBKIT_CHECK_VERSION(2, 34, 0)
+    if (webkit_user_media_permission_is_for_display_device(m)) {
+        if (vow_app_screen_ok(own)) webkit_permission_request_allow(req); else webkit_permission_request_deny(req);
+        return TRUE;
+    }
+#endif
     if (vow_app_media_ok(own, webkit_user_media_permission_is_for_audio_device(m), webkit_user_media_permission_is_for_video_device(m)))
         webkit_permission_request_allow(req);
     else
@@ -445,9 +453,9 @@ int vow_app_run(const char *name) {
     webkit_settings_set_enable_back_forward_navigation_gestures(s, FALSE);
     webkit_settings_set_media_playback_requires_user_gesture(s, FALSE);
     webkit_settings_set_enable_fullscreen(s, TRUE);
-    webkit_settings_set_enable_media_stream(s, vow_app_mic);   /* page uses Microphone */
+    webkit_settings_set_enable_media_stream(s, vow_app_mic || vow_app_cam || vow_app_screen || vow_app_rtc);
 #if WEBKIT_CHECK_VERSION(2, 38, 0)
-    webkit_settings_set_enable_webrtc(s, FALSE);   /* never: a call's media goes where its SDP says, past the CSP */
+    webkit_settings_set_enable_webrtc(s, vow_app_rtc);   /* page uses WebRTC: a call's media goes where its SDP says, past the CSP */
 #endif
     /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, so tests reach the decision with no microphone */
     if (vow_app_debug && getenv("VOW_APP_FAKE_MIC")) webkit_settings_set_enable_mock_capture_devices(s, TRUE);

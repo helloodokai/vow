@@ -241,7 +241,7 @@ def title(name):
 
 
 def _uses_camera(ck):
-    return any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
+    return ck.page.cam or any(eff_base(u) == "Camera" for f in ck.fn_decls for u in getattr(f.sig, "uses", ()))
 
 
 def _icns(png, out):
@@ -290,6 +290,8 @@ def _bundle(ck, csrc, entry, bundle, release, emit_c, copy_ui):
         info["CFBundleIconFile"] = "AppIcon"
     if _uses_camera(ck):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
+    if ck.page.rtc:                                     # a call first looks for a way through this network
+        info["NSLocalNetworkUsageDescription"] = f"{shown} makes calls, which can go straight to devices on your network."
     info.update(pim_usage(csrc, shown))
     with open(bundle / "Contents" / "Info.plist", "wb") as fh:
         plistlib.dump(info, fh)

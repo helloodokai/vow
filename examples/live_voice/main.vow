@@ -1,8 +1,8 @@
 // Talk with a realtime model, live, from an app's page: the page streams the microphone to OpenAI Realtime over a
 // WebSocket and plays the reply as it comes, and the web view's echo cancellation lets you talk over it. The real key
-// stays in the program: the page asks for a short-lived one through vow.call_key(). An app's page has no WebRTC (its
-// media could go anywhere its offer and answer say), so the WebSocket is the way. Build: vowc build main.vow --app.
-// Needs OPENAI_API_KEY.
+// stays in the program: the page asks for a short-lived one through vow.call_key(). A WebSocket keeps the page to its one
+// host, which a WebRTC call cannot; examples/live_video makes such a call, with the camera and the screen.
+// Build: vowc build main.vow --app. Needs OPENAI_API_KEY.
 
 // The page may talk to this one host and use the microphone; nothing else. The review card says so.
 page uses Net("api.openai.com"), Microphone;

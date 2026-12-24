@@ -788,8 +788,8 @@ class ExprGen:
         if n in STD:
             ps, ret, eff, cfn = STD[n]
             args = (["arena"] if "Alloc" in eff else []) + [self.g(x) for x in a]
-            if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "http_start", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "mcp_connect"):
-                args.append(f'"{self.net_hosts(send=n in ("http_post", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "mcp_connect"))}"')
+            if n in ("http_request", "http_get", "http_post", "http_send", "http_all", "http_get_all", "http_start", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "ws_connect_with", "mcp_connect"):
+                args.append(f'"{self.net_hosts(send=n in ("http_post", "tcp_listen", "tcp_connect", "http_listen", "ws_connect", "ws_connect_with", "mcp_connect"))}"')
             if cfn.startswith("vow_ctl_") and n != "screen_size":
                 args.append(f'"{self.app_scope("Screen" if "Screen*" in eff else "Control")}"')
             lim = getattr(self.fn, "limits", None) if self.fn is not None else None

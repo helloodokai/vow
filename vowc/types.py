@@ -206,6 +206,7 @@ INTS = {"i32", "i64", "u8", "u32", "u64"}
 FLOATS = {"f32", "f64"}
 STR = SliceT(U8)
 EFFECTS = ("Io", "Fs", "Net", "Proc", "Env", "Alloc", "Clock", "Rand", "Par", "Ffi", "Ui", "Db", "Model", "Secret", "Mcp", "Camera", "Clipboard", "Notify", "Open", "Calendar", "Reminders", "Contacts", "Screen", "Control", "Schedule", "Overlay", "Pick", "Speech", "Microphone", "Location", "Photos", "Presence")
+PAGE_EFFECTS = ("WebRTC",)     # what only an app's page may use: page uses WebRTC, and allow WebRTC in vow.policy
 
 def eff_base(e):
     b = e.split("(", 1)[0]

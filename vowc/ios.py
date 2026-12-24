@@ -94,7 +94,7 @@ def _info(ck, csrc, simulator, ident, sdk):
             "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}
     if _uses_camera(ck):
         info["NSCameraUsageDescription"] = f"{shown} shows and uses what your camera sees."
-    if _uses(ck, "Net"):
+    if ck.page.rtc or _uses(ck, "Net"):
         info["NSLocalNetworkUsageDescription"] = f"{shown} talks to devices on your network."
     info.update(pim_usage(csrc, shown))
     return info

@@ -1,0 +1,6 @@
+// expect E0598 "WebRTC"
+page uses WebRTC("api.openai.com");
+
+pub fn f() -> i64 {
+    return 1;
+}
