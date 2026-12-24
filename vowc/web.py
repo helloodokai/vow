@@ -49,6 +49,7 @@ def compile_wasm(csrc, out, release, emit_c=None):
     cc = shutil.which("clang", path=ld + os.pathsep + os.environ.get("PATH", "")) or c_compiler()   # gcc has no wasm32
     cmd = [cc, "--target=wasm32", "-nostdlib", "-DVOW_WASM", f"-I{RUNTIME}", cpath, "-o", out,
            "-std=gnu11", "-fwrapv", "-fno-math-errno", "-ffp-contract=off",
+           "-mbulk-memory",   # without it clang compiles vow_libc.h's memcpy and memset into calls to themselves
            "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable",
            "-Wl,--no-entry", "-Wl,--export=vow_start", "-Wl,--stack-first", "-Wl,-z,stack-size=8388608"]
     cmd += ["-O3", "-DNDEBUG"] if release else ["-O2", "-DVOW_DEBUG=1"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.82
+
+- Programs built with `--web` run again when built with clang 18 (Ubuntu 24.04). Every one of them stopped with
+  "Maximum call stack size exceeded", because the runtime's `memcpy` and `memset` were compiled into calls to
+  themselves. vowc now turns on WebAssembly's bulk memory instructions, which every current browser has.
+
 ## v0.81
 
 - Different kinds of model call on the go at once. `classify_start(Union, text)` and `embed_start(text)` join
