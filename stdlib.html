@@ -89,6 +89,7 @@
       <tr id="fn-list_of"><td class="code">list_of([a, b, c]) -&gt; List[T]</td><td>pure</td><td>a list from an array literal<br><span class="ex">list_of([1, 2, 3]).len == 3</span></td></tr>
       <tr id="fn-push"><td class="code">xs.push(v) / xs.pop() -&gt; T / xs.last() -&gt; T</td><td>pure</td><td>end operations</td></tr>
       <tr id="fn-insert"><td class="code">xs.insert(i, v) / xs.remove_at(i) -&gt; T / xs.clear()</td><td>pure</td><td>edits</td></tr>
+      <tr id="fn-contains"><td class="code">xs.contains(v) -&gt; bool / xs.find(v) -&gt; i64 / xs.reverse()</td><td>pure</td><td>find is the first index, -1 if absent, as for text; contains and find work on numbers, bools and str</td></tr>
       <tr id="fn-extend"><td class="code">xs.extend(ys) / xs.sort() / xs.to_slice() -&gt; []T</td><td>pure</td><td>sort works on numbers and str</td></tr>
       <tr id="fn-sort_by"><td class="code">xs.sort_by(less)</td><td>pure</td><td>stable sort in place (xs must be a var); less: fn(T, T) -&gt; bool is true when the first comes first; the call has the effects of less</td></tr>
       <tr id="fn-filter"><td class="code">xs.filter(keep) -&gt; List[T] / xs.map(f) -&gt; List[R]</td><td>pure</td><td>keep: fn(T) -&gt; bool; f: fn(T) -&gt; R; the call has the effects of the function passed in</td></tr>
@@ -106,7 +107,7 @@
   <p>str is UTF-8 and read-only; positions are byte offsets. Any function here can be called as a method on its first argument: s.trim() is trim(s).</p>
   <table class="dtable"><tr><th>Function</th><th>Effects</th><th>Note</th></tr>
       <tr id="fn-concat"><td class="code">concat(a: str, b: str) -&gt; str</td><td>pure</td><td>a followed by b; f-strings are usually clearer<br><span class="ex">concat(&quot;ab&quot;, &quot;c&quot;) == &quot;abc&quot;</span></td></tr>
-      <tr id="fn-contains"><td class="code">contains(s: str, part: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">contains(&quot;vow&quot;, &quot;o&quot;)</span></td></tr>
+      <tr><td class="code">contains(s: str, part: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">contains(&quot;vow&quot;, &quot;o&quot;)</span></td></tr>
       <tr id="fn-find"><td class="code">find(s: str, part: str) -&gt; i64</td><td>pure</td><td>byte offset of the first match, or -1<br><span class="ex">find(&quot;hello&quot;, &quot;l&quot;) == 2</span></td></tr>
       <tr id="fn-starts_with"><td class="code">starts_with(s: str, prefix: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">starts_with(&quot;vowc&quot;, &quot;vow&quot;)</span></td></tr>
       <tr id="fn-ends_with"><td class="code">ends_with(s: str, suffix: str) -&gt; bool</td><td>pure</td><td><br><span class="ex">ends_with(&quot;main.vow&quot;, &quot;.vow&quot;)</span></td></tr>
