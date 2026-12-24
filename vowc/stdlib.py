@@ -142,6 +142,9 @@ STD = {
     "ask_start":      ([STR, STR], I64, {"Model"}, "vow_ask_start"),
     "ask_json_start": ([STR, STR, STR], I64, {"Model"}, "vow_ask_json_start"),
     "decide_start":   ([STR, STR], I64, {"Model"}, "vow_decide_start"),
+    "decide_take":    ([I64], F64, {"Model"}, "vow_decide_take"),
+    "embed_start":    ([STR], I64, {"Model"}, "vow_embed_start"),
+    "embed_take":     ([I64], SliceT(F64), {"Model", "Alloc"}, "vow_embed_take"),
     "http_start":     ([STR, STR, ListT(STR), STR], I64, {"Net*"}, "vow_http_start"),
     "redirect_wait":  ([I64, STR], I64, {"Net*"}, "vow_redirect_wait"),
     # an app with fn main: page calls are "call" events; answer each, now or later

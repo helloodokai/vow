@@ -642,6 +642,18 @@ GROUPS = [
         ("ask_json_start(system, prompt, shape)", "ask_json's question; its JSON comes back in an \"answer\" event", ""),
         ("decide_start(question, text)", "decide's question; the \"answer\" event's text is the probability of yes, "
          "e.g. \"0.9000\" (parse_f64)", ""),
+        ("builtin", "classify_start(Union, text: str) -> i64", "Model", "classify's question, asked exactly as classify asks "
+         "it (the same worked examples and recordings); the \"answer\" event's text is the label and its probability, "
+         "e.g. \"Happy 0.9000\"", ""),
+        ("embed_start(text)", "embed's text; the \"answer\" event's text is the vector as a JSON array", ""),
+        ("decide_take(id)", "waits for decide_start's answer and gives it as decide would: the probability, or -1 if the "
+         "call failed (it prints why). Start several kinds at once, then take each: they wait side by side. Each result "
+         "is taken once, by its take or by next_event, not both; a take of anything else stops the program", ""),
+        ("builtin", "classify_take(Union, id: i64, default: Union) -> Union", "Model", "waits for classify_start's answer and "
+         "gives it as classify would; the default if the call failed", ""),
+        ("builtin", "classify_p_take(Union, id: i64, default: Union) -> Classified[Union]", "Model", "like classify_take, "
+         "as classify_p gives it", ""),
+        ("embed_take(id)", "waits for embed_start's vector; empty (.len == 0) if the call failed, as try_embed", ""),
         ("http_start(method, url, headers, body)", "http_request's request; an \"http\" event with .code (the status) "
          "and the body as .text", ""),
         ("redirect_wait(port, page)", "listens on 127.0.0.1:port (this computer only) for one browser request, such as "

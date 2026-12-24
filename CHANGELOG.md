@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.81
+
+- Different kinds of model call on the go at once. `classify_start(Union, text)` and `embed_start(text)` join
+  `decide_start`: each returns an id straight away. `classify_take(Union, id, default)`, `classify_p_take`,
+  `decide_take(id)` and `embed_take(id)` wait for that one answer and give it exactly as the plain call would
+  (the default, -1 or an empty vector if it failed). A classify, a decide, an embed and a classify_p that take a
+  test model 3 s each come back in 3 s, not 12.
+- Each is asked exactly as the plain call asks it, so recordings are shared both ways and a function's examples
+  are still classify_start's worked examples. Review cards still say "classifies into Mood".
+- A result is taken once, by its take or by next_event. Taking it with the wrong take, twice, or with an id that
+  was never started stops the program with a message saying which. ThreadSanitizer is clean.
+
 ## v0.80
 
 - `decide_all(asks: List[Decide]) -> List[f64]` asks several yes/no questions at once, up to 8 side by side, so

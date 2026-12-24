@@ -607,6 +607,9 @@ fn follow(text: str, last: str) -> Follow uses Model, Alloc
 - `decide(question, text) -> f64` is the probability the answer is yes (-1 if the call failed).
 - `decide_all(asks: List[Decide]) -> List[f64]` asks several at once (`Decide { question: q, text: t, }`), about
   as long as the slowest; answers in order, -1 for one that failed. Recordings are shared with `decide`.
+- Different kinds at once: `classify_start(Union, text)`, `decide_start(q, text)` and `embed_start(text)` each
+  return an id at once; `classify_take(Union, id, default)`, `classify_p_take`, `decide_take(id)` and `embed_take(id)`
+  wait for that one answer. They run side by side and use the plain calls' recordings and worked examples.
 - `choose(text, options) -> i64` picks one of a `List[str]` known only at run time: its index, or -1.
 - None of them stops the program: a failed call prints why and gives the default or -1.
 - The function's `example`s are its worked examples. Each one's text is sent to the model with its answer,
