@@ -72,6 +72,7 @@ What the compiler and runtime hold a program to, and where they don't, is in `do
 - `'x'` is one byte (a u8), not text: text is `"x"`. `s[0]` is a byte too: compare it with `'a'`.
 - `"n=" + n` and `println(a, b)` -> one f-string: `f"n={n}"`, `println(f"{a} {b}")`. `vow fix` writes it.
 - No `try`/`catch`, `switch`, `?`/null, lambdas or `for k, v in m`: the error says what to write instead.
+- A `let`/`var` nothing reads is warning W0211. A call can stand alone (`save(x);`); name a kept value `_x`.
 - `var s = "text"; s[0] = ...` -> text literals are read-only; build new text with f-strings or `replace`.
 - `[1, 2, 3][0..2]` -> slice only a stored array: `let a = [1, 2, 3]; a[0..2]`. For a list: `list_of([1, 2, 3])`.
 - An `example` calling a function that uses `Fs`/`Io`/`Net` -> examples must be pure; test a pure helper.

@@ -41,7 +41,7 @@ fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
                 let url = link_in(ev.text);
                 if url != "" {
                     count += 1;
-                    let shown = notify("Link copied", f"{url}\n{message(count)}");
+                    notify("Link copied", f"{url}\n{message(count)}");
                     println(f"copied {url}");
                 }
             }

@@ -449,6 +449,7 @@ class Checker(ExprMixin):
     def lookup(self, name):
         for s in reversed(self.scopes):
             if name in s:
+                s[name].read = True
                 return s[name]
         return None
 
@@ -670,7 +671,18 @@ class Checker(ExprMixin):
             pre()
         for s in b.stmts:
             self.stmt(s)
-        self.scopes.pop()
+        for info in self.scopes.pop().values():         # a local nothing reads is dead code, or a forgotten use
+            if info.kind in ("let", "var") and not getattr(info, "read", False) and not info.name.startswith("_"):
+                n = info.node
+                if isinstance(getattr(n, "init", None), A.Call) and getattr(n, "tyx", None) is None:
+                    kw = "var" if n.is_var else "let"
+                    self.d.warn("W0211", n, f"'{info.name}' is never used: a call can stand alone, so drop "
+                                            f"'{kw} {info.name} = ' (or name it _{info.name} to keep it on purpose)",
+                                {"kind": "rename", "line": n.line, "col": n.col, "old": f"{kw} {info.name} = ", "new": "",
+                                 "search": True})
+                else:
+                    self.d.warn("W0211", n, f"'{info.name}' is never used: remove it, or name it "
+                                            f"_{info.name} if it is kept on purpose")
 
     def stmt(self, s):
         getattr(self, "s_" + type(s).__name__)(s)

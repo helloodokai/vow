@@ -29,12 +29,12 @@ pub fn answer_aloud(chat: str) -> str uses Model, Speech, Alloc {
         waiting = f"{waiting}{piece}";
         var end = sentence_end(waiting);
         while end > 0 {
-            let said = speak(waiting[0..end].trim());
+            speak(waiting[0..end].trim());
             waiting = waiting[end..waiting.len];
             end = sentence_end(waiting);
         }
         piece = chat_stream_next(s);
     }
-    if waiting.trim() != "" { let said = speak(waiting.trim()); }
+    if waiting.trim() != "" { speak(waiting.trim()); }
     return reply;
 }

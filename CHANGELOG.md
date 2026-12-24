@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.72
+
+- New warning W0211: a `let` or `var` that nothing reads. It is dead code, or a result that was meant to be
+  checked. When the value is a call, `vowc fix` drops `let x = ` and keeps the call; name a value `_x` to keep
+  it on purpose. Five such leftovers in the examples and the cookbook are gone.
+- The parser crashed (a Python traceback) on a stray `example` clause after a top-level scenario. It now says a
+  scenario's title goes in double quotes. Found by fuzzing the checker with every keyword and operator spliced
+  into the test programs (15,000 programs, no other crash); the build fuzz (whatever the checker accepts must
+  compile) and the runtime's hostile-input fuzz under AddressSanitizer found nothing.
+
 ## v0.71
 
 More mistakes get a plain answer, and most of the mechanical ones a `vow fix`.

@@ -243,6 +243,11 @@ CODES = [
      "types being checked.",
      "Run npm install in ui/ (the React starter's package.json has typescript), or install typescript on PATH.",
      "", ""),
+    ("W0211", "Local never used",
+     "A let or var that nothing reads: dead code, or a value that was meant to be checked.",
+     "Remove it. If the value is a call kept for what it does, let the call stand alone (vowc fix drops 'let x = '); "
+     "name it _x to keep it on purpose.",
+     "", ""),
     ("W0502", "Effect declared but not used",
      "A function lists an effect it never uses. Headers should say exactly what a function does.",
      "Remove it from uses.",

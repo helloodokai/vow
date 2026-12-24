@@ -1,0 +1,6 @@
+fn save(name: str) -> bool uses Io { println(f"saved {name}"); return true; }
+fn main() uses Io {
+    save("a");
+    save("b");
+    let _kept = save("c");
+}
