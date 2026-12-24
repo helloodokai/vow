@@ -596,12 +596,17 @@ class CGen(ExprGen):
 
     def s_Assign(self, s):
         t = s.target.ty
+        if s.op == "=" and self.self_append(s):          # s = f"{s}...": append in place (vow_str_grow)
+            tgt = self.g(s.target)
+            b, out = self.fstring_sb(s.value.parts[1:])
+            self.emit("{ " + " ".join(out) + f" {tgt} = vow_str_grow_sb(arena, {tgt}, &{b}, {self.loc(s)}); }}")
+            return
         if s.op == "=":
             self.emit(f"{self.g(s.target)} = {self.g(s.value)};")
             return
         if getattr(s, "concat", False):
-            tgt = self.g(s.target)
-            self.emit(f"{tgt} = vow_concat(arena, {tgt}, {self.g(s.value)}, {self.loc(s)});")
+            tgt, v = self.g(s.target), self.tmp()
+            self.emit(f"{{ VS_u8 {v} = {self.g(s.value)}; {tgt} = vow_str_grow(arena, {tgt}, {v}.ptr, {v}.len, {self.loc(s)}); }}")
             return
         op = s.op[0]
         if is_int(t) and (op == "/" or self.debug):
@@ -609,6 +614,16 @@ class CGen(ExprGen):
             self.emit(f"{{ {self.cty(t)} *{p} = &{self.g(s.target)}; *{p} = {self.arith(op, '*' + p, self.g(s.value), t, s)}; }}")
         else:
             self.emit(f"{self.g(s.target)} {s.op} {self.g(s.value)};")
+
+    def self_append(self, s):
+        """s = f"{s}...": a text variable given an f-string that starts with the variable itself, unformatted."""
+        v = s.value
+        if not (isinstance(s.target, A.Name) and plain(s.target.ty) == STR and isinstance(v, A.FString) and v.parts):
+            return False
+        first = v.parts[0]
+        if isinstance(first, bytes) or first[1] is not None or first[2] is not None or not isinstance(first[0], A.Name):
+            return False
+        return self.g(first[0]) == self.g(s.target)
 
     def s_If(self, s, prefix="if"):
         self.emit(f"{prefix} ({self.g(s.cond)}) {{")

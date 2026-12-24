@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.67
+
+Building text in a loop is linear.
+
+- `s = f"{s}..."` and `s += t` copied the whole text every time, so a loop that built a report or a CSV line by
+  line took quadratic time and memory: 40,000 lines took 1.9 s, and 160,000 used so much memory the system
+  killed the program. They now append in place when nothing else has been allocated since, and otherwise copy
+  into room that doubles: 40,000 lines take 2 ms, 160,000 take 14 ms.
+- Earlier values stay as they were: a copy taken before the append, a slice of it, or going back to an earlier
+  value and appending to that (only bytes nobody has seen are written). `tests/ok/text_grow.vow` checks this,
+  and it is clean under AddressSanitizer.
+
 ## v0.66
 
 Faster maps.

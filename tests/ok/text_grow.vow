@@ -1,0 +1,42 @@
+// s = f"{s}..." and s += t append in place; earlier values, copies and slices keep reading the same
+fn build(n: i64) -> str uses Alloc {
+    var s = "";
+    for i in 0..n { s = f"{s}{i},"; }
+    return s;
+}
+fn main() uses Io, Alloc {
+    var s = "ab";
+    let a = s;                          // a copy before growing
+    s = f"{s}cd";
+    let b = s;
+    s += "ef";
+    let c = s[0..3];                    // a slice that shares bytes
+    s = f"{s}gh";
+    s = b;                              // back to an earlier value, then grow: must not write over "ef..."
+    s = f"{s}XY";
+    println(f"{a} {b} {c} {s}");
+    var t = "1";
+    var u = "2";
+    for i in 0..5 { t = f"{t}{i}"; u = f"{u}{i}"; t += "."; }   // two builders taking turns
+    println(f"{t} {u}");
+    var w = "z";
+    w = f"{w}{w}";
+    w += w;
+    println(w);
+    var keep = "";
+    for i in 0..3 {
+        arena {
+            var tmp = "x";
+            for j in 0..4 { tmp = f"{tmp}{j}"; }
+            println(tmp);
+        }
+        keep = f"{keep}{i}";
+    }
+    println(keep);
+    var p = "";
+    p = f"{p:>3}|";                     // a padded first part is a normal f-string
+    println(p);
+    var big = "";
+    for i in 0..100000 { big += "ab"; }
+    println(f"{big.len} {build(5)}");
+}

@@ -392,6 +392,30 @@ static inline VS_u8 vow_sb_finish(VowSB *b, VowArena *a, VOW_LOCP) {
     return (VS_u8){ q, b->len };
 }
 
+/* x followed by t[0..n]: in place when x is the text last grown and its room is still at the top of the arena
+   (see VowGrow), else a copy with room to grow, doubling, so a loop of appends costs linear time and memory */
+static VS_u8 vow_str_grow(VowArena *a, VS_u8 x, const uint8_t *t, int64_t n, VOW_LOCP) {
+    VowGrow *g = &vow_grow;
+    VowChunk *c = a->cur;
+    if (g->a == a && x.ptr == g->p && x.len == g->len && g->p + g->cap == c->data + c->used && x.len + n + 1 <= g->cap) {
+        if (n) memcpy(x.ptr + x.len, t, (size_t)n);
+        x.len += n; g->len = x.len;
+        return x;
+    }
+    int64_t need = x.len + n, cap = need < 48 ? 64 : (need + 1) * 2;
+    cap = (cap + 15) & ~(int64_t)15;                 /* what vow_arena_alloc takes, so the room ends at the top */
+    uint8_t *q = (uint8_t *)vow_arena_alloc(a, cap, 1, vf_, vl_);
+    if (x.len) memcpy(q, x.ptr, (size_t)x.len);
+    if (n) memcpy(q + x.len, t, (size_t)n);
+    g->a = a; g->p = q; g->len = need; g->cap = cap;
+    return (VS_u8){ q, need };
+}
+static inline VS_u8 vow_str_grow_sb(VowArena *a, VS_u8 x, VowSB *b, VOW_LOCP) {
+    VS_u8 r = vow_str_grow(a, x, b->p, b->len, vf_, vl_);
+    free(b->p);
+    return r;
+}
+
 /* ---------- text ---------- */
 static inline VS_u8 vow_str_new(VowArena *a, int64_t n, VOW_LOCP) {
     return (VS_u8){ (uint8_t *)vow_arena_alloc(a, n + 1, 1, vf_, vl_), n };
