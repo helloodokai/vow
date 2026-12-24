@@ -13,8 +13,9 @@ def newest_version():
 
 
 def release_tags():
-    """vX.Y.0 tags whose tree has docs/, newest first, one per minor version."""
-    tags = subprocess.run(["git", "tag", "--list", "v*.*.*"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    """vX.Y and vX.Y.Z tags whose tree has docs/, newest first, one per minor version."""
+    tags = subprocess.run(["git", "tag", "--list", "v*"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    tags = [t for t in tags if re.fullmatch(r"v\d+\.\d+(\.\d+)?", t)]
     seen, out = set(), []
     for t in sorted(tags, key=lambda t: [int(x) for x in re.findall(r"\d+", t)], reverse=True):
         minor = ".".join(t.split(".")[:2])
