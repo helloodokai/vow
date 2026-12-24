@@ -1565,10 +1565,18 @@ static const uint8_t *vj_find(VS_u8 j, VS_u8 path, const uint8_t **vend) {
             }
             if (!found) return NULL;
         } else if (*p == '[') {
-            int64_t idx = 0; for (int64_t q = 0; q < sl; q++) { if (seg[q] < '0' || seg[q] > '9') return NULL; idx = idx * 10 + (seg[q] - '0'); }
-            p = vj_ws(p + 1, e);
-            for (int64_t n = 0; n < idx; n++) { p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e); if (p >= e || *p != ',') return NULL; p = vj_ws(p + 1, e); }
+            int64_t idx = 0;
+            for (int64_t q = 0; q < sl; q++) {
+                if (seg[q] < '0' || seg[q] > '9' || idx > (INT64_MAX - 9) / 10) return NULL;
+                idx = idx * 10 + (seg[q] - '0');
+            }
+            VowJsonSeen *js = &vow_json_seen;
+            const uint8_t *arr = p; int64_t n = 0;
+            if (js->doc == j.ptr && js->len == j.len && js->arr == arr && js->idx <= idx) { p = js->at; n = js->idx; }
+            else p = vj_ws(p + 1, e);
+            for (; n < idx; n++) { p = vj_skip(p, e); if (!p) return NULL; p = vj_ws(p, e); if (p >= e || *p != ',') return NULL; p = vj_ws(p + 1, e); }
             if (p >= e || *p == ']') return NULL;
+            js->doc = j.ptr; js->len = j.len; js->arr = arr; js->idx = idx; js->at = p;
         } else return NULL;
     }
     p = vj_ws(p, e); const uint8_t *q = vj_skip(p, e); if (!q) return NULL;
