@@ -1,0 +1,6 @@
+// expect E0598 "the app's own page"
+page "index.html" uses Microphone;
+
+pub fn f() -> i64 {
+    return 1;
+}

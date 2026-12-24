@@ -209,7 +209,8 @@ CODES = [
      "page uses ... names what an app's page may reach beyond its own files: Net with the one host it may connect to "
      "(over https and wss), Microphone, Camera, Screen, WebRTC, and Secret with the names of the keys it may keep in the keychain. Plain Net "
      "(anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a "
-     "name that is not like OPENAI_API_KEY, any other effect or a second page line is refused.",
+     "name that is not like OPENAI_API_KEY, any other effect or a second page uses line is refused. page \"call.html\" uses ... calls f; declares a second page, "
+     "a file in ui/ other than index.html, once each; it keeps no Secret and calls only pub fns of the main file.",
      "Name the one host: page uses Net(\"api.openai.com\"), Microphone; anything else the page needs goes through a "
      "pub fn it calls.",
      'page uses Net, Microphone;',

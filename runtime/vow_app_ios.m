@@ -422,6 +422,7 @@ void vow_app_push(const char *quoted, size_t n) {
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
     NSData *n = [name dataUsingEncoding:NSUTF8StringEncoding], *a = [args dataUsingEncoding:NSUTF8StringEncoding];
     void *ctx = (__bridge_retained void *)[reply copy];
+    if ([name hasPrefix:@"_page/"]) { reply(nil, @"a second page (page \"call.html\" uses ...) opens on macOS only for now"); return; }
     if ([name hasPrefix:@"_ws/"]) { vow_app_socket(n.bytes, n.length, a.bytes, a.length, ctx, answered); return; }   /* the page's sockets do not wait for calls */
     dispatch_async(vowq, ^{ vow_app_request(n.bytes, n.length, a.bytes, a.length, ctx, answered); });
 }

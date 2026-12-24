@@ -1,5 +1,5 @@
 """Run the Vow test suite: tests/ok (expected output), tests/err (expected error code), bench examples."""
-import glob, json, platform, plistlib, re, shlex, time
+import base64, glob, json, platform, plistlib, re, shlex, time
 import os
 import shutil
 import subprocess
@@ -2235,7 +2235,7 @@ PAGE_SOCKET_PROBE = r"""
 
 def _page_socket_checks(system, tmp):
     """ws_to_page: the program's WebSocket, key and all, used by the page through vowSocket while a function runs."""
-    import base64, hashlib, socket, struct
+    import hashlib, socket, struct
     d = Path(tempfile.mkdtemp(dir=tmp), "relay")
     (d / "ui").mkdir(parents=True)
     (d / "ui/index.html").write_text("<p>relay</p>")
@@ -2329,6 +2329,142 @@ def _page_socket_checks(system, tmp):
     result(got.get("sealed", "").startswith("undefined") and b"evil" not in texts, "app: a sealed page cannot send on the page's socket", out)
     result(heads and all("Authorization: Bearer sk-relay-1\r\n" in h for h in heads) and "sk-relay-1" not in json.dumps(got) + log,
            "app: ws_to_page: the service gets the key and the page never does", out)
+
+
+# a second page (page "call.html" uses ...): what its own script does when the app's page asks
+SIDE_CALL_PAGE = r"""<!doctype html><p>call</p><script>
+const later = (p, ms) => Promise.race([p.then(x => x, e => e.name + ": " + e.message), new Promise(r => setTimeout(() => r("never"), ms || 4000))]);
+const does = {
+  echo: async x => x,
+  media: async () => {
+    const out = { seen: document.visibilityState, rtc: typeof RTCPeerConnection };
+    const s = await later(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true }, video: true }));
+    if (typeof s === "string") return { ...out, media: s };
+    window.kept = s;
+    out.media = s.getTracks().map(t => t.kind + " " + t.readyState).sort().join();
+    const p = new RTCPeerConnection(); s.getTracks().forEach(t => p.addTrack(t, s));
+    const sdp = (await p.createOffer()).sdp; out.offer = /m=audio/.test(sdp) && /m=video/.test(sdp); p.close();
+    const a = new AudioContext(), d = a.createMediaStreamDestination(), el = new Audio(); el.srcObject = d.stream;
+    out.sound = await later(a.resume().then(() => el.play()).then(() => a.state)); el.pause(); a.close();
+    out.fn = await vow.offer("sdp");
+    out.screen = await later(navigator.mediaDevices.getDisplayMedia({ video: true }));
+    return out;
+  },
+  ticks: async () => { let n = 0; const i = setInterval(() => n++, 20); await new Promise(r => setTimeout(r, 2000)); clearInterval(i); return n; },
+  out: async () => {
+    const h = webkit.messageHandlers.vow, door = name => later(h.postMessage({ name, args: "{}" }));
+    const f = document.createElement("iframe"); let v = ""; document.addEventListener("securitypolicyviolation", e => v += e.violatedDirective + " ");
+    f.src = "/_vow/sealed"; document.body.append(f); await new Promise(r => setTimeout(r, 300));
+    const got = { names: [typeof vow.priv, typeof vowPage, typeof vowSocket, typeof vowSecret, typeof vowWindow].join(),
+      priv: await door("priv"), two: await door("offer,priv"), ws: await door("_ws/next/1"), open: await door("_page/open"), show: await door("_vow/show"),
+      sealed: (await fetch("/_vow/sealed")).status, camera: (await fetch("/_vow/camera/frame?after=0")).status,
+      net: await later(fetch("https://example.org/", { mode: "no-cors" }).then(() => "reached")), popup: String(window.open("https://example.org/")), sure: confirm("?") };
+    got.csp = v; location.href = "index.html"; await new Promise(r => setTimeout(r, 400)); got.at = location.pathname; return got;
+  },
+  bye: async () => vowMain.close(),
+};
+setTimeout(() => { vowMain.onmessage = async e => { const [id, what, x] = JSON.parse(e.data); vowMain.send(JSON.stringify([id, await does[what](x)])); }; }, 100);
+</script>"""
+SIDE_PROBE = r"""
+  const out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+  const all = async () => {
+  const open = name => {
+    const c = vowPage(name || "call.html"), asks = new Map(); let n = 0;
+    c.ended = new Promise(r => { c.onclose = e => r(e.code + " " + e.reason); });
+    c.onmessage = e => { const [id, x] = JSON.parse(e.data); asks.get(id)(x); };
+    c.ask = (what, x) => Promise.race([new Promise(r => { asks.set(++n, r); c.send(JSON.stringify([n, what, x])); }), wait(15000).then(() => "no answer"), c.ended]);
+    return c;
+  };
+  const c = open();
+  out.early = (await Promise.all([1, 2, 3].map(i => c.ask("echo", "é" + i)))).join();
+  out.twice = await open().ended; out.none = await open("nope.html").ended; out.index = await open("index.html").ended;
+  out.media = await c.ask("media");
+  const t0 = performance.now(), slow = vow.slow().then(() => performance.now() - t0);
+  out.order = (await Promise.all(Array.from({ length: 300 }, (_, i) => c.ask("echo", i)))).every((x, i) => x === i);
+  out.during = performance.now() - t0 < 1500 && await slow >= 1900;
+  out.ticks = await c.ask("ticks");
+  out.out = await c.ask("out");
+  // the app's own page, with the call going on: no WebRTC in any frame, and the sealed frame reaches neither page
+  const f = document.createElement("iframe"); document.body.append(f);
+  const make = () => { try { new RTCPeerConnection(); return "made"; } catch (e) { return e.message; } };
+  out.main = [make(), typeof f.contentWindow.RTCPeerConnection, typeof vowMain];
+  out.reach = await fetch("https://example.org/", { mode: "no-cors" }).then(() => "reached", () => "blocked");
+  out.mic = await navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "got", e => e.name);
+  const g = document.createElement("iframe"); g.src = "/_vow/sealed";
+  const told = new Promise(r => { addEventListener("message", e => { if (e.source === g.contentWindow) r(e.data); }); setTimeout(() => r({}), 8000); });
+  g.onload = () => { g.onload = null; g.contentWindow.postMessage("<script>(async () => { const no = p => Promise.race([p, new Promise((_, n) => setTimeout(n, 1000))]).then(() => 'yes', () => 'no'), h = window.webkit && webkit.messageHandlers && webkit.messageHandlers.vow;"
+    + "const door = (name, args) => h ? no(h.postMessage({ name, args })) : 'no'; let up; try { up = typeof parent.vowPage; } catch (e) { up = 'no'; }"
+    + "parent.postMessage({ rtc: typeof RTCPeerConnection, page: typeof vowPage, up, open: await door('_page/open', '9\\ncall.html'), say: await door('_page/send', '1\\nx'), end: await door('_page/close', '1') }, '*'); })()<\/script>", "*"); };
+  document.body.append(g); out.sealed = await told;
+  out.still = await c.ask("echo", "still here");
+  c.send("x".repeat(9 << 20)); out.flood = await c.ended;
+  const d = open(); await d.ask("echo", 1); d.close(); out.closed = await d.ended;
+  const e = open(); out.bye = await e.ask("bye");
+  // the menu bar's page begins a call with the window hidden, and its call ends when it reloads
+  const bar = new BroadcastChannel("bar"), hear = () => new Promise(r => { bar.onmessage = m => r(m.data); setTimeout(() => r("no answer"), 9000); });
+  bar.postMessage("call"); out.bar = await hear(); out.busy = await open().ended;
+  bar.postMessage("reload"); out.reloaded = await hear();
+  const z = open(); out.after = await z.ask("echo", "free"); z.close();
+  };
+  await Promise.race([all().catch(e => { out.error = String(e); }), wait(45000).then(() => { out.error = "stopped after 45 s"; })]);
+  return out;"""
+
+
+def _side_page_checks(system, tmp):
+    """page "call.html" uses ...: a call in a page of its own. It opens, talks, captures (stand-in devices), makes sound
+    and keeps time with every window hidden; it can do nothing its line does not say; and the app's page and its sealed
+    frame gain nothing from it. Other systems say plainly that there is none."""
+    d = Path(tempfile.mkdtemp(dir=tmp), "ring")
+    (d / "ui").mkdir(parents=True)
+    (d / "ui/index.html").write_text('<meta name="vow-menubar" content="icon=i.png; page=bar.html; size=200x200"><p>main</p>')
+    (d / "ui/bar.html").write_text('<script>const b = new BroadcastChannel("bar"); b.postMessage("loaded"); b.onmessage = e => {\n'
+                                   'if (e.data === "reload") return location.reload();\n'
+                                   'const c = vowPage("call.html"); c.onmessage = m => b.postMessage(m.data); c.onclose = e => b.postMessage(e.reason);\n'
+                                   'c.send(JSON.stringify([7, "media"])); };</script>')
+    (d / "ui/i.png").write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
+    (d / "ui/call.html").write_text(SIDE_CALL_PAGE)
+    (d / "main.vow").write_text('page "call.html" uses Microphone, Camera, WebRTC calls offer;\n'
+                                'pub fn offer(sdp: str) -> str uses Alloc { return f"answer to {sdp}"; }\n'
+                                "pub fn priv() -> i64 { return 7; }\npub fn slow() uses Clock { sleep_ms(2000); }\n")
+    exe = Path(tmp, "Ring.app") if system == "Darwin" else Path(tmp, "ring-app" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(d / "main.vow"), "--app", "-o", str(exe)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "app: a second page builds", b.stderr[-800:])
+    if system == "Darwin":
+        info = plistlib.loads((exe / "Contents/Info.plist").read_bytes())
+        exe = exe / "Contents/MacOS" / info["CFBundleExecutable"]
+        result(all(k in info for k in ("NSMicrophoneUsageDescription", "NSCameraUsageDescription", "NSLocalNetworkUsageDescription")),
+               "app: the bundle says why a second page needs the microphone, camera and local network", str(info))
+    js = SIDE_PROBE if system == "Darwin" else 'return await new Promise(r => { vowPage("call.html").onclose = e => r([e.code, e.reason]); });'
+    try:
+        p = subprocess.run([str(exe)], env=dict(os.environ, VOW_APP_PROBE=js, VOW_APP_FAKE_MIC="hidden"), capture_output=True, text=True, timeout=75)
+        got, log = json.loads(p.stdout.strip().splitlines()[-1]), p.stderr
+    except (subprocess.TimeoutExpired, ValueError, IndexError) as e:
+        return result(False, "app: a second page opens", f"{e}"[-1500:])
+    out = json.dumps(got, ensure_ascii=False) + log[-1200:]
+    if system != "Darwin":
+        return result(got[0] == 1006 and "macOS only" in got[1], "app: a second page says plainly where there is none", out)
+    if "probe_error" in got or "error" in got:
+        return result(False, "app: a second page opens", out)
+    m, o, z = got["media"], got["out"], got["sealed"]
+    result(got["early"] == "é1,é2,é3" and got["order"] and got["during"],
+           "app: vowPage and vowMain carry text both ways, in order, from before the page has loaded and while a function runs", out)
+    result(isinstance(m, dict) and m.get("media") == "audio live,video live" and m.get("offer") and m.get("sound") == "running"
+           and m.get("fn") == "answer to sdp" and got["ticks"] > 60,
+           "app: a second page captures, makes a WebRTC offer, plays sound and keeps time with every window hidden", out)
+    result("Screen" in str(m.get("screen")) and o["names"] == "undefined,undefined,undefined,undefined,undefined"
+           and all("may not call" in o[k] for k in ("priv", "two", "ws", "open", "show")) and o["sealed"] == 403 and o["camera"] == 403
+           and o["net"] != "reached" and o["popup"] == "null" and o["sure"] is False and "frame-src" in o["csp"] and o["at"] == "/call.html",
+           "app: a second page has only what its line says: no other function, host, device, frame, window or page", out)
+    result("no WebRTC" in got["main"][0] and got["main"][1:] == ["undefined", "undefined"] and got["reach"] == "blocked" and got["mic"] == "NotAllowedError",
+           "app: the app's own page gains no WebRTC, host or microphone from its second page", out)
+    result(z == {"rtc": "undefined", "page": "undefined", "up": "no", "open": "no", "say": "no", "end": "no"} and got["still"] == "still here",
+           "app: a sealed frame has no WebRTC beside a call, and cannot open, talk to or end the second page", out)
+    result("open already" in got["twice"] and "declares no page" in got["none"] and "declares no page" in got["index"]
+           and got["flood"].startswith("1009") and got["closed"].startswith("1000") and got["bye"].startswith("1000"),
+           "app: a second page opens once at a time, and ends when either side closes it or sends more than fits", out)
+    result("audio live" in str(got["bar"]) and "open already" in got["busy"] and got["reloaded"] == "loaded" and got["after"] == "free",
+           "app: a menu bar page begins a call with the window hidden, and its call ends when that page reloads", out)
 
 
 def _page_checks(system, tmp):
@@ -2479,6 +2615,29 @@ def _app_checks():
         rv = subprocess.run(VOWC + ["review", str(f)], capture_output=True, text=True)
     result("page | its page talks only to api.openai.com (https and wss, no WebRTC); its page listens through the microphone | " in rv.stdout,
            "app: the review card says what the page reaches", rv.stdout + rv.stderr[-300:])
+    with tempfile.TemporaryDirectory() as td:
+        f, ui = Path(td, "main.vow"), Path(td, "ui")
+        ui.mkdir()
+        (ui / "index.html").write_text("<script>vow.f()</script>")
+        (ui / "call.html").write_text("<script>vow.f()</script>")
+        fns = "pub fn f() -> i64 { return 1; }\npub fn g() -> i64 { return 2; }\n"
+        def said(line, policy=None, cmd="check"):
+            f.write_text(line + "\n" + fns)
+            Path(td, "vow.policy").write_text(policy) if policy is not None else Path(td, "vow.policy").unlink(missing_ok=True)
+            r = subprocess.run(VOWC + [cmd, str(f)], capture_output=True, text=True)
+            return r.stdout + r.stderr
+        card = said('page "call.html" uses Microphone, WebRTC calls f, g;', cmd="review")
+        result("page call.html | its page call.html makes WebRTC calls, which can send sound, video and data to any address; "
+               "its page call.html listens through the microphone; its page call.html may call only f, g | " in card
+               and "page | " not in card.replace("page call.html | ", ""), "app: the review card has a line of its own for a second page", card)
+        call = 'page "call.html" uses WebRTC calls f;'
+        got = [said(call, 'allow WebRTC in "ui/call.html";\n'), said(call, ""), said("page uses WebRTC;", 'allow WebRTC in "ui/call.html";\n')]
+        result("E0560" not in got[0] and "E0560" in got[1] and "E0560" in got[2],
+               "app: vow.policy can allow WebRTC to the second page alone", "\n".join(got))
+        got = [said(call), said('page "call.html" uses WebRTC calls g;'), said('page "call.html" uses WebRTC calls h;'),
+               said('page "call.html" uses Secret("A");'), said(call + call)]
+        result("error" not in got[0] and "E0599" in got[1] and "calls g, f;" in got[1] and all("E0598" in x for x in got[2:]),
+               "app: a second page's own calls are checked against the functions its line lists", "\n".join(got))
     tmp = tempfile.mkdtemp()
     cam = ROOT / "examples/camera_app/main.vow"
     c = subprocess.run(VOWC + ["check", str(cam), "--app"], capture_output=True, text=True)
@@ -2657,6 +2816,7 @@ def _app_checks():
     # page uses: the page reaches the one host it names and no other, and has the microphone only when declared
     _page_checks(system, tmp)
     _page_socket_checks(system, tmp)
+    _side_page_checks(system, tmp)
     _page_secret_checks(system, tmp)
 
     if system != "Darwin":

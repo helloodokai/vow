@@ -36,6 +36,8 @@ extern const bool vow_app_rtc;           /* page uses WebRTC: calls to any addre
 bool vow_app_media_ok(bool own_page, bool audio, bool video);   /* the one decision, in vow_mcp.h */
 bool vow_app_screen_ok(bool own_page);
 
+#define VOW_APP_NO_SIDE "a second page (page \"call.html\" uses ...) opens on macOS only for now"
+
 /* ---------- the shell provides ---------- */
 typedef void (*VowUiFn)(void *arg);
 static void vow_app_post_ui(VowUiFn fn, void *arg);     /* run fn(arg) soon on the window's thread */
@@ -211,6 +213,7 @@ static void vow_app_call(char *name, size_t nl, char *args, size_t al, void *ctx
     if (!c) { free(name); free(args); return; }
     c->name = name; c->nl = nl; c->args = args; c->al = al; c->ctx = ctx; c->done = done;
     if (nl > 4 && !memcmp(name, "_ws/", 4)) { vow_app_socket(name, nl, args, al, c, vow_app_answered); return; }
+    if (nl > 6 && !memcmp(name, "_page/", 6)) { vow_app_answered(c, false, strdup(VOW_APP_NO_SIDE), strlen(VOW_APP_NO_SIDE)); return; }
     pthread_mutex_lock(&vow_q_mu);
     if (vow_q_tail) vow_q_tail->next = c; else vow_q_head = c;
     vow_q_tail = c;

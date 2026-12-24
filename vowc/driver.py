@@ -142,8 +142,11 @@ def front_end(paths, d, web=False, extra=None):
     ck.module_aliases = {a: os.path.normpath(t) for a, t in mod_aliases.items()}
     ck.run()
     ck.links = links
-    from .page import page_reach
-    ck.page = page_reach(pages, d, policy, web)
+    from .page import page_reach, side_pages
+    from .mcp import tool_fns
+    ck.page = page_reach([p for p in pages if not p.name], d, policy, web)
+    ck.side_pages = side_pages([p for p in pages if p.name], d, policy, web, Path(paths[0]).resolve().parent / "ui",
+                               {f.name for f in tool_fns(ck, paths[0])}) if paths else []
     ck.files = sorted(done)
     if d.has_errors:
         return None
@@ -179,7 +182,7 @@ def mcp_front_end(ck, files, d, web, app=False):
         full.mcp = {"tools": M.tools_json(full, tools), "name": name, "fns": {f.name for f in tools}}
         if app:
             from .app import page_js, title, chrome
-            full.mcp["app"] = {"js": page_js(full, tools), "ui": str(entry.parent / "ui"), "title": title(name),
+            full.mcp["app"] = {"js": page_js(full, tools), "side_js": {p.name: page_js(full, tools, p) for p in full.side_pages}, "ui": str(entry.parent / "ui"), "title": title(name),
                                "chrome": json.dumps(chrome(entry.parent / "ui")[0])}
     return full
 
@@ -255,7 +258,7 @@ def pim_usage(csrc, shown):
         keys["NSContactsUsageDescription"] = f"{shown} uses your contacts."
     if "vow_sp_transcribe(" in csrc:
         keys["NSSpeechRecognitionUsageDescription"] = f"{shown} turns speech into text, on this device only."
-    if "vow_sp_record(" in csrc or "vow_live_listen(" in csrc or "const bool vow_app_mic = true;" in csrc:
+    if "vow_sp_record(" in csrc or "vow_live_listen(" in csrc or "const bool vow_app_mic = true;" in csrc or "const bool vow_app_side_mic = true;" in csrc:
         keys["NSMicrophoneUsageDescription"] = f"{shown} records from the microphone."
     if "vow_loc_here(" in csrc:
         keys["NSLocationWhenInUseUsageDescription"] = keys["NSLocationUsageDescription"] = f"{shown} uses where this device is."
