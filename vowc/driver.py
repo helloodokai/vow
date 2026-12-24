@@ -26,8 +26,9 @@ USAGE = """usage:
   vowc build    FILE --mcp -o OUT [--release]          an MCP tool server: every pub fn of FILE is a tool
   vowc run      FILE --mcp                             serve FILE's pub functions as MCP tools on stdio
   vowc fix      FILES... [--dry-run]   apply the compiler's suggested fixes
-  vowc build    FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
-  vowc run      FILES... [--release] [--unchecked] -- ARGS...
+  vowc build    FILES... -o OUT [--release [--native]] [--unchecked] [--fast-math] [--emit-c PATH]
+                                       --release runs on any CPU of this architecture; --native tunes for this machine only
+  vowc run      FILES... [--release [--native]] [--unchecked] -- ARGS...
   vowc test     FILES... [--strength]   fails on a contract no test reached; writes NAME.tested.json; warns (W0610)
                                        on each deliberate change to a body no test noticed (--strength: per function)
   vowc test     FILES... --quick       the same pass or fail, without the deliberate changes: for editors
@@ -217,19 +218,23 @@ def c_compiler():
     return os.environ.get("VOW_CC") or shutil.which("clang") or shutil.which("cc") or "gcc"
 
 
-def cc_flags(release, unchecked, fast_math, cross=False):
+def cpu_flags(machine, system, native):
+    """The CPU a release build is made for (docs/decisions/0001-portable-release-builds.md)."""
+    x86, arm64 = machine in ("x86_64", "AMD64"), machine in ("aarch64", "arm64", "ARM64")
+    if native:
+        return ["-march=native" if x86 else "-mcpu=native"]
+    if x86:
+        return ["-march=x86-64"]            # named, since some distributions build their compiler for newer CPUs only
+    if arm64:
+        return ["-mcpu=apple-m1" if system == "Darwin" else "-march=armv8-a"]
+    return []
+
+
+def cc_flags(release, unchecked, fast_math, cross=False, native=False):
     f = ["-std=gnu11", "-fwrapv", "-fno-math-errno", f"-I{RUNTIME}",
          "-Wno-unused-variable", "-Wno-unused-function", "-Wno-unused-but-set-variable"]
     if release:
-        if cross or os.environ.get("VOW_PORTABLE"):
-            cpu = ""                    # binary for any CPU of this architecture (servers, Docker, phones)
-        elif platform.machine() in ("x86_64", "AMD64"):
-            cpu = "-march=native"
-        elif sys.platform == "darwin":
-            cpu = "-mcpu=apple-m1"      # every Apple Silicon Mac; Apple clang accepts it
-        else:
-            cpu = "-mcpu=native"
-        f += ["-O3", "-DNDEBUG"] + ([cpu] if cpu else [])
+        f += ["-O3", "-DNDEBUG"] + ([] if cross else cpu_flags(platform.machine(), platform.system(), native))
     else:
         f += ["-O1", "-g", "-DVOW_DEBUG=1"]
     if unchecked:
@@ -291,14 +296,16 @@ def pim_apple(csrc, apple, app, out):
     return args, tmpdir
 
 
-def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=(), cross=False):
-    """cross: built for another system (a phone), so no flags for this machine's CPU or its libraries."""
+def compile_c(csrc, out, release=False, unchecked=False, fast_math=False, emit_c=None, links=(), extra=(), cross=False,
+              native=False):
+    """cross: built for another system (a phone), so no flags for this machine's CPU or its libraries.
+    native: tuned for this machine's CPU, so it may not run on another."""
     if emit_c:
         Path(emit_c).write_text(csrc, encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False, encoding="utf-8") as fh:
         fh.write(csrc)
         cpath = fh.name
-    cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross) + ["-lm"]
+    cmd = [c_compiler(), cpath, "-o", out] + cc_flags(release, unchecked, fast_math, cross, native) + ["-lm"]
     if "vow_db_" in csrc:
         cmd += ["-DVOW_USE_SQLITE", "-lsqlite3"]
     if "vow_ov_" in csrc or "vow_pick_" in csrc:  # the overlay and pickers (runtime/vow_overlay.h)
@@ -566,7 +573,11 @@ def main(argv=None):
         i += 1
     pretty = "--pretty" in flags
     release, unchecked, fast = "--release" in flags, "--unchecked" in flags, "--fast-math" in flags
-    web = "--web" in flags
+    web, native = "--web" in flags, "--native" in flags
+    if native and (cmd not in ("build", "run") or not release or web or "--app" in flags):
+        print("--native goes with --release, on vowc build or run: a program tuned for this machine's CPU, "
+              "which may not run on another (not with --web or --app)", file=sys.stderr)
+        return 2
     if target is not None and (target not in ("ios", "ios-simulator") or "--app" not in flags or cmd not in ("build", "run", "check")):
         print("--target goes with --app: --target ios (an iPhone or iPad) or --target ios-simulator", file=sys.stderr)
         return 2
@@ -690,9 +701,9 @@ def main(argv=None):
         if not out:
             print("build needs -o OUT", file=sys.stderr)
             return 2
-        return 0 if compile_c(csrc, out, release, unchecked, fast, emit_c, links=ck.links) else 1
+        return 0 if compile_c(csrc, out, release, unchecked, fast, emit_c, links=ck.links, native=native) else 1
     with tempfile.TemporaryDirectory() as td:
         exe = os.path.join(td, "vow_prog")
-        if not compile_c(csrc, exe, release, unchecked, fast, emit_c, links=ck.links):
+        if not compile_c(csrc, exe, release, unchecked, fast, emit_c, links=ck.links, native=native):
             return 1
         return subprocess.run([exe] + run_args).returncode

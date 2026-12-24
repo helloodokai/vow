@@ -10,14 +10,14 @@ sh bench/run.sh quick    # smaller inputs, under a minute
 
 It prints the machine, both compiler versions and the exact flags before the table.
 
-- Vow: `vowc build --release`. Contracts and bounds checks stay on; never `--unchecked`.
+- Vow: `vowc build --release --native`, tuned for the machine as Rust is by `target-cpu=native`. Contracts and bounds checks stay on; never `--unchecked`.
 - Rust: `rustc -C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -C lto=fat`.
 - Timing: best of 3 wall-clock runs. Ratio is Vow's time over Rust's: below 1 means Vow is faster.
 
 ## Latest run
 
 macOS 27.0.1, Apple M3 Max (36 GB), Apple clang 21.0.0, rustc 1.88.0, Vow v0.70, 24 December 2026
-([raw output](results/mac-m3max-2026-12-24.txt)):
+([raw output](results/mac-m3max-2026-12-24.txt)). This run predates `--native`: Vow was built for `apple-m1`:
 
 | Program | Argument | Vow (s) | Rust (s) | Vow ÷ Rust |
 |---|---|---|---|---|

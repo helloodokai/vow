@@ -534,6 +534,47 @@ if os.path.isdir(_fixdir):
 
 # vowc fix across files: E0208's `pub` goes into the file that declares the name, whether fix is given the
 # program's entry or a module of it (which, like check, it fixes inside its program, not on its own)
+def _cpu_flag_checks():
+    """Release builds run on any CPU of the architecture; only --native tunes for the machine that builds."""
+    from vowc.driver import cpu_flags
+    want = {("x86_64", "Linux", False): ["-march=x86-64"], ("AMD64", "Windows", False): ["-march=x86-64"],
+            ("x86_64", "Darwin", False): ["-march=x86-64"], ("aarch64", "Linux", False): ["-march=armv8-a"],
+            ("arm64", "Darwin", False): ["-mcpu=apple-m1"], ("riscv64", "Linux", False): [],
+            ("x86_64", "Linux", True): ["-march=native"], ("aarch64", "Linux", True): ["-mcpu=native"],
+            ("arm64", "Darwin", True): ["-mcpu=native"]}
+    got = {k: cpu_flags(*k) for k in want}
+    result(got == want, "release builds: a portable CPU for each system, native only when asked", str(got))
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "main.vow").write_text('fn main() uses Io { println("ok"); }\n')
+    exe = tmp / ("prog.exe" if WINDOWS else "prog")
+    b = subprocess.run(VOWC + ["build", str(tmp / "main.vow"), "-o", str(exe), "--release", "--native"], capture_output=True, text=True)
+    r = subprocess.run([str(exe)], capture_output=True, text=True) if b.returncode == 0 else b
+    result(r.returncode == 0 and r.stdout == "ok\n", "vowc build --release --native builds and runs here", b.stderr[-500:] + r.stdout)
+    for args in (["build", "-o", str(exe), "--native"], ["build", "--web", "--release", "--native"],
+                 ["build", "--app", "--release", "--native"], ["check", "--release", "--native"]):
+        r = subprocess.run(VOWC + args[:1] + [str(tmp / "main.vow")] + args[1:], capture_output=True, text=True)
+        result(r.returncode == 2 and "--native goes with --release" in r.stderr,
+               f"--native refused: {' '.join(a for a in args if a != str(exe))}", r.stderr[-300:])
+    if not WINDOWS:                             # a compiler that notes its arguments, then does the work
+        from vowc.driver import c_compiler
+        log, cc = tmp / "cc.log", tmp / "cc.sh"
+        cc.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(log))}\nexec {shlex.quote(c_compiler())} "$@"\n')
+        cc.chmod(0o755)
+        for args, native in ((["build", "main.vow", "-o", "p", "--release"], False), (["run", "main.vow", "--release"], False),
+                             (["build", "main.vow", "-o", "p", "--release", "--native"], True),
+                             (["run", "main.vow", "--release", "--native"], True),
+                             (["deploy", "cron", "main.vow", "--every", "15m"], False)):
+            log.write_text("")
+            r = subprocess.run(VOWC + args, cwd=tmp, env=dict(os.environ, VOW_CC=str(cc)), capture_output=True, text=True)
+            used = [a for a in log.read_text().split() if a.startswith(("-march=", "-mcpu="))]
+            result(r.returncode == 0 and used == cpu_flags(platform.machine(), platform.system(), native),
+                   f"vowc {' '.join(args)}: the C compiler gets the {'native' if native else 'portable'} CPU", f"{used} {r.stderr[-300:]}")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+alongside(_cpu_flag_checks)
+
+
 def _fix_cross_file():
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     for given in ("main.vow", "util.vow"):

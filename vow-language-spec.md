@@ -329,7 +329,8 @@ static void p_f_k(void *vc, size_t chunk) {
 - Compiler: `$VOW_CC`, otherwise `clang`, otherwise `cc`.
 - Always: `-std=gnu11 -fwrapv -fno-math-errno -Wno-unused -I runtime`, plus `-ffp-contract=off` unless `--fast-math` is given. Without that flag, clang and gcc fuse `a*b + c` into FMA instructions, and the results stop matching strict IEEE or Rust.
 - Debug: `-O1 -g -DVOW_DEBUG=1`.
-- Release (`--release`): `-O3 -mcpu=native -DNDEBUG`.
+- Release (`--release`): `-O3 -DNDEBUG` and a CPU every machine of the architecture has: `-march=x86-64`, `-march=armv8-a` (64-bit ARM), or `-mcpu=apple-m1` (Apple Silicon). iOS builds name no CPU.
+- `--native`, only with `--release` on `build` and `run`: `-march=native` (x86-64) or `-mcpu=native` (ARM) instead. The program may stop with an illegal instruction on another machine, so `vowc deploy` never uses it. See `docs/decisions/0001-portable-release-builds.md`.
 - `--fast-math` adds `-ffast-math`. `--unchecked` adds `-DVOW_UNCHECKED=1`.
 - Link with `-lm`. Add `-lpthread` on systems other than macOS.
 
@@ -374,8 +375,8 @@ The `fix` field is present whenever there is a mechanical fix. Fix kinds:
 
 ```
 vowc check  FILES... [--pretty]                      # diagnostics only, no C
-vowc build  FILES... -o OUT [--release] [--unchecked] [--fast-math] [--emit-c PATH]
-vowc run    FILES... [--release] -- ARGS...          # build to a temp file and run
+vowc build  FILES... -o OUT [--release [--native]] [--unchecked] [--fast-math] [--emit-c PATH]
+vowc run    FILES... [--release [--native]] -- ARGS...          # build to a temp file and run
 vowc test   FILES...                                 # run every example clause
 vowc manifest FILES...                               # JSON header of every function
 ```
@@ -417,7 +418,7 @@ Test layout:
 
 **Rust baselines** live in `bench/rust/`. They use the same algorithm and idiomatic safe Rust, with `Box` for trees and `std::thread` for parallel loops (single files, no crates). Build them with `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"` and `RUSTFLAGS="-C target-cpu=native"`.
 
-**Measuring:** `sh bench/run.sh` builds both, checks the outputs match byte for byte, and prints the best of three wall-clock runs with the machine, compiler versions and flags. Vow is built with `--release` only, never `--unchecked`.
+**Measuring:** `sh bench/run.sh` builds both, checks the outputs match byte for byte, and prints the best of three wall-clock runs with the machine, compiler versions and flags. Vow is built with `--release --native`, to match Rust's `target-cpu=native`, never `--unchecked`.
 
 **Pass criteria (M8):**
 - every program is within 1.05× of Rust;

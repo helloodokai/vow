@@ -273,7 +273,7 @@ $ ./shop some args</pre>
 <table>
 <thead><tr><th>Build</th><th>What it makes</th></tr></thead>
 <tbody>
-<tr><td><code>vowc build main.vow -o OUT</code></td><td>A native program for the machine you build on: macOS, Linux, or one <code>.exe</code> on Windows that needs no extra DLLs. <code>VOW_PORTABLE=1</code> builds for any CPU of the same architecture, for servers and containers</td></tr>
+<tr><td><code>vowc build main.vow -o OUT</code></td><td>A native program for the machine you build on: macOS, Linux, or one <code>.exe</code> on Windows that needs no extra DLLs. It runs on any CPU of the same architecture, so it can be copied to a server; <code>--release --native</code> tunes it for this machine only</td></tr>
 <tr><td><code>--web</code></td><td>A folder for any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code></td></tr>
 <tr><td><code>--app</code></td><td>A desktop app: a signed <code>.app</code> on macOS, an <code>.exe</code> on Windows, an executable on Linux; <code>--target ios</code> for iPhone and iPad</td></tr>
 <tr><td><code>--mcp</code></td><td>An MCP tool server: every <code>pub fn</code> is a tool</td></tr>

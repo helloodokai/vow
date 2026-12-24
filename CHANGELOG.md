@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.82
+
+- `--release` programs run on any CPU of the same architecture. They used to be tuned for the CPU of the machine
+  that built them (`-march=native`), so one copied to an older server started, then died with SIGILL at the first
+  instruction that server did not have. They are now built for `x86-64`, `armv8-a` or `apple-m1`, and so is
+  everything `vowc deploy` builds. The six programs in `bench/` ran within 2% of the tuned build on a Xeon.
+- `--release --native` on `vowc build` and `vowc run` asks for the old tuning, for a program that stays on the
+  machine it is built on. `bench/run.sh` uses it, since the Rust side has `target-cpu=native`.
+- `VOW_PORTABLE` is gone: every release build is now what it asked for. A `VOW_CC` wrapper that adds `-march` can go too.
+- `vowc --web` works with clang 19 and older. It needs WebAssembly's bulk memory instructions, which only newer
+  clangs turn on by themselves; without them every page stopped with "Maximum call stack size exceeded".
+
 ## v0.81
 
 - Different kinds of model call on the go at once. `classify_start(Union, text)` and `embed_start(text)` join
