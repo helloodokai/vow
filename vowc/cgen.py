@@ -3,7 +3,7 @@ from pathlib import Path
 from . import ast as A
 from .types import *
 from .analysis import walk
-from .cgen_expr import ExprGen, CPRIM, c_str
+from .cgen_expr import ExprGen, CPRIM, c_str, field_c, variant_c
 
 GEN_INPUTS = 100     # made-up inputs per function with an ensures, in vowc test
 
@@ -97,13 +97,13 @@ class CGen(ExprGen):
                 elif isinstance(t, ArrayT):
                     defs[n] = f"struct {n} {{ {self.cty(t.elem)} e[{t.n}]; }};"
                 elif isinstance(t, StructT):
-                    fs = " ".join(f"{self.cty(ft)} {fn};" for fn, ft in self.ck.inst_fields(t))
+                    fs = " ".join(f"{self.cty(ft)} {field_c(t, fn)};" for fn, ft in self.ck.inst_fields(t))
                     defs[n] = f"struct {n} {{ {fs or 'char _empty;'} }};"
                 else:
                     parts = []
                     for vn, tys in self.ck.unions[t.name]:
                         if tys:
-                            parts.append(f"struct {{ {' '.join(f'{self.cty(x)} f{i};' for i, x in enumerate(tys))} }} {vn};")
+                            parts.append(f"struct {{ {' '.join(f'{self.cty(x)} f{i};' for i, x in enumerate(tys))} }} {variant_c(vn)};")
                     defs[n] = f"struct {n} {{ uint32_t tag; union {{ {' '.join(parts) or 'char _none;'} }} u; }};"
         out = [f"typedef struct {n} {n};" for n in self.types]
         out += [f"typedef {shape.format(n)};" for n, shape in self.fn_types.values()]
@@ -486,7 +486,7 @@ class CGen(ExprGen):
         `busy` stops an invariant that calls a function taking the same struct from recursing."""
         self.fn, self.fn_sig, self.tmpn, self.result_name = None, None, 0, None
         out = [self.inv_signature(s) + " {", "    static bool busy;", "    if (busy) return;", "    busy = true;"]
-        out += [f"    {self.cty(info.ty)} {info.cname} = s.{fname}; (void){info.cname};" for fname, info in s.inv_fields]
+        out += [f"    {self.cty(info.ty)} {info.cname} = s.{field_c(StructT(s.name), fname)}; (void){info.cname};" for fname, info in s.inv_fields]
         for k, c in enumerate(s.invariants, 1):
             out.append(f'    if (!{self.g(c.e)}) vow_invariant_fail({k}, "{s.name}", "{c_str(c.file.encode())}", {c.line}, vf_, vl_);')
         return "\n".join(out + ["    busy = false;", "}", ""])
@@ -773,7 +773,7 @@ class CGen(ExprGen):
             if a.idx is not None:
                 vname, tys = variants[a.idx]
                 for k, info in enumerate(a.bind_infos):
-                    self.emit(f"const {self.cty(info.ty)} {info.cname} = {m}.u.{vname}.f{k};")
+                    self.emit(f"const {self.cty(info.ty)} {info.cname} = {m}.u.{variant_c(vname)}.f{k};")
             self.ind -= 1
             self.block(a.body)
         self.emit("}")

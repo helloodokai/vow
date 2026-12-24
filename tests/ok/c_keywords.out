@@ -1,0 +1,7 @@
+3 true 3 2.5 changed 3 v
+{"id":"a","signed":3,"register":true,"short":[2,3],"long":2.5,"static":"changed","default":3,"volatile":"v"}
+3 true 2 2.5 changed 3 v
+4 none 9
+3 v 1 5
+1 2
+register, signed 1, short two 2

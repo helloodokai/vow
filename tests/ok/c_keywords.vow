@@ -1,0 +1,68 @@
+// Struct fields and union variants may be named after C keywords, macros or a constant: JSON keeps the Vow names.
+const total: i64 = 5;
+
+struct Letter { id: str, signed: i64, register: bool, short: List[i64], long: f64, static: str, default: i64, volatile: str, }
+  invariant signed >= 0
+struct Post { double: Letter, typedef: List[Letter], linux: i64, total: i64, }
+struct Pair<T> { auto: T, inline: T, }
+union Kind { signed(i64), register, short(str, i64), }
+
+fn letter(id: str, n: i64) -> Letter
+  requires n >= 0
+  example letter("a", 2) == Letter { id: "a", signed: 2, register: true, short: list_of([2]), long: 2.5, static: "s", default: 3, volatile: "v", }
+  example letter("a", 2) != Letter { id: "a", signed: 2, register: true, short: list_of([2]), long: 2.5, static: "s", default: 4, volatile: "v", }
+  example not letter("a", 0).register
+  example letter("a", 1).register
+{
+    return Letter { id: id, signed: n, register: n > 0, short: list_of([n]), long: 2.5, static: "s", default: n + 1, volatile: "v", };
+}
+
+fn blank() -> Letter {
+    return Letter { id: "", signed: 0, register: false, short: list(i64), long: 0.0, static: "none", default: 9, volatile: "", };
+}
+
+fn kind(n: i64) -> Kind
+  example kind(0) == Kind.register
+  example kind(1) == Kind.signed(1)
+  example kind(2) == Kind.short("two", 2)
+  example kind(2) != Kind.short("two", 3)
+{
+    if n == 0 { return Kind.register; }
+    if n == 1 { return Kind.signed(n); }
+    return Kind.short("two", n);
+}
+
+fn show(k: Kind) -> str {
+    match k {
+        signed(n) => { return f"signed {n}"; }
+        register => { return "register"; }
+        short(s, n) => { return f"short {s} {n}"; }
+    }
+}
+
+fn bump(mut l: Letter) { l.signed += 1; l.static = "changed"; l.short.push(l.default); }
+
+example "a letter survives JSON" {
+    var l = letter("a", 2);
+    bump(l);
+    check from_json(to_json(l), blank()) == l;
+    check l.signed == 3;
+}
+
+fn main() {
+    var l = letter("a", 2);
+    bump(l);
+    println(f"{l.signed} {l.register} {l.short[1]} {l.long} {l.static} {l.default} {l.volatile}");
+    let text = to_json(l);
+    println(text);
+    let back = from_json(text, blank());
+    println(f"{back.signed} {back.register} {back.short.len} {back.long} {back.static} {back.default} {back.volatile}");
+    let partial = from_json("{\"signed\": 4}", blank());
+    println(f"{partial.signed} {partial.static} {partial.default}");
+    let post = Post { double: l, typedef: list_of([l, back]), linux: 1, total: total, };
+    let again = from_json(to_json(post), Post { double: blank(), typedef: list(Letter), linux: 0, total: 0, });
+    println(f"{again.double.default} {again.typedef[1].volatile} {again.linux} {again.total}");
+    let p = Pair { auto: 1, inline: 2, };
+    println(f"{p.auto} {p.inline}");
+    println(f"{show(kind(0))}, {show(kind(1))}, {show(kind(2))}");
+}
