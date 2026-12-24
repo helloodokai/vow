@@ -16,21 +16,22 @@ It prints the machine, both compiler versions and the exact flags before the tab
 
 ## Latest run
 
-macOS 27.0.1, Apple M3 Max (36 GB), Apple clang 21.0.0, rustc 1.88.0, 17 December 2026
-([raw output](results/mac-m3max-2026-12-17.txt)):
+macOS 27.0.1, Apple M3 Max (36 GB), Apple clang 21.0.0, rustc 1.88.0, Vow v0.70, 24 December 2026
+([raw output](results/mac-m3max-2026-12-24.txt)):
 
 | Program | Argument | Vow (s) | Rust (s) | Vow ÷ Rust |
 |---|---|---|---|---|
-| binary_trees | 21 | 1.29 | 10.85 | 0.12 |
-| nbody | 50000000 | 1.16 | 1.21 | 0.96 |
-| mandelbrot | 16000 | 1.08 | 1.09 | 0.99 |
-| fannkuch | 12 | 22.18 | 21.24 | 1.04 |
-| spectral | 5500 | 0.10 | 0.09 | 1.07 |
-| collections | 0 | 0.31 | 0.20 | 1.53 |
+| binary_trees | 21 | 1.39 | 11.67 | 0.12 |
+| nbody | 50000000 | 1.23 | 1.26 | 0.97 |
+| mandelbrot | 16000 | 1.51 | 1.49 | 1.01 |
+| fannkuch | 12 | 23.85 | 22.63 | 1.05 |
+| spectral | 5500 | 0.13 | 0.12 | 1.06 |
+| collections | 0 | 0.29 | 0.23 | 1.25 |
 
-What it shows: on the four numeric programs Vow is on par with Rust, within 7% either way, which is about
+What it shows: on the four numeric programs Vow is on par with Rust, within 6% either way, which is about
 the run-to-run noise. Both go through LLVM, so parity is what to expect there. On allocation-heavy work
 (binary_trees) Vow's arenas are about 8 times faster than `Box`. On lists, maps and sorting (collections)
-Vow is about 1.5 times slower than Rust's standard library.
+Vow is about 1.25 times slower than Rust's standard library, down from 1.53 before v0.66 made maps faster;
+counting into the map is the gap (Vow sorts faster and iterates as fast).
 
 One machine, one run. Your numbers will differ; run the script.
