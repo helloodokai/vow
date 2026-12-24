@@ -103,7 +103,48 @@ class Parser:
             return ("Vow has no 'c ? a : b': write 'if c { a } else { b }' as the value", None, None)
         if here.text == "," and msg.startswith("expected ')'"):
             return ("Vow has no tuples: use a struct, and return a struct to give back several values", None, None)
+        if prev is not None and prev.kind == "id" and prev.text in ("switch", "case"):
+            return ("Vow has no switch: use match x { 1 => { ... } _ => { ... } }", None, prev)
+        near = next((t for t in self.t[max(0, self.i - 3):self.i] if t.kind == "id"
+                     and t.text in ("catch", "except", "finally", "throw", "raise")), None)
+        if near is not None:
+            prev = near
+            return ("Vow has no exceptions: a function that can fail returns a union, or use a try_ function with a "
+                    "default; panic(\"why\") stops the program", None, prev)
+        if prev is not None and prev.kind == "kw" and prev.text == "for" and here.text == "(":
+            return ("no parentheses: write for i in 0..n { ... }", None, None)
+        if msg.startswith("expected 'in'") and here.text == ",":
+            return ("a for loop takes one name: for a map write for k in m { let v = m.get(k); ... }, and for a list "
+                    "with indexes for i in 0..xs.len { let x = xs[i]; ... }", None, None)
+        if msg.startswith("expected ':'") and here.text == "=" and self.i >= 2 and self.t[self.i - 2].text == "const":
+            ty = {"int": "i64", "float": "f64", "str": "str"}.get(self.peek(1).kind)
+            fix = {"kind": "insert_text", "line": prev.line, "col": prev.col + len(prev.text), "text": f": {ty}"} if ty else None
+            return (f"a const names its type: const {prev.text}: {ty or 'i64'} = ...;", fix, None)
+        if here.kind == "kw" and here.text == "uses" and msg.startswith("expected 'fn'"):
+            return ("effects go in the header, before the body: fn main() uses Io { ... }", None, None)
+        if here.text == "|" and msg.startswith("expected an expression"):
+            return ("Vow has no lambdas: write a named fn and pass it by name", None, None)
+        if msg.startswith("expected '{'"):
+            if prev is not None and prev.text == ")" and here.kind in ("id", "kw") and self.after_params():
+                return ("the return type follows '->': fn f(x: i64) -> i64 { ... }",
+                        {"kind": "insert_text", "line": here.line, "col": here.col, "text": "-> "}, None)
+            return ("blocks always use braces, even for one statement: if c { ... } else { ... }", None, None)
+        if msg.startswith("expected ';'") and prev is not None and here.line > prev.line and "\n" not in prev.text:
+            return (f"end line {prev.line} with ';'",
+                    {"kind": "insert_text", "line": prev.line, "col": prev.col + len(prev.text), "text": ";"}, prev)
         return None, None, None
+
+    def after_params(self):
+        """Whether the ')' just read closes a function's parameter list (fn name(...))."""
+        depth, k = 0, self.i - 1
+        while k >= 0:
+            t = self.t[k].text
+            depth += t == ")"
+            depth -= t == "("
+            if depth == 0:
+                return k >= 2 and self.t[k - 1].kind == "id" and self.t[k - 2].text == "fn"
+            k -= 1
+        return False
 
     # -- program
     def program(self):
@@ -553,8 +594,15 @@ class Parser:
 
     def unary(self, ns):
         t = self.peek()
-        if self.accept("try"):
-            return A.Try(self.unary(ns), at=t)
+        if self.at("try"):                     # parsed only to say so: Vow has no try
+            self.next()
+            msg = ("Vow has no try or exceptions: a function that can fail returns a union you match on, or use a try_ "
+                   "function with a default, try_read_file(path, \"\"); panic(\"why\") stops the program")
+            if self.at("{"):
+                self.d.err("E0101", t, msg)
+                raise ParseError()
+            self.d.err("E0101", t, msg)
+            return self.unary(ns)
         if t.kind == "op" and t.text in ("-", "~"):
             self.next()
             return A.Unary(t.text, self.unary(ns), at=t)
@@ -628,7 +676,7 @@ class Parser:
         if t.kind == "fstr":
             self.next(); return self.fstring(t)
         if t.kind == "char":
-            self.next(); return A.Int(t.val, "u8", at=t)
+            self.next(); return A.Int(t.val, "u8", at=t, char=t.text)
         if t.kind == "note":
             self.next()
             self.d.err("E0005", t, "a character literal is exactly one byte; text goes in double quotes "

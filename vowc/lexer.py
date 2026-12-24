@@ -226,6 +226,18 @@ def lex(src, file, diags):
             if src.startswith(op, i):
                 i += len(op); tok("op", start, op); break
         else:
+            if c == "#":                 # a comment from Python or shell: say so, then read it as one
+                diags.err("E0001", (file, line, i - ls + 1), "'#' does not start a comment in Vow: write //",
+                          {"kind": "rename", "old": "#", "new": "//"})
+                while i < n and src[i] != "\n":
+                    i += 1
+                continue
+            if c == "?":
+                diags.err("E0001", (file, line, i - ls + 1),
+                          "'?' is not Vow syntax: there is no null or optional type (use a union, has() and get_or(), "
+                          "or a try_ function with a default) and no 'c ? a : b' (write if c { a } else { b })")
+                i += 1
+                continue
             diags.err("E0001", (file, line, i - ls + 1), f"unexpected character '{c}'")
             i += 1
     toks.append(Tok("eof", "", None, file, line, i - ls + 1, i, i))

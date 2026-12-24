@@ -1,4 +1,4 @@
-// expect E0202 "same type"
+// expect E0202 "joins text only with text"
 fn main() {
     let s = "a" + 1;
 }

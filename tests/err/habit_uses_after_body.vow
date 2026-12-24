@@ -1,0 +1,2 @@
+// expect E0101
+fn main() { println("x"); } uses Io

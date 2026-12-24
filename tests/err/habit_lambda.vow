@@ -1,0 +1,2 @@
+// expect E0101
+fn main() uses Io, Alloc { var xs = list_of([3, 1]); xs.sort_by(|a, b| a < b); }
