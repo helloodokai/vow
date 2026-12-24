@@ -29,8 +29,10 @@ extern const unsigned char vow_app_icon[];
 extern const unsigned long vow_app_icon_len;
 extern const char vow_app_host[];        /* page uses Net("host"): that host (with any path), or "" */
 extern const char vow_app_connect[];     /* the same as CSP sources: "https://host wss://host", or "" */
-extern const bool vow_app_mic;          /* page uses Microphone */
+extern const bool vow_app_mic, vow_app_cam, vow_app_screen;     /* page uses Microphone, Camera, Screen */
+extern const bool vow_app_rtc;           /* page uses WebRTC: calls to any address, and then no sealed frame */
 bool vow_app_media_ok(bool own_page, bool audio, bool video);   /* the one decision, in vow_mcp.h */
+bool vow_app_screen_ok(bool own_page);
 
 /* ---------- the shell provides ---------- */
 typedef void (*VowUiFn)(void *arg);
@@ -57,7 +59,7 @@ static char *vow_app_csp(const char *self) {   /* the app's own origin, and the 
     snprintf(csp, n, "default-src %s; script-src %s 'unsafe-inline'; style-src %s 'unsafe-inline'; "
              "img-src %s data: blob:; media-src %s blob: mediastream:; font-src %s data:; connect-src %s%s%s; worker-src %s blob:; "
              "frame-src %s%s; object-src 'none'", self, self, self, self, self, self, self,
-             vow_app_connect[0] ? " " : "", vow_app_connect, self, at, VOW_APP_SEALED_PATH);
+             vow_app_connect[0] ? " " : "", vow_app_connect, self, vow_app_rtc ? "'none'" : at, vow_app_rtc ? "" : VOW_APP_SEALED_PATH);
     return csp;
 }
 

@@ -195,6 +195,9 @@ GROUPS = [
         ("ws_send(id, text)", "sends a text message on a WebSocket, accepted or connected; false if it has gone", ""),
         ("ws_close(id)", "closes a WebSocket", ""),
         ("ws_connect(url)", "a WebSocket to ws:// or wss:// (checked against Net(...)), or -1", ""),
+        ("ws_connect_with(url, headers)", "ws_connect with \"Name: value\" headers, for a service that wants a key: "
+         "ws_connect_with(url, list_of([f\"Authorization: Bearer {secret(\"OPENAI_API_KEY\", \"api.openai.com\")}\"])). "
+         "The key goes to its own host only, and a redirect is not followed", ""),
         ("ws_next(ws, ms)", "the next event on a WebSocket you connected to: kind \"ws_message\", \"ws_close\", or "
          "\"timeout\" after ms", ""),
 
@@ -294,6 +297,10 @@ GROUPS = [
         ("hmac_sha256(key, message)", "hex HMAC; checks webhook signatures (Stripe, GitHub, Slack). "
          "For a JWT signature: base64url_encode(hex_decode(hmac_sha256(key, msg)))",
          'hmac_sha256("key", "hi") == "1c9dc82e5f8e5ed5a0180aad33b8204dea12fde2fb62ffb5e963035bf324a7a4"'),
+        ("webhook_ok(secret, id, timestamp, signature, body)", "a webhook signed the Standard Webhooks way (OpenAI, Resend, "
+         "Svix) is genuine and at most 5 minutes old. secret is the whsec_... text, or secret(\"OPENAI_WEBHOOK_SECRET\", \"\"); "
+         "the rest are the webhook-id, webhook-timestamp and webhook-signature headers and the body as it arrived. Each id "
+         "arrives at least once, so remember the ids you have handled", ""),
         ("secure_equal(a, b)", "same text, in time that does not depend on where they differ; for secrets and signatures",
          'secure_equal("abc", "abc")'),
         ("hex_encode(text)", "", 'hex_encode("hi") == "6869"'),
@@ -661,11 +668,13 @@ GROUPS = [
          "Gives up after 10 minutes (.ok false)", ""),
     ]),
     ("The page's reach (apps)", "An app's page reaches only its own files unless the program says otherwise, once, at "
-                                "the top: page uses Net(\"host\"), Microphone;. The one host becomes the page's Content "
+                                "the top: page uses Net(\"host\"), Microphone, Camera, Screen, WebRTC;. The one host becomes the page's Content "
                                 "Security Policy connect-src (https and wss only; every other host stays blocked, and on "
-                                "Windows every other request is answered in the process), and the page's getUserMedia may "
-                                "have the microphone, granted for the app's own page alone; never the camera. A page has no "
-                                "WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP "
+                                "Windows every other request is answered in the process). Microphone, Camera and Screen let the page's "
+                                "getUserMedia and getDisplayMedia have those, granted for the app's own page alone; the system still "
+                                "asks the person. WebRTC lets it make calls, to any address (the review card says so, vow.policy "
+                                "must allow WebRTC, and the app has no sealed frame). Without WebRTC a page has "
+                                "none, host or not: a call's media goes wherever its offer and answer say, which no CSP "
                                 "covers, so the shell turns it off in the engine, in every frame (WebKit on macOS, iOS and "
                                 "Linux); WebView2's Chromium cannot remove it, so there the page's script replaces it in every "
                                 "frame, and underneath it reaches no address (no UDP, every TCP connection through a "
@@ -681,6 +690,12 @@ GROUPS = [
           "(WKWebView), Windows (WebView2), Linux (WebKitGTK). An undeclared microphone is refused with NotAllowedError "
           "saying what to declare; RTCPeerConnection throws NotSupportedError pointing at the WebSocket; a web view "
           "without media capture (some Linux builds of WebKitGTK) answers NotSupportedError saying what to do instead"),
+        B("page uses Microphone, Camera, Screen, WebRTC;", "",
+          "a voice and video call from the page, such as GPT-Live: the page makes the offer (addTrack for the microphone, "
+          "addTransceiver(\"video\", {direction: \"sendonly\"}), createDataChannel), passes it to a pub fn that posts it with "
+          "secret(\"OPENAI_API_KEY\", \"api.openai.com\") and returns the answer, so the key stays in the program; "
+          "replaceTrack(track or null) turns the camera or screen on and off. The whole app is examples/live_video. macOS, iOS "
+          "(no screen sharing there) and Windows; most Linux builds of WebKitGTK have no WebRTC and the page is told so"),
         B("page uses Secret(\"OPENAI_API_KEY\", \"STRIPE_KEY\");", "",
           "the page keeps these keys in the system keychain itself: await vowSecret.save(name, value) is true once it is "
           "kept, and vowSecret.forget(name) takes it out. The value goes from the page to the keychain without passing "

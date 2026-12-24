@@ -173,7 +173,7 @@ class Checker(ExprMixin):
             self.scopes, self.ctx, self.fn = [{}], "const", None
             t = self.resolve(c.tyx)
             if not (isinstance(t, Prim) and t != VOID):
-                self.d.err("E0202", c, "constants must have a scalar type")
+                self.d.err("E0202", c, "a const is a number or a bool, not text or a struct: write the value where it is used, or return it from a fn")
             vt = self.check(c.value, t)
             if not same(vt, t):
                 self.d.err("E0202", c, f"constant {c.name} is {t} but its value is {vt}" + self.cast_hint(t, vt))
@@ -400,6 +400,9 @@ class Checker(ExprMixin):
 
     def check_effect(self, eff, tok):
         base = eff_base(eff)
+        if base in PAGE_EFFECTS:
+            self.d.err("E0201", tok, f"{base} belongs to an app's page, not to a function: declare page uses {base}; at the top of the program")
+            return
         if base not in EFFECTS:
             s = suggest(base, EFFECTS)
             self.d.err("E0201", tok, f"unknown effect '{base}'; the effects are {', '.join(EFFECTS)}",
