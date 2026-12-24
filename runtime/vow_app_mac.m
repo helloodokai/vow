@@ -18,6 +18,7 @@
 #import <objc/message.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreImage/CoreImage.h>
+#import <Carbon/Carbon.h>                /* RegisterEventHotKey: the menu bar key, with no permission asked */
 
 typedef void (*VowAppDone)(void *ctx, bool ok, char *out, size_t n);
 void vow_app_request(const char *name, size_t nl, const char *args, size_t al, void *ctx, VowAppDone done);
@@ -31,6 +32,7 @@ static NSString *uiRoot;
 static WKWebView *mainWeb;               /* the main window's page: the one VOW_APP_PROBE runs in */
 static BOOL probeLoaded;                 /* the page VOW_APP_PROBE waits for has loaded */
 static void showMain(void);              /* brings the main window forward (the app delegate, below) */
+static NSString *menuKeyProbe(bool press);   /* probes: (presses the menu bar key, then) "open", "closed" or "window" */
 static NSStatusItem *menuItem;           /* the menu bar item, once vow-menubar has made it (main thread) */
 static int menuReady;                    /* 1 once menuItem is set (atomic: the program's thread reads it) */
 static NSString *menuDefault;            /* vow-menubar's icon, which menubar_icon("") goes back to */
@@ -280,6 +282,12 @@ char *vow_app_picture(int w, size_t *n) {
     if (![msg.body isKindOfClass:[NSDictionary class]]) { reply(nil, @"vow: bad message"); return; }
     NSString *name = msg.body[@"name"], *args = msg.body[@"args"];
     if (![name isKindOfClass:[NSString class]] || ![args isKindOfClass:[NSString class]]) { reply(nil, @"vow: bad message"); return; }
+    if ([name isEqualToString:@"_vow/click"] && vow_app_debug && getenv("VOW_APP_PROBE")) {   /* probes only */
+        [self probeClick:args in:msg.webView]; reply(@"", nil); return;
+    }
+    if (([name isEqualToString:@"_vow/menukey"] || [name isEqualToString:@"_vow/menustate"]) && vow_app_debug && getenv("VOW_APP_PROBE")) {
+        reply(menuKeyProbe([name isEqualToString:@"_vow/menukey"]), nil); return;   /* probes: the key's handler */
+    }
     if ([name hasPrefix:@"_vow/"]) { [self shell:name from:msg.webView]; reply(@"", nil); return; }
     NSData *n = [name dataUsingEncoding:NSUTF8StringEncoding], *a = [args dataUsingEncoding:NSUTF8StringEncoding];
     void *ctx = (__bridge_retained void *)[reply copy];
@@ -296,6 +304,19 @@ char *vow_app_picture(int w, size_t *n) {
         showMain();
     } else if ([name isEqualToString:@"_vow/close"] && vow_app_debug && getenv("VOW_APP_PROBE")) {
         [wv.window performClose:nil];                            /* the tests' red button: probes only */
+    }
+}
+
+/* VOW_APP_PROBE only: "x,y" in the page's CSS pixels, clicked as a mouse would (a real user gesture, so pickers
+   and anything else that needs one can be checked without anyone clicking). Sent to this window alone. */
+- (void)probeClick:(NSString *)args in:(WKWebView *)wv {
+    NSArray *xy = [args componentsSeparatedByString:@","];
+    if (xy.count != 2 || !wv.window) return;
+    NSPoint at = [wv convertPoint:NSMakePoint([xy[0] doubleValue], [xy[1] doubleValue]) toView:nil];
+    for (NSNumber *t in @[@(NSEventTypeLeftMouseDown), @(NSEventTypeLeftMouseUp)]) {
+        NSEvent *e = [NSEvent mouseEventWithType:t.unsignedIntegerValue location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:wv.window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+        if (t.unsignedIntegerValue == NSEventTypeLeftMouseDown) [wv mouseDown:e]; else [wv mouseUp:e];   /* the window may be hidden */
     }
 }
 
@@ -326,6 +347,31 @@ char *vow_app_picture(int w, size_t *n) {
         fflush(stdout);
         exit(err ? 1 : 0);
     }];
+}
+
+/* <input type="file">: the system's open panel, for one file, several (multiple) or a folder (webkitdirectory), in
+   the app's page, its popover and sealed frames alike. The page gets only what was chosen; Cancel gives nothing.
+   VOW_APP_PICK (debug builds with VOW_APP_PROBE only) answers the panel unseen with those ;-separated paths, ""
+   for Cancel: how the tests and agents check a picker without anyone clicking. */
+- (void)webView:(WKWebView *)wv runOpenPanelWithParameters:(WKOpenPanelParameters *)params
+        initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))done {
+    const char *pick = vow_app_debug && getenv("VOW_APP_PROBE") ? getenv("VOW_APP_PICK") : NULL;
+    if (pick) {
+        NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+        for (NSString *f in [[NSString stringWithUTF8String:pick] componentsSeparatedByString:@";"])
+            if (f.length) [urls addObject:[NSURL fileURLWithPath:f]];
+        done(urls.count ? urls : nil);
+        return;
+    }
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowsMultipleSelection = params.allowsMultipleSelection;
+    panel.canChooseDirectories = params.allowsDirectories;
+    panel.canChooseFiles = !params.allowsDirectories;
+    [NSApp activateIgnoringOtherApps:YES];
+    if (wv.window && wv.window.isVisible && ![wv.window isKindOfClass:NSClassFromString(@"_NSPopoverWindow")])
+        [panel beginSheetModalForWindow:wv.window completionHandler:^(NSModalResponse r) { done(r == NSModalResponseOK ? panel.URLs : nil); }];
+    else                                                         /* from the popover: a panel of its own */
+        [panel beginWithCompletionHandler:^(NSModalResponse r) { done(r == NSModalResponseOK ? panel.URLs : nil); }];
 }
 
 /* target=_blank links: the same rule */
@@ -545,6 +591,7 @@ bool vow_app_menubar_icon(const char *name) {
     if (!img) { fprintf(stderr, "menu bar: could not read ui/%s as a picture\n", [mb[@"icon"] UTF8String]); return; }
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     menuItem = self.status;
+    [self menuKey:mb];
     __atomic_store_n(&menuReady, 1, __ATOMIC_RELEASE);
     self.status.button.image = img;
     self.status.button.toolTip = self.name;
@@ -587,6 +634,38 @@ bool vow_app_menubar_icon(const char *name) {
         fill.fill = c;
         fill.needsDisplay = YES;
     }];
+}
+
+/* key=ctrl+option+k in vow-menubar: that key, whatever app is in front, does what a click on the item does */
+static OSStatus menuKeyPressed(EventHandlerCallRef next, EventRef ev, void *data) {
+    (void)next; (void)ev; (void)data;
+    [(VowAppDelegate *)NSApp.delegate menuBarClicked:nil];
+    return noErr;
+}
+static const struct { const char *name; UInt32 code; } menuKeyCodes[] = {
+    {"a", 0}, {"s", 1}, {"d", 2}, {"f", 3}, {"h", 4}, {"g", 5}, {"z", 6}, {"x", 7}, {"c", 8}, {"v", 9}, {"b", 11},
+    {"q", 12}, {"w", 13}, {"e", 14}, {"r", 15}, {"y", 16}, {"t", 17}, {"1", 18}, {"2", 19}, {"3", 20}, {"4", 21},
+    {"6", 22}, {"5", 23}, {"9", 25}, {"7", 26}, {"8", 28}, {"0", 29}, {"o", 31}, {"u", 32}, {"i", 34}, {"p", 35},
+    {"l", 37}, {"j", 38}, {"k", 40}, {"n", 45}, {"m", 46}, {"space", 49}, {"f1", 122}, {"f2", 120}, {"f3", 99},
+    {"f4", 118}, {"f5", 96}, {"f6", 97}, {"f7", 98}, {"f8", 100}, {"f9", 101}, {"f10", 109}, {"f11", 103}, {"f12", 111},
+};
+- (void)menuKey:(NSDictionary *)mb {
+    NSString *key = mb[@"key"];
+    if (![key isKindOfClass:[NSString class]]) return;
+    UInt32 code = UINT32_MAX, mods = 0;
+    for (size_t i = 0; i < sizeof menuKeyCodes / sizeof *menuKeyCodes; i++)
+        if (!strcmp(menuKeyCodes[i].name, key.UTF8String)) code = menuKeyCodes[i].code;
+    for (NSString *m in mb[@"key_mods"]) {
+        if ([m isEqual:@"ctrl"]) mods |= controlKey; else if ([m isEqual:@"option"]) mods |= optionKey;
+        else if ([m isEqual:@"cmd"]) mods |= cmdKey; else if ([m isEqual:@"shift"]) mods |= shiftKey;
+    }
+    if (code == UINT32_MAX) return;
+    EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
+    InstallApplicationEventHandler(NewEventHandlerUPP(menuKeyPressed), 1, &spec, NULL, NULL);
+    EventHotKeyRef ref;
+    OSStatus r = RegisterEventHotKey(code, mods, (EventHotKeyID){ 'vowk', 1 }, GetApplicationEventTarget(), 0, &ref);
+    if (r != noErr) fprintf(stderr, "menu bar: the key %s is taken by another app\n", key.UTF8String);
+    else if (vow_app_debug && getenv("VOW_APP_PROBE")) fprintf(stderr, "menu bar: key registered\n");
 }
 
 - (void)menuBarClicked:(id)sender {
@@ -677,6 +756,11 @@ bool vow_app_menubar_icon(const char *name) {
 @end
 
 static void showMain(void) { [(VowAppDelegate *)NSApp.delegate showMain:nil]; }
+static NSString *menuKeyProbe(bool press) {
+    if (press) menuKeyPressed(NULL, NULL, NULL);
+    VowAppDelegate *d = (VowAppDelegate *)NSApp.delegate;
+    return d.popover ? (d.popover.shown ? @"open" : @"closed") : @"window";
+}
 
 int vow_app_run(const char *name) {
     @autoreleasepool {

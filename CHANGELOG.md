@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.79
+
+- `<input type="file">` works in macOS apps. It opens the system's picker for one file, `multiple`, or a folder
+  with `webkitdirectory`, in the page, the menu bar popover and the sealed frame. The page gets only what was
+  chosen, and Cancel gives nothing. Before this it did nothing. Windows (WebView2) and Linux (WebKitGTK) already
+  show their own picker.
+- `key=ctrl+option+k` in `vow-menubar` makes that key work from any app: it does what a click on the item does,
+  and pressing it again closes the popover. It uses the system hotkey, so no permission is asked. A malformed
+  key is E0591 on every system. The menu bar item, and so the key, exist only on macOS so far.
+- Probes can now check these without anyone clicking (debug builds): `VOW_APP_PICK` answers the picker unseen,
+  and `_vow/click` clicks the page as a mouse would, with a real user gesture, even while the window is hidden.
+  The app tests use both, and a key press is checked through the same handler the system calls.
+
 ## v0.78
 
 - `menubar_icon("")` goes back to the icon named in `vow-menubar`. The docs now spell out that every screen's

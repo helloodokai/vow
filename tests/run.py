@@ -2152,6 +2152,11 @@ def _app_checks():
     r = chrome('<meta name="vow-menubar" content="icon=../main.vow; size=10x10">')
     result(r.returncode != 0 and "not a file in ui/" in r.stderr and "160 to 900" in r.stderr,
            "app: the menu bar icon must be in ui/ and the popover a sensible size", r.stderr[-400:])
+    r = chrome('<meta name="vow-menubar" content="icon=i.png; key=Ctrl+Alt+K">', ["i.png"])
+    result(r.returncode == 0 and r.stderr.strip() == "", "app: a menu bar key (key=ctrl+option+k, any spelling of the modifiers) checks", r.stderr[-300:])
+    bad = [chrome(f'<meta name="vow-menubar" content="icon=i.png; key={k}">', ["i.png"]) for k in ("k", "shift+k", "ctrl+ctrl+k", "ctrl+hyper+k", "ctrl+option+", "ctrl+option+esc")]
+    result(all(x.returncode != 0 and "E0591" in x.stderr and "key=ctrl+option+k" in x.stderr for x in bad),
+           "app: a menu bar key without ctrl, option or cmd, or with a bad part, is E0591", " | ".join(x.stderr[-160:] for x in bad))
     r = check("pub fn go() -> bool uses Camera { return camera_start(640, 480); }\nfn main() uses Camera { go(); }\n", "--web")
     result(r.returncode != 0 and "--app" in r.stderr, "app: a web page cannot use the camera, and is told to build an app", r.stderr[-300:])
 
@@ -2282,7 +2287,7 @@ def _app_checks():
     (d / "main.vow").write_text("pub fn f() -> i64 { return 7; }\n"
                                 "pub fn icon(name: str) -> bool uses Ui { return menubar_icon(name); }\n")
     (d / "ui" / "index.html").write_text('<head><meta name="vow-window" content="min=360x640">'
-                                         '<meta name="vow-menubar" content="icon=icon.png; page=bar.html"></head>'
+                                         '<meta name="vow-menubar" content="icon=icon.png; page=bar.html; key=ctrl+option+shift+f9"></head>'
                                          '<div data-vow-drag>top</div>')
     (d / "ui" / "bar.html").write_text("<p>bar</p>")
     shutil.copy(ROOT / "examples/camera_app/icon.png", d / "ui" / "icon.png")
@@ -2297,6 +2302,45 @@ def _app_checks():
              'return [f, typeof vowWindow.show, icons];')
     p = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
                        env=dict(os.environ, VOW_APP_PROBE=probe)) if b.returncode == 0 else b
+    # the menu bar key: registered, and its handler opens the popover and closes it again
+    keyp = ('const m = n => window.webkit.messageHandlers.vow.postMessage({name: n, args: ""}); '
+            'const w = () => new Promise(r => setTimeout(r, 1500)); const out = [await m("_vow/menustate")]; '
+            'for (let i = 0; i < 2; i++) { await m("_vow/menukey"); await w(); out.push(await m("_vow/menustate")); } return out;')
+    k = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, VOW_APP_PROBE=keyp)) if b.returncode == 0 else b
+    result(k.returncode == 0 and "menu bar: key registered" in k.stderr and k.stdout.strip().splitlines()[-1:] == ['["closed","open","closed"]'],
+           "app: key= in vow-menubar is registered, and pressing it opens the popover and pressing again closes it",
+           f"exit {k.returncode}: " + k.stdout[-300:] + k.stderr[-300:])
+    # <input type="file">: a real click opens the picker (answered unseen by VOW_APP_PICK); the page gets what was
+    # chosen, Cancel gives nothing, and a folder and a sealed frame work too
+    (d / "a.csv").write_text("a,b\n1,2\n")
+    (d / "b.txt").write_text("x")
+    (d / "dir" / "sub").mkdir(parents=True)
+    (d / "dir" / "sub" / "k.txt").write_text("q")
+    pick = ('document.body.style.margin = "0"; const i = document.createElement("input"); i.type = "file"; i.multiple = true; '
+            'i.style = "position:fixed;left:100px;top:200px;width:200px;height:60px"; document.body.appendChild(i); '
+            'const got = new Promise(r => { i.onchange = () => r("change"); i.oncancel = () => r("cancel"); setTimeout(() => r("none"), 5000); }); '
+            'window.webkit.messageHandlers.vow.postMessage({name: "_vow/click", args: "150,230"}); const how = await got; '
+            'const fs = [...i.files]; return [how, fs.map(f => f.webkitRelativePath || f.name), fs.length ? await fs[0].text() : ""];')
+    sealed = ('document.body.style.margin = "0"; const f = document.createElement("iframe"); '
+              'f.style = "position:fixed;left:0;top:100px;width:400px;height:200px;border:0"; f.src = "/_vow/sealed"; '
+              'document.body.appendChild(f); await new Promise(r => f.onload = r); const got = new Promise(r => { addEventListener("message", e => { '
+              'if (e.data === "ready") window.webkit.messageHandlers.vow.postMessage({name: "_vow/click", args: "50,150"}); else r(e.data); }); '
+              'setTimeout(() => r("none"), 6000); }); f.contentWindow.postMessage("<body style=margin:0><input id=i type=file '
+              'style=position:fixed;left:0;top:0;width:300px;height:150px><script>const i = document.getElementById(\\"i\\"); '
+              'i.onchange = async () => parent.postMessage([i.files.length, i.files[0].name, await i.files[0].text()], \\"*\\"); '
+              'parent.postMessage(\\"ready\\", \\"*\\");</scr" + "ipt>", "*"); return await got;')
+    def picked(probe, files):
+        if b.returncode != 0:
+            return b.stderr[-300:]
+        r = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, VOW_APP_PROBE=probe, VOW_APP_PICK=";".join(str(d / f) for f in files)))
+        return (r.stdout.strip().splitlines() or [""])[-1]
+    got = [picked(pick, ["a.csv", "b.txt"]), picked(pick, []), picked(pick.replace("i.multiple = true", "i.webkitdirectory = true"), ["dir"]),
+           picked(sealed, ["a.csv"])]
+    result(got == ['["change",["a.csv","b.txt"],"a,b\\n1,2\\n"]', '["cancel",[],""]', '["change",["dir/sub/k.txt"],"q"]',
+                   '[1,"a.csv","a,b\\n1,2\\n"]'],
+           "app: <input type=file> opens the open panel: several files, Cancel, a folder, and in a sealed frame", " | ".join(got))
     result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function",[true,false,false,false,true]]'],
            "app: with a menu bar item the page loads and calls Vow, the window closes and opens again, and "
            "menubar_icon swaps the picture (only a picture inside ui/)",

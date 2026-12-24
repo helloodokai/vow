@@ -1003,6 +1003,13 @@ item the app keeps running when its window closes. A wrong setting is E0591, che
 To change the icon while the app runs (busy, unread, recording), put each picture in `ui/` and call
 `menubar_icon("busy.png")` (`uses Ui`) from the program; `menubar_icon("")` goes back to the meta tag's icon; it answers false if there is no such picture.
 macOS only for now: elsewhere there is no menu bar item yet and it answers false.
+`key=ctrl+option+k` in `vow-menubar` makes that key, whatever app is in front, do what a click on the item does
+(again closes the popover); modifiers are ctrl, option, cmd and shift, with at least one of ctrl, option and cmd,
+then a letter, a digit, f1 to f12 or space. No permission is asked. A key another app holds is said on stderr.
+`<input type="file">` in an app page opens the system's picker: one file, `multiple`, or a folder with
+`webkitdirectory`, in the page, its popover and the sealed frame. The page gets only what was chosen.
+To check a page unattended (debug builds, with `VOW_APP_PROBE`): `VOW_APP_PICK="/a.csv;/b.txt"` answers the
+picker unseen ("" is Cancel), and `postMessage({name: "_vow/click", args: "x,y"})` clicks the page there as a mouse would.
 
 iPhone and iPad (a Mac with Xcode):
 

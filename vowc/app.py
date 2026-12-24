@@ -21,7 +21,7 @@ from pathlib import Path
 from .types import STR, plain, eff_base
 
 RUNTIME = Path(__file__).resolve().parent.parent / "runtime"
-FRAMEWORKS = ("Cocoa", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo")
+FRAMEWORKS = ("Cocoa", "WebKit", "AVFoundation", "CoreImage", "CoreMedia", "CoreVideo", "Carbon")   # Carbon: the menu bar key
 WEBKITGTK = "webkit2gtk-4.1"
 WIN_LIBS = ["-lole32", "-loleaut32", "-luuid", "-lshlwapi", "-lshell32", "-ldwmapi", "-luser32", "-lgdi32", "-ladvapi32",
             "-lmfplat", "-lmf", "-lmfreadwrite", "-lmfuuid"]
@@ -139,9 +139,26 @@ def embedded(app):
 # in vow_app_chrome: {"window": {"min_width", "min_height"}, "menubar": {"icon", "page", "width", "height", "template"}}
 #   <meta name="vow-window" content="min=360x640">   (the smallest the window may be made)
 #   <meta name="vow-menubar" content="icon=menubar.png; page=menubar.html; size=320x420">
-#     (template=no: the icon shows in its own colours instead of being tinted to match the menu bar)
+#     (template=no: the icon shows in its own colours instead of being tinted to match the menu bar;
+#      key=ctrl+option+k: that key, whatever app is in front, does what a click on the item does)
 CHROME = {"vow-window": {"min": None},
-          "vow-menubar": {"icon": None, "page": None, "size": None, "template": ("yes", "no")}}
+          "vow-menubar": {"icon": None, "page": None, "size": None, "template": ("yes", "no"), "key": None}}
+MODS = {"ctrl": "ctrl", "control": "ctrl", "option": "option", "alt": "option", "opt": "option",
+        "cmd": "cmd", "command": "cmd", "shift": "shift"}
+KEYS = set("abcdefghijklmnopqrstuvwxyz0123456789") | {f"f{i}" for i in range(1, 13)} | {"space"}
+
+
+def menubar_key(text):
+    """key=ctrl+option+k as (["ctrl", "option"], "k"), or None if it is not one: modifiers then one key, with at
+    least one of ctrl, option and cmd (shift alone would take a letter from every app)."""
+    parts = [p.strip() for p in text.lower().split("+")]
+    mods, key = parts[:-1], parts[-1]
+    if not mods or key not in KEYS or any(m not in MODS for m in mods):
+        return None
+    norm = [MODS[m] for m in mods]
+    if len(set(norm)) != len(norm) or not set(norm) & {"ctrl", "option", "cmd"}:
+        return None
+    return sorted(norm, key=["ctrl", "option", "cmd", "shift"].index), key
 _META = re.compile(r"<meta\b[^>]*>", re.I)
 
 
@@ -187,6 +204,14 @@ def chrome(ui):
             f = mb.get(k)
             if f and not ((ui / f).resolve().is_file() and (ui / f).resolve().is_relative_to(ui.resolve())):
                 bad.append((f"vow-menubar {k} {f} is not a file in ui/", f"put {f} in {ui}"))
+        if "key" in mb:
+            k = menubar_key(mb.pop("key"))
+            if k is None:
+                bad.append(("vow-menubar key should be modifiers and a key, e.g. key=ctrl+option+k",
+                            "modifiers: ctrl, option, cmd, shift (at least one of ctrl, option, cmd); "
+                            "key: a letter, a digit, f1 to f12 or space"))
+            else:
+                mb["key_mods"], mb["key"] = k
         size = mb.get("size", "320x420")
         m = re.fullmatch(r"(\d+)x(\d+)", size)
         if not m or not all(160 <= int(n) <= 900 for n in m.groups()):
