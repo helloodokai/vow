@@ -489,6 +489,7 @@ class ExprMixin:
     # ---------- calls
     def e_Call(self, e, exp):
         f = e.fn
+        method = False                                  # x.name(...) of a library function: a local called name does not hide it
         if isinstance(f, A.Field) and self.field_path(f.base):
             bt = self.check(f.base)
             ft = dict(self.inst_fields(bt)).get(f.name) if isinstance(bt, StructT) else None
@@ -517,6 +518,7 @@ class ExprMixin:
             if f.name in self.fns or f.name in BUILTINS:
                 e.args = [f.base] + e.args
                 e.fn = f = A.Name(f.name, at=f, name_at=getattr(f, "name_at", None))
+                method = f.id not in self.fns
             elif f.name == "len" and not e.args:
                 self.d.err("E0204", f, "'len' is a field, not a method: write '.len' without '()'",
                            {"kind": "rename", "line": f.name_at[0], "col": f.name_at[1], "old": "len()", "new": "len"})
@@ -551,13 +553,16 @@ class ExprMixin:
         name = f.id
         if name == "old" and name not in self.fns and self.lookup(name) is None:
             return self.old(e)
-        info = self.lookup(name)
+        info = None if method else self.lookup(name)
         if info is not None:
             if isinstance(info.ty, FnT):
                 f.var = info
                 f.ty = info.ty
                 return self.value_call(e, f, info.ty, name)
-            self.d.err("E0204", f, f"'{name}' is a variable, not a function")
+            if name in self.fns:
+                self.d.err("E0204", f, f"'{name}' is a variable here, which hides the function {name}: rename the variable")
+            else:
+                self.d.err("E0204", f, f"'{name}' is a variable, not a function")
             return ERR
         if name in self.fns:
             self._vis(name, f)
