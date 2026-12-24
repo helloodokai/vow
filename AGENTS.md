@@ -1269,8 +1269,15 @@ fn main() uses Io, Alloc, Model, Speech, Microphone {
 
 - The sound itself leaves the machine (unlike Speech), so a function with Model and Microphone gets the review card
   "may send what it hears to AI models". Use `record_audio` + `transcribe` if only the words should go.
-- `VOW_REALTIME_URL` (ws:// or wss://) picks the service; the default is OpenAI's `gpt-realtime` with
-  `OPENAI_API_KEY`. A server on this machine needs no key.
+- `VOW_REALTIME_MODEL` names the model (default `gpt-realtime`) with `OPENAI_API_KEY`; `VOW_REALTIME_URL` (ws:// or
+  wss://) picks another service. A server on this machine needs no key.
+- `VOW_REALTIME_MODEL=gpt-live-1.2` talks with GPT-Live, which listens and speaks at once (any URL with `/live/` in its path
+  uses that protocol). "heard" and "done" come about a second after each side stops. It takes speech only, so
+  `realtime_say` is false: put what it should know in the instructions. Give it something to look things up with:
+  `VOW_REALTIME_EXTRA='{"delegation":{"type":"responses","responses":{"model":"...","tools":[{"type":"web_search"}]}}}'`.
+  `VOW_REALTIME_EXTRA` is a JSON object of more session fields for either protocol. If it sets `audio`, keep 24 kHz PCM.
+- While a reply plays the model is not sent the microphone, so it does not hear itself. `VOW_REALTIME_HEADPHONES=1`
+  sends it all the time, so you can talk over the reply. For video, or echo cancellation, see `examples/live_video`.
 - Tests: `VOW_MODEL_CASSETTE` with `VOW_MODEL_MODE=record` keeps the words of a conversation; with the cassette
   alone it replays with no network, microphone or speakers, then says "closed". Typed `realtime_say` text must match.
 - Not on iOS yet (E0597). See `examples/realtime`.

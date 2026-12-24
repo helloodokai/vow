@@ -473,10 +473,12 @@ GROUPS = [
     ("Realtime voice conversations", "Talk with a realtime model, speech to speech: the microphone streams to the model "
      "and its spoken reply plays as it arrives, with no turn-taking code. Unlike Speech, the sound leaves the machine, "
      "so the review card says so. It goes to an OpenAI-compatible realtime endpoint over a WebSocket: "
-     "VOW_REALTIME_URL (ws:// or wss://), else wss://api.openai.com/v1/realtime?model=gpt-realtime with "
-     "OPENAI_API_KEY; a server on this machine needs no key. Audio is 24 kHz mono 16-bit: AudioQueue on macOS, "
+     "VOW_REALTIME_URL (ws:// or wss://), else OpenAI's with OPENAI_API_KEY and the model VOW_REALTIME_MODEL names "
+     "(default gpt-realtime). A gpt-live model, such as gpt-live-1.2, and any URL with /live/ in its path, uses OpenAI's Live "
+     "protocol, which listens and speaks at once. VOW_REALTIME_EXTRA is a JSON object of more session fields (a voice, "
+     "a delegation backend). A server on this machine needs no key. Audio is 24 kHz mono 16-bit: AudioQueue on macOS, "
      "waveIn and waveOut on Windows, arecord and aplay on Linux. While the reply plays the microphone is not sent, "
-     "so the model does not hear itself. Replay works like every model call: VOW_MODEL_CASSETTE with "
+     "so the model does not hear itself; VOW_REALTIME_HEADPHONES=1 sends it all the time. Replay works like every model call: VOW_MODEL_CASSETTE with "
      "VOW_MODEL_MODE=record keeps the conversation's words (not its sound) under its instructions; with the cassette "
      "alone it replays with no network, microphone or speakers, and ends with \"closed\". VOW_CONFIRM asks before a "
      "conversation starts and before the microphone streams. Not on iOS yet (E0597). See examples/realtime.", [
@@ -486,7 +488,7 @@ GROUPS = [
         ("realtime_listen(talk)", "streams the microphone to the model, which answers when you stop talking; false "
          "(why on stderr) if there is no microphone", ""),
         ("realtime_say(talk, text)", "sends typed text as if spoken and asks for a reply; false if the conversation "
-         "has ended", ""),
+         "has ended, or with a gpt-live model, which takes speech only", ""),
         ("realtime_next(talk, ms)", "the next RealtimeEvent, waiting up to ms: kind \"heard\" (text: what the person "
          "said), \"reply\" (text: the next words of the spoken reply), \"done\" (a reply is finished), \"timeout\", "
          "or \"closed\" (text: why, \"\" if it simply ended)", ""),

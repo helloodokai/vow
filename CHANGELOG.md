@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.83
+
+- `realtime_open` and friends talk with GPT-Live from a program with no page, on macOS, Windows and Linux:
+  `VOW_REALTIME_MODEL=gpt-live-1.2`. Its pieces of words are gathered into the same "heard", "reply" and "done"
+  events, recordings replay the same, and closing says goodbye so the session ends cleanly. It takes speech only, so
+  `realtime_say` gives false and says why.
+- `VOW_REALTIME_MODEL` names the model for either protocol, and `VOW_REALTIME_EXTRA` is a JSON object of more session
+  fields: a voice, or the backend a gpt-live model asks when something needs looking up. If it wants one and has
+  none, the program says so once.
+- `VOW_REALTIME_HEADPHONES=1` sends the microphone while a reply plays, so you can talk over the model.
+
 ## v0.82
 
 - Video calls from an app's page, for live models like gpt-live-1.2: `page uses Microphone, Camera, Screen, WebRTC;`.

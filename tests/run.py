@@ -1592,6 +1592,51 @@ def _realtime_checks():
         go(VOW_MODEL_CASSETTE=rec, VOW_MODEL_MODE="record", **live)
         r = go(VOW_MODEL_CASSETTE=rec)
         result(r.stdout == want, "realtime: a recorded live conversation replays the same", r.stdout + r.stderr[-400:])
+        # the Live protocol (gpt-live models): the URL's path picks it
+        lv = {"OPENAI_API_KEY": "k", "VOW_REALTIME_URL": f"ws://127.0.0.1:{port}/v1/live/sessions", "VOW_REALTIME_MODEL": "gpt-live-test"}
+        want_lv = "said false\nreply Hello there!\nheard How are you?\nreply Fine.\nclosed \nafter false\n"
+        def since(n): return [json.loads(l) for l in open(log)][n:]
+        rec, n = os.path.join(tmp, "live.cassette"), len(since(0))
+        r = go(VOW_MODEL_CASSETTE=rec, VOW_MODEL_MODE="record", **lv)
+        logged = since(n)
+        result(r.stdout == want_lv and "takes speech only" in r.stderr and "VOW_REALTIME_EXTRA" in r.stderr
+               and logged == [{"path": "/v1/live/sessions", "auth": "Bearer k"}, {"start": {"type": "session.start", "session": {
+                   "model": "gpt-live-test", "instructions": "You are brief. Answer in a few words.", "audio": {"format": {"type": "audio/pcm", "rate": 24000}}}}}],
+               "realtime: a gpt-live model starts a session, its pieces of words become whole turns, and it says what it cannot do",
+               r.stdout + r.stderr[-600:] + repr(logged))
+        r = go(VOW_MODEL_CASSETTE=rec)
+        result(r.stdout == want_lv, "realtime: a recorded gpt-live conversation replays the same", r.stdout + r.stderr[-400:])
+        n = len(since(0))
+        r = go("bye", VOW_REALTIME_EXTRA=' {"delegation": {"type": "responses", "responses": {"model": "b"}}, "audio": {"output": {"voice": "marin"}}} ', **lv)
+        logged = since(n)
+        ses = next((x["start"]["session"] for x in logged if "start" in x), {})
+        result(r.stdout == "said false\nreply Hello there!\nafter false\n" and logged[-1] == {"asked": "to close"}
+               and ses.get("delegation", {}).get("responses") == {"model": "b"} and ses.get("audio") == {"output": {"voice": "marin"}},
+               "realtime: VOW_REALTIME_EXTRA adds session fields, and closing a gpt-live conversation says goodbye", r.stdout + r.stderr[-400:] + repr(logged))
+        r = go(**{**lv, "VOW_REALTIME_MODEL": ""})
+        result("closed set VOW_REALTIME_MODEL" in r.stdout, "realtime: a live URL needs a model's name", r.stdout + r.stderr[-300:])
+        for bad, why in (("[1]", "JSON object"), ('{"model": "x"}', "VOW_REALTIME_MODEL")):
+            r = go(VOW_REALTIME_EXTRA=bad, **lv)
+            result(r.returncode == 101 and why in r.stderr, f"realtime: VOW_REALTIME_EXTRA={bad} stops the program", r.stderr[-300:])
+        if sys.platform.startswith("linux"):     # stand-in arecord and aplay: a steady tone in, and the reply thrown away
+            fakes, port2, log2 = os.path.join(tmp, "bin"), 8813, os.path.join(tmp, "log2.jsonl")
+            os.mkdir(fakes)
+            for name, sh in (("arecord", "while :; do yes A | head -c 4800; sleep 0.1; done"), ("aplay", "exec cat > /dev/null")):
+                Path(fakes, name).write_text(f"#!/bin/sh\n{sh}\n"); os.chmod(os.path.join(fakes, name), 0o755)
+            srv2 = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_realtime.py"), str(port2), log2, "sound"])
+            try:
+                wait_port(port2)
+                lv2 = {**lv, "VOW_REALTIME_URL": f"ws://127.0.0.1:{port2}/v1/live/sessions", "PATH": fakes + ":" + os.environ["PATH"]}
+                got = []
+                for more in ({}, {"VOW_REALTIME_HEADPHONES": "1"}):
+                    if os.path.exists(log2): os.remove(log2)
+                    r = go("listen", **lv2, **more)
+                    got.append((r.stdout, {json.loads(l).get("microphone") for l in open(log2)} - {None}))
+                want2 = "listen true\n" + want_lv
+                result(got == [(want2, {"sound", "silence"}), (want2, {"sound"})],
+                       "realtime: a gpt-live model hears silence while its reply plays, and everything with headphones", repr(got) + r.stderr[-300:])
+            finally:
+                srv2.kill()
         if not ci:
             print("SKIP  realtime: with the microphone (CI only: it would listen)")
             return
