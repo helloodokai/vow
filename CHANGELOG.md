@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.75
+
+- `vowc explain E0202` explains a diagnostic, the same as `vowc doc E0202` (rustc's habit).
+- An unknown command says so and names the nearest one: `vowc chek` suggests `vowc check`, `vowc compile`
+  suggests `vowc build`, and `lint`, `init`, `exec` and `docs` map to Vow's names. It used to print the whole
+  usage text. `vowc help` prints the usage.
+
 ## v0.74
 
 - Lists get `xs.contains(v)`, `xs.find(v)` (the first index, -1 if absent, as for text) and `xs.reverse()`, for

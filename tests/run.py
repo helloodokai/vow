@@ -412,6 +412,12 @@ def _site_checks():
     result(raised <= set(BY_CODE), "every diagnostic is in vowc/errors_docs.py", ", ".join(sorted(raised - set(BY_CODE))))
     r = subprocess.run(VOWC + ["doc", "E0501"], capture_output=True, text=True)
     result(r.returncode == 0 and "Effect not declared" in r.stdout and "uses Io" in r.stdout, "vowc doc E0501 explains the code", r.stdout)
+    r = subprocess.run(VOWC + ["explain", "E0501"], capture_output=True, text=True)
+    result(r.returncode == 0 and "Effect not declared" in r.stdout, "vowc explain E0501 is vowc doc E0501", r.stdout)
+    r = subprocess.run(VOWC + ["chek", "x.vow"], capture_output=True, text=True)
+    r2 = subprocess.run(VOWC + ["compile", "x.vow"], capture_output=True, text=True)
+    result(r.returncode == 2 and "did you mean 'vowc check'" in r.stderr and "did you mean 'vowc build'" in r2.stderr,
+           "an unknown command says so and names the nearest one", r.stderr + r2.stderr)
     pages = {p.name: p.read_text(encoding="utf-8") for p in (ROOT / "docs").glob("*.html")}
     ids = {n: set(re.findall(r'\sid="([^"]+)"', t)) for n, t in pages.items()}
     bad = []
