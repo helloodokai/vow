@@ -39,4 +39,18 @@ fn main() uses Io, Alloc {
     var big = "";
     for i in 0..100000 { big += "ab"; }
     println(f"{big.len} {build(5)}");
+    var r = "";
+    var olds = list(str);
+    for i in 0..2000 {
+        r += f"{i},";                          // the f-string is made first, after r: r still grows in place
+        r = f"{r}{"ab".to_upper()};";          // so is the upper-cased text
+        arena {
+            var tmp = "t";
+            for j in 0..3 { tmp += f"{j}"; }   // a block that frees only its own text keeps r's room
+            if i == 1999 { println(tmp); }
+        }
+        if i % 500 == 0 { olds.push(r); }      // earlier values keep reading the same
+    }
+    println(f"{r.len} {r[0..12]} {r[r.len - 8..r.len]}");
+    for o in olds { println(f"{o.len} {o[o.len - 5..o.len]}"); }
 }

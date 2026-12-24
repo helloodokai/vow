@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.69
+
+Building text in a loop is linear in every form, not just the simple one.
+
+- v0.67 appended in place only when nothing had been allocated since the last append, so `s += f"{i},"` (the
+  f-string itself is allocated first) and `s = f"{s}{name.to_upper()}"` still copied every time. The spare room
+  belongs to the text whole, so later allocations do not matter: 200,000 lines with `s += f"..."` now take 28 ms.
+- An `arena { ... }` block inside the loop no longer drops the fast path: a block only forgets the text (and the
+  JSON lookup position from v0.68) when it frees that memory.
+- `tests/ok/text_grow.vow` covers both, checked against Python and under AddressSanitizer.
+
 ## v0.68
 
 Reading a JSON array item by item is linear.
