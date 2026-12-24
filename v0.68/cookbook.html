@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cookbook · Vow</title>
+<meta name="description" content="Short, complete Vow recipes for everyday jobs: files, CLIs, HTTP servers, JSON, SQLite, AI calls, MCP tools, sorting and speed.">
+<meta property="og:title" content="Cookbook · Vow">
+<meta property="og:description" content="Short, complete Vow recipes for everyday jobs: files, CLIs, HTTP servers, JSON, SQLite, AI calls, MCP tools, sorting and speed.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html">Language</a><a href="cookbook.html" aria-current="page">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html" aria-current="page">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Learn</div>
+  <h1>Cookbook</h1>
+  <p class="lead">Short, complete programs for everyday jobs. Each one builds and runs as shown; the test suite checks every recipe on this page. Copy one, then change it.</p>
+  <div class="howbar">Looking for one function? Press <kbd>/</kbd> to search, or run <code>vowc doc word</code> in a terminal.</div>
+</section>
+<section>
+<h2 id="files-and-the-command-line">Files and the command line</h2>
+<h3 id="count-lines-and-words-in-files">Count lines and words in files</h3>
+<p>Arguments come from <code>arg(i)</code>; <code>arg_count()</code> counts the program name too, like C's argc. <code>try_read_file</code> gives a default instead of stopping when a file is missing.</p>
+<pre class="vow" data-file="lines.vow"><span class="codelabel">lines.vow</span>// Count lines, words and bytes in the files named on the command line.
+//   vowc run lines.vow -- notes.txt todo.txt
+fn main() uses Io, Fs(read), Alloc {
+    if arg_count() &lt; 2 {
+        eprintln(&quot;usage: lines FILE...&quot;);
+        exit(2);
+    }
+    for i in 1..arg_count() {
+        let text = try_read_file(arg(i), &quot;&quot;);
+        println(f&quot;{text.lines().len}\t{text.words().len}\t{text.len}\t{arg(i)}&quot;);
+    }
+}</pre>
+<h3 id="list-a-folder-biggest-files-first">List a folder, biggest files first</h3>
+<p><code>list_dir</code> gives sorted names; <code>sort_by</code> takes any function that says which of two items goes first.</p>
+<pre class="vow" data-file="biggest.vow"><span class="codelabel">biggest.vow</span>// The five biggest files in a folder, biggest first.
+struct Entry { name: str, bytes: i64, }
+
+fn bigger(a: Entry, b: Entry) -&gt; bool
+  example bigger(Entry { name: &quot;a&quot;, bytes: 9, }, Entry { name: &quot;b&quot;, bytes: 2, })
+{
+    return a.bytes &gt; b.bytes;
+}
+
+fn main() uses Io, Fs(read), Alloc {
+    var dir = &quot;.&quot;;
+    if arg_count() &gt; 1 { dir = arg(1); }
+    var all = list(Entry);
+    for name in list_dir(dir) {
+        let path = f&quot;{dir}/{name}&quot;;
+        if not is_dir(path) { all.push(Entry { name: name, bytes: file_size(path), }); }
+    }
+    all.sort_by(bigger);
+    for i in 0..min(5, all.len) { println(f&quot;{all[i].bytes}\t{all[i].name}&quot;); }
+}</pre>
+<h3 id="read-standard-input-line-by-line">Read standard input line by line</h3>
+<p><code>stdin_line()</code> returns one line, and <code>stdin_eof()</code> tells an empty line from the end of input.</p>
+<pre class="vow" data-file="upper.vow"><span class="codelabel">upper.vow</span>// Read standard input line by line, as in: cat notes.txt | vowc run upper.vow
+fn main() uses Io, Alloc {
+    var n = 0;
+    while true {
+        let line = stdin_line();
+        if line == &quot;&quot; and stdin_eof() { break; }
+        println(line.to_upper());
+        n += 1;
+    }
+    eprintln(f&quot;{n} lines&quot;);
+}</pre>
+<h3 id="run-another-program">Run another program</h3>
+<p><code>run</code> returns what the command printed; <code>last_status()</code> is its exit code. Always pass outside text through <code>shell_quote</code>.</p>
+<pre class="vow" data-file="git_branch.vow"><span class="codelabel">git_branch.vow</span>// Run a program and use its output: the current git branch, or a message outside a repository.
+fn main() uses Io, Proc, Alloc {
+    let branch = run(&quot;git rev-parse --abbrev-ref HEAD 2&gt;/dev/null&quot;).trim();
+    if last_status() != 0 {
+        println(&quot;not in a git repository&quot;);
+        exit(1);
+    }
+    let file = &quot;README.md&quot;;
+    let log = run(f&quot;git log -1 --format=%s -- {shell_quote(file)}&quot;).trim();
+    println(f&quot;on {branch}; {file} last changed in: {log}&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="web-and-json">Web and JSON</h2>
+<h3 id="fetch-json-from-an-api">Fetch JSON from an API</h3>
+<p><code>Net("api.github.com")</code> in the header means the program may talk to that host and no other; the runtime refuses the rest. Read JSON by path: <code>"items.0.id"</code>.</p>
+<pre class="vow" data-file="repo.vow"><span class="codelabel">repo.vow</span>// Fetch JSON from an API. Net(&quot;api.github.com&quot;) means this program can talk to that host and no other.
+fn main() uses Io, Net(&quot;api.github.com&quot;), Alloc {
+    let body = http_get(&quot;https://api.github.com/repos/helloodokai/vow&quot;);
+    let stars = json_i64(body, &quot;stargazers_count&quot;, 0);
+    let topics = json_len(body, &quot;topics&quot;);
+    println(f&quot;{json_str(body, &quot;full_name&quot;, &quot;?&quot;)}: {stars} stars, {topics} topics&quot;);
+}</pre>
+<h3 id="build-json-safely">Build JSON safely</h3>
+<p>Never paste text into JSON by hand: <code>json_quote</code> escapes and quotes it.</p>
+<pre class="vow" data-file="json_out.vow"><span class="codelabel">json_out.vow</span>// Build JSON text safely: json_quote escapes and quotes a string. {{ and }} are literal braces in an f-string.
+struct User { name: str, age: i64, admin: bool, }
+
+fn user_json(u: User) -&gt; str
+  uses Alloc
+  example user_json(User { name: &quot;Ada \&quot;L\&quot;&quot;, age: 36, admin: true, }) == &quot;{\&quot;name\&quot;:\&quot;Ada \\\&quot;L\\\&quot;\&quot;,\&quot;age\&quot;:36,\&quot;admin\&quot;:true}&quot;
+{
+    return f&quot;{{\&quot;name\&quot;:{json_quote(u.name)},\&quot;age\&quot;:{u.age},\&quot;admin\&quot;:{u.admin}}}&quot;;
+}
+
+fn main() uses Io, Alloc {
+    println(user_json(User { name: &quot;Grace&quot;, age: 85, admin: false, }));
+}</pre>
+<h3 id="a-small-json-api">A small JSON API</h3>
+<p>Keep routing pure so it can have examples, and do the I/O in the loop. <code>arena { }</code> frees each request's memory when it is done.</p>
+<pre class="vow" data-file="server.vow"><span class="codelabel">server.vow</span>// A small JSON API on http://127.0.0.1:8080. Pure route logic, so it can have examples; the loop does the I/O.
+fn route(method: str, path: str) -&gt; str
+  uses Alloc
+  example route(&quot;GET&quot;, &quot;/hello/ada&quot;) == &quot;{\&quot;hello\&quot;:\&quot;ada\&quot;}&quot;
+  example route(&quot;GET&quot;, &quot;/nope&quot;) == &quot;&quot;
+{
+    if method == &quot;GET&quot; and path.starts_with(&quot;/hello/&quot;) {
+        return f&quot;{{\&quot;hello\&quot;:{json_quote(path[7..path.len])}}}&quot;;
+    }
+    return &quot;&quot;;
+}
+
+fn main() uses Io, Net, Alloc, Env {
+    let port = parse_i64(env(&quot;PORT&quot;, &quot;8080&quot;), 8080);
+    let sock = tcp_listen(port);
+    println(f&quot;listening on http://127.0.0.1:{port}&quot;);
+    while true {
+        arena {
+            let fd = tcp_accept(sock);
+            let req = http_read(fd);
+            let out = route(http_method(req), http_path(req));
+            if out == &quot;&quot; {
+                http_reply_json(fd, 404, &quot;{\&quot;error\&quot;:\&quot;not found\&quot;}&quot;);
+            } else {
+                http_reply_json(fd, 200, out);
+            }
+            sock_close(fd);
+        }
+    }
+}</pre>
+<h3 id="call-an-api-with-a-secret-key">Call an API with a secret key</h3>
+<p><code>secret(name, host)</code> gives a stand-in that the runtime swaps for the real key only in requests to that host. It cannot be printed, logged or sent to a model.</p>
+<pre class="vow" data-file="stripe.vow"><span class="codelabel">stripe.vow</span>// A secret only ever goes to its own host: the program cannot print it, log it or send it elsewhere.
+fn balance() -&gt; str uses Net(&quot;api.stripe.com&quot;), Secret, Alloc {
+    let key = secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;);
+    let r = http_request(&quot;GET&quot;, &quot;https://api.stripe.com/v1/balance&quot;, list_of([f&quot;Authorization: Bearer {key}&quot;]), &quot;&quot;);
+    if not r.ok { return f&quot;failed: {r.status} {r.error}&quot;; }
+    return json_str(r.body, &quot;available.0.amount&quot;, &quot;?&quot;);
+}
+
+fn main() uses Io, Net(&quot;api.stripe.com&quot;), Secret, Alloc {
+    println(balance());
+}</pre>
+<h3 id="let-a-person-enter-a-key">Let a person enter a key</h3>
+<p>Any key a person pastes into an app should go to the system keychain without passing through the program. <code>page uses Secret("NAME")</code> lets the page keep that key itself: <code>vowSecret.save(name, value)</code> hands it to the keychain (macOS Keychain, Windows Credential Manager, the Secret Service on Linux), and no <code>pub fn</code>, log or model ever sees it. The program reads it the usual way, as a stand-in bound to one host.</p>
+<pre class="vow" data-file="keys.vow" data-app><span class="codelabel">keys.vow</span>// The settings page keeps the key itself; the program never holds its value.
+page uses Secret(&quot;STRIPE_KEY&quot;);
+
+pub fn ready() -&gt; bool uses Secret {
+    return has_secret(&quot;STRIPE_KEY&quot;);
+}
+
+pub fn balance() -&gt; str uses Net(&quot;api.stripe.com&quot;), Secret, Alloc {
+    let key = secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;);
+    let r = http_request(&quot;GET&quot;, &quot;https://api.stripe.com/v1/balance&quot;, list_of([f&quot;Authorization: Bearer {key}&quot;]), &quot;&quot;);
+    if not r.ok { return f&quot;failed: {r.status} {r.error}&quot;; }
+    return json_str(r.body, &quot;available.0.amount&quot;, &quot;?&quot;);
+}</pre>
+<pre class="plain"><span class="codelabel">ui/index.html</span>&lt;input type=&quot;password&quot; id=&quot;key&quot; placeholder=&quot;Stripe secret key&quot;&gt;
+&lt;button onclick=&quot;keep()&quot;&gt;Save&lt;/button&gt;
+&lt;script&gt;
+async function keep() {
+  const field = document.getElementById(&quot;key&quot;);
+  const kept = await vowSecret.save(&quot;STRIPE_KEY&quot;, field.value);   // straight to the keychain
+  field.value = &quot;&quot;;
+  if (kept) show(await vow.balance());
+}
+&lt;/script&gt;</pre>
+<p>A name the program did not list is refused, so a page cannot fill in keys it was never meant to hold. In a terminal program, <code>ask_secret("STRIPE_KEY", "Stripe key: ")</code> asks with typing hidden and keeps it the same way.</p>
+<h3 id="a-key-for-a-service-found-at-run-time">A key for a service found at run time</h3>
+<p>A program that learns its services as it runs can compute the name and host. That compiles with a warning (W0570), and the review card says the secret is named at run time. It is still a stand-in, sent only to the first host it is used with, and a raw key that turns up in a prompt reaches a model as its stand-in.</p>
+<pre class="vow">// The person types the key once; it goes to the keychain, then only to the host they gave it for.
+fn call(name: str, host: str, path: str) -&gt; str uses Net, Secret, Alloc {
+    let key = secret(name, host);      // W0570: chosen at run time
+    let r = http_request(&quot;GET&quot;, f&quot;https://{host}{path}&quot;, list_of([f&quot;Authorization: Bearer {key}&quot;]), &quot;&quot;);
+    if not r.ok { return f&quot;failed: {r.status} {r.error}&quot;; }
+    return r.body;
+}</pre>
+</section>
+<section>
+<h2 id="data">Data</h2>
+<h3 id="store-data-in-sqlite">Store data in SQLite</h3>
+<p>SQLite is built in. Reads and writes are separate effects, so <code>find_notes</code> provably cannot change anything. Bind values with <code>?</code>; never build SQL from input.</p>
+<pre class="vow" data-file="notes_db.vow"><span class="codelabel">notes_db.vow</span>// Keep notes in SQLite. Always pass values in the list and use ? in the SQL.
+fn add_note(db: i64, text: str) -&gt; i64 uses Db(write), Alloc {
+    db_exec(db, &quot;INSERT INTO note(text) VALUES (?)&quot;, list_of([text]));
+    return db_last_id(db);
+}
+
+fn find_notes(db: i64, word: str) -&gt; str uses Db(read), Alloc {
+    return db_query(db, &quot;SELECT id, text FROM note WHERE text LIKE ? ORDER BY id&quot;, list_of([f&quot;%{word}%&quot;]));
+}
+
+fn main() uses Io, Db, Alloc {
+    let db = db_open(&quot;notes.db&quot;);
+    db_exec(db, &quot;CREATE TABLE IF NOT EXISTS note(id INTEGER PRIMARY KEY, text TEXT)&quot;, list(str));
+    if arg_count() &gt; 2 and arg(1) == &quot;add&quot; {
+        println(f&quot;note {add_note(db, arg(2))} saved&quot;);
+    } else if arg_count() &gt; 2 and arg(1) == &quot;find&quot; {
+        let rows = find_notes(db, arg(2));
+        for i in 0..json_len(rows, &quot;&quot;) {
+            println(f&quot;{json_i64(rows, f&quot;{i}.id&quot;, 0)}: {json_str(rows, f&quot;{i}.text&quot;, &quot;&quot;)}&quot;);
+        }
+    } else {
+        eprintln(&quot;usage: notes add TEXT | notes find WORD&quot;);
+    }
+    db_close(db);
+}</pre>
+<h3 id="sort-filter-and-map">Sort, filter and map</h3>
+<p>Named functions are values. <code>filter</code> and <code>map</code> make new lists; <code>sort_by</code> sorts in place, so the list must be a <code>var</code>.</p>
+<pre class="vow" data-file="scores.vow"><span class="codelabel">scores.vow</span>// Sort, filter and map with plain functions. A function&#x27;s name without () is a value.
+struct Player { name: str, score: i64, }
+
+fn higher(a: Player, b: Player) -&gt; bool { return a.score &gt; b.score; }
+fn passed(p: Player) -&gt; bool { return p.score &gt;= 50; }
+fn name_of(p: Player) -&gt; str { return p.name; }
+
+fn main() uses Io, Alloc {
+    var team = list_of([Player { name: &quot;ada&quot;, score: 71, }, Player { name: &quot;bo&quot;, score: 42, },
+                        Player { name: &quot;cy&quot;, score: 88, }]);
+    team.sort_by(higher);
+    let names = team.filter(passed).map(name_of);
+    println(join(names, &quot;, &quot;));
+}</pre>
+<h3 id="work-with-dates">Work with dates</h3>
+<p>Dates are <code>YYYY-MM-DD</code> text. Only <code>today_utc</code> reads the clock, so everything else can have examples.</p>
+<pre class="vow" data-file="due.vow"><span class="codelabel">due.vow</span>// Dates are text like &quot;2026-12-14&quot;; the arithmetic is pure, only today_utc reads the clock.
+fn due_in(today: str, days: i64) -&gt; str
+  uses Alloc
+  example due_in(&quot;2026-12-14&quot;, 30) == &quot;2027-01-13&quot;
+{
+    return date_add_days(today, days);
+}
+
+fn main() uses Io, Clock, Alloc {
+    let today = today_utc();
+    let names = [&quot;Sun&quot;, &quot;Mon&quot;, &quot;Tue&quot;, &quot;Wed&quot;, &quot;Thu&quot;, &quot;Fri&quot;, &quot;Sat&quot;];
+    let due = due_in(today, 30);
+    println(f&quot;due {due}, a {names[date_weekday(due)]}&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="ai-and-agents">AI and agents</h2>
+<h3 id="ask-a-model">Ask a model</h3>
+<p>Works with Claude, OpenAI or a local model through Ollama (<code>VOW_MODEL=ollama:llama3.2</code>). Use the <code>try_</code> forms in servers and loops so a failed call gives a default.</p>
+<pre class="vow" data-file="triage.vow"><span class="codelabel">triage.vow</span>// Ask a model. Every function that does says uses Model, so a reviewer can see each place.
+//   ANTHROPIC_API_KEY=... vowc run triage.vow -- &quot;the invoice total is wrong&quot;
+//   Tests run offline: VOW_MODEL_CASSETTE=answers.cassette replays recorded answers.
+fn label(text: str) -&gt; str uses Model, Alloc {
+    let answer = try_ask_system(&quot;Reply with one word: billing, bug or other.&quot;, text, &quot;other&quot;);
+    return answer.trim().to_lower();
+}
+
+fn main() uses Io, Model, Alloc {
+    if arg_count() &lt; 2 { eprintln(&quot;usage: triage TEXT&quot;); exit(2); }
+    println(label(arg(1)));
+}</pre>
+<h3 id="sort-text-into-kinds">Sort text into kinds</h3>
+<p>A typed answer, not text to parse. The function's examples teach the model and test it; record their answers once with <code>VOW_MODEL_MODE=record</code> and a key. A failed call gives the default.</p>
+<pre class="vow" data-file="sort.vow"><span class="codelabel">sort.vow</span>// Sort messages into kinds. The kinds are a union, so match has to handle every answer.
+//   VOW_DECIDE_MODEL=subq-snap-1.3 SUBQ_API_KEY=... vowc run sort.vow -- &quot;it crashes on launch&quot;
+//   vowc test sort.vow     replays the examples&#x27; answers from sort.cassette: no key needed
+union Kind {
+    Bug &#x27;something is broken&#x27;,
+    Billing &#x27;charges, refunds or plans&#x27;,
+    Question &#x27;how to do something&#x27;,
+}
+
+fn kind(text: str) -&gt; Kind uses Model
+  example kind(&quot;The export button does nothing&quot;) == Kind.Bug
+  example kind(&quot;You charged my card twice&quot;) == Kind.Billing
+{
+    return classify(Kind, text, Kind.Question);
+}
+
+fn main() uses Io, Model, Alloc {
+    if arg_count() &lt; 2 { eprintln(&quot;usage: sort TEXT&quot;); exit(2); }
+    let k = classify_p(Kind, arg(1), Kind.Question);
+    match k.label {
+        Bug =&gt; { println(f&quot;bug ({k.p:.2})&quot;); }
+        Billing =&gt; { println(f&quot;billing ({k.p:.2})&quot;); }
+        Question =&gt; { println(f&quot;question ({k.p:.2})&quot;); }
+    }
+    if decide(&quot;Is the sender upset?&quot;, arg(1)) &gt; 0.5 { println(&quot;reply first&quot;); }
+}</pre>
+<h3 id="watch-the-clipboard">Watch the clipboard</h3>
+<p>One loop answers everything that happens: clipboard changes, timers, model replies, Ctrl-C. The effects say this program reads the clipboard and shows notifications, and nothing else. <code>VOW_AUDIT=audit.jsonl</code> logs each action.</p>
+<pre class="vow" data-file="watch.vow"><span class="codelabel">watch.vow</span>// Tell me when I copy a link. The clipboard and a timer run alongside; the loop takes one event at a time.
+//   VOW_CONFIRM=1 vowc run watch.vow     asks before each notification
+fn link_in(text: str) -&gt; str uses Alloc
+  example link_in(&quot; https://vow.dev &quot;) == &quot;https://vow.dev&quot;
+  example link_in(&quot;not a link&quot;) == &quot;&quot;
+{
+    let t = text.trim();
+    if t.starts_with(&quot;https://&quot;) and not t.contains(&quot; &quot;) { return t; }
+    return &quot;&quot;;
+}
+
+fn main() uses Io, Alloc, Clipboard(read), Notify, Clock {
+    clipboard_watch();
+    let minute = timer_every(60000);
+    while true {
+        arena {
+            let ev = next_event();
+            if ev.kind == &quot;clipboard&quot; and link_in(ev.text) != &quot;&quot; { let shown = notify(&quot;Link copied&quot;, link_in(ev.text)); }
+            if ev.kind == &quot;timer&quot; and ev.id == minute { println(&quot;still watching&quot;); }
+            if ev.kind == &quot;shutdown&quot; { return; }
+        }
+    }
+}</pre>
+<h3 id="put-a-window-in-half-the-screen">Put a window in half the screen</h3>
+<p>This program may see and move Notes' windows and no other app's. <code>window_place</code> moves the window without bringing it forward, and waits while you are using the computer. macOS asks once for Accessibility.</p>
+<pre class="vow" data-file="half.vow"><span class="codelabel">half.vow</span>// the half of a screen&#x27;s usable area an app&#x27;s window goes in
+struct Area { x: i64, y: i64, width: i64, height: i64, }
+fn right_half(room: str) -&gt; Area
+  example right_half(&quot;{\&quot;x\&quot;:0,\&quot;y\&quot;:30,\&quot;width\&quot;:1000,\&quot;height\&quot;:700}&quot;) == Area { x: 500, y: 30, width: 500, height: 700, }
+{
+    let half = json_i64(room, &quot;width&quot;, 0) / 2;
+    return Area { x: json_i64(room, &quot;x&quot;, 0) + half, y: json_i64(room, &quot;y&quot;, 0), width: half, height: json_i64(room, &quot;height&quot;, 0), };
+}
+
+fn main() uses Io, Screen(&quot;Notes&quot;), Control(&quot;Notes&quot;) {
+    let room = screen_room(&quot;Notes&quot;);               // clear of the menu bar, Dock or taskbar; &quot;&quot; with no window
+    if room == &quot;&quot; { return; }
+    let to = right_half(room);
+    if not window_place(&quot;Notes&quot;, to.x, to.y, to.width, to.height) { println(&quot;Notes would not move&quot;); }
+}</pre>
+<h3 id="do-several-slow-things-at-once">Do several slow things at once</h3>
+<p><code>http_start</code>, <code>ask_start</code>, <code>decide_start</code> and <code>ask_json_start</code> start work and return an id at once; <code>next_event</code> gives each result as it lands. In an app, a <code>fn main</code> loop can hold a page call until its result arrives (see <code>examples/ask_app</code>).</p>
+<pre class="vow" data-file="status.vow"><span class="codelabel">status.vow</span>// Check several sites at once: each request runs in the background and its result comes back as an
+// event with the same id, in whatever order the sites answer.
+//   vowc run status.vow
+fn verdict(code: i64) -&gt; str uses Alloc
+  example verdict(200) == &quot;up&quot;
+  example verdict(503) == &quot;down (503)&quot;
+  example verdict(0) == &quot;unreachable&quot;
+{
+    if code &gt;= 200 and code &lt; 400 { return &quot;up&quot;; }
+    if code == 0 { return &quot;unreachable&quot;; }
+    return f&quot;down ({code})&quot;;
+}
+
+fn main() uses Io, Alloc, Net {
+    let sites = list_of([&quot;https://example.com/&quot;, &quot;https://example.org/&quot;]);
+    var asked = map(i64, str);
+    for s in sites { asked.set(http_start(&quot;GET&quot;, s, list(str), &quot;&quot;), s); }
+    var left = sites.len;
+    while left &gt; 0 {
+        let e = next_event();
+        if e.kind == &quot;http&quot; and asked.has(e.id) {
+            println(f&quot;{asked.get(e.id)}: {verdict(e.code)}&quot;);
+            left -= 1;
+        }
+    }
+}</pre>
+<h3 id="give-an-agent-your-own-tools-mcp">Give an agent your own tools (MCP)</h3>
+<p>Build with <code>--mcp</code> and every <code>pub fn</code> becomes a tool, with its comment as the description and its types as the schema.</p>
+<pre class="vow" data-file="tools.vow" data-mcp><span class="codelabel">tools.vow</span>// MCP tools: every pub fn becomes a tool an agent can call. Its comment is the description,
+// its types are the schema, and its effects say whether it only reads.
+//   vowc build tools.vow --mcp -o tools    then point your agent at ./tools
+
+// Convert a temperature in Celsius to Fahrenheit.
+pub fn fahrenheit(celsius: f64) -&gt; f64
+  example fahrenheit(100.0) == 212.0
+{
+    return celsius * 9.0 / 5.0 + 32.0;
+}
+
+// Count the words in a piece of text.
+pub fn word_count(text: str) -&gt; i64 uses Alloc
+  example word_count(&quot;one two  three&quot;) == 3
+{
+    return text.words().len;
+}</pre>
+</section>
+<section>
+<h2 id="speed">Speed</h2>
+<h3 id="use-every-core">Use every core</h3>
+<p><code>par for</code> runs iterations on all cores. Each may only write the slot it owns, so there are no data races to review.</p>
+<pre class="vow" data-file="squares.vow"><span class="codelabel">squares.vow</span>// Use every core: each iteration of par for may only write the slot it owns.
+fn main() uses Io, Par, Alloc {
+    let n = 10000000;
+    var out = make(f64, n);
+    par for i in 0..n {
+        let x = i as f64;
+        out[i] = sqrt(x) * 2.0;
+    }
+    var total = 0.0;
+    for v in out { total += v; }
+    println(f&quot;{total:.2}&quot;);
+}</pre>
+</section>
+<section>
+<h2 id="split-a-program-into-files">Split a program into files</h2>
+<p>Each file is a module, and its declarations are private unless marked <code>pub</code>. Import with an alias to keep call sites clear:</p>
+<pre class="vow"><span class="codelabel">main.vow</span>import "lib/geometry" as geo;
+
+fn main() uses Io, Alloc {
+    println(f"{geo.dist2(0.0, 0.0, 3.0, 4.0)}");
+}</pre>
+<p>More in the <a href="language.html">language tour</a>; every library function is in the <a href="stdlib.html">library</a>.</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="language.html"><span>Previous</span>Language tour</a><a class="next" href="why-agents.html"><span>Next</span>Why agents</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/cookbook.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

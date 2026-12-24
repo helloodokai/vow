@@ -1,7 +1,47 @@
 [
  {
-  "version": "v0.60",
+  "version": "v0.70",
   "path": ""
+ },
+ {
+  "version": "v0.69",
+  "path": "v0.69/"
+ },
+ {
+  "version": "v0.68",
+  "path": "v0.68/"
+ },
+ {
+  "version": "v0.67",
+  "path": "v0.67/"
+ },
+ {
+  "version": "v0.66",
+  "path": "v0.66/"
+ },
+ {
+  "version": "v0.65",
+  "path": "v0.65/"
+ },
+ {
+  "version": "v0.64",
+  "path": "v0.64/"
+ },
+ {
+  "version": "v0.63",
+  "path": "v0.63/"
+ },
+ {
+  "version": "v0.62",
+  "path": "v0.62/"
+ },
+ {
+  "version": "v0.61",
+  "path": "v0.61/"
+ },
+ {
+  "version": "v0.60",
+  "path": "v0.60/"
  },
  {
   "version": "v0.59",
