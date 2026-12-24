@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.78
+
+- `menubar_icon("")` goes back to the icon named in `vow-menubar`. The docs now spell out that every screen's
+  copy of the item changes, with the window open or closed, and that nothing takes focus.
+
 ## v0.77
 
 - `menubar_icon(name)` (`uses Ui`) changes an app's menu bar icon while it runs: it shows another picture from

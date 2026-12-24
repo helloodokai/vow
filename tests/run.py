@@ -2293,11 +2293,11 @@ def _app_checks():
     probe = ('const f = await vow.f(); const close = () => window.webkit.messageHandlers.vow.postMessage({name: "_vow/close", args: ""}); '
              'const wait = () => new Promise(r => setTimeout(r, 300)); '
              'for (let i = 0; i < 2; i++) { await close(); await wait(); await vowWindow.show(); await wait(); } '
-             'const icons = [await vow.icon("busy.png"), await vow.icon("../main.vow"), await vow.icon("nope.png"), await vow.icon("bar.html")]; '
+             'const icons = [await vow.icon("busy.png"), await vow.icon("../main.vow"), await vow.icon("nope.png"), await vow.icon("bar.html"), await vow.icon("")]; '
              'return [f, typeof vowWindow.show, icons];')
     p = subprocess.run([str(app / "Contents/MacOS/Chrome")], capture_output=True, text=True, timeout=60,
                        env=dict(os.environ, VOW_APP_PROBE=probe)) if b.returncode == 0 else b
-    result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function",[true,false,false,false]]'],
+    result(b.returncode == 0 and p.returncode == 0 and p.stdout.strip().splitlines()[-1:] == ['[7,"function",[true,false,false,false,true]]'],
            "app: with a menu bar item the page loads and calls Vow, the window closes and opens again, and "
            "menubar_icon swaps the picture (only a picture inside ui/)",
            f"exit {p.returncode}: " + p.stdout[-300:] + p.stderr[-500:])
