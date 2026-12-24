@@ -68,31 +68,39 @@ PAGE_HELPERS = r"""
   // onmessage (e.data), onclose (e.code, e.reason), send(text), close(), readyState. It is open already.
   const live = new Set();
   const socket = id => {
-    let state = 1;
+    let state = 1, onmessage = null, onclose = null, ready = () => {}, end = null;
     const tell = (f, e) => { try { if (typeof f === "function") f(e); } catch (err) { console.error(err); } };
     const s = {
-      onmessage: null, onclose: null,
+      // what comes before a handler is set waits for it: a message, and the end
+      get onmessage() { return onmessage; }, set onmessage(f) { onmessage = f; if (f) ready(); },
+      get onclose() { return onclose; }, set onclose(f) { onclose = f; if (f && state === 3) queueMicrotask(closed); },
       get readyState() { return state; },
       send(text) {
         if (typeof text !== "string") throw new TypeError("vowSocket sends text; for JSON, JSON.stringify it first");
         if (text.includes("\0")) throw new TypeError("vowSocket: a message cannot hold a zero character");
         if (state === 1) raw(`_ws/send/${id}`, text.replace(/[\ud800-\udfff]/gu, "\ufffd")).catch(() => {});
       },
-      close() { if (state === 1) { state = 2; raw(`_ws/close/${id}`, "").catch(() => {}); } },
+      close() { if (state === 1) { state = 2; ready(); raw(`_ws/close/${id}`, "").catch(() => {}); } },
     };
+    let told = false;
+    const closed = () => { if (onclose && !told) { told = true; tell(onclose, { code: end[0], reason: end[1] }); } };
     (async () => {
-      let end = Number.isSafeInteger(id) && id >= 0 ? null : [1006, "not connected"];
-      await null;                                   // the handlers are set by now
+      let over = Number.isSafeInteger(id) && id >= 0 ? null : [1006, "not connected"];
+      await null;                                   // the handlers are usually set by now
       live.add(s);
-      while (!end) {
+      while (!over) {
         let got;
         try { got = JSON.parse(await raw(`_ws/next/${id}`, "")); } catch (e) { got = { msgs: [], end: [1006, "the app did not answer"] }; }
-        for (const data of got.msgs) if (state === 1) tell(s.onmessage, { data });
-        end = got.end;
+        for (const data of got.msgs) {
+          if (state === 1 && !onmessage) await new Promise(r => { ready = r; });
+          if (state === 1) tell(onmessage, { data });
+        }
+        over = got.end;
       }
       live.delete(s);
       state = 3;
-      tell(s.onclose, { code: end[0], reason: end[1] });
+      end = over;
+      closed();
     })();
     return s;
   };

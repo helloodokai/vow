@@ -1200,7 +1200,7 @@ pub fn voice() -> i64 uses Net("api.openai.com"), Secret, Ui, Alloc {
 
 ```js
 const s = vowSocket(await vow.voice());          // open already: no onopen
-s.onmessage = e => heard(JSON.parse(e.data));    // set it here: nothing arrives before this code has run
+s.onmessage = e => heard(JSON.parse(e.data));    // what comes before it is set waits for it (up to a minute)
 s.onclose = e => ended(e.code, e.reason);        // 1006: no connection, or it was lost
 s.send(JSON.stringify({ type: "session.close" }));
 ```
