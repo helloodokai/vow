@@ -1,7 +1,7 @@
 """Expression lowering to C (mixed into CGen)."""
 from . import ast as A
 from .types import *
-from .stdlib import STD
+from .stdlib import STD, STRUCTS
 from .check_expr import LIST_FNS
 
 CPRIM = {"bool": "bool", "i32": "int32_t", "i64": "int64_t", "u8": "uint8_t", "u32": "uint32_t",
@@ -21,6 +21,16 @@ def c_str(b):
         else:
             out.append("\\%03o" % ch)
     return "".join(out)
+
+
+def field_c(t, name):
+    """The C name of a struct's field: prefixed, as any C keyword or macro is a fine Vow name. Not v_, which constants
+    are #defined with. The runtime reads library structs by their own names, so those keep them."""
+    return name if t.name in STRUCTS else f"m_{name}"
+
+
+def variant_c(name):
+    return f"m_{name}"
 
 
 SWAP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "=="}   # strength changes
@@ -305,13 +315,13 @@ class ExprGen:
         if is_num(t) or t == BOOL:
             return f"({a} == {b})"
         if isinstance(t, StructT):
-            fs = [self.equal(ft, f"{a}.{fn}", f"{b}.{fn}") for fn, ft in self.ck.inst_fields(t)]
+            fs = [self.equal(ft, f"{a}.{field_c(t, fn)}", f"{b}.{field_c(t, fn)}") for fn, ft in self.ck.inst_fields(t)]
             return "(" + " && ".join(fs or ["true"]) + ")"
         if isinstance(t, UnionT):           # same variant, then the same payload
             body = "true"
             for idx, (vn, tys) in reversed(list(enumerate(self.ck.unions[t.name]))):
                 if tys:
-                    fs = " && ".join(self.equal(x, f"{a}.u.{vn}.f{i}", f"{b}.u.{vn}.f{i}") for i, x in enumerate(tys))
+                    fs = " && ".join(self.equal(x, f"{a}.u.{variant_c(vn)}.f{i}", f"{b}.u.{variant_c(vn)}.f{i}") for i, x in enumerate(tys))
                     body = f"({a}.tag == {idx} ? ({fs}) : {body})"
             return f"({a}.tag == {b}.tag && {body})"
         if isinstance(t, ArrayT):
@@ -383,11 +393,11 @@ class ExprGen:
             if self.simple(e.base):
                 return self.ptr_len(e.base)[1]
             return f"({self.g(e.base)}).len"
-        return f"{self.g(e.base)}.{e.name}"
+        return f"{self.g(e.base)}.{field_c(bt, e.name)}"
 
     def g_StructLit(self, e):
-        fs = ", ".join(f".{n} = {self.g(v)}" for n, v in e.fields)
         t = getattr(e, "sty", StructT(e.name))
+        fs = ", ".join(f".{field_c(t, n)} = {self.g(v)}" for n, v in e.fields)
         lit = f"(({self.cty(t)}){{{fs}}})"
         if not self.has_inv(t):
             return lit
@@ -414,7 +424,7 @@ class ExprGen:
             vname = self.ck.unions[u][k][0]
             if not e.args:
                 return f"((U_{u}){{.tag = {k}}})"
-            return f"((U_{u}){{.tag = {k}, .u.{vname} = {{{', '.join(self.g(a) for a in e.args)}}}}})"
+            return f"((U_{u}){{.tag = {k}, .u.{variant_c(vname)} = {{{', '.join(self.g(a) for a in e.args)}}}}})"
         if e.kind == "builtin":
             return self.builtin(e)
         if e.kind == "fnval":
@@ -623,7 +633,7 @@ class ExprGen:
             parts = []
             for i, (fn, ft) in enumerate(self.ck.inst_fields(t)):
                 parts.append(lit(("," if i else "") + '\\"' + fn + '\\":').replace("\\\\", "\\"))
-                parts.append(f"{self.json_enc(ft)}(sb, arena, v.{fn});")
+                parts.append(f"{self.json_enc(ft)}(sb, arena, v.{field_c(t, fn)});")
             body = lit("{") + " " + " ".join(parts) + " " + lit("}")
         elif isinstance(t, (ListT, SliceT)):
             ec = self.cty(t.elem)
@@ -639,7 +649,7 @@ class ExprGen:
         """C expression for an empty value of t: what a missing list element decodes into."""
         if isinstance(t, StructT):
             return f"(({self.cty(t)}){{0}})" if not any(isinstance(ft, ListT) for _, ft in self.ck.inst_fields(t)) else \
-                f"(({self.cty(t)}){{" + ", ".join(f".{fn} = {self.json_zero(ft)}" for fn, ft in self.ck.inst_fields(t)) + "})"
+                f"(({self.cty(t)}){{" + ", ".join(f".{field_c(t, fn)} = {self.json_zero(ft)}" for fn, ft in self.ck.inst_fields(t)) + "})"
         if isinstance(t, ListT):
             return 'vow_list_new(arena, "json", 0)'
         return f"(({self.cty(t)}){{0}})" if isinstance(t, SliceT) or plain(t) == STR else f"(({self.cty(t)})0)"
@@ -663,7 +673,7 @@ class ExprGen:
         elif is_num(p):
             body = f'return ({ct})vow_json_i64(j, {path("")}, (int64_t)d, "json", 0);'
         elif isinstance(t, StructT):
-            fs = " ".join(f'r.{fn} = {self.json_dec(ft)}(arena, vow_json_raw(j, {path(fn)}, "json", 0), d.{fn});'
+            fs = " ".join(f'r.{field_c(t, fn)} = {self.json_dec(ft)}(arena, vow_json_raw(j, {path(fn)}, "json", 0), d.{field_c(t, fn)});'
                           for fn, ft in self.ck.inst_fields(t))
             body = f"if (j.len == 0) return d; {ct} r = d; {fs} return r;"
         else:
