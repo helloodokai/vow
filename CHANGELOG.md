@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.84
+
+- Programs built with `--web` run again when built with clang 18 (Ubuntu 24.04). Every one of them stopped with
+  "Maximum call stack size exceeded", because the runtime's `memcpy` and `memset` were compiled into calls to
+  themselves. vowc now turns on WebAssembly's bulk memory instructions, which every current browser has.
+
 ## v0.83
 
 - `realtime_open` and friends talk with GPT-Live from a program with no page, on macOS, Windows and Linux:
