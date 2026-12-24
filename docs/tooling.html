@@ -106,7 +106,7 @@ $ vowc review main.vow    # one line per function, for the person</pre>
 <h3 id="build-and-ship">Build and ship</h3>
 <table class="dtable">
 <tr><th>Command</th><th>What it does</th></tr>
-<tr><td class="code">vowc build FILES -o OUT --release</td><td>An optimised native program. <code>--emit-c PATH</code> keeps the C; <code>VOW_PORTABLE=1</code> builds for any CPU of the same architecture</td></tr>
+<tr><td class="code">vowc build FILES -o OUT --release</td><td>An optimised native program. <code>--emit-c PATH</code> keeps the C; It runs on any CPU of the same architecture; <code>--native</code> tunes it for this machine only</td></tr>
 <tr><td class="code">vowc build FILES --web [-o DIR]</td><td>A folder for any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code>. <code>vowc run FILES --web</code> serves and opens it</td></tr>
 <tr><td class="code">vowc build FILE --app [-o OUT]</td><td>A desktop app: a native window around <code>ui/</code>, whose page calls every <code>pub fn</code>. A signed <code>.app</code> on macOS; one <code>.exe</code> on Windows (WebView2) and one executable on Linux (WebKitGTK; building needs <code>libwebkit2gtk-4.1-dev</code>), each with its page inside. <code>icon.png</code> beside the program is its icon. <code>vowc run FILE --app</code> opens it straight away, reading <code>ui/</code> where it is, so Ctrl/Cmd-R shows a page edit. Check, build and run write <code>ui/vow.d.ts</code>, the pub functions typed for the page, and stop on a page call <code>vow.NAME(...)</code> the program cannot answer (E0599). A page with <code>ui/src/main.tsx</code> is type-checked by tsc and bundled by esbuild into <code>ui/dist/</code></td></tr>
 <tr><td class="code">vowc build FILE --mcp -o OUT</td><td>An MCP tool server: every <code>pub fn</code> is a tool. <code>vowc run FILE --mcp</code> serves it without building</td></tr>
@@ -182,7 +182,6 @@ main() | reads and writes files; terminal input and output | main.vow:87</pre>
 <tr><td class="code">VOW_MODEL_CASSETTE &nbsp; VOW_MODEL_MODE</td><td>Replay recorded answers; <code>record</code> to record them</td></tr>
 <tr><td class="code">VOW_MODEL_TIMEOUT &nbsp; VOW_MODEL_EXTRA</td><td>Seconds per model call (default 120); extra JSON request fields</td></tr>
 <tr><td class="code">VOW_APP_PROBE</td><td>Debug apps only: JavaScript to run in the page once it loads; its result is printed as one JSON line and the app quits. How tests and agents check an app with no one clicking</td></tr>
-<tr><td class="code">VOW_PORTABLE</td><td><code>1</code> builds for any CPU of the same architecture</td></tr>
 </table>
 </section>
 

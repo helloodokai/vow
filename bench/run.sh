@@ -26,14 +26,14 @@ print(b)' "$@"
 }
 # what produced these numbers: the machine, both compilers and the exact flags
 echo "machine: $(uname -sm) $(sw_vers -productVersion 2>/dev/null) $(sysctl -n machdep.cpu.brand_string 2>/dev/null || grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2-)"
-echo "vowc:    $(git -C "$HERE/.." describe --tags --always 2>/dev/null); vowc build --release (contracts and bounds checks on, no --unchecked)"
+echo "vowc:    $(git -C "$HERE/.." describe --tags --always 2>/dev/null); vowc build --release --native (contracts and bounds checks on, no --unchecked)"
 echo "C:       $( (${VOW_CC:-clang} --version 2>/dev/null || cc --version) | head -1)"
 echo "rustc:   $("$RUSTC" --version) -C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -C lto=fat"
 echo "timing:  best of 3 wall-clock runs each; ratio = vow / rust, below 1 means Vow is faster"
 printf "%-14s %-10s %10s %10s %8s  %s\n" program arg vow_s rust_s ratio output
 for item in $SET; do
   p=${item%%:*}; a=${item##*:}
-  sh "$HERE/../vowc.sh" build "$HERE/$p.vow" -o "$OUT/$p.vow.bin" --release
+  sh "$HERE/../vowc.sh" build "$HERE/$p.vow" -o "$OUT/$p.vow.bin" --release --native
   "$RUSTC" -C opt-level=3 -C target-cpu=native -C codegen-units=1 -C panic=abort -C lto=fat \
       "$HERE/rust/$p.rs" -o "$OUT/$p.rust.bin" 2>/dev/null
   "$OUT/$p.vow.bin" "$a" > "$OUT/$p.vow.out"; "$OUT/$p.rust.bin" "$a" > "$OUT/$p.rust.out"

@@ -19,7 +19,7 @@ vowc test main.vow         # runs every example, then warns (W0610) on each chan
 vowc check action.vow      # one file of a program, on its own: checked inside the program, only its errors shown
 vowc test action.vow       # only that file's examples and changes: seconds, not the whole program's run
 vowc run main.vow -- args  # build and run (debug: overflow checks on; bounds checks are on in every build)
-vowc build main.vow -o app --release
+vowc build main.vow -o app --release   # runs on any CPU of the same architecture: safe to copy to a server
 vowc doc [word]           # every library function with its exact signature and effects
 vowc doc E0501            # what an error code means and how to fix it
 vowc new NAME              # start a project folder
@@ -917,7 +917,8 @@ assume "orders" stops table "cards";    // a person vouches for this; shown on t
 
 ## Speed
 
-- `vowc build --release` for anything timed. `par for i in 0..n { ... }` runs on all cores
+- `vowc build --release` for anything timed. `--release --native` tunes for this machine's CPU: only for a program
+  that runs where it is built, since on an older CPU it can die with an illegal instruction (SIGILL). `par for i in 0..n { ... }` runs on all cores
   (`uses Par`); each iteration may only write to `out[i]`-style places it owns.
 - Prefer slices (`make(f64, n)`) for numeric hot loops, lists/maps for general data.
 

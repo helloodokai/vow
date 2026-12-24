@@ -203,7 +203,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 gcc lib
 RUN git clone --depth 1 https://github.com/helloodokai/vow /opt/vow
 WORKDIR /src
 COPY . .
-ENV VOW_PORTABLE=1
 RUN sh /opt/vow/bin/vowc test main.vow && sh /opt/vow/bin/vowc build main.vow -o /src/app --release
 
 FROM debian:bookworm-slim
