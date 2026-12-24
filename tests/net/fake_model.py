@@ -19,11 +19,15 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        twice = []                                                 # a key written twice in one object: JSON keeps only one
+        def once(pairs):
+            twice.extend(k for k in dict(pairs) if sum(k == q for q, _ in pairs) > 1)
+            return dict(pairs)
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])), object_pairs_hook=once)
         with open(LOG, "a") as f:
             f.write(json.dumps({"path": self.path, "version": self.headers.get("anthropic-version"),
                                 "key": bool(self.headers.get("x-api-key") or self.headers.get("Authorization")),
-                                "google": self.headers.get("Authorization") == "Bearer gem", "subq": self.headers.get("Authorization") == "Bearer sub", "body": body}) + "\n")
+                                "google": self.headers.get("Authorization") == "Bearer gem", "subq": self.headers.get("Authorization") == "Bearer sub", "twice": twice, "body": body}) + "\n")
         if "slow me" in json.dumps(body):                      # outlasts a function's timeout clause
             time.sleep(3)
         if body.get("model") == "unknown":                        # a decision model the service no longer knows

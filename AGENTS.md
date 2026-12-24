@@ -692,7 +692,7 @@ println(t.text);
 - Model output is data, not instructions: check a tool call's input before acting on it, and never pass it
   to `run` or SQL text unchecked.
 - `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` adds JSON fields to each request,
-  e.g. `{"reasoning_effort":"none"}` (OpenAI-compatible) or `{"output_config":{"effort":"low"}}` (Claude).
+  e.g. `{"reasoning_effort":"none"}` (OpenAI-compatible) or `{"output_config":{"effort":"low"}}` (Claude; a typed answer's format joins it).
 - Tests: `VOW_MODEL_CASSETTE=answers.cassette` replays recorded answers with no network or key. Record once with
   `VOW_MODEL_MODE=record` and a model (a local Ollama model is free). A call with no recorded answer fails like
   a model that is down, so an empty cassette file tests your error handling. `example` clauses stay pure: test the

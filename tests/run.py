@@ -815,6 +815,18 @@ def _ai_google_checks():
         sqs = [json.loads(l) for l in open(log)]
         result(sq.stdout == "oai:hi\n" and [(q["subq"], q["path"], q["body"]["model"]) for q in sqs] == [(True, "/v1/chat/completions", "subq-savant-1.4")],
                "ai: subq:NAME sends SUBQ_API_KEY and no other service's key", sq.stdout + sq.stderr[-300:] + json.dumps(sqs)[:300])
+        seen = []
+        for model, path, extra in (("claude-test", "messages", '{ "output_config": {"effort": "high", "format": {}}, "top_k": 3 }'),
+                                   ("claude-test", "messages", '{"output_config":{}}'), ("openai:x", "chat/completions", '{"reasoning_effort":"low","seed":7}')):
+            open(log, "w").close()
+            subprocess.run([exe, "typed"], capture_output=True, timeout=60, env=dict(env, VOW_MODEL=model, VOW_MODEL_URL=f"{at}/v1/{path}", VOW_MODEL_EXTRA=extra))
+            seen.append([json.loads(l) for l in open(log)])
+        (cj, ct), (ej, _), (oj, _) = seen
+        conf = cj["body"]["output_config"]
+        result(not any(q["twice"] for s in seen for q in s) and conf["effort"] == "high" and conf["format"]["type"] == "json_schema" and cj["body"]["top_k"] == 3
+               and ct["body"]["output_config"] == {"effort": "high", "format": {}} and list(ej["body"]["output_config"]) == ["format"]
+               and oj["body"]["reasoning_effort"] == "low" and oj["body"]["seed"] == 7 and "response_format" in oj["body"],
+               "ai: an effort in the extra fields joins a typed answer's output_config, and no key is sent twice", json.dumps(seen)[:900])
         open(log, "w").close()
         bare = subprocess.run([exe], capture_output=True, text=True, env=here, timeout=60)
         unkeyed = [json.loads(l)["key"] for l in open(log)]

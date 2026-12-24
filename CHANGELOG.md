@@ -9,6 +9,8 @@
   it cannot stop.
 - `subq:NAME` does the same for SubQuadratic's language models, such as `subq:subq-savant-1.4`, with `SUBQ_API_KEY`, the
   key its decision models already use. `VOW_DECIDE_MODEL` names are unchanged.
+- An effort for Claude in `VOW_MODEL_EXTRA` or `model_set("extra", ...)`, `{"output_config":{"effort":"high"}}`, now
+  works with typed answers (`ask_json`, `chat_json`). Before, the request carried `output_config` twice.
 
 ## v0.86
 

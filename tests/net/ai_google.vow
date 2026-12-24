@@ -9,6 +9,11 @@ fn main() uses Io, Model, Alloc {
         println(chat_turn(chat_add(chat_new(""), "user", "hi"), list(str)).text);
         return;
     }
+    if arg_count() > 1 and arg(1) == "typed" {
+        println(json_str(ask_json("", "Make up a person.", "name: str, age: i64"), "name", "?"));
+        println(try_ask_system("", "hi", "no answer"));
+        return;
+    }
     println(try_ask_system("", "hi", "no answer"));
     if arg_count() > 1 {
         let tools = list_of([tool("weather", "Current weather for a city", "city: str")]);

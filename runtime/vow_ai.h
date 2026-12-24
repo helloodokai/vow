@@ -266,31 +266,34 @@ static VS_u8 vow_chat_add_image(VowArena *a, VS_u8 chat, VS_u8 path, VS_u8 text,
 }
 
 /* ---- request bodies ---- */
-static void vow_ai_extra(VowMB *b, bool resp, VOW_LOCP) {
-    const char *extra = vow_ai_env("VOW_MODEL_EXTRA"); if (!extra) return;
-    size_t xn = strlen(extra);
-    while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
-    while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
-    if (!xn) return;
-    if (extra[0] != '{' || extra[xn - 1] != '}' || !vow_json_valid((VS_u8){ (uint8_t *)extra, (int64_t)xn }, vf_, vl_))
-        vow_panic("VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
-    if (!resp) {
-        const char *in = extra + 1; size_t inn = xn - 2;
-        while (inn && (*in == ' ' || *in == '\n')) { in++; inn--; }
-        if (inn) { vmb_put(b, ",", 1); vmb_put(b, in, inn); }
-        return;
-    }
-    /* the Responses API takes reasoning_effort as reasoning.effort; other fields pass through */
-    const uint8_t *p = vj_ws((const uint8_t *)extra + 1, (const uint8_t *)extra + xn), *e = (const uint8_t *)extra + xn - 1;
+/* each field of a JSON object as ,"key":value; the one named skip (with its quotes, or NULL) is given back instead */
+static VS_u8 vow_ai_fields(VowMB *b, VS_u8 obj, const char *skip, bool resp) {
+    VS_u8 skipped = { NULL, 0 };
+    const uint8_t *e = obj.ptr + obj.len - 1, *p = vj_ws(obj.ptr + 1, e);
     while (p < e) {
         const uint8_t *ks = p, *ke = vj_str_end(p, e); p = vj_ws(ke, e) + 1;
         const uint8_t *vs = vj_ws(p, e), *ve = vj_skip(vs, e);
-        vmb_put(b, ",", 1);
-        if (ke - ks == 18 && !memcmp(ks, "\"reasoning_effort\"", 18)) {
-            vmb_str(b, "\"reasoning\":{\"effort\":"); vmb_put(b, vs, (size_t)(ve - vs)); vmb_put(b, "}", 1);
-        } else vmb_put(b, ks, (size_t)(ve - ks));
+        VS_u8 key = { (uint8_t *)ks, (int64_t)(ke - ks) };
+        if (skip && ai_eq(key, skip)) skipped = (VS_u8){ (uint8_t *)vs, (int64_t)(ve - vs) };
+        else if (resp && ai_eq(key, "\"reasoning_effort\"")) {      /* the Responses API takes it as reasoning.effort */
+            vmb_str(b, ",\"reasoning\":{\"effort\":"); vmb_put(b, vs, (size_t)(ve - vs)); vmb_put(b, "}", 1);
+        } else { vmb_put(b, ",", 1); vmb_put(b, ks, (size_t)(ve - ks)); }
         p = vj_ws(ve, e); if (p < e && *p == ',') p = vj_ws(p + 1, e);
     }
+    return skipped;
+}
+/* VOW_MODEL_EXTRA's fields, less skip, which is given back for the caller to write */
+static VS_u8 vow_ai_extra(VowMB *b, const char *skip, bool resp, VOW_LOCP) {
+    VS_u8 none = { NULL, 0 };
+    const char *extra = vow_ai_env("VOW_MODEL_EXTRA"); if (!extra) return none;
+    size_t xn = strlen(extra);
+    while (xn && (extra[xn - 1] == ' ' || extra[xn - 1] == '\n')) xn--;
+    while (xn && (*extra == ' ' || *extra == '\n')) { extra++; xn--; }
+    if (!xn) return none;
+    VS_u8 obj = { (uint8_t *)extra, (int64_t)xn };
+    if (extra[0] != '{' || extra[xn - 1] != '}' || !vow_json_valid(obj, vf_, vl_))
+        vow_panic("VOW_MODEL_EXTRA must be a JSON object, e.g. {\"reasoning_effort\":\"none\"}", vf_, vl_);
+    return vow_ai_fields(b, obj, skip, resp);
 }
 /* tool_result content: a string, or blocks whose text is joined */
 static void vow_ai_text_of(VowArena *a, VowMB *b, VS_u8 v, VOW_LOCP) {
@@ -389,7 +392,8 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
     VS_u8 sys = { (uint8_t *)"\"\"", 2 }, msgs; ai_raw(chat, "system", &sys); ai_raw(chat, "messages", &msgs);
     VowMB b = {0};
     vmb_str(&b, "{\"model\":"); vmb_json(&b, (const uint8_t *)c->model, (int64_t)strlen(c->model));
-    vow_ai_extra(&b, c->resp, vf_, vl_);
+    /* a typed answer has an output_config of its own for Claude: what extra says there (the effort) goes in beside it */
+    VS_u8 conf = vow_ai_extra(&b, c->anth && schema.len ? "\"output_config\"" : NULL, c->resp, vf_, vl_);
     if (stream) vmb_str(&b, c->anth || c->resp ? ",\"stream\":true" : ",\"stream\":true,\"stream_options\":{\"include_usage\":true}");
     if (c->resp) {                                    /* OpenAI's Responses API: messages as plain text, web search on */
         if (sys.len > 2) { vmb_str(&b, ",\"instructions\":"); vmb_raw(&b, sys); }
@@ -416,7 +420,11 @@ static char *vow_ai_body(VowArena *a, const VowAiCfg *c, VS_u8 chat, VS_u8 tools
             if (tools.len > 2) { if (search) vmb_put(&b, ",", 1); vmb_put(&b, tools.ptr + 1, (size_t)tools.len - 2); }
             vmb_str(&b, "]");
         }
-        if (schema.len) { vmb_str(&b, ",\"output_config\":{\"format\":{\"type\":\"json_schema\",\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}}"); }
+        if (schema.len) { 
+            vmb_str(&b, ",\"output_config\":{\"format\":{\"type\":\"json_schema\",\"schema\":"); vmb_raw(&b, schema); vmb_str(&b, "}");
+            if (conf.len > 1 && conf.ptr[0] == '{') vow_ai_fields(&b, conf, "\"format\"", false);   /* the call's own format stands */
+            vmb_str(&b, "}");
+        }
         if (!strcmp(c->url, "https://api.anthropic.com/v1/messages") && (ai_prefix(c->model, "claude-opus-5") ||
             ai_prefix(c->model, "claude-sonnet-5-5") || ai_prefix(c->model, "claude-fable-5")) && !strstr(b.p, "\"fallbacks\""))
             vmb_str(&b, ",\"fallbacks\":\"default\"");      /* a declined answer is retried on a fallback model by the API */
