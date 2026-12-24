@@ -60,7 +60,8 @@ What the compiler and runtime hold a program to, and where they don't, is in `do
    clauses: use `match`. Loops have `break` and `continue`.
 6. **Integer overflow stops debug builds** (`vowc run`, `vowc test`); `--release` builds wrap. Use `wrap_add/wrap_sub/wrap_mul` for hashes.
 7. **Casts are explicit:** `x as f64`, `n as i64`. Mixed-type arithmetic is an error.
-8. **Arena memory.** Allocation is automatic and freed at exit. In long loops that allocate (servers!),
+8. **Arena memory.** Allocation is automatic and freed at exit (a connection loop without an arena is W0212).
+   In long loops that allocate (servers!),
    wrap the loop body in `arena { ... }` to free per iteration; nothing made inside may escape, except through
    `keep(text)`, which copies text to memory that lasts (each distinct text once):
    `best.set(keep(item), Bid { bidder: keep(who), pence: p, });` inside the arena is fine. `vowc fix` adds it.

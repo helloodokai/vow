@@ -272,6 +272,21 @@ xs.sort_by(by_len);</pre>
 <div class="err" id="W0600"><h3 id="w0600-the-page-x27-s-types-were-not-checked"><span class="code w">W0600</span> The page&#x27;s types were not checked</h3>
 <p>The page in ui/ is TypeScript and there is no tsc, in ui/node_modules or on PATH, so it was bundled without its types being checked.</p><p><b>Fix.</b> Run npm install in ui/ (the React starter&#x27;s package.json has typescript), or install typescript on PATH.</p>
 </div>
+<div class="err" id="W0212"><h3 id="w0212-server-loop-without-an-arena"><span class="code w">W0212</span> Server loop without an arena</h3>
+<p>A loop that takes a connection each time round (tcp_accept, http_next) but has no arena keeps every request&#x27;s text, JSON and lists until the program exits, so a long-running server&#x27;s memory grows with every request.</p><p><b>Fix.</b> Wrap the loop body in arena { ... }: what is made inside is freed at the end of each turn. Anything that must outlive one request (a count, a cache) belongs in a var declared before the loop.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>while true {
+    let fd = tcp_accept(sock);
+    http_reply(fd, 200, http_path(http_read(fd)));
+    sock_close(fd);
+}</pre>
+<pre class="vow"><span class="codelabel">Write</span>while true {
+    arena {
+        let fd = tcp_accept(sock);
+        http_reply(fd, 200, http_path(http_read(fd)));
+        sock_close(fd);
+    }
+}</pre>
+</div>
 <div class="err" id="W0211"><h3 id="w0211-local-never-used"><span class="code w">W0211</span> Local never used</h3>
 <p>A let or var that nothing reads: dead code, or a value that was meant to be checked.</p><p><b>Fix.</b> Remove it. If the value is a call kept for what it does, let the call stand alone (vowc fix drops &#x27;let x = &#x27;); name it _x to keep it on purpose.</p>
 </div>

@@ -1,0 +1,21 @@
+// a connection loop with an arena (inside or around it) gets no W0212; checked only, it never runs a loop
+fn serve(sock: i64, forever: bool) uses Alloc, Net {
+    while forever {
+        arena {
+            let fd = tcp_accept(sock);
+            http_reply(fd, 200, http_path(http_read(fd)));
+            sock_close(fd);
+        }
+    }
+    arena {
+        while forever {
+            let fd = tcp_accept(sock);
+            sock_close(fd);
+        }
+    }
+}
+
+fn main() uses Io, Alloc, Net {
+    if arg_count() > 5 { serve(tcp_listen(8080), false); }
+    println("quiet");
+}

@@ -1,0 +1,9 @@
+// expect W0212 "wrap the loop body in arena"
+fn main() uses Io, Alloc, Net {
+    let sock = tcp_listen(8080);
+    while true {
+        let fd = tcp_accept(sock);
+        http_reply(fd, 200, http_path(http_read(fd)));
+        sock_close(fd);
+    }
+}
