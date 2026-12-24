@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.70
+
+- A local variable no longer hides a library method of the same name: `var keys = 0; keys += m.keys().len;`
+  and `var lines = 1; lines += t.lines().len;` used to fail with "'keys' is a variable, not a function".
+- When a variable hides one of your own functions, the error says so and what to do: "'double' is a variable
+  here, which hides the function double: rename the variable".
+
 ## v0.69
 
 Building text in a loop is linear in every form, not just the simple one.

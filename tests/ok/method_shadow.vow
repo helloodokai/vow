@@ -1,0 +1,15 @@
+// x.name(...) calls the method even when a local variable is also called name
+fn double(n: i64) -> i64 { return n * 2; }
+fn main() uses Alloc, Io {
+    var m = map(str, i64);
+    m.set("a", 1);
+    m.set("b", 2);
+    var keys = 0;
+    keys += m.keys().len;
+    var lines = 1;
+    let t = "x\ny\nz";
+    lines += t.lines().len;
+    let trim = "kept";
+    let twice = 5;
+    println(f"{keys} {lines} {"  hi ".trim()} {trim} {twice.double()} {twice}");
+}
