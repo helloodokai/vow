@@ -146,6 +146,7 @@ STD = {
     "page_send":      ([STR], BOOL, {"Ui"}, "vow_page_send"),
     "page_picture":   ([I64], STR, A | {"Ui"}, "vow_page_picture"),
     "date_days":    ([STR], I64, set(), "vow_date_days"),
+    "date_valid":   ([STR], BOOL, set(), "vow_date_valid"),
     "date_from_days": ([I64], STR, A | set(), "vow_date_from_days"),
     "date_add_days": ([STR, I64], STR, A | set(), "vow_date_add_days"),
     "date_weekday": ([STR], I64, set(), "vow_date_weekday"),

@@ -114,7 +114,9 @@ static int vow_rx_num(VowRxP *P) {
 }
 static VowRxN *vow_rx_repeat(VowRxP *P) {
     VowRxN *a = vow_rx_atom(P); if (!a) return NULL;
+    int stacked = 0;
     while (P->p < P->e && (*P->p == '*' || *P->p == '+' || *P->p == '?' || *P->p == '{')) {
+        if (++stacked > 2) { P->err = "repeats stacked on a repeat (like a**); write one, or group it: (a*)*"; return NULL; }
         int mn, mx; uint8_t q = *P->p++;
         if (q == '*') { mn = 0; mx = -1; } else if (q == '+') { mn = 1; mx = -1; } else if (q == '?') { mn = 0; mx = 1; }
         else {
@@ -197,18 +199,40 @@ static void vow_rx_gen(VowRx *rx, VowRxN *n) {
     case RN_EOL: vow_rx_emit(rx, RX_EOL, 0, 0, 0); break;
     case RN_WB: vow_rx_emit(rx, RX_WORDB, 0, 0, 0); break;
     case RN_NWB: vow_rx_emit(rx, RX_NWORDB, 0, 0, 0); break;
-    case RN_CAT: vow_rx_gen(rx, n->a); vow_rx_gen(rx, n->b); break;
+    case RN_CAT: {          /* a left-deep chain, one link per piece: walked in a loop, so a long pattern cannot overflow the stack */
+        int k = 0;
+        for (VowRxN *m = n; m->kind == RN_CAT; m = m->a) k++;
+        VowRxN **piece = (VowRxN **)malloc(sizeof(VowRxN *) * (size_t)(k + 1));
+        VowRxN *m = n;
+        for (int i = k; i > 0; i--) { piece[i] = m->b; m = m->a; }
+        piece[0] = m;
+        for (int i = 0; i <= k; i++) vow_rx_gen(rx, piece[i]);
+        free(piece);
+        break;
+    }
     case RN_GROUP:
         if (n->group >= 0) vow_rx_emit(rx, RX_SAVE, 0, 2 * n->group, 0);
         vow_rx_gen(rx, n->a);
         if (n->group >= 0) vow_rx_emit(rx, RX_SAVE, 0, 2 * n->group + 1, 0);
         break;
-    case RN_ALT: {
-        int s = vow_rx_emit(rx, RX_SPLIT, 0, 0, 0);
-        rx->code[s].x = rx->n; vow_rx_gen(rx, n->a);
-        int j = vow_rx_emit(rx, RX_JMP, 0, 0, 0);
-        rx->code[s].y = rx->n; vow_rx_gen(rx, n->b);
-        rx->code[j].x = rx->n; break;
+    case RN_ALT: {          /* a|b|c is a left-deep chain too: each choice but the last is split; then jmp to the end */
+        int k = 0;
+        for (VowRxN *m = n; m->kind == RN_ALT; m = m->a) k++;
+        VowRxN **alt = (VowRxN **)malloc(sizeof(VowRxN *) * (size_t)(k + 1));
+        int *jmp = (int *)malloc(sizeof(int) * (size_t)(k + 1));
+        VowRxN *m = n;
+        for (int i = k; i > 0; i--) { alt[i] = m->b; m = m->a; }
+        alt[0] = m;
+        for (int i = 0; i < k; i++) {
+            int s = vow_rx_emit(rx, RX_SPLIT, 0, 0, 0);
+            rx->code[s].x = rx->n; vow_rx_gen(rx, alt[i]);
+            jmp[i] = vow_rx_emit(rx, RX_JMP, 0, 0, 0);
+            rx->code[s].y = rx->n;
+        }
+        vow_rx_gen(rx, alt[k]);
+        for (int i = 0; i < k; i++) rx->code[jmp[i]].x = rx->n;
+        free(alt); free(jmp);
+        break;
     }
     case RN_REP: {
         for (int i = 0; i < n->min; i++) vow_rx_gen(rx, n->a);

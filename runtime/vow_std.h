@@ -2159,14 +2159,30 @@ static VS_u8 vow_zone_convert(VowArena *a, VS_u8 t, bool to_local, const char *f
 }
 static VS_u8 vow_local_time(VowArena *a, VS_u8 utc, VOW_LOCP) { return vow_zone_convert(a, utc, true, "local_time", vf_, vl_); }
 static VS_u8 vow_utc_time(VowArena *a, VS_u8 local, VOW_LOCP) { return vow_zone_convert(a, local, false, "utc_time", vf_, vl_); }
-static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
-    int64_t v[3] = { 0, 0, 0 }, k = 0;
-    bool ok = s.len == 10 && s.ptr[4] == '-' && s.ptr[7] == '-';
-    for (int64_t i = 0; ok && i < 10; i++) {
+/* YYYY-MM-DD with a day that month has (leap years too): 2026-02-30 is not a date */
+static bool vow_date_parse(VS_u8 s, int64_t v[3]) {
+    v[0] = v[1] = v[2] = 0;
+    int64_t k = 0;
+    if (s.len != 10 || s.ptr[4] != '-' || s.ptr[7] != '-') return false;
+    for (int64_t i = 0; i < 10; i++) {
         if (i == 4 || i == 7) { k++; continue; }
-        if (!vow_is_digit(s.ptr[i], vf_, vl_)) ok = false; else v[k] = v[k] * 10 + (s.ptr[i] - '0');
+        if (s.ptr[i] < '0' || s.ptr[i] > '9') return false;
+        v[k] = v[k] * 10 + (s.ptr[i] - '0');
     }
-    if (!ok || v[1] < 1 || v[1] > 12 || v[2] < 1 || v[2] > 31) vow_panic("invalid date: want YYYY-MM-DD", vf_, vl_);
+    static const int64_t days[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (v[1] < 1 || v[1] > 12 || v[2] < 1) return false;
+    bool leap = (v[0] % 4 == 0 && v[0] % 100 != 0) || v[0] % 400 == 0;
+    return v[2] <= days[v[1] - 1] + (v[1] == 2 && leap);
+}
+static bool vow_date_valid(VS_u8 s, VOW_LOCP) { (void)vf_; (void)vl_; int64_t v[3]; return vow_date_parse(s, v); }
+static int64_t vow_date_days(VS_u8 s, VOW_LOCP) {
+    int64_t v[3];
+    if (!vow_date_parse(s, v)) {
+        char m[160];
+        snprintf(m, sizeof m, "invalid date \"%.*s\": want YYYY-MM-DD with a day that month has; check it first with date_valid",
+                 (int)(s.len < 40 ? s.len : 40), (const char *)s.ptr);
+        vow_panic(m, vf_, vl_);
+    }
     return vow_days_from_civil(v[0], v[1], v[2]);
 }
 static VS_u8 vow_date_add_days(VowArena *a, VS_u8 s, int64_t n, VOW_LOCP) {

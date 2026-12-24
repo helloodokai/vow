@@ -433,6 +433,7 @@ Dates (pure, except today_utc, now_utc and the local-time three, which read the 
 
 ```
 let t = today_utc();                    // "2026-12-14" (Clock)
+if not date_valid(input) { ... }        // check dates from people or requests: the others stop on a bad one
 let d = date_days("2026-12-14");        // days since 1970-01-01
 let s = date_from_days(20801);          // "2026-12-14"
 let s2 = date_add_days(t, 30);          // "2027-01-13"

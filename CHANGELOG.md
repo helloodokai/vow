@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.65
+
+Found by running the library under AddressSanitizer and UBSan with hostile inputs.
+
+- `date_valid(s)`: true if `s` is YYYY-MM-DD with a day that month has. `date_days`, `date_add_days` and
+  `date_weekday` stop the program on a bad date, and there was no way to check first, so a server that read a
+  date from a request could be stopped by one bad request.
+- `date_days("2026-02-30")` no longer turns into 2 March: a day the month does not have (leap years counted) is
+  not a date. The message now shows the text and points to `date_valid`.
+- A long regex pattern (a long literal, or thousands of `a|b|...` choices) overflowed the stack and killed the
+  program instead of matching. Concatenation and alternation now compile in a loop. Stacked repeats like `a***`
+  are refused with a message.
+
 ## v0.64
 
 The compiler knows the habits agents bring from other languages, says what to write instead, and `vowc fix`
