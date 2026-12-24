@@ -582,6 +582,16 @@ class ExprGen:
             st = self.cty(e.ty)
             return (f"({{ {h} {st} s_ = {{({et} *)vow_arena_alloc(arena, {L}->len, sizeof({et}), {loc}), {L}->len}}; "
                     f"if ({L}->len) memcpy(s_.ptr, {L}->ptr, (size_t){L}->len * sizeof({et})); s_; }})")
+        if n in ("list_contains", "list_find"):
+            v, i, r, x = self.tmp(), self.tmp(), self.tmp(), self.tmp()
+            found = (f"({{ {h} {et} {v} = {self.g(a[1])}; int64_t {r} = -1; "
+                     f"for (int64_t {i} = 0; {i} < {L}->len; {i}++) {{ {et} {x} = {P}[{i}]; "
+                     f"if ({self.equal(a[0].ty.elem, x, v)}) {{ {r} = {i}; break; }} }} {r}; }})")
+            return f"({found} >= 0)" if n == "list_contains" else found
+        if n == "list_reverse":
+            i, j, t = self.tmp(), self.tmp(), self.tmp()
+            return (f"({{ {h} for (int64_t {i} = 0, {j} = {L}->len - 1; {i} < {j}; {i}++, {j}--) {{ "
+                    f"{et} {t} = {P}[{i}]; {P}[{i}] = {P}[{j}]; {P}[{j}] = {t}; }} }})")
         if n == "extend":
             return f"({{ {h} " + self.with_slice(a[1], lambda p, l: f"vow_list_append({L}, {p}, {l}, sizeof({et}))") + "; })"
         raise NotImplementedError(n)

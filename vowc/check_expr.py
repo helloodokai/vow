@@ -16,7 +16,8 @@ BUILTIN_EFFECTS = {"classify": {"Model"}, "classify_p": {"Model"}, "to_json": {"
 from .stdlib import STD
 FN_METHODS = ("sort_by", "filter", "any", "all", "map")      # list methods that take a function value
 LIST_FNS = {"list", "push", "pop", "last", "clear", "insert", "remove_at", "to_slice", "extend", "sort", "list_of",
-            "sort_by", "filter", "any", "all", "map", "set", "get", "get_or", "has", "remove", "keys", "values"}
+            "sort_by", "filter", "any", "all", "map", "set", "get", "get_or", "has", "remove", "keys", "values",
+            "list_contains", "list_find", "list_reverse"}   # xs.contains / xs.find / xs.reverse on a list
 BUILTINS |= LIST_FNS
 for _n in ("list", "push", "insert", "to_slice", "extend", "list_of", "map", "filter", "set", "keys", "values"):
     BUILTIN_EFFECTS[_n] = {"Alloc"}
@@ -564,7 +565,12 @@ class ExprMixin:
                 self._vis(f.base.id, f.base)
                 e.kind = "variant"
                 return self.variant(e, f.base.id, f.name, e.args)
-            if f.name in self.fns or f.name in BUILTINS:
+            if (f.name in ("contains", "find", "reverse") and f.name not in self.fns and self.field_path(f.base)
+                    and isinstance(self.check(f.base), ListT)):    # the list kind of a text method
+                e.args = [f.base] + e.args
+                e.fn = f = A.Name("list_" + f.name, at=f, name_at=getattr(f, "name_at", None))
+                method = True
+            elif f.name in self.fns or f.name in BUILTINS:
                 e.args = [f.base] + e.args
                 e.fn = f = A.Name(f.name, at=f, name_at=getattr(f, "name_at", None))
                 method = f.id not in self.fns
@@ -902,10 +908,14 @@ class ExprMixin:
             "push": ([lt, el], None), "pop": ([lt], el), "last": ([lt], el), "clear": ([lt], None),
             "insert": ([lt, I64, el], None), "remove_at": ([lt, I64], el),
             "to_slice": ([lt], SliceT(el)), "extend": ([lt, SliceT(el)], None), "sort": ([lt], None),
+            "list_contains": ([lt, el], BOOL), "list_find": ([lt, el], I64), "list_reverse": ([lt], None),
         }[name]
+        if name in ("list_contains", "list_find") and not (is_num(el) or plain(el) in (STR, BOOL, ERR)):
+            self.d.err("E0202", args[0], f"{name[5:]} compares items, so it works on lists of numbers, bools and str, "
+                                         f"not {lt}; for other items write a loop")
         want(*sig)
-        if name in ("push", "pop", "clear", "insert", "remove_at", "extend", "sort"):
-            self.mut_handle(args[0], name, el if name in ("push", "insert", "extend") else None,
+        if name in ("push", "pop", "clear", "insert", "remove_at", "extend", "sort", "list_reverse"):
+            self.mut_handle(args[0], name.removeprefix("list_"), el if name in ("push", "insert", "extend") else None,
                             args[1:2] if name in ("push", "extend") else args[2:3] if name == "insert" else ())
         if name == "sort" and not (is_num(el) or plain(el) in (STR, ERR)):
             self.d.err("E0202", args[0], f"sort works on lists of numbers and str, not {lt}")
@@ -932,6 +942,7 @@ class ExprMixin:
     def builtin(self, e, name, exp):
         e.kind, e.bname = "builtin", name
         args = e.args
+        shown = name[5:] if name in ("list_contains", "list_find", "list_reverse") else name   # as the program wrote it
 
         def want(types, ret):
             if len(args) != len(types):
@@ -940,11 +951,11 @@ class ExprMixin:
                     self.d.err("E0203", e, "get takes a key only; for a default when the key is missing use get_or(key, default)",
                                {"kind": "rename", "line": at[0], "col": at[1], "old": "get", "new": "get_or"} if at else None)
                 else:
-                    self.d.err("E0203", e, f"{name} takes {len(types)} argument(s), not {len(args)}")
+                    self.d.err("E0203", e, f"{shown} takes {len(types)} argument(s), not {len(args)}")
             for a, t in zip(args, types):
                 at = self.check(a, t)
                 if not same(at, t) and not (t == STR and getattr(at, "alias", "") == "Json"):   # library calls read Json as text
-                    self.d.err("E0202", a, f"{name} expects {t} here, not {at}" + self.cast_hint(t, at), fix=self.cast_fix(a, t, at))
+                    self.d.err("E0202", a, f"{shown} expects {t} here, not {at}" + self.cast_hint(t, at), fix=self.cast_fix(a, t, at))
             for a in args[len(types):]:
                 self.check(a)
             return ret

@@ -1,0 +1,6 @@
+// expect E0202 "compares items"
+struct P { x: i64, }
+fn main() uses Io, Alloc {
+ var xs = list(P);
+ println(f"{xs.contains(P { x: 1, })}");
+}

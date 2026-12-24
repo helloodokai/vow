@@ -27,6 +27,8 @@ GROUPS = [
         B("list_of([a, b, c]) -> List[T]", "Alloc", "a list from an array literal", "list_of([1, 2, 3]).len == 3"),
         B("xs.push(v) / xs.pop() -> T / xs.last() -> T", "", "end operations"),
         B("xs.insert(i, v) / xs.remove_at(i) -> T / xs.clear()", "", "edits"),
+        B("xs.contains(v) -> bool / xs.find(v) -> i64 / xs.reverse()", "",
+          "find is the first index, -1 if absent, as for text; contains and find work on numbers, bools and str"),
         B("xs.extend(ys) / xs.sort() / xs.to_slice() -> []T", "", "sort works on numbers and str"),
         B("xs.sort_by(less)", "", "stable sort in place (xs must be a var); less: fn(T, T) -> bool is true when "
           "the first comes first; the call has the effects of less"),

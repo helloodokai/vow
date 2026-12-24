@@ -505,6 +505,8 @@ class Checker(ExprMixin):
                 self.d.err(code, where, msg)
 
     def use_effects(self, effects, where, callee, callee_sig=None):
+        if getattr(self, "collect", None) is not None:  # what a let's value does, for W0211
+            self.collect |= set(effects)
         if callee_sig is not None or "Alloc" in effects:
             self.note_alloc(where, callee, callee_sig)
         if callee_sig is not None and "Secret" in effects and self.ctx == "body" and self.fn is not None:
@@ -674,7 +676,8 @@ class Checker(ExprMixin):
         for info in self.scopes.pop().values():         # a local nothing reads is dead code, or a forgotten use
             if info.kind in ("let", "var") and not getattr(info, "read", False) and not info.name.startswith("_"):
                 n = info.node
-                if isinstance(getattr(n, "init", None), A.Call) and getattr(n, "tyx", None) is None:
+                if isinstance(getattr(n, "init", None), A.Call) and getattr(n, "tyx", None) is None \
+                        and getattr(n, "init_effects", None):
                     kw = "var" if n.is_var else "let"
                     self.d.warn("W0211", n, f"'{info.name}' is never used: a call can stand alone, so drop "
                                             f"'{kw} {info.name} = ' (or name it _{info.name} to keep it on purpose)",
@@ -699,7 +702,11 @@ class Checker(ExprMixin):
 
     def s_Let(self, s):
         dt = self.resolve(s.tyx) if s.tyx else None
+        outer, self.collect = getattr(self, "collect", None), set()
         t = self.check(s.init, dt)
+        s.init_effects, self.collect = self.collect - {"Alloc"}, outer
+        if outer is not None:
+            outer |= s.init_effects
         if dt and not same(t, dt):
             self.d.err("E0202", s.init, f"'{s.name}' is declared {dt} but the value is {t}" + self.cast_hint(dt, t),
                        fix=self.cast_fix(s.init, dt, t))
