@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Functions and contracts · Vow</title>
+<meta name="description" content="Function headers in full: parameters and mut, requires, ensures, old, examples, scenarios, generated tests, the mutation check and struct invariants.">
+<meta property="og:title" content="Functions and contracts · Vow">
+<meta property="og:description" content="Function headers in full: parameters and mut, requires, ensures, old, examples, scenarios, generated tests, the mutation check and struct invariants.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html" aria-current="page">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Language</div>
+  <h1>Functions and contracts</h1>
+  <p class="lead">A function's header says what it takes, what it may touch, what it needs and what it promises, with worked examples. The compiler and <code>vowc test</code> hold the body to it. This page covers every part of a header and what each one buys you.</p>
+</section>
+
+<section>
+<h2 id="header">The header</h2>
+<p>Everything before the body's <code>{</code> is the header: the name, the parameters and their types, the return type after <code>-&gt;</code>, then any clauses: <code>uses</code> for effects, <code>requires</code> for what callers must give, <code>ensures</code> for what the function promises back, and <code>example</code>s. Reviewers read headers; the body is the part an agent writes to fit.</p>
+<pre class="vow" data-file="fn_header.vow"><span class="codelabel">fn_header.vow</span>// Split a bill between people, in whole pence; the first few pay a penny more.
+fn share(total: i64, people: i64, seat: i64) -&gt; i64
+  requires people &gt; 0
+  requires seat &gt;= 0 and seat &lt; people
+  requires total &gt;= 0
+  ensures result == total / people + (if seat &lt; total % people { 1 } else { 0 })
+  example share(100, 3, 0) == 34
+  example share(100, 3, 1) == 33
+  example share(100, 3, 2) == 33
+  example share(90, 3, 0) == 30
+{
+    let base = total / people;
+    if seat &lt; total % people { return base + 1; }
+    return base;
+}
+
+fn main() uses Io {
+    for seat in 0..3 { print(f"{share(100, 3, seat)} "); }
+    println("");
+}</pre>
+<p>Clauses go between the signature and the <code>{</code>, never after the body; an <code>example</code> after the body is E0101, and <code>vowc fix</code> moves it up. A function with no <code>uses</code> is pure: it can only work out an answer from its inputs. <code>uses</code> is covered on <a href="effects.html">Effects</a>; you never write <code>Alloc</code>, which the compiler works out.</p>
+<p>A function with no <code>-&gt;</code> returns nothing, and <code>return;</code> leaves it early. There are no tuples: to return two things, return a struct. Functions may call themselves, and may be defined in any order.</p>
+</section>
+
+<section>
+<h2 id="parameters">Parameters and mut</h2>
+<p>Parameters are read-only. Assigning to one is E0301, and calling a changing method on one (<code>xs.push</code>) says to mark the parameter <code>mut</code>. A <code>mut</code> parameter is changed in place, and the caller sees the change.</p>
+<pre class="vow" data-file="fn_mut.vow"><span class="codelabel">fn_mut.vow</span>struct Basket { items: List[str], pence: i64, }
+
+fn add(mut b: Basket, name: str, pence: i64)
+  requires pence &gt; 0
+  ensures b.pence == old(b.pence) + pence
+  ensures b.items.len == old(b.items.len) + 1
+{
+    b.items.push(name);
+    b.pence += pence;
+}
+
+fn total(b: Basket) -&gt; i64
+  example total(Basket { items: list(str), pence: 0, }) == 0
+{
+    return b.pence;          // b is read-only here: b.pence = 0 would not compile
+}
+
+fn main() uses Io {
+    var b = Basket { items: list(str), pence: 0, };
+    add(b, "tea", 250);      // a mut argument must be a var (or a field, element or slice of one)
+    add(b, "bun", 90);
+    println(f"{b.items.len} items, {total(b)}p");
+}
+
+example "adding to a basket" {
+    var b = Basket { items: list(str), pence: 0, };
+    add(b, "tea", 250);
+    check b.pence == 250;
+    check b.items[0] == "tea";
+}</pre>
+<p>Only slices, arrays, lists, maps, structs and unions can be <code>mut</code>; a <code>mut</code> number or <code>bool</code> is E0202, so return the new value instead. The argument for a <code>mut</code> parameter must be something that can change: a <code>var</code>, or a field, element or slice of one. Passing an expression is E0310, with the fix to store it in a <code>var</code> first.</p>
+<h3 id="aliasing">No sharing with a mut argument</h3>
+<p>An argument passed <code>mut</code> may not share memory with any other argument in the same call:</p>
+<pre class="vow">// defined elsewhere: grow
+var a = list(i64);
+grow(a, a);          // grow(mut xs: List[i64], ys: List[i64])</pre>
+<pre class="plain">{"severity": "error", "code": "E0701", "file": "main.vow", "line": 7, "col": 13, "msg": "argument 'ys' of grow may share memory with 'xs', which is passed mut; pass separate data or copy it first"}</pre>
+<p>That rule is what lets the compiler tell C the two never overlap, which keeps loops fast and means a function never sees its input change under it. Passing the same data to two read-only parameters is fine. See <a href="memory.html">Memory and safety</a>.</p>
+</section>
+
+<section>
+<h2 id="requires-ensures">requires and ensures</h2>
+<p><code>requires e</code> is something the caller must make true. <code>ensures e</code> is something the function makes true when it returns, and may use <code>result</code>, the value being returned. Both take a <code>bool</code>, and both may call only pure functions (E0530). A function may have as many as it needs.</p>
+<pre class="vow" data-file="fn_contracts.vow"><span class="codelabel">fn_contracts.vow</span>fn percent(part: i64, whole: i64) -&gt; i64
+  requires whole &gt; 0
+  requires part &gt;= 0 and part &lt;= whole
+  ensures result &gt;= 0 and result &lt;= 100
+  ensures result == part * 100 / whole
+  example percent(1, 4) == 25
+  example percent(0, 7) == 0
+  example percent(7, 7) == 100
+{
+    return part * 100 / whole;
+}
+
+fn main() uses Io {
+    println(f"{percent(3, 4)}%");
+    println(f"{percent(5, 4)}%");       // breaks requires #2: the program stops here
+}</pre>
+<p>Each <code>requires</code> is checked on entry, in order, and each <code>ensures</code> at every <code>return</code>. A broken one stops the program with exit code 101 and names the clause, counting from 1, with the line it is on:</p>
+<pre class="sh">$ vowc run fn_contracts.vow
+75%
+contract violated: requires #2 of fn percent (fn_contracts.vow:3)
+$ echo $?
+101</pre>
+<p>Contracts are checked in every build, release too. The one way out is <code>vowc build --release --unchecked</code>, which turns each <code>requires</code> into a hint for the optimiser and removes the <code>ensures</code> and invariants; breaking a contract there is undefined behaviour, so use it only on code whose tests reach every contract.</p>
+<div class="warn"><p>A contract is checked on the calls that actually happen, not proven for every call that could. It catches a broken promise when one occurs; it doesn't show none ever will. <a href="guarantees.html">Guarantees</a> says exactly how far that goes.</p></div>
+</section>
+
+<section>
+<h2 id="old">old(x): the value before the call</h2>
+<p>A function that changes a <code>mut</code> parameter needs to say how. In an <code>ensures</code>, <code>old(e)</code> is the value of <code>e</code> when the call began. It is saved on entry, so it must be a number, <code>bool</code> or text: write <code>old(xs.len)</code> or <code>old(xs[0])</code>, not <code>old(xs)</code>.</p>
+<pre class="vow" data-file="fn_old.vow"><span class="codelabel">fn_old.vow</span>fn take_first(mut queue: List[i64]) -&gt; i64
+  requires queue.len &gt; 0
+  ensures queue.len == old(queue.len) - 1
+  ensures result == old(queue[0])
+{
+    return queue.remove_at(0);
+}
+
+fn main() uses Io {
+    var q = list_of([4, 5, 6]);
+    let first = take_first(q);
+    println(f"{first}, then {q.len} left");
+}
+
+example "takes from the front" {
+    var q = list_of([4, 5, 6]);
+    check take_first(q) == 4;
+    check q == list_of([5, 6]);
+}</pre>
+<p><code>old</code> anywhere but an <code>ensures</code> is E0201. The <code>example "..." { }</code> block at the bottom is a scenario, covered <a href="#scenarios">below</a>.</p>
+</section>
+
+<section>
+<h2 id="at-least">Weak ensures and ensures at least</h2>
+<p>An <code>ensures</code> that only bounds the result is easy to keep with a wrong body. <code>ensures result &gt;= 0</code> holds for a function that always returns 0. So <code>vowc test</code> calls a function that returns a value <em>weak</em> when none of its <code>ensures</code> has an <code>==</code> with <code>result</code> on one side, and fails on it:</p>
+<pre class="plain">FAIL main.vow:1  fn round_up: its ensures only bound the result, so a wrong body could keep them; say what the result is (result == ...) or write ensures at least</pre>
+<p>Two ways to fix it. Better: say what the result is. <code>ensures x &lt; lo or x &gt; hi or result == x</code> counts, and so does <code>ensures result == (n &lt;= old(s.count))</code> for a <code>bool</code>. When a bound really is all you can state, say so with <code>ensures at least</code>; the clause is still checked, and the review card shows it as <code>bound on purpose</code>.</p>
+<pre class="vow" data-file="fn_atleast.vow"><span class="codelabel">fn_atleast.vow</span>fn word_count(s: str) -&gt; i64
+  ensures at least result &gt;= 0
+  ensures at least result &lt;= s.len
+  example word_count("one two  three") == 3
+  example word_count("   ") == 0
+{
+    return s.words().len;
+}
+
+fn main() uses Io {
+    println(f"{word_count("a b c")}");
+}</pre>
+<p>A function with no <code>ensures</code> at all is not weak, and nor is one that returns nothing. The examples carry the weight there.</p>
+</section>
+
+<section>
+<h2 id="examples">Examples</h2>
+<p><code>example e</code> in a header is a one-line test: a <code>bool</code> expression, usually <code>call == expected</code>. <code>vowc test</code> runs each one in its own process, with contracts and overflow checks on, and prints <code>PASS</code> or <code>FAIL</code> with the line. For a failing <code>==</code> on numbers, bools or text it shows what came back:</p>
+<pre class="plain">FAIL main.vow:1  double(3) == 7  (got 6)</pre>
+<p>In examples, <code>==</code> also compares structs field by field, unions, and arrays, lists and slices element by element (made of numbers, bools and text). A struct literal may end an example.</p>
+<pre class="vow" data-file="fn_examples.vow"><span class="codelabel">fn_examples.vow</span>struct Money { pounds: i64, pence: i64, }
+
+fn money(total: i64) -&gt; Money
+  requires total &gt;= 0
+  example money(1250) == Money { pounds: 12, pence: 50, }
+  example money(7) == Money { pounds: 0, pence: 7, }
+  example money(10100) == Money { pounds: 101, pence: 0, }
+{
+    return Money { pounds: total / 100, pence: total % 100, };
+}
+
+fn evens(n: i64) -&gt; List[i64]
+  example evens(5) == list_of([0, 2, 4])
+  example evens(0) == list(i64)
+{
+    var out = list(i64);
+    for i in 0..n {
+        if i % 2 == 0 { out.push(i); }
+    }
+    return out;
+}
+
+fn main() uses Io {
+    let m = money(1999);
+    println(f"{m.pounds} pounds {m.pence} {evens(7).len}");
+}</pre>
+<p>Examples must be pure. They may call functions that use <code>Alloc</code> and <code>Model</code> (model answers replay from a recorded cassette, so no network is touched) and nothing else: calling a function that uses <code>Io</code>, <code>Fs</code> or <code>Net</code> is E0540. Put the logic in a pure helper and give that the examples, or write a scenario.</p>
+</section>
+
+<section>
+<h2 id="scenarios">Scenarios: tests with steps</h2>
+<p>For anything that takes more than one call (a <code>mut</code> value changed several times, files written then read, several functions used together) write a scenario: a top-level <code>example "title" { ... }</code> with <code>check</code> lines.</p>
+<pre class="vow" data-file="fn_scenario.vow"><span class="codelabel">fn_scenario.vow</span>// A tally kept in a file, one line per vote.
+fn vote(path: str, name: str) uses Fs {
+    append_file(path, f"{name}\n");
+}
+
+fn count(path: str, name: str) -&gt; i64 uses Fs(read) {
+    var n = 0;
+    for line in try_read_file(path, "").lines() {
+        if line == name { n += 1; }
+    }
+    return n;
+}
+
+fn report(path: str) uses Fs(read), Io {
+    println(f"yes {count(path, "yes")}, no {count(path, "no")}");
+}
+
+example "votes are counted" {
+    vote("votes.txt", "yes");
+    vote("votes.txt", "no");
+    vote("votes.txt", "yes");
+    check count("votes.txt", "yes") == 2;
+    check count("missing.txt", "yes") == 0;
+    report("votes.txt");
+    check printed() == "yes 2, no 1\n";
+}
+
+fn main() uses Io, Fs {
+    vote("votes.txt", arg(1));
+    report("votes.txt");
+}</pre>
+<p>A scenario is an ordinary block that may also use <code>check e;</code>, which works only inside one. A failing check stops the scenario and prints its line, with <code>(got ...)</code> for a <code>==</code> on numbers, bools or text. A scenario may use <code>Alloc</code>, <code>Fs</code>, <code>Db</code> and <code>Io</code>, nothing else (E0540). Each runs in a fresh, empty folder that is removed afterwards, and a path that is absolute or has <code>..</code> in it stops it. Stdin is empty, and what it prints is kept rather than shown: <code>printed()</code> gives it back. Scenarios can't be called, and they are left out of builds and review cards.</p>
+</section>
+
+<section>
+<h2 id="generated">Generated inputs</h2>
+<p><code>vowc test</code> also calls every pure function with an <code>ensures</code> on 100 made-up inputs, as long as its parameters are numbers, bools, text, or slices or lists of those, and none is <code>mut</code>. Inputs that break a <code>requires</code> are skipped. So a property can be tested with no examples at all:</p>
+<pre class="vow" data-file="fn_generated.vow"><span class="codelabel">fn_generated.vow</span>fn clamp(x: i64, lo: i64, hi: i64) -&gt; i64
+  requires lo &lt;= hi
+  ensures result &gt;= lo and result &lt;= hi
+  ensures x &lt; lo or x &gt; hi or result == x
+{
+    if x &lt; lo { return lo; }
+    if x &gt; hi { return hi; }
+    return x;
+}
+
+fn main() uses Io {
+    println(f"{clamp(150, 0, 100)}");
+}</pre>
+<p>When an input breaks an <code>ensures</code>, or traps (an overflow, a bad index), it shows as <code>WARN</code> with the input that did it:</p>
+<pre class="plain">contract violated: ensures #1 of fn half (main.vow:2)
+  with generated input half(n=-1)
+WARN main.vow:1  half: 100 generated inputs  (trapped)</pre>
+<p>That <code>half</code> promised <code>result * 2 == n</code>, which no odd number can keep. Usually the fix is a missing <code>requires</code> (here, <code>requires n % 2 == 0</code>); sometimes the body is wrong. A <code>WARN</code> doesn't fail the run, but treat it as a bug.</p>
+</section>
+
+<section>
+<h2 id="vowc-test">What vowc test holds you to</h2>
+<p><code>vowc test</code> runs every example, every scenario and the generated inputs, then checks the contracts themselves. It exits 1, failing the run, when:</p>
+<ul>
+<li>an example or a scenario's check fails;</li>
+<li>a <code>requires</code> or <code>ensures</code> was never reached by any test. A clause no test reached is only a promise. Functions that use an effect beyond what scenarios may use (<code>Net</code>, <code>Proc</code>, <code>Model</code>, <code>Clock</code>, <code>Rand</code> and so on) are exempt, since no test is sure to reach them; their card says <code>untestable: uses Net</code>;</li>
+<li>a function is weak (<a href="#at-least">above</a>).</li>
+</ul>
+<pre class="plain">FAIL main.vow:7  fn other: requires #1 (x &gt; 1000) was never reached by a test
+2 of 3 contract clauses reached by tests</pre>
+<p>What it reached is written to <code>NAME.tested.json</code> beside the entry file, for <code>vowc review</code>.</p>
+<h3 id="mutation">The mutation check (W0610)</h3>
+<p>Last, <code>vowc test</code> makes small deliberate changes to each function body (<code>&lt;</code> to <code>&lt;=</code>, <code>+</code> to <code>-</code>, <code>and</code> to <code>or</code>, a number off by one, a dropped <code>not</code>) and reruns the tests against each. A change that still passes is behaviour no test pins down, and is a W0610 warning naming the function, the line and the change. With only <code>is_adult(30)</code> and <code>not is_adult(5)</code> as examples:</p>
+<pre class="plain">{"severity": "warning", "code": "W0610", "file": "main.vow", "line": 5, "col": 0, "msg": "fn is_adult line 5: changing `18` to `19` kept every test passing; add an example or an ensures that tells them apart"}
+{"severity": "warning", "code": "W0610", "file": "main.vow", "line": 5, "col": 0, "msg": "fn is_adult line 5: changing `&gt;=` to `&gt;` kept every test passing; add an example or an ensures that tells them apart"}
+0 of 2 deliberate changes to function bodies caught by tests</pre>
+<p>The fix is an example at the boundary the change moved:</p>
+<pre class="vow" data-file="fn_pin.vow"><span class="codelabel">fn_pin.vow</span>fn is_adult(age: i64) -&gt; bool
+  requires age &gt;= 0
+  example is_adult(30)
+  example not is_adult(5)
+  example is_adult(18)                  // the boundary: catches &gt;= becoming &gt;
+  example not is_adult(17)              // and 18 becoming 17
+{
+    return age &gt;= 18;
+}
+
+fn main() uses Io {
+    println(f"{is_adult(arg_count() * 20)}");
+}</pre>
+<p>W0610 is a warning, not a failure, because some changes can't be told apart by any test. In <code>clamp</code> above, <code>x &lt; lo</code> becoming <code>x &lt;= lo</code> returns <code>lo</code> either way. <code>vowc test --strength</code> lists the misses by function, worst first, and <code>vowc review --strength</code> puts the count on each card.</p>
+</section>
+
+<section>
+<h2 id="invariants">Struct invariants</h2>
+<p>A struct can state rules it always keeps, as <code>invariant</code> lines after its closing brace. Each is a <code>bool</code> over the fields, by bare name, and may call only pure functions.</p>
+<pre class="vow" data-file="fn_invariant.vow"><span class="codelabel">fn_invariant.vow</span>struct Stock { name: str, count: i64, }
+  invariant count &gt;= 0
+
+fn take(mut s: Stock, n: i64) -&gt; bool
+  requires n &gt; 0
+  ensures result == (n &lt;= old(s.count))
+  ensures s.count == old(s.count) - (if result { n } else { 0 })
+{
+    if n &gt; s.count { return false; }
+    s.count -= n;
+    return true;
+}
+
+example "never below zero" {
+    var tea = Stock { name: "tea", count: 3, };
+    check take(tea, 2);
+    check not take(tea, 2);
+    check tea.count == 1;
+    check take(tea, 1);                 // taking the last one is fine
+    check tea.count == 0;
+}
+
+fn main() uses Io {
+    var tea = Stock { name: "tea", count: 3, };
+    if take(tea, 5) { println("taken"); } else { println(f"only {tea.count} left"); }
+}</pre>
+<p>Every build checks them when a struct value is built, when a function receives one, and when a function ends: on the value it returns and on every <code>mut</code> parameter of that type. Inside a function a rule may be broken for a moment; only the end state counts. A broken rule stops the program with exit code 101:</p>
+<pre class="plain">contract violated: invariant #1 of struct Stock (main.vow:2), checked at main.vow:4</pre>
+<p>Values inside lists and maps are checked only when they pass one of those points, and generic structs can't have invariants yet.</p>
+</section>
+
+<section>
+<h2 id="review-card">What the review card shows</h2>
+<p><code>vowc review FILES</code> prints one line per function: its signature, what it may do in plain English, its contract counts, and what the last <code>vowc test</code> did with those contracts.</p>
+<pre class="sh">$ vowc test main.vow
+$ vowc review main.vow</pre>
+<pre class="plain">share(total, people, seat) -&gt; i64 | pure | 3 requires, 1 ensures, 4 examples | tested: 15 calls (examples, generated) | main.vow:2
+main() | terminal input and output | main.vow:17
+save_bill(path, pence) | writes, creates or deletes files only under "bills" | main.vow:22
+rate() -&gt; str | network only to api.frankfurter.app | main.vow:26
+round_up(pence) -&gt; i64 | pure | 1 ensures, 1 examples | tested: 101 calls (examples, generated) | weak: its ensures only bound the result | main.vow:30</pre>
+<p>The test part reads <code>tested: N calls</code> with where they came from, <code>untested: requires #1</code> for a clause no test reached, <code>untested: changed since the last vowc test</code>, <code>untestable: uses Net</code>, <code>weak: ...</code> for a failing weak function, or <code>bound on purpose: ensures #1</code> for an <code>ensures at least</code>. <code>main</code>'s card shows what it actually does. More on the card in <a href="tooling.html">The vowc command</a>.</p>
+</section>
+
+<section>
+<h2 id="pinning">Writing headers that pin a body down</h2>
+<p>A good header leaves a wrong body nowhere to hide. Whether you are an agent writing one or a person reviewing it:</p>
+<ul>
+<li><strong>Say what the result is.</strong> One <code>ensures result == ...</code>, even with conditions around it (<code>x &lt; lo or x &gt; hi or result == x</code>), rules out far more wrong bodies than any number of bounds.</li>
+<li><strong>Put examples on the boundaries.</strong> <code>is_adult(18)</code> and <code>is_adult(17)</code> do more than <code>is_adult(30)</code>. Add the empty case, zero, one, and the last valid value.</li>
+<li><strong>Make the requires honest.</strong> If the function can't handle an input, say so in a <code>requires</code> rather than leaving it to luck. Generated inputs find the ones you forgot.</li>
+<li><strong>Use old() for anything mut.</strong> A function that changes its argument should say how, in terms of what was there before.</li>
+<li><strong>Keep the effects narrow.</strong> <code>Fs(read, "data")</code> says more than <code>Fs</code>, and a pure helper with examples beats an effectful function no test can reach.</li>
+<li><strong>Treat every W0610 as a missing example.</strong> Add one at the boundary it names, until the count of caught changes is all of them or the misses are changes no test could see.</li>
+<li><strong>Read the card, not the body.</strong> If the card's line doesn't tell you what the function does and what it may touch, the header needs more.</li>
+</ul>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="basics.html"><span>Previous</span>Basics</a><a class="next" href="effects.html"><span>Next</span>Effects</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/functions.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

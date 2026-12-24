@@ -1,7 +1,11 @@
 [
  {
-  "version": "v0.70",
+  "version": "v0.71",
   "path": ""
+ },
+ {
+  "version": "v0.70",
+  "path": "v0.70/"
  },
  {
   "version": "v0.69",
