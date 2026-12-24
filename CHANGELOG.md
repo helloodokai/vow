@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.66
+
+Faster maps.
+
+- `for k in m { ... m.get(k) ... }` finds each value with no hashing: the loop points the map's lookup cache at
+  the entry it is on. Iterating 1M entries this way went from 33 ms to 2 ms (Rust's HashMap: 2.4 ms).
+- `m.set(k, v)` finds the key or the slot it goes in with one probe, instead of a failed lookup and then a second
+  probe to insert. The map's index takes 32-bit slots, half the memory each lookup touches. Counting 5M keys into
+  1M distinct ones went from 325 ms to 235 ms; a word count over string keys is about 17% faster.
+- Checked against a Python dict on 2.4M random set/remove/get/has/clear operations under AddressSanitizer,
+  including the order keys come back in. `tests/ok/map_ops.vow` keeps a smaller run.
+
 ## v0.65
 
 Found by running the library under AddressSanitizer and UBSan with hostile inputs.

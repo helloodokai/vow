@@ -689,9 +689,10 @@ struct VowMap {
     int kind; size_t ks, vs, es;
     int64_t len, n, cap;             /* live entries, used entry slots, entry capacity */
     uint8_t *ent, *alive;
-    int64_t *idx; int64_t icap;      /* -1 empty, -2 deleted, else entry number */
+    uint32_t *idx; int64_t icap;     /* 0 empty, VOW_MAP_DEL deleted, else entry number + 1: half the memory of 64-bit slots */
     int64_t last;                    /* entry of the last successful lookup, or -1 */
 };
+#define VOW_MAP_DEL 0xFFFFFFFFu
 #define VOW_MAP_KEY(m, j) ((m)->ent + (size_t)(j) * (m)->es)
 #define VOW_MAP_VAL(m, j) ((m)->ent + (size_t)(j) * (m)->es + (m)->ks)
 static inline uint64_t vow_hash_bytes(const uint8_t *p, int64_t n) {
@@ -722,15 +723,14 @@ static inline VowMap *vow_map_new(VowArena *a, int kind, size_t vs, VOW_LOCP) {
 }
 static inline void vow_map_reindex(VowMap *m, int64_t icap) {
     free(m->idx);
-    m->idx = (int64_t *)malloc((size_t)icap * sizeof(int64_t));
+    m->idx = (uint32_t *)calloc((size_t)icap, sizeof(uint32_t));
     if (!m->idx) vow_panic("out of memory growing a map", "map", 0);
-    memset(m->idx, 0xff, (size_t)icap * sizeof(int64_t));
     m->icap = icap;
     for (int64_t j = 0; j < m->n; j++) {
         if (!m->alive[j]) continue;
         uint64_t h = vow_map_hash(m, VOW_MAP_KEY(m, j)) & (uint64_t)(icap - 1);
-        while (m->idx[h] != -1) h = (h + 1) & (uint64_t)(icap - 1);
-        m->idx[h] = j;
+        while (m->idx[h] != 0) h = (h + 1) & (uint64_t)(icap - 1);
+        m->idx[h] = (uint32_t)(j + 1);
     }
 }
 static inline void vow_map_compact(VowMap *m) {
@@ -749,9 +749,9 @@ static inline int64_t vow_map_find(VowMap *m, const void *k) {
     if (m->last >= 0 && vow_map_keq(m, VOW_MAP_KEY(m, m->last), k)) return m->last;
     uint64_t mask = (uint64_t)(m->icap - 1), h = vow_map_hash(m, k) & mask;
     for (;;) {
-        int64_t e = m->idx[h];
-        if (e == -1) return -1;
-        if (e >= 0 && vow_map_keq(m, VOW_MAP_KEY(m, e), k)) { m->last = e; return e; }
+        uint32_t v = m->idx[h];
+        if (v == 0) return -1;
+        if (v != VOW_MAP_DEL && vow_map_keq(m, VOW_MAP_KEY(m, v - 1), k)) { m->last = v - 1; return v - 1; }
         h = (h + 1) & mask;
     }
 }
@@ -767,18 +767,41 @@ static void *vow_map_insert(VowMap *m, const void *k) {
         }
     }
     if ((m->n + 1) * 4 >= m->icap * 3) vow_map_reindex(m, m->icap ? m->icap * 2 : 16);
+    if (VOW_UNLIKELY(m->n >= (int64_t)VOW_MAP_DEL - 1)) vow_panic("a map can hold at most 4 billion entries", "map", 0);
     int64_t e = m->n++;
     memcpy(VOW_MAP_KEY(m, e), k, m->ks);
     memset(VOW_MAP_VAL(m, e), 0, m->es - m->ks);
     m->alive[e] = 1;
     m->len++;
     uint64_t mask = (uint64_t)(m->icap - 1), h = vow_map_hash(m, k) & mask;
-    while (m->idx[h] >= 0) h = (h + 1) & mask;
-    m->idx[h] = e;
+    while (m->idx[h] != 0 && m->idx[h] != VOW_MAP_DEL) h = (h + 1) & mask;
+    m->idx[h] = (uint32_t)(e + 1);
     m->last = e;
     return VOW_MAP_VAL(m, e);
 }
 static inline void *vow_map_slot(VowMap *m, const void *k) {
+    if (m->last >= 0 && vow_map_keq(m, VOW_MAP_KEY(m, m->last), k)) return VOW_MAP_VAL(m, m->last);
+    /* one probe finds the key or the slot it goes in, while there is room; otherwise insert grows the map first */
+    if (m->icap && m->n < m->cap && (m->n + 1) * 4 < m->icap * 3) {
+        uint64_t mask = (uint64_t)(m->icap - 1), h = vow_map_hash(m, k) & mask;
+        int64_t free_at = -1;
+        for (;;) {
+            uint32_t v = m->idx[h];
+            if (v == 0) { if (free_at < 0) free_at = (int64_t)h; break; }
+            if (v == VOW_MAP_DEL) { if (free_at < 0) free_at = (int64_t)h; }
+            else if (vow_map_keq(m, VOW_MAP_KEY(m, v - 1), k)) { m->last = v - 1; return VOW_MAP_VAL(m, v - 1); }
+            h = (h + 1) & mask;
+        }
+        if (VOW_UNLIKELY(m->n >= (int64_t)VOW_MAP_DEL - 1)) vow_panic("a map can hold at most 4 billion entries", "map", 0);
+        int64_t e = m->n++;
+        memcpy(VOW_MAP_KEY(m, e), k, m->ks);
+        memset(VOW_MAP_VAL(m, e), 0, m->es - m->ks);
+        m->alive[e] = 1;
+        m->len++;
+        m->idx[free_at] = (uint32_t)(e + 1);
+        m->last = e;
+        return VOW_MAP_VAL(m, e);
+    }
     int64_t e = vow_map_find(m, k);
     if (VOW_LIKELY(e >= 0)) return VOW_MAP_VAL(m, e);
     return vow_map_insert(m, k);
@@ -792,10 +815,11 @@ static inline bool vow_map_remove(VowMap *m, const void *k) {
     if (m->icap == 0) return false;
     uint64_t mask = (uint64_t)(m->icap - 1), h = vow_map_hash(m, k) & mask;
     for (;;) {
-        int64_t e = m->idx[h];
-        if (e == -1) return false;
-        if (e >= 0 && vow_map_keq(m, VOW_MAP_KEY(m, e), k)) {
-            m->idx[h] = -2; m->alive[e] = 0; m->len--; m->last = -1;
+        uint32_t v = m->idx[h];
+        if (v == 0) return false;
+        if (v != VOW_MAP_DEL && vow_map_keq(m, VOW_MAP_KEY(m, v - 1), k)) {
+            int64_t e = v - 1;
+            m->idx[h] = VOW_MAP_DEL; m->alive[e] = 0; m->len--; m->last = -1;
             return true;
         }
         h = (h + 1) & mask;
@@ -803,7 +827,7 @@ static inline bool vow_map_remove(VowMap *m, const void *k) {
 }
 static inline void vow_map_clear(VowMap *m) {
     m->len = m->n = 0; m->last = -1;
-    if (m->idx) memset(m->idx, 0xff, (size_t)m->icap * sizeof(int64_t));
+    if (m->idx) memset(m->idx, 0, (size_t)m->icap * sizeof(uint32_t));
 }
 static inline VowList *vow_map_keys(VowArena *a, VowMap *m, VOW_LOCP) {
     VowList *L = vow_list_new(a, vf_, vl_);

@@ -1,0 +1,22 @@
+// random map operations against a Python dict: the expected output was made by the same steps in Python
+fn main() uses Alloc, Io {
+    var m = map(i64, i64);
+    var seed: u64 = 3u64;
+    var h: u64 = 0;
+    for i in 0..100000 {
+        seed = wrap_add(wrap_mul(seed, 6364136223846793005u64), 1442695040888963407u64);
+        let r = (seed >> 33u64) % 100u64;
+        let k = ((seed >> 13u64) % 3000u64) as i64;
+        var out: i64 = 0;
+        if r < 45 { m.set(k, m.get_or(k, 0) + (i as i64)); }
+        else if r < 70 { if m.remove(k) { out = 1; } }
+        else if r < 90 { out = m.get_or(k, -1); }
+        else if r < 99 { if m.has(k) { out = 2; } }
+        else if r == 99 and (seed >> 50u64) % 50u64 == 0u64 { m.clear(); out = 3; }
+        h = wrap_add(wrap_mul(h, 1099511628211u64), (out as u64) ^ (m.len as u64));
+    }
+    var s = "";
+    var c = 0;
+    for k in m { c += 1; if c <= 50 { s = f"{s}{k}:{m.get(k)},"; } }
+    println(f"{h} {m.len} {s}");
+}

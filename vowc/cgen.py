@@ -652,7 +652,10 @@ class CGen(ExprGen):
             self.emit(f"VowMap *{M} = {self.g(s.iter)};")
             self.loop(f"for (int64_t {j} = 0; {j} < {M}->n; {j}++) {{", s.body,
                       [f"if (!{M}->alive[{j}]) continue;",
-                       f"const {kt} {info.cname} = {kc}VOW_MAP_KEY({M}, {j});"])
+                       f"const {kt} {info.cname} = {kc}VOW_MAP_KEY({M}, {j});",
+                       # the map's one-entry lookup cache (a hint: every lookup checks the key) points at this
+                       # entry, so m.get(k) in the body finds it with no hashing
+                       f"{M}->last = {j};"])
             self.ind -= 1
             self.emit("}")
             return
