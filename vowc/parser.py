@@ -117,7 +117,9 @@ class Parser:
             return ("a for loop takes one name: for a map write for k in m { let v = m.get(k); ... }, and for a list "
                     "with indexes for i in 0..xs.len { let x = xs[i]; ... }", None, None)
         if msg.startswith("expected ':'") and here.text == "=" and self.i >= 2 and self.t[self.i - 2].text == "const":
-            ty = {"int": "i64", "float": "f64", "str": "str"}.get(self.peek(1).kind)
+            if self.peek(1).kind == "str":
+                return ("a const is a number or a bool, not text: write the text where it is used, or return it from a fn", None, None)
+            ty = {"int": "i64", "float": "f64"}.get(self.peek(1).kind)
             fix = {"kind": "insert_text", "line": prev.line, "col": prev.col + len(prev.text), "text": f": {ty}"} if ty else None
             return (f"a const names its type: const {prev.text}: {ty or 'i64'} = ...;", fix, None)
         if here.kind == "kw" and here.text == "example" and msg.startswith("expected 'fn'"):

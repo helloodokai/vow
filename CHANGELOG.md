@@ -1,10 +1,28 @@
 # Changelog
 
-## v0.82
+## v0.83
 
 - Programs built with `--web` run again when built with clang 18 (Ubuntu 24.04). Every one of them stopped with
   "Maximum call stack size exceeded", because the runtime's `memcpy` and `memset` were compiled into calls to
   themselves. vowc now turns on WebAssembly's bulk memory instructions, which every current browser has.
+
+## v0.82
+
+- Video calls from an app's page, for live models like gpt-live-1.2: `page uses Microphone, Camera, Screen, WebRTC;`.
+  `WebRTC` gives the page real calls, with sound and video both ways and a data channel; `Camera` and `Screen` join
+  `Microphone` for `getUserMedia` and `getDisplayMedia`. Each is off unless declared, given to the app's own page
+  only, held to `vow.policy`, and shown on the review card. macOS, iOS (no screen sharing there) and Windows; most
+  Linux builds of WebKitGTK leave WebRTC out, and there the page is told so.
+- A call can send to any address, which no page policy can limit, so the card says that in those words, and an app
+  that declares WebRTC has no sealed frame. Every other app is as closed as before.
+- New example `examples/live_video`: talk to GPT-Live, share the camera or the screen, and see its words. The key
+  never leaves the program.
+- `ws_connect_with(url, headers)` opens a WebSocket with headers such as `Authorization`. A `secret()` in a header or
+  the URL goes to its own host only. On Windows a WebSocket no longer follows a redirect, and a URL with a space or
+  line break in it is refused everywhere.
+- `webhook_ok(secret, id, timestamp, signature, body)` checks a webhook signed the Standard Webhooks way (OpenAI,
+  Resend, Svix), in constant time, and refuses one more than 5 minutes old.
+- A text `const` now gets a message that says what to do; the fix it used to suggest did not compile.
 
 ## v0.81
 

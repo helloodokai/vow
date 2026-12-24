@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .types import EFFECTS
+from .types import EFFECTS, PAGE_EFFECTS
 
 # effects that work through other apps (the window server, the clipboard, notifications, the launcher): a process
 # sandbox would cut them off, so a program using one runs without the OS sandbox; vow.policy still limits it
@@ -71,8 +71,8 @@ def load(entry, d):
         if lib:
             pol.links.add(lib)
             continue
-        if name not in EFFECTS:
-            d.err("E0561", at, f"unknown effect '{name}' in vow.policy; the effects are {', '.join(EFFECTS)}")
+        if name not in EFFECTS + PAGE_EFFECTS:
+            d.err("E0561", at, f"unknown effect '{name}' in vow.policy; the effects are {', '.join(EFFECTS + PAGE_EFFECTS)}")
             continue
         pol.entries.append((effect_text(name, args), file))
     return pol

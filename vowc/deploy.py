@@ -33,7 +33,7 @@ def profile(ck, files):
     src = "\n".join(Path(f).read_text(encoding="utf-8") for f in files)
     secrets = secrets_reached(ck.fns.get("main"))
     calls_out = any(f + "(" in src for f in ("http_get", "http_post", "http_request", "http_all", "http_get_all",
-                                              "tcp_connect", "ws_connect", "ask", "ask_system", "try_ask_system"))
+                                              "tcp_connect", "ws_connect", "ws_connect_with", "ask", "ask_system", "try_ask_system"))
     listens = "tcp_listen(" in src or "http_listen(" in src
     calls_out = calls_out or "Model" in bases or "postgres://" in src or "DATABASE_URL" in src
     return {

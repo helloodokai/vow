@@ -1,15 +1,19 @@
 """What an app's page may reach beyond its own files, declared once at the top of the program:
 
-    page uses Net("api.openai.com"), Microphone, Secret("OPENAI_API_KEY");
+    page uses Net("api.openai.com"), Microphone, Camera, Screen, WebRTC, Secret("OPENAI_API_KEY");
 
 Net names the one host the page may connect to (fetch, WebSocket), over https and wss only: it becomes the page's
-Content Security Policy connect-src, and every other host stays blocked. A page has no WebRTC, declared host or not:
-a call's media goes to whatever address the offer and answer name, which no CSP covers, so each shell turns WebRTC off
-in the engine (WebKit's PeerConnectionEnabled, WebKitGTK's enable-webrtc) or, where Chromium cannot, leaves it no
-address to reach (WebView2: UDP off and every TCP connection through a proxy that answers nothing). Microphone lets the
-page's getUserMedia have the microphone; the shell grants it for the app's own page and nothing else. Secret names
-the keys the page may keep in the system keychain itself, with vowSecret.save(name, value): the value goes from the
-page to the keychain without passing through the program's functions."""
+Content Security Policy connect-src, and every other host stays blocked. Microphone, Camera and Screen let the page's
+getUserMedia and getDisplayMedia have those; the shell grants them for the app's own page and nothing else, and the
+system still asks the person. Secret names the keys the page may keep in the system keychain itself, with
+vowSecret.save(name, value): the value goes from the page to the keychain without passing through the program.
+
+WebRTC is the wide one. A call's media goes to whatever address its offer and answer name, which no CSP covers, so
+naming a host does not hold it. A page that does not declare it has none: each shell turns WebRTC off in the engine
+(WebKit's PeerConnectionEnabled, WebKitGTK's enable-webrtc) or, where Chromium cannot, leaves it no address to reach
+(WebView2: UDP off and every TCP connection through a proxy that answers nothing). A page that declares it may call
+anywhere; the review card and vow.policy say so in those words, and such an app has no sealed frame, since a page the
+app did not write would get the same way out."""
 import json
 import re
 from dataclasses import dataclass
@@ -25,6 +29,9 @@ _PATH = re.compile(r"(?:/[A-Za-z0-9._~%!$&'()+,;=:@-]*)*")
 class PageReach:
     host: str = ""             # "api.openai.com" or "api.openai.com/v1/realtime"
     mic: bool = False
+    cam: bool = False
+    screen: bool = False
+    rtc: bool = False          # WebRTC calls, to any address
     secrets: tuple = ()        # ("OPENAI_API_KEY",): keys the page keeps in the keychain itself
     file: str = ""
     line: int = 0
@@ -37,9 +44,16 @@ class PageReach:
         """For the review card: empty when the page reaches nothing beyond its own files."""
         parts = []
         if self.host:
-            parts.append(f"its page talks only to {self.host} (https and wss, no WebRTC)")
+            parts.append(f"its page talks to {self.host} (https and wss)" if self.rtc else
+                         f"its page talks only to {self.host} (https and wss, no WebRTC)")
+        if self.rtc:
+            parts.append("its page makes WebRTC calls, which can send sound, video and data to any address")
         if self.mic:
             parts.append("its page listens through the microphone")
+        if self.cam:
+            parts.append("its page sees through the camera")
+        if self.screen:
+            parts.append("its page may ask to see the screen")
         if self.secrets:
             parts.append(f"its page keeps {', '.join(self.secrets)} in the keychain, never through the program")
         return "; ".join(parts)
@@ -50,32 +64,42 @@ class PageReach:
 
     def no_call(self):
         """Why the page has no RTCPeerConnection, and what to do instead."""
-        why = ("an app's page has no WebRTC: a call goes to whatever address its offer and answer name, "
-               "which no Content Security Policy covers")
+        if self.rtc:
+            return ("this system's web view has no WebRTC (on Linux, WebKitGTK built without it); "
+                    "talk to the model over a WebSocket, or from the program with realtime_open")
+        why = ("this app's page has no WebRTC: a call goes to whatever address its offer and answer name, "
+               "which no Content Security Policy covers, so the program must say page uses WebRTC")
         if self.host:
-            return f"{why}. Send the microphone to {self.host} over a WebSocket (wss://{self.host}) instead"
-        return f"{why}. Talk with a model from the program with realtime_open, or name a host with page uses Net(\"host\")"
+            return f"{why}. Or send the microphone to {self.host} over a WebSocket (wss://{self.host}) instead"
+        return f"{why}. Or talk with a model from the program with realtime_open"
 
     def guard_js(self):
-        """The page's own refusal, before the shell's: getUserMedia without page uses Microphone, or for the camera,
-        fails at once saying why; a web view with no media capture at all says that, never a silent undefined; and
-        RTCPeerConnection says why the page has none and what to use instead."""
+        """The page's own refusal, before the shell's: getUserMedia and getDisplayMedia fail at once saying what the
+        program must declare; a web view with no media capture at all says that, never a silent undefined; and
+        RTCPeerConnection, where the page has none, says why and what to do."""
+        flag = lambda b: str(b).lower()
         return ("(() => { const md = navigator.mediaDevices, real = md && md.getUserMedia && md.getUserMedia.bind(md);\n"
-                f"  const mic = {str(self.mic).lower()};\n"
+                "  const show = md && md.getDisplayMedia && md.getDisplayMedia.bind(md);\n"
+                f"  const mic = {flag(self.mic)}, cam = {flag(self.cam)}, screen = {flag(self.screen)};\n"
                 "  const no = (why, name) => Promise.reject(new DOMException(why, name || 'NotAllowedError'));\n"
                 "  const ask = c => {\n"
                 "    c = c || {};\n"
-                "    if (c.video) return no(\"an app's page may not use the camera: use camera_start in the program\");\n"
+                "    if (c.video && !cam) return no(\"this app's page may not use the camera: the program needs page uses Camera "
+                "(or shows it with camera_start)\");\n"
                 "    if (c.audio && !mic) return no(\"this app's page may not use the microphone: the program needs page uses Microphone\");\n"
-                "    if (!real) return no(\"this system's web view gives pages no microphone (on Linux, WebKitGTK built without "
-                "media streams); use record_audio in the program instead\", 'NotSupportedError');\n"
+                "    if (!real) return no(\"this system's web view gives pages no microphone or camera (on Linux, WebKitGTK built without "
+                "media streams); use record_audio or camera_start in the program instead\", 'NotSupportedError');\n"
                 "    return real(c);\n"
                 "  };\n"
-                "  if (md) Object.defineProperty(md, 'getUserMedia', { value: ask });\n"
-                "  else Object.defineProperty(navigator, 'mediaDevices', { value: Object.freeze({ getUserMedia: ask, "
+                "  const askShow = c => !screen ? no(\"this app's page may not see the screen: the program needs page uses Screen\")\n"
+                "    : !show ? no(\"this system's web view cannot share the screen (iOS has no screen sharing for pages)\", 'NotSupportedError')\n"
+                "    : show(c);\n"
+                "  if (md) for (const [k, value] of [['getUserMedia', ask], ['getDisplayMedia', askShow]]) Object.defineProperty(md, k, { value });\n"
+                "  else Object.defineProperty(navigator, 'mediaDevices', { value: Object.freeze({ getUserMedia: ask, getDisplayMedia: askShow, "
                 "enumerateDevices: () => Promise.resolve([]) }) });\n"
-                "  // no WebRTC: the shell turns it off in the engine for every frame (Windows: it can reach no address);\n"
-                "  // this only says so, in words, where a page looks first\n"
+                "  // without page uses WebRTC the shell turns it off in the engine for every frame (Windows: it can reach no\n"
+                "  // address); this only says so, in words, where a page looks first\n"
+                f"  if ({flag(self.rtc)} && window.RTCPeerConnection) return;\n"
                 "  const no_call = function () { throw new DOMException(" + json.dumps(self.no_call()) + ", 'NotSupportedError'); };\n"
                 "  for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) Object.defineProperty(window, k, { value: no_call });\n"
                 "})();\n")
@@ -103,17 +127,17 @@ def host_problem(h):
 
 
 def page_reach(pages, d, policy=None, web=False):
-    """pages: every A.Page in the program. At most one, naming Net with one host and Microphone, inside vow.policy."""
+    """pages: every A.Page in the program. At most one, naming Net with one host and the devices, inside vow.policy."""
     if not pages:
         return PageReach()
     if web:
         d.err("E0550", pages[0], "page uses is for an app's page (vowc --app); in a web build the page is the browser's "
-                                 "own, and its network and microphone are the browser's to give",
+                                 "own, and its network, microphone and camera are the browser's to give",
               "build with --app, or keep the page line out of the web build")
     for extra in pages[1:]:
         d.err("E0598", extra, "a program has one page declaration; put the host and the microphone in the first")
     p = pages[0]
-    host, mic, secrets = "", False, []
+    host, has, secrets = "", set(), []
     for e, tok in p.uses:
         base = eff_base(e)
         args = eff_args(e) or ()
@@ -131,8 +155,8 @@ def page_reach(pages, d, policy=None, web=False):
                 d.err("E0598", tok, host_problem(args[0]))
             else:
                 host = args[0]
-        elif base == "Microphone" and not args:
-            mic = True
+        elif base in ("Microphone", "Camera", "Screen", "WebRTC") and not args:
+            has.add(base)
         elif base == "Secret" and args:
             for a in args:
                 if not re.fullmatch(r"[A-Z0-9_]{1,63}", a):
@@ -143,5 +167,5 @@ def page_reach(pages, d, policy=None, web=False):
             d.err("E0598", tok, "page uses Secret names the keys the page may keep, like Secret(\"OPENAI_API_KEY\"); "
                                 "a page that may keep any key is not allowed")
         else:
-            d.err("E0598", tok, f"a page may use Net(\"host\"), Microphone and Secret(\"NAME\"), not {e}")
-    return PageReach(host, mic, tuple(secrets), p.file, p.line)
+            d.err("E0598", tok, f"a page may use Net(\"host\"), Microphone, Camera, Screen, WebRTC and Secret(\"NAME\"), not {e}")
+    return PageReach(host, "Microphone" in has, "Camera" in has, "Screen" in has, "WebRTC" in has, tuple(secrets), p.file, p.line)

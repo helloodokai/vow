@@ -897,7 +897,8 @@ static bool vow_wsc_fill(VowWsc *w, int ms) {
     return true;
 }
 #endif
-/* open a WebSocket to hu (its http:// or https:// form), sending header (one "Name: value" line) if not NULL */
+/* open a WebSocket to hu (its http:// or https:// form), sending header ("Name: value" lines, \r\n between them) if not
+   NULL. A server that answers with a redirect is not followed: the new place is not one the program named. */
 static bool vow_wsc_open(const char *hu, const char *header, VowWsc *wp) {
     VowWsc w; memset(&w, 0, sizeof w);
     const char *p = strstr(hu, "://") + 3;
@@ -908,22 +909,30 @@ static bool vow_wsc_open(const char *hu, const char *header, VowWsc *wp) {
     const char *path = slash ? slash : "/";
 #ifdef _WIN32
     URL_COMPONENTS uc; memset(&uc, 0, sizeof uc); uc.dwStructSize = sizeof uc;
-    wchar_t whost[300], wpath[4096], wextra[4096], wurl[4096], whdr[4096];
+    wchar_t whost[300], wpath[4096], wextra[4096], wurl[4096], *whdr = NULL;
     MultiByteToWideChar(CP_UTF8, 0, hu, -1, wurl, 4096);
     uc.lpszHostName = whost; uc.dwHostNameLength = 300; uc.lpszUrlPath = wpath; uc.dwUrlPathLength = 4096;
     uc.lpszExtraInfo = wextra; uc.dwExtraInfoLength = 4096;
     if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || wcslen(wpath) + wcslen(wextra) >= 4096) return false;
     wcscat(wpath, wextra);                                   /* the query: ?model=... */
-    if (header) MultiByteToWideChar(CP_UTF8, 0, header, -1, whdr, 4096);
     w.ses = WinHttpOpen(L"vow", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!w.ses) return false;
     WinHttpSetTimeouts(w.ses, 10000, 10000, 10000, 0);
     w.con = WinHttpConnect(w.ses, whost, uc.nPort, 0);
     w.req = w.con ? WinHttpOpenRequest(w.con, L"GET", wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                        uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : NULL;
-    if (!w.req || !WinHttpSetOption(w.req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0) ||
-        !WinHttpSendRequest(w.req, header ? whdr : WINHTTP_NO_ADDITIONAL_HEADERS, header ? (DWORD)-1L : 0, NULL, 0, 0, 0) ||
-        !WinHttpReceiveResponse(w.req, NULL)) {
+    DWORD noredir = WINHTTP_DISABLE_REDIRECTS;
+    if (header) {
+        int hn = MultiByteToWideChar(CP_UTF8, 0, header, -1, NULL, 0);
+        whdr = (wchar_t *)calloc((size_t)hn + 1, sizeof *whdr);
+        if (whdr) MultiByteToWideChar(CP_UTF8, 0, header, -1, whdr, hn);
+    }
+    bool sent = w.req && (whdr || !header) && WinHttpSetOption(w.req, WINHTTP_OPTION_DISABLE_FEATURE, &noredir, sizeof noredir) &&
+                WinHttpSetOption(w.req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0) &&
+                WinHttpSendRequest(w.req, whdr ? whdr : WINHTTP_NO_ADDITIONAL_HEADERS, whdr ? (DWORD)-1L : 0, NULL, 0, 0, 0) &&
+                WinHttpReceiveResponse(w.req, NULL);
+    if (whdr) { SecureZeroMemory(whdr, wcslen(whdr) * sizeof *whdr); free(whdr); }
+    if (!sent) {
         if (w.req) WinHttpCloseHandle(w.req); if (w.con) WinHttpCloseHandle(w.con); WinHttpCloseHandle(w.ses); return false;
     }
     w.ws = WinHttpWebSocketCompleteUpgrade(w.req, 0);
@@ -979,20 +988,55 @@ static bool vow_wsc_open(const char *hu, const char *header, VowWsc *wp) {
     *wp = w;
     return true;
 }
-static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) {
+/* headers: "Name: value" lines as http_request takes them, or NULL. Stand-ins from secret() in the URL and the headers are
+   filled in for the URL's own host only. The handshake's own headers are not the caller's to set. */
+static int64_t vow_ws_connect_with(VS_u8 url, VowList *headers, const char *hosts, VOW_LOCP) {
     char hu[4096];
     if (!vow_ws_as_http(url, hu, sizeof hu)) vow_panic("ws_connect: the URL must start with ws:// or wss://", vf_, vl_);
     vow_check_host(hu, strlen(hu), hosts, vf_, vl_);
+    char host[512]; vow_secret_url_host(hu, host, sizeof host);
+    VowMB h = {0};
+    for (int64_t i = 0; headers && i < headers->len; i++) {
+        VS_u8 v = ((VS_u8 *)headers->ptr)[i];
+        if (memchr(v.ptr, '\n', (size_t)v.len) || memchr(v.ptr, '\r', (size_t)v.len) || memchr(v.ptr, 0, (size_t)v.len))
+            vow_panic("ws_connect_with: a header may not contain a line break", vf_, vl_);
+        const uint8_t *colon = (const uint8_t *)memchr(v.ptr, ':', (size_t)v.len);
+        if (!colon || colon == v.ptr) vow_panic("ws_connect_with: a header looks like \"Name: value\"", vf_, vl_);
+        static const char *own[] = { "Host", "Upgrade", "Connection", "Content-Length", "Transfer-Encoding", "Sec-WebSocket-Key",
+                                     "Sec-WebSocket-Version", "Sec-WebSocket-Accept", "Sec-WebSocket-Extensions", "Sec-WebSocket-Protocol" };
+        size_t nl = (size_t)(colon - v.ptr);
+        while (nl && (v.ptr[nl - 1] == ' ' || v.ptr[nl - 1] == '\t')) nl--;
+        for (size_t k = 0; k < sizeof own / sizeof *own; k++) if (nl == strlen(own[k]) && !strncasecmp((const char *)v.ptr, own[k], nl)) {
+            char m[160]; snprintf(m, sizeof m, "ws_connect_with: %s belongs to the WebSocket handshake and is not yours to set", own[k]);
+            vow_panic(m, vf_, vl_);
+        }
+        char *line = (char *)malloc((size_t)v.len + 1); memcpy(line, v.ptr, (size_t)v.len); line[v.len] = 0;
+        size_t en = (size_t)v.len; char *e = vow_http_secret_header(line, host, &en, vf_, vl_);
+        if (h.n) vmb_str(&h, "\r\n");
+        vmb_put(&h, e ? e : line, en);
+        if (e) vow_secret_free(e, en);
+        free(line);
+    }
+    vmb_put(&h, "", 1);                                      /* ends the text */
+    size_t un = 0; char *su = vow_secret_expand((const uint8_t *)hu, strlen(hu), host, VOW_SECRET_URL, &un, vf_, vl_);
+    for (const char *u = su ? su : hu; *u; u++) if ((uint8_t)*u <= ' ' || *u == 127)      /* it goes on the request line */
+        vow_panic("ws_connect: a URL may not contain spaces or line breaks (url_encode a value first)", vf_, vl_);
 #ifdef VOW_IOS
-    return -1;                                   /* not on iOS yet: ws_connect says it could not connect */
+    bool ok = false; VowWsc w;                               /* not on iOS yet: ws_connect says it could not connect */
+    (void)w;
+#else
+    VowWsc w; bool ok = un < 4096 && vow_wsc_open(su ? su : hu, h.n > 1 ? h.p : NULL, &w);
 #endif
-    VowWsc w;
-    if (!vow_wsc_open(hu, NULL, &w)) return -1;
+    if (su) vow_secret_free(su, un);
+    { volatile char *z = h.p; for (size_t i = 0; i < h.n; i++) z[i] = 0; }
+    vmb_free(&h);
+    if (!ok) return -1;
     w.id = VOW_WSC_BASE + (int64_t)vow_wsc_n + 1;
     vow_wsc = (VowWsc *)realloc(vow_wsc, (vow_wsc_n + 1) * sizeof *vow_wsc);
     vow_wsc[vow_wsc_n++] = w;
     return w.id;
 }
+static int64_t vow_ws_connect(VS_u8 url, const char *hosts, VOW_LOCP) { return vow_ws_connect_with(url, NULL, hosts, vf_, vl_); }
 static void vow_wsc_shut(VowWsc *w) {
 #ifdef _WIN32
     WinHttpWebSocketShutdown(w->ws, 1000, NULL, 0);       /* say goodbye without waiting for the reply */

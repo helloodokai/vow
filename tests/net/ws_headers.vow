@@ -1,0 +1,23 @@
+// ws_connect_with and webhook_ok, driven by _ws_header_checks in tests/run.py
+fn main() uses Io, Net("127.0.0.1"), Secret, Clock, Alloc {
+    if arg(1) == "hook" {
+        println(f"{webhook_ok(secret("TEST_HOOK", ""), arg(2), arg(3), arg(4), arg(5))}");
+        return;
+    }
+    var headers = list_of(["X-Id: a1"]);
+    var url = arg(2);
+    if arg(1) == "header" {
+        headers.push(arg(3));
+    } else {
+        let key = secret("TEST_WS_KEY", "127.0.0.1");
+        headers.push(f"Authorization: Bearer {key}");
+        url = f"{url}?tag={key}";
+    }
+    let ws = ws_connect_with(url, headers);
+    if ws < 0 {
+        println("no connection");
+        return;
+    }
+    println(ws_next(ws, 3000).body);
+    ws_close(ws);
+}

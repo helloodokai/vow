@@ -551,6 +551,57 @@ def _fix_cross_file():
 _fix_cross_file()
 
 # the HTTP server: methods, pipelining, chunked bodies, refusals, header injection, SSE, WebSockets, clean shutdown
+def _ws_header_checks():
+    """ws_connect_with: the headers and a secret in the URL arrive, a redirect is not followed, and what could break the
+    handshake is refused; webhook_ok: genuine, second of two signatures, forged and old."""
+    import base64, hashlib, hmac, socket
+    d = Path(tempfile.mkdtemp())
+    exe = d / ("ws" + (".exe" if WINDOWS else ""))
+    b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ws_headers.vow"), "-o", str(exe)], capture_output=True, text=True)
+    if b.returncode:
+        return result(False, "ws_connect_with builds", b.stderr[-800:])
+    srv, seen = socket.create_server(("127.0.0.1", 0)), []
+    port = srv.getsockname()[1]
+    def serve():
+        while True:
+            try: c, _ = srv.accept()
+            except OSError: return
+            r = b""
+            while b"\r\n\r\n" not in r:
+                got = c.recv(4096)
+                if not got: break
+                r += got
+            seen.append(r.decode())
+            if "/moved" in seen[-1]:
+                c.sendall(f"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/v1/live\r\nContent-Length: 0\r\n\r\n".encode()); c.close(); continue
+            key = next((x.split(": ")[1] for x in seen[-1].split("\r\n") if x.lower().startswith("sec-websocket-key")), "")
+            acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+            c.sendall(f"HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode() + b"\x81\x02hi")
+    threading.Thread(target=serve, daemon=True).start()
+    raw, body = os.urandom(24), '{"type":"live.transport.connected"}'
+    env = dict(os.environ, TEST_WS_KEY="sk&1", TEST_HOOK="whsec_" + base64.b64encode(raw).decode())
+    def sign(ts): return "v1," + base64.b64encode(hmac.new(raw, f"wh_1.{ts}.{body}".encode(), hashlib.sha256).digest()).decode()
+    def go(*args):
+        p = subprocess.run([str(exe), *args], env=env, capture_output=True, text=True, timeout=30)
+        return p.stdout + p.stderr
+    out = go("connect", f"ws://127.0.0.1:{port}/v1/live")
+    req = seen[0] if seen else ""
+    result(out.strip() == "hi" and "/v1/live?tag=sk%261" in req and "Authorization: Bearer sk&1\r\n" in req and "X-Id: a1\r\n" in req,
+           "ws_connect_with: the headers and the secret reach the service", out + req)
+    out, n = go("connect", f"ws://127.0.0.1:{port}/moved"), len(seen)
+    result(out.strip() == "no connection" and n == 2, "ws_connect_with: a redirect is not followed, so the key stays with its host", out + repr(seen[2:]))
+    for h, why in (("A: b\r\nC: d", "line break"), ("host: evil", "Host belongs to the WebSocket handshake"), ("nocolon", "Name: value")):
+        out = go("header", f"ws://127.0.0.1:{port}/x", h)
+        result(why in out, f"ws_connect_with: refuses the header {h!r}", out)
+    out = go("header", f"ws://127.0.0.1:{port}/x HTTP/1.1\r\nEvil: 1", "A: b")
+    result("spaces or line breaks" in out and len(seen) == 2, "ws_connect: a URL cannot add to the request", out)
+    srv.close()
+    now, old = str(int(time.time())), str(int(time.time()) - 900)
+    got = [go("hook", "wh_1", *a).strip() for a in ((now, sign(now), body), (now, "v1,AAAA " + sign(now), body), (now, sign(now), body + " "),
+                                                    (now, "v1a," + sign(now)[3:], body), (old, sign(old), body), ("", sign(now), body))]
+    result(got == ["true", "true", "false", "false", "false", "false"], "webhook_ok: genuine and rotated signatures pass; forged, old and malformed ones do not", repr(got))
+
+
 def _server_checks():
     import socket, base64, hashlib, struct
     port = 8797
@@ -606,6 +657,7 @@ def _server_checks():
         except subprocess.TimeoutExpired: wp.kill(); wout, werr = wp.communicate(); werr += "\n(stopped after 30 s)"
         result(wb.returncode == 0 and wout == "echo one\necho two ✓\ntimeout\n", "ws_connect, ws_send, ws_next",
                wb.stderr[-300:] + wout + werr[-400:])
+        _ws_header_checks()
         if os.name != "nt":                      # SIGTERM mid-request: that request is still answered
             s = socket.create_connection(("127.0.0.1", port))
             s.sendall(b"POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nhalf")
@@ -2006,6 +2058,48 @@ PAGE_RTC_PROBE = PAGE_RTC_TRY + r"""
   return out;"""
 
 
+# page uses WebRTC: what a call to a live model needs is there (gathering no address), and the sealed frame is not
+PAGE_CALL_PROBE = r"""
+  const out = { ctor: typeof RTCPeerConnection, show: typeof MediaDevices === "function" && typeof MediaDevices.prototype.getDisplayMedia };
+  const p = new RTCPeerConnection();
+  p.addTransceiver("audio"); p.addTransceiver("video", { direction: "sendonly" }); p.createDataChannel("oai-events");
+  const sdp = (await p.createOffer()).sdp;
+  out.audio = /m=audio/.test(sdp); out.opus = /opus/i.test(sdp); out.video = /m=video/.test(sdp); out.h264 = /H264/.test(sdp); out.data = /m=application/.test(sdp);
+  p.close();
+  const c = document.createElement("canvas"); c.getContext("2d").fillRect(0,0,9,9);
+  out.canvas = c.captureStream(5).getVideoTracks().length;
+  const s = await fetch("/_vow/sealed"); out.sealed = s.status + " " + await s.text();
+  const f = document.createElement("iframe"); let v = ""; document.addEventListener("securitypolicyviolation", e => v = e.violatedDirective); f.src = "/_vow/sealed"; document.body.append(f);
+  await new Promise(r => setTimeout(r, 500)); out.frame = v;
+  return out;"""
+
+# examples/live_video's own page through a whole call, with a second connection in the page as the model: the voice, the
+# transcript, the camera on and off, and the close. Stand-in devices; gathers addresses, so CI and the Simulator only.
+LIVE_VIDEO_PROBE = r"""
+  const b = new RTCPeerConnection(), got = [], heard = []; let ch;
+  b.ontrack = e => got.push(e.track.kind);
+  b.ondatachannel = e => { ch = e.channel; ch.onmessage = m => { const x = JSON.parse(m.data); heard.push(x.type); if (x.type === "session.close") ch.send('{"type":"session.closed"}'); };
+    ch.onopen = () => ch.send('{"type":"session.started","session":{"id":"live_1"}}'); if (ch.readyState === "open") ch.onopen(); };
+  const wait = async f => { for (let i = 0; i < 100 && !f(); i++) await new Promise(r => setTimeout(r, 100)); return !!f(); };
+  const out = {};
+  try {
+    await talk.start(async sdp => { await b.setRemoteDescription({ type: "offer", sdp }); await b.setLocalDescription(await b.createAnswer()); await gathered(b); return { sdp: b.localDescription.sdp, error: "" }; });
+    out.ready = await wait(() => talk.ready);
+    ch.send('{"type":"session.output_transcript.delta","delta":"hi there"}');
+    out.said = await wait(() => $("said").textContent === "hi there");
+    const sent = async () => { let n = 0; (await talk.peer.getStats()).forEach(s => { if (s.type === "outbound-rtp" && s.kind === "video") n = s.bytesSent; }); return n; };
+    out.before = await sent();
+    $("camera").onclick(); await wait(() => talk.seen);
+    for (let i = 0; i < 60 && !(out.camera = await sent() > out.before); i++) await new Promise(r => setTimeout(r, 100));
+    out.label = $("camera").textContent;
+    await talk.share(null); out.off = talk.seen === null && $("view").hidden;
+    $("go").onclick(); out.ended = await wait(() => !talk.peer);
+  } catch (e) { out.error = e.name + ": " + e.message; }
+  b.close(); out.got = got.sort().join(); out.heard = heard.join(); return out;"""
+LIVE_VIDEO_OK = {"ready": True, "said": True, "before": 0, "camera": True, "label": "Stop camera", "off": True, "ended": True,
+                 "got": "audio,video", "heard": "session.instructions.append,session.instructions.append,session.close"}
+
+
 def _page_secret_checks(system, tmp):
     """page uses Secret("NAME"): vowSecret.save keeps the key in the keychain without calling the program, a name the
     program did not list is refused, and the program then finds the key with has_secret. Writing to the keychain runs
@@ -2050,7 +2144,8 @@ def _page_checks(system, tmp):
     the page's CSP, and getUserMedia has the microphone only when declared. The microphone half runs in CI only (a fake
     device there; never a prompt or a real microphone on someone's machine)."""
     builds = {}
-    for kind, head in (("declared", 'page uses Net("example.com"), Microphone;\n'), ("undeclared", "")):
+    for kind, head in (("declared", 'page uses Net("example.com"), Microphone;\n'), ("undeclared", ""),
+                       ("calls", "page uses Microphone, Camera, Screen, WebRTC;\n")):
         d = Path(tempfile.mkdtemp(dir=tmp), "talk")
         (d / "ui").mkdir(parents=True)
         (d / "ui" / "index.html").write_text("<p>talk</p>")
@@ -2062,9 +2157,10 @@ def _page_checks(system, tmp):
             return
         if system == "Darwin":
             info = plistlib.loads((out / "Contents/Info.plist").read_bytes())
-            builds[kind] = (out / "Contents/MacOS" / info["CFBundleExecutable"], "NSMicrophoneUsageDescription" in info)
+            builds[kind] = (out / "Contents/MacOS" / info["CFBundleExecutable"], "NSMicrophoneUsageDescription" in info,
+                            "NSCameraUsageDescription" in info and "NSLocalNetworkUsageDescription" in info)
         else:
-            builds[kind] = (out, None)
+            builds[kind] = (out, None, None)
 
     def probe(kind, js, **env):
         try:
@@ -2086,7 +2182,7 @@ def _page_checks(system, tmp):
 
     # no WebRTC, by any road: every realm a hostile page can make has no constructor, or one that reaches nothing
     gather = "true" if os.environ.get("CI") else "false"
-    rtc = {k: probe(k, PAGE_RTC_PROBE.replace("GATHER", gather)) for k in builds}
+    rtc = {k: probe(k, PAGE_RTC_PROBE.replace("GATHER", gather)) for k in ("declared", "undeclared")}
     out = json.dumps({k: v[0] for k, v in rtc.items()}) + "".join(v[1][-300:] for v in rtc.values())
     realms = ("blank", "index", "srcdoc", "sandboxed", "js", "worker")
     # a realm the engine never makes answers "no answer"; WebView2 runs the page's guard in every frame, so there a
@@ -2109,6 +2205,17 @@ def _page_checks(system, tmp):
     if system == "Darwin":
         result(builds["declared"][1] is True and builds["undeclared"][1] is False,
                "app: the bundle says why it wants the microphone only when the page declares it", str(builds))
+        result(builds["calls"][2] is True and builds["declared"][2] is False,
+               "app: the bundle says why it wants the camera and the local network only when the page declares them", str(builds))
+    call, clog = probe("calls", PAGE_CALL_PROBE)
+    out = json.dumps(call) + clog[-300:]
+    if system == "Linux" and "built without it" in call.get("probe_error", ""):
+        print("NOTE  app: this WebKitGTK has no WebRTC, and page uses WebRTC says so")
+    else:
+        result(all(call.get(k) is True for k in ("audio", "opus", "video", "h264", "data")) and call.get("canvas") == 1 and call.get("show") == "function",
+               "app: with page uses WebRTC the page offers a call: Opus, H.264 video, a data channel, a canvas as video", out)
+        result(call.get("sealed", "").startswith("403") and "WebRTC" in call.get("sealed", "") and "frame-src" in call.get("frame", ""),
+               "app: a page with WebRTC has no sealed frame, so a page the app did not write gets no way out", out)
 
     if not os.environ.get("CI"):
         print("SKIP  app: page uses Microphone runs in CI only (a fake microphone there; no prompt on this machine)")
@@ -2123,7 +2230,19 @@ def _page_checks(system, tmp):
            and not und.get("mic", "").startswith("granted") and "microphone: allowed" not in ulog,
            "app: without page uses Microphone the page never gets the microphone, even past its guard", out)
     result(not dec.get("cam", "").startswith("granted") and "microphone: allowed" not in ulog,
-           "app: a page never gets the camera", out)
+           "app: without page uses Camera the page never gets the camera, even past its guard", out)
+    call, clog = probe("calls", PAGE_MIC_PROBE, VOW_APP_FAKE_MIC="1")
+    result(call.get("capture") != "function" or (call.get("cam") == "granted" and "the page asked for the camera: allowed" in clog),
+           "app: with page uses Camera the shell grants the camera to the app's own page", json.dumps(call) + clog[-600:])
+    if system != "Linux":
+        exe = Path(tmp, "LiveVideo.app") if system == "Darwin" else Path(tmp, "live-video.exe")
+        b = subprocess.run(VOWC + ["build", str(ROOT / "examples/live_video/main.vow"), "--app", "-o", str(exe)], capture_output=True, text=True)
+        if system == "Darwin":
+            exe = exe / "Contents/MacOS" / plistlib.loads((exe / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+        builds["live_video"] = (exe, None, None)
+        got, glog = probe("live_video", LIVE_VIDEO_PROBE, VOW_APP_FAKE_MIC="1")
+        result(got == LIVE_VIDEO_OK, "app: the live video page makes a whole WebRTC call: voice, transcript, camera on and off, close",
+               json.dumps(got) + b.stderr[-300:] + glog)
     # the live voice example's own page, against a stand-in host: an echo server takes the place of OpenAI, and what
     # comes back is the page's own audio, read the way it reads the model's
     if dec.get("capture") == "function":
@@ -2617,6 +2736,14 @@ def _ios_checks():
            and got.get("kc") == "true/true/true/false" and got.get("desk") == "true/true/false/false" and got.get("w", 9999) < 1100 and got.get("top", "").strip().endswith("px"),
            "ios: in the Simulator the page calls Vow, HTTPS works without libcurl, run() gives -1, the keychain keeps a key, the clipboard round-trips, files and apps stay closed, and the page fits the phone", out)
     result(got.get("loop") == ["done", ["ready"]], "ios: with fn main, the loop answers a page call later and page_send reaches vow.on", out)
+    try:
+        p = subprocess.run(VOWC + ["run", str(ROOT / "examples/live_video/main.vow"), "--app", "--target", "ios"],
+                           env=dict(os.environ, VOW_APP_PROBE=LIVE_VIDEO_PROBE, VOW_APP_FAKE_MIC="1"), capture_output=True, text=True, timeout=900)
+        got = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
+        result(got == [LIVE_VIDEO_OK], "ios: the live video page makes a whole WebRTC call: voice, transcript, camera on and off, close",
+               p.stdout[-600:] + p.stderr[-600:])
+    except (subprocess.TimeoutExpired, ValueError) as e:
+        result(False, "ios: the live video page makes a whole WebRTC call", str(e)[-600:])
     _ios_pim()
     _ios_presence()
 

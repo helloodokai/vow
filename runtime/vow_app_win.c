@@ -232,7 +232,9 @@ HANDLER(ICoreWebView2WebResourceRequestedEventHandler,
             HANDLE t = CreateThread(NULL, 0, frame_wait, j, 0, NULL);
             if (t) CloseHandle(t);
         } else { free(j); respond(args, 500, "text/plain", NULL, 0, NULL, NULL); }
-    } else if (!strcmp(path, VOW_APP_SEALED_PATH))
+    } else if (!strcmp(path, VOW_APP_SEALED_PATH) && vow_app_rtc)
+        respond(args, 403, "text/plain", (unsigned char *)strdup(VOW_APP_SEALED_NONE), sizeof VOW_APP_SEALED_NONE - 1, NULL, NULL);
+    else if (!strcmp(path, VOW_APP_SEALED_PATH))
         respond(args, 200, "text/html", (unsigned char *)strdup(vow_app_sealed_page), sizeof vow_app_sealed_page - 1, "Content-Security-Policy", VOW_APP_SEALED_CSP);
     else if (!vow_app_clean_path(path, rel, sizeof rel)) respond(args, 403, "text/plain", NULL, 0, NULL, NULL);
     else {
@@ -338,7 +340,7 @@ HANDLER(ICoreWebView2NavigationStartingEventHandler,
     CoTaskMemFree(uri);
     return S_OK;
 })
-/* the microphone: only when page uses Microphone declares it, only for the app's own page; every other permission is refused */
+/* the microphone and camera: each only when the page declares it, only for the app's own page; every other permission is refused */
 HANDLER(ICoreWebView2PermissionRequestedEventHandler,
         (ICoreWebView2PermissionRequestedEventHandler *This, ICoreWebView2 *sender, ICoreWebView2PermissionRequestedEventArgs *args), {
     (void)This; (void)sender;
@@ -351,6 +353,21 @@ HANDLER(ICoreWebView2PermissionRequestedEventHandler,
     bool ok = (audio || video) && vow_app_media_ok(own, audio, video);
     if (!audio && !video) fprintf(stderr, "vow: the page asked for permission %d: refused\n", (int)kind);
     ICoreWebView2PermissionRequestedEventArgs_put_State(args, ok ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
+    CoTaskMemFree(uri);
+    return S_OK;
+})
+/* the screen: only with page uses Screen, only for the app's own page. Chromium then asks which screen or window. */
+HANDLER(ICoreWebView2ScreenCaptureStartingEventHandler,
+        (ICoreWebView2ScreenCaptureStartingEventHandler *This, ICoreWebView2 *sender, ICoreWebView2ScreenCaptureStartingEventArgs *args), {
+    (void)This; (void)sender;
+    ICoreWebView2FrameInfo *from = NULL;
+    LPWSTR uri = NULL;
+    if (SUCCEEDED(ICoreWebView2ScreenCaptureStartingEventArgs_get_OriginalSourceFrameInfo(args, &from)) && from) {
+        ICoreWebView2FrameInfo_get_Source(from, &uri);
+        ICoreWebView2FrameInfo_Release(from);
+    }
+    bool own = uri && !wcsncmp(uri, ORIGIN L"/", wcslen(ORIGIN) + 1);
+    if (!vow_app_screen_ok(own)) ICoreWebView2ScreenCaptureStartingEventArgs_put_Cancel(args, TRUE);
     CoTaskMemFree(uri);
     return S_OK;
 })
@@ -442,6 +459,11 @@ HANDLER(ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
     ICoreWebView2_add_NavigationStarting(webview, &ICoreWebView2NavigationStartingEventHandler_obj, &tok);
     ICoreWebView2_add_NewWindowRequested(webview, &ICoreWebView2NewWindowRequestedEventHandler_obj, &tok);
     ICoreWebView2_add_PermissionRequested(webview, &ICoreWebView2PermissionRequestedEventHandler_obj, &tok);
+    ICoreWebView2_27 *w27 = NULL;                                 /* an older runtime: the page's own guard refuses */
+    if (SUCCEEDED(ICoreWebView2_QueryInterface(webview, &IID_ICoreWebView2_27, (void **)&w27))) {
+        ICoreWebView2_27_add_ScreenCaptureStarting(w27, &ICoreWebView2ScreenCaptureStartingEventHandler_obj, &tok);
+        ICoreWebView2_27_Release(w27);
+    }
     ICoreWebView2_add_NavigationCompleted(webview, &ICoreWebView2NavigationCompletedEventHandler_obj, &tok);
     wchar_t *js = wide(vow_app_js, strlen(vow_app_js));
     if (js) ICoreWebView2_AddScriptToExecuteOnDocumentCreated(webview, js, NULL);
@@ -465,21 +487,21 @@ HANDLER(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler,
 
 /* ---------- the browser switches ----------
    The runtime is started directly, not through Microsoft's loader, so it takes browser switches only as options.
-   No WebRTC for the page: a call's media goes to whatever address its offer and answer name, which no CSP covers,
+   No WebRTC for the page unless it says page uses WebRTC: a call's media goes to whatever address its offer and answer name, which no CSP covers,
    and Chromium has no switch that takes RTCPeerConnection away (an empty iframe always has a fresh one). So WebRTC
    gets no address to reach: no UDP at all, and every TCP connection through a proxy at 127.0.0.1:1, where nothing
    answers. The one host page uses Net names goes direct; <-loopback> takes away Chromium's own exception for this
    machine. The page's own files never reach the proxy: this process answers every request first.
-   VOW_APP_FAKE_MIC (debug builds only) adds Chromium's stand-in microphone, so tests reach the permission decision
+   With page uses WebRTC a call may use UDP, straight to where it is going; the proxy still holds everything else.
+   VOW_APP_FAKE_MIC (debug builds only) adds Chromium's stand-in microphone and camera, so tests reach the permission decision
    on a machine with no microphone. */
 static wchar_t browser_args[600];
 static void make_browser_args(void) {
     int host = (int)strcspn(vow_app_host, "/");                    /* the host alone: a proxy is chosen per host */
     if (host > 253) host = 0;                                        /* never: page uses Net checks the name */
     _snwprintf(browser_args, sizeof browser_args / sizeof browser_args[0] - 1,
-               L"--force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:1 "
-               L"--proxy-bypass-list=<-loopback>%ls%.*hs%ls",
-               host ? L";" : L"", host, vow_app_host, vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? L" --use-fake-device-for-media-stream" : L"");
+               L"%ls--proxy-server=http://127.0.0.1:1 --proxy-bypass-list=<-loopback>%ls%.*hs%ls",
+               vow_app_rtc ? L"" : L"--force-webrtc-ip-handling-policy=disable_non_proxied_udp ", host ? L";" : L"", host, vow_app_host, vow_app_debug && getenv("VOW_APP_FAKE_MIC") ? L" --use-fake-device-for-media-stream" : L"");
 }
 static HRESULT STDMETHODCALLTYPE opt_qi(ICoreWebView2EnvironmentOptions *This, REFIID riid, void **out) {
     if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_ICoreWebView2EnvironmentOptions)) { *out = This; return S_OK; }

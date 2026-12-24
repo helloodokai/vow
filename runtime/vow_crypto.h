@@ -148,6 +148,55 @@ static VS_u8 vow_b64_dec(VowArena *a, VS_u8 s, VOW_LOCP) {
 static VS_u8 vow_base64_encode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_enc(a, s, false, vf_, vl_); }
 static VS_u8 vow_base64url_encode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_enc(a, s, true, vf_, vl_); }
 static VS_u8 vow_base64_decode(VowArena *a, VS_u8 s, VOW_LOCP) { return vow_b64_dec(a, s, vf_, vl_); }
+/* Standard Webhooks (OpenAI, Resend, Svix): HMAC-SHA256 of "id.timestamp.body" with the base64 key after whsec_; the header
+   holds one or more "v1,<base64>" with spaces between. Every candidate is compared in constant time; anything malformed,
+   and a timestamp more than 5 minutes from now, is not genuine. */
+static bool vow_webhook_ok(VS_u8 secret, VS_u8 id, VS_u8 ts, VS_u8 sig, VS_u8 body, VOW_LOCP) {
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if (!id.len || ts.len < 1 || ts.len > 12) return false;
+    int64_t at = 0;
+    for (int64_t i = 0; i < ts.len; i++) { if (ts.ptr[i] < '0' || ts.ptr[i] > '9') return false; at = at * 10 + (ts.ptr[i] - '0'); }
+    int64_t age = (int64_t)time(NULL) - at;
+    if (age > 300 || age < -300) return false;
+    char *k; size_t kn; secret = vow_secret_local(secret, &k, &kn, vf_, vl_);
+    if (secret.len > 6 && !memcmp(secret.ptr, "whsec_", 6)) { secret.ptr += 6; secret.len -= 6; }
+    uint8_t key[256]; size_t n = 0; uint32_t acc = 0; int bits = 0; bool ok = true;
+    while (secret.len && secret.ptr[secret.len - 1] == '=') secret.len--;
+    for (int64_t i = 0; ok && i < secret.len; i++) {
+        const char *p = secret.ptr[i] ? strchr(T, secret.ptr[i]) : NULL;
+        if (!p || n >= sizeof key) { ok = false; break; }
+        acc = acc << 6 | (uint32_t)(p - T); bits += 6;
+        if (bits >= 8) { bits -= 8; key[n++] = (uint8_t)(acc >> bits); }
+    }
+    uint8_t mac[32]; char want[48];
+    if (n < 16) ok = false;                                  /* no key, or one too short to sign with */
+    if (ok) {
+        size_t mn = (size_t)(id.len + ts.len + body.len) + 2; uint8_t *m = (uint8_t *)malloc(mn), *o = m;
+        if (!m) vow_panic("webhook_ok: out of memory", vf_, vl_);
+        memcpy(o, id.ptr, (size_t)id.len); o += id.len; *o++ = '.';
+        memcpy(o, ts.ptr, (size_t)ts.len); o += ts.len; *o++ = '.';
+        if (body.len) memcpy(o, body.ptr, (size_t)body.len);
+        vow_hmac_raw(key, n, m, mn, mac); free(m);
+        size_t w = 0;
+        for (int i = 0; i < 32; i += 3) {
+            uint32_t v = (uint32_t)mac[i] << 16 | (i + 1 < 32 ? (uint32_t)mac[i + 1] << 8 : 0) | (i + 2 < 32 ? mac[i + 2] : 0);
+            want[w++] = T[v >> 18 & 63]; want[w++] = T[v >> 12 & 63]; want[w++] = i + 1 < 32 ? T[v >> 6 & 63] : '='; want[w++] = i + 2 < 32 ? T[v & 63] : '=';
+        }
+        want[w] = 0;
+    }
+    vow_secret_free(k, kn);
+    { volatile uint8_t *z = key; for (size_t i = 0; i < sizeof key; i++) z[i] = 0; }
+    bool good = false;
+    for (int64_t i = 0; ok && i < sig.len;) {
+        int64_t e = i; while (e < sig.len && sig.ptr[e] != ' ') e++;
+        if (e - i == 47 && !memcmp(sig.ptr + i, "v1,", 3)) {
+            volatile uint8_t d = 0; for (int j = 0; j < 44; j++) d |= (uint8_t)(sig.ptr[i + 3 + j] ^ (uint8_t)want[j]);
+            if (!d) good = true;
+        }
+        i = e + 1;
+    }
+    return good;
+}
 
 static bool vow_url_safe(uint8_t c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';

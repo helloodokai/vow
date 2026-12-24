@@ -1,0 +1,5 @@
+// expect E0101 "not text"
+const NAME = "x";
+
+fn main() {
+}

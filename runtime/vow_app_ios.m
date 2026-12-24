@@ -269,13 +269,15 @@ void vow_app_camera_stop(void) {
 /* ---------- the page ---------- */
 #include "vow_app_sealed.h"
 extern const char vow_app_connect[];     /* page uses Net("host"): "https://host wss://host", or "" */
+extern const bool vow_app_rtc;           /* page uses WebRTC */
 bool vow_app_media_ok(bool own_page, bool audio, bool video);
 static NSString *CSP;                    /* nothing but the app's own files, and the host page uses Net names */
 static void makeCSP(void) {
     CSP = [NSString stringWithFormat:@"default-src vow:; script-src vow: 'unsafe-inline'; style-src vow: 'unsafe-inline'; "
                                      @"img-src vow: data: blob:; media-src vow: blob: mediastream:; font-src vow: data:; connect-src vow:%s%s; "
-                                     @"worker-src vow: blob:; frame-src vow://app" VOW_APP_SEALED_PATH "; object-src 'none'",
-                                     vow_app_connect[0] ? " " : "", vow_app_connect];
+                                     @"worker-src vow: blob:; frame-src %s; object-src 'none'",
+                                     vow_app_connect[0] ? " " : "", vow_app_connect,
+                                     vow_app_rtc ? "'none'" : "vow://app" VOW_APP_SEALED_PATH];
 }
 
 static NSString *mimeFor(NSString *ext) {
@@ -315,6 +317,10 @@ static NSString *mimeFor(NSString *ext) {
     NSString *path = u.path.length ? u.path : @"/";
     if (![u.host isEqualToString:@"app"]) { [self answer:task status:404 type:@"text/plain" body:nil extra:nil]; return; }
     if ([path isEqualToString:@VOW_APP_SEALED_PATH]) {
+        if (vow_app_rtc) {
+            [self answer:task status:403 type:@"text/plain" body:[@VOW_APP_SEALED_NONE dataUsingEncoding:NSUTF8StringEncoding] extra:nil];
+            return;
+        }
         [self answer:task status:200 type:@"text/html" body:[NSData dataWithBytes:vow_app_sealed_page length:sizeof vow_app_sealed_page - 1]
                extra:@{@"Content-Security-Policy": @VOW_APP_SEALED_CSP}];
         return;
@@ -354,11 +360,16 @@ static NSString *mimeFor(NSString *ext) {
 }
 @end
 
-/* An app's page has no WebRTC, in any frame. A call goes to whatever address its SDP names and no CSP covers it, so
-   page uses Net could not hold it to one host; a script guard is no answer either, since an empty iframe brings a fresh
-   RTCPeerConnection. This is WebKit's own switch, for every frame of the view. A WebKit without it would leave the page
-   that way out, so the app does not open. */
-static void noPeerConnections(WKPreferences *p) {
+/* Unless the program says page uses WebRTC, the page has none, in any frame. A call goes to whatever address its SDP
+   names and no CSP covers it, so page uses Net could not hold it to one host; a script guard is no answer either, since
+   an empty iframe brings a fresh RTCPeerConnection. This is WebKit's own switch, for every frame of the view. A WebKit
+   without it would leave the page that way out, so the app does not open. */
+static void peerConnections(WKPreferences *p) {
+    if (vow_app_rtc) {
+        SEL on = NSSelectorFromString(@"_setPeerConnectionEnabled:");
+        if ([p respondsToSelector:on]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, on, YES);
+        return;
+    }
     SEL off = NSSelectorFromString(@"_setPeerConnectionEnabled:"), state = NSSelectorFromString(@"_peerConnectionEnabled");
     if ([p respondsToSelector:off]) ((void (*)(id, SEL, BOOL))objc_msgSend)(p, off, NO);
     if (![p respondsToSelector:state] || ((BOOL (*)(id, SEL))objc_msgSend)(p, state)) {
@@ -445,7 +456,7 @@ void vow_app_push(const char *quoted, size_t n) {
     return nil;
 }
 
-/* the microphone: only when page uses Microphone declares it, only for the app's own page; never the camera */
+/* the microphone and camera: each only when the page declares it, and only for the app's own page */
 - (void)webView:(WKWebView *)wv requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin initiatedByFrame:(WKFrameInfo *)frame
            type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision))decide API_AVAILABLE(ios(15.0)) {
     bool own = [origin.protocol isEqualToString:@"vow"] && [origin.host isEqualToString:@"app"];
@@ -505,10 +516,14 @@ static NSString *insetsJS(UIEdgeInsets e) {
         injectionTime:WKUserScriptInjectionTimeAtDocumentEnd forMainFrameOnly:YES]];
     cfg.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];   /* no cookies or storage outlive the run */
     cfg.allowsInlineMediaPlayback = YES;
-    noPeerConnections(cfg.preferences);
+    peerConnections(cfg.preferences);
     cfg.preferences.javaScriptCanOpenWindowsAutomatically = YES;   /* window.open after an await still opens; the rule above decides where */
     cfg.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     if (@available(iOS 18.0, *)) cfg.writingToolsBehavior = UIWritingToolsBehaviorNone;   /* no Writing Tools button on text fields */
+    /* VOW_APP_FAKE_MIC (debug builds only): WebKit's own stand-in devices, as on the Mac */
+    SEL mock = NSSelectorFromString(@"_setMockCaptureDevicesEnabled:");
+    if (vow_app_debug && getenv("VOW_APP_FAKE_MIC") && [cfg.preferences respondsToSelector:mock])
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(cfg.preferences, mock, YES);
     self.web = iosWeb = [[WKWebView alloc] initWithFrame:UIScreen.mainScreen.bounds configuration:cfg];
     self.web.navigationDelegate = self.bridge;
     self.web.UIDelegate = self.bridge;

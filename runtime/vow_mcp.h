@@ -818,18 +818,23 @@ static VowMcpCall vow_app_fn;
 static void (*vow_app_main)(void);     /* the program's fn main, when it has one */
 #ifdef VOW_APP
 int vow_app_run(const char *name);                         /* vow_app_mac.m: runs the app; returns the exit code */
-/* Every shell asks here when the page wants a device (getUserMedia): the microphone, only when the program says
-   page uses Microphone, and only for the app's own page; never the camera (the program has camera_start).
+/* Every shell asks here when the page wants a device (getUserMedia, getDisplayMedia): each only when the program
+   says page uses Microphone, Camera or Screen, and only for the app's own page. The system still asks the person.
    Each decision is one line on stderr, so a refusal is never silent. */
-extern const bool vow_app_mic;
-bool vow_app_media_ok(bool own_page, bool audio, bool video) {
-    bool ok = own_page && audio && !video && vow_app_mic;
-    fprintf(stderr, "vow: the page asked for the %s: %s\n", audio && video ? "microphone and camera" : audio ? "microphone" : "camera",
-            ok ? "allowed" : video ? "refused (a page never gets the camera; the program has camera_start)"
-               : !own_page ? "refused (not the app's own page)" : "refused (the program needs page uses Microphone)");
+extern const bool vow_app_mic, vow_app_cam, vow_app_screen;
+static bool vow_app_device(const char *what, bool own_page, const char *missing) {
+    bool ok = own_page && !missing;
+    fprintf(stderr, "vow: the page asked for the %s: %s%s%s\n", what, ok ? "allowed" : !own_page ? "refused (not the app's own page)"
+            : "refused (the program needs page uses ", ok || !own_page ? "" : missing, ok || !own_page ? "" : ")");
     fflush(stderr);
     return ok;
 }
+bool vow_app_media_ok(bool own_page, bool audio, bool video) {
+    if (!audio && !video) return false;
+    const char *missing = audio && !vow_app_mic ? "Microphone" : video && !vow_app_cam ? "Camera" : NULL;
+    return vow_app_device(audio && video ? "microphone and camera" : audio ? "microphone" : "camera", own_page, missing);
+}
+bool vow_app_screen_ok(bool own_page) { return vow_app_device("screen", own_page, vow_app_screen ? NULL : "Screen"); }
 static void *vow_app_main_thread(void *unused) { (void)unused; vow_app_main(); vow_flush(); exit(0); return NULL; }
 static int vow_app_start(const char *tools_json, const char *name, VowMcpCall call, void (*main_fn)(void)) {
     vow_app_arena = vow_arena_new(); vow_app_tools = ai_cs(tools_json); vow_app_fn = call;

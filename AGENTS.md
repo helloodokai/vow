@@ -398,7 +398,8 @@ if ev.kind == "ws_close" { log_info(f"left id={ev.id}"); }
 ```
 
 As a client: `let ws = ws_connect("wss://stream.example.com/feed");` (checked against `Net(...)`; -1 on failure),
-`ws_send(ws, text)`, `let ev = ws_next(ws, 5000);` gives kind `ws_message`, `ws_close` or `timeout`, `ws_close(ws)`.
+`ws_connect_with(url, list_of([f"Authorization: Bearer {key}"]))` sends headers too (a `secret()` in them or in the URL goes
+to its own host only, and a redirect is not followed), `ws_send(ws, text)`, `let ev = ws_next(ws, 5000);` gives kind `ws_message`, `ws_close` or `timeout`, `ws_close(ws)`.
 Limits: `VOW_HTTP_MAX_BODY` (default 10 MiB), `VOW_HTTP_MAX_CONNS` (4096), `VOW_WS_MAX_MESSAGE` (1 MiB).
 Run TLS in front (load balancer, Caddy, nginx). See `examples/chat`.
 
@@ -407,6 +408,7 @@ Hashing, signing, encoding (pure) and secure randomness (`Rand`):
 ```
 let sig = hmac_sha256(secret, body);              // lower-case hex, as webhooks send it
 if secure_equal(f"sha256={sig}", header) { ... }  // compare secrets with secure_equal, never ==
+webhook_ok(secret, id, timestamp, signature, body); // OpenAI, Resend, Svix: genuine and under 5 minutes old (uses Clock)
 sha256(text);  hex_encode(s);  hex_decode(h);      // hex_decode gives "" for bad input
 base64_encode(s);  base64url_encode(s);  base64_decode(s);   // decode gives "" for bad input
 let q = f"https://x.com/search?q={url_encode(term)}";        // url_decode reads + as a space
@@ -1142,7 +1144,7 @@ fn main() uses Ui, Model {
 
 ## What the page may reach (page uses)
 
-An app's page reaches only its own files. To let it talk to one service or use the microphone, say so once, at
+An app's page reaches only its own files. To let it talk to one service, use the microphone, camera or screen, or make calls, say so once, at
 the top of the program:
 
 ```
@@ -1162,10 +1164,17 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
   Every other host is blocked; anything else the page needs goes through a `pub fn` it calls.
 - `Secret("NAME", ...)` lists the keys the page may keep in the keychain itself with `vowSecret.save(name, value)`
   and `vowSecret.forget(name)`; the value never reaches the program's functions. Any other name is refused.
-- `Microphone` lets the page's `getUserMedia` have the microphone, for the app's own page only. Without it the
-  page gets `NotAllowedError` naming what to declare. The page never gets the camera (use `camera_start`). On macOS
-  and iOS the bundle gets the microphone prompt text only when declared.
-- A page has no WebRTC, host or not: a call's media goes wherever its offer and answer say, which no CSP covers.
+- `Microphone`, `Camera` and `Screen` let the page's `getUserMedia` and `getDisplayMedia` have those, for the app's own
+  page only; the system still asks the person, who also picks which screen or window. Without one the page gets
+  `NotAllowedError` naming what to declare. On macOS and iOS the bundle gets each prompt text only when declared. iOS
+  has no screen sharing for pages.
+- `WebRTC` lets the page make calls (`RTCPeerConnection`): sound and video both ways and a data channel. It is the wide
+  one: a call's media goes to whatever address its offer and answer name, which no CSP covers, so `Net("host")` does
+  not hold it. The review card says so, and `vow.policy` must `allow WebRTC;`. Such an app has no sealed frame (below).
+  Keep the key in the program: the page passes its offer to a `pub fn`, which posts it with `secret()` and returns the
+  answer. See `examples/live_video` (a video call with GPT-Live: camera, screen, transcript). macOS, iOS and Windows;
+  most Linux builds of WebKitGTK have no WebRTC, and the page is told so: use a WebSocket or `realtime_open` there.
+- Without `WebRTC` a page has none, host or not.
   The shell turns it off in the engine for every frame (WebKit on macOS, iOS and Linux). WebView2's Chromium cannot
   remove it, so on Windows the page's script replaces it in every frame (WebView2 runs it in each), and underneath
   a call gets no address to reach: no UDP, and every TCP connection goes through a proxy that answers nothing. `RTCPeerConnection` throws `NotSupportedError`; stream audio to the host over a WebSocket.
@@ -1179,7 +1188,7 @@ pub fn call_key() -> str uses Secret, Net("api.openai.com"), Alloc timeout 10 {
 ### Showing a page the app did not write (the sealed frame)
 
 A page a model wrote, or one someone pasted, runs in a frame of its own at `/_vow/sealed`. Frame it, and post it the
-page's HTML once it has loaded:
+page's HTML once it has loaded (not in an app whose page uses WebRTC, where it answers 403):
 
 ```
 const f = document.createElement("iframe");
