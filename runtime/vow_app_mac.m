@@ -31,6 +31,9 @@ static NSString *uiRoot;
 static WKWebView *mainWeb;               /* the main window's page: the one VOW_APP_PROBE runs in */
 static BOOL probeLoaded;                 /* the page VOW_APP_PROBE waits for has loaded */
 static void showMain(void);              /* brings the main window forward (the app delegate, below) */
+static NSStatusItem *menuItem;           /* the menu bar item, once vow-menubar has made it (main thread) */
+static int menuReady;                    /* 1 once menuItem is set (atomic: the program's thread reads it) */
+static BOOL menuTemplate = YES;          /* its picture is tinted to match the menu bar (template=no: its own colours) */
 
 /* ---------- camera ---------- */
 @interface VowCamera : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
@@ -508,16 +511,38 @@ static void moveTo(NSWindow *w, NSScreen *s) {
     [NSApp activateIgnoringOtherApps:YES];
 }
 
+/* a picture in ui/ sized for the menu bar, or nil if the name leaves ui/ or is not a picture */
+static NSImage *menuPicture(NSString *name) {
+    NSString *file = [[uiRoot stringByAppendingPathComponent:name] stringByStandardizingPath];
+    if (![file hasPrefix:[uiRoot stringByAppendingString:@"/"]]) return nil;
+    NSImage *img = [[NSImage alloc] initWithContentsOfFile:file];
+    if (!img || img.size.height <= 0) return nil;
+    CGFloat h = 18;
+    img.size = NSMakeSize(img.size.width * h / img.size.height, h);
+    img.template = menuTemplate;
+    return img;
+}
+
+/* menubar_icon(name), from the program's thread: the picture is read there, then shown on the main thread */
+bool vow_app_menubar_icon(const char *name) {
+    NSString *n = [NSString stringWithUTF8String:name];
+    if (!n || !__atomic_load_n(&menuReady, __ATOMIC_ACQUIRE)) return false;
+    NSImage *img = menuPicture(n);
+    if (!img) return false;
+    dispatch_async(dispatch_get_main_queue(), ^{ menuItem.button.image = img; });
+    return true;
+}
+
 /* the menu bar item: its icon is a picture in ui/, drawn as a template so it follows the menu bar's colour
    (template=no: in its own colours).
    With a page, a click opens that page in a popover; without one, a click brings the window forward. */
 - (void)menuBar:(NSDictionary *)mb store:(WKWebsiteDataStore *)store {
-    NSImage *img = [[NSImage alloc] initWithContentsOfFile:[uiRoot stringByAppendingPathComponent:mb[@"icon"]]];
+    menuTemplate = ![mb[@"template"] isEqual:@"no"];
+    NSImage *img = menuPicture(mb[@"icon"]);
     if (!img) { fprintf(stderr, "menu bar: could not read ui/%s as a picture\n", [mb[@"icon"] UTF8String]); return; }
-    CGFloat h = 18;
-    img.size = NSMakeSize(img.size.height > 0 ? img.size.width * h / img.size.height : h, h);
-    img.template = ![mb[@"template"] isEqual:@"no"];
     self.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    menuItem = self.status;
+    __atomic_store_n(&menuReady, 1, __ATOMIC_RELEASE);
     self.status.button.image = img;
     self.status.button.toolTip = self.name;
     self.status.button.target = self;

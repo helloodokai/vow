@@ -1003,6 +1003,15 @@ static VS_u8 vow_page_picture(VowArena *a, int64_t width, VOW_LOCP) {
 #ifdef VOW_APP
 /* page_send(text): the page's vow.on handlers get text, unasked */
 void vow_app_push(const char *quoted, size_t n);          /* the shell: window.__vowPush(<quoted>) in the page */
+bool vow_app_menubar_icon(const char *name);              /* the shell: the menu bar item shows ui/<name> */
+/* menubar_icon(name): a relative name inside ui/, checked here and again by the shell */
+static bool vow_menubar_icon(VS_u8 name, VOW_LOCP) {
+    if (name.len < 1 || name.len > 255) vow_panic("menubar_icon: the name is 1 to 255 bytes", vf_, vl_);
+    char b[256];
+    memcpy(b, name.ptr, (size_t)name.len); b[name.len] = 0;
+    if (strlen(b) != (size_t)name.len || b[0] == '/' || b[0] == '\\' || strstr(b, "..")) return false;
+    return vow_app_menubar_icon(b);
+}
 static bool vow_page_send(VS_u8 text, VOW_LOCP) {
     if (text.len > (16 << 20)) vow_panic("page_send: the text is over 16 MiB", vf_, vl_);
     VowMB b = {0}; vmb_q(&b, text);
@@ -1057,6 +1066,7 @@ static void *mcp_loop_reader(void *p) {
     vow_mcp_serve(r->a, r->tools, r->server, r->call);
     return NULL;
 }
+static bool vow_menubar_icon(VS_u8 name, VOW_LOCP) { (void)name; (void)vf_; (void)vl_; return false; }   /* no menu bar under --mcp */
 static bool vow_page_send(VS_u8 text, VOW_LOCP) {
     if (text.len > (16 << 20)) vow_panic("page_send: the text is over 16 MiB", vf_, vl_);
     VowMB m = {0};

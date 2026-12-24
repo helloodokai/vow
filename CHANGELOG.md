@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.77
+
+- `menubar_icon(name)` (`uses Ui`) changes an app's menu bar icon while it runs: it shows another picture from
+  `ui/` at once, keeping the item's template setting. It answers false for a name outside `ui/`, a file that is
+  not a picture, or no menu bar item. The menu bar item exists only on macOS so far, so on Windows, Linux, iOS,
+  under `--mcp` and in plain programs it answers false. The macOS app test swaps a real item's icon.
+
 ## v0.76
 
 - W0212: a loop that takes a connection each time round (`tcp_accept`, `http_next`) with no `arena` warns
