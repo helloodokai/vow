@@ -1,0 +1,35 @@
+// http_start keeps its own copy of the body: the arena it was written in ends, and its memory is used again, before
+// most of these are sent (more requests than worker threads, and none is answered until all have started)
+fn body_of(n: i64) -> str uses Alloc {
+    return f"body {n}, as it was written, whole and in order";
+}
+
+fn main() uses Io, Net, Alloc {
+    let port = parse_i64(arg(1), 0);
+    let s = http_listen(port);
+    let count = 24;
+    arena {
+        for n in 0..count {
+            http_start("POST", f"http://127.0.0.1:{port}/{n}", list(str), body_of(n));
+        }
+    }
+    arena {
+        for n in 0..count * 4 {
+            let _over = f"something else, written over it: {n} {n} {n} {n} {n} {n}";
+        }
+    }
+    var whole = 0;
+    var done = 0;
+    while done < count {
+        arena {
+            let e = http_next(s);
+            if e.kind == "request" {
+                if e.body == body_of(parse_i64(e.path[1..e.path.len], -1)) { whole += 1; }
+                http_respond(e.id, 200, list(str), "");
+            } else if e.kind == "http" {
+                done += 1;
+            }
+        }
+    }
+    println(f"{whole} of {count} whole");
+}
