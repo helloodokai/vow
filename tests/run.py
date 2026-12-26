@@ -1072,6 +1072,11 @@ def _jobs_checks():
         r = subprocess.run([exe, port()], capture_output=True, text=True, timeout=60)
         result(r.stdout.split("\n")[:2] == ["timer true", "http true true 200 you asked /hi"],
                "jobs: a server's http_next gives timers and job results alongside requests", r.stdout + r.stderr[-600:])
+    exe = build("body")
+    if exe:
+        r = subprocess.run([exe, port()], capture_output=True, text=True, timeout=60)
+        result(r.stdout == "24 of 24 whole\n", "jobs: http_start sends the body it was given, though the arena it was written in "
+               "has ended and been written over", r.stdout + r.stderr[-600:])
     exe = build("refused")
     if exe:
         h = subprocess.run([exe, "host"], capture_output=True, text=True, timeout=60)

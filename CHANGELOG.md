@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.88
+
+- `http_start` sends the body it was given. It kept only a pointer to it, so when the caller's memory was used again
+  before the request went out (after an `arena { }` block, or when a `--mcp` tool call returned) the server got garbled
+  bytes. The job now has its own copy, as every other job already did.
+
 ## v0.87
 
 - `google:NAME` runs a conversation on Google's Gemini models, such as `google:gemini-helium`, with `GEMINI_API_KEY`

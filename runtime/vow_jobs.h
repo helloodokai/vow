@@ -355,8 +355,10 @@ static VowList *vow_decide_all(VowArena *a, VowList *asks, VOW_LOCP) {
     return L;
 }
 static int64_t vow_http_start(VS_u8 method, VS_u8 url, VowList *headers, VS_u8 body, const char *hosts, VOW_LOCP) {
-    VowJob *j = vow_job_new(VJ_HTTP, vow_lit(""), vow_lit(""), vow_lit(""));
-    vow_http_prep(&j->http, method, url, headers, body, hosts, vf_, vl_);   /* refuses here, as http_request would */
+    /* the job's own copy of the body: prep keeps a pointer to it, and the caller's arena may be reset before it is sent */
+    VowJob *j = vow_job_new(VJ_HTTP, body, vow_lit(""), vow_lit(""));
+    VS_u8 own = { (uint8_t *)j->in[0], (int64_t)j->inn[0] };
+    vow_http_prep(&j->http, method, url, headers, own, hosts, vf_, vl_);   /* refuses here, as http_request would */
     return vow_job_start(j, "http_start", vf_, vl_);
 }
 
