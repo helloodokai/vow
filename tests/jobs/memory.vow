@@ -1,0 +1,14 @@
+// what a job used, it gives back: five answers of 6 MB each at once. The test measures how much the program holds before
+// and after.
+fn main() uses Io, Model, Alloc, Clock {
+    println("before");
+    sleep_ms(700);
+    var whole = 0;
+    arena {
+        let long = repeat("many words ", 600000);
+        for i in 0..5 { let id = ask_start("", long); whole += id - id; }
+        for i in 0..5 { arena { let ev = next_event(); if ev.ok and ev.text.len >= long.len { whole += 1; } } }
+    }
+    println(f"after {whole}");
+    sleep_ms(1500);
+}

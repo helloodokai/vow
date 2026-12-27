@@ -2,6 +2,9 @@
 
 ## v0.88
 
+- A thread that waits for the next job no longer keeps the memory the last one worked in, and `decide_all` keeps none
+  either: an app that had once handled a few big answers held on to hundreds of MB. An arena's blocks of 4 MB and more now come
+  from the system and go back to it, since macOS leaves memory freed the usual way counted against the program.
 - `chat_stream_poll` on a stream that has ended says `done`, and `chat_stream_next` gives `""`; both ended the program, so a
   page's last poll could take an app down. A stream's number is never used again: a late poll used to be able to
   read, and use up, the text of whichever stream came next.

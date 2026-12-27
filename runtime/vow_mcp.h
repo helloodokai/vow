@@ -406,8 +406,8 @@ static char *mcp_read_line(VowMcpConn *c, int64_t deadline, char *why, size_t wn
 
 static void mcp_arena_free(VowArena *a) {
     while (a->fin) { VowFin *f = a->fin; a->fin = f->next; f->fn(f->obj); }
-    while (a->cur) { VowChunk *p = a->cur->prev; free(a->cur); a->cur = p; }
-    free(a->spare);
+    while (a->cur) { VowChunk *p = a->cur->prev; vow_chunk_free(a->cur); a->cur = p; }
+    vow_chunk_free(a->spare);
 }
 /* ---- HTTP: each message is a POST; the answer is JSON or an SSE stream holding it ---- */
 static char *mcp_header(VS_u8 hdrs, const char *name) {          /* malloc'd value of a response header, or NULL */

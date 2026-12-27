@@ -1110,6 +1110,24 @@ def _jobs_checks():
         r = subprocess.run([exe, port()], capture_output=True, text=True, timeout=60)
         result(r.stdout == "24 of 24 whole\n", "jobs: http_start sends the body it was given, though the arena it was written in "
                "has ended and been written over", r.stdout + r.stderr[-600:])
+    exe = build("memory") if not WINDOWS else None         # ps says how much a program holds
+    if exe:
+        at, log = port(), os.path.join(tmp, "log.jsonl")
+        srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), at, log])
+        try:
+            wait_port(int(at))
+            p = subprocess.Popen([exe], stdout=subprocess.PIPE, text=True,
+                                 env=dict(env, VOW_MODEL_CASSETTE="", VOW_MODEL=f"m@http://127.0.0.1:{at}"))
+            said, held = [], []
+            for _ in range(2):
+                said.append(p.stdout.readline())
+                time.sleep(0.5)
+                held.append(int(subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout or 0) // 1024)
+            p.wait(timeout=60)
+        finally:
+            srv.kill()
+        result(said == ["before\n", "after 5\n"] and held[1] - held[0] < 330,
+               "jobs: the memory a big job worked in is given back once it is done", f"{said} {held} MB")
     exe = build("refused")
     if exe:
         h = subprocess.run([exe, "host"], capture_output=True, text=True, timeout=60)
