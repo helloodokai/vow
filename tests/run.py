@@ -747,8 +747,8 @@ def _ai_more_checks():
         r = subprocess.run([exe, str(port)], capture_output=True, text=True, env=env, timeout=60)
     finally:
         srv.kill()
-    result(r.returncode == 0 and r.stdout == "oai:plain\nanth:polled|\nanth:search|\n",
-           "ai: chat_stream_poll reads a stream without waiting; a stopped stream is let go", r.stdout + r.stderr[-300:])
+    result(r.returncode == 0 and r.stdout == "oai:plain\nanth:polled|\nanth:first|\ntrue ||true\nanth:second|\nanth:search|\n",
+           "ai: chat_stream_poll reads a stream without waiting, and says one that has ended is over; a stopped stream is let go", r.stdout + r.stderr[-300:])
     reqs = [json.loads(l) for l in open(log)]
     named = reqs[0]   # the stopped stream may land at any point, so find the search request by what it says
     search = next((q["body"] for q in reqs if "search" in json.dumps(q["body"].get("messages", ""))), {})

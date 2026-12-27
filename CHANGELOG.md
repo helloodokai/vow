@@ -2,6 +2,9 @@
 
 ## v0.88
 
+- `chat_stream_poll` on a stream that has ended says `done`, and `chat_stream_next` gives `""`; both ended the program, so a
+  page's last poll could take an app down. A stream's number is never used again: a late poll used to be able to
+  read, and use up, the text of whichever stream came next.
 - `decide_timeout` (`VOW_DECIDE_TIMEOUT`, or `model_set("decide_timeout", "5")`) is a time limit for the quick questions
   alone: `classify`, `decide`, `choose` and `embed`, with their `_all` and `_start` forms. An app that waits on one in its
   only loop can give up in seconds while an answer from a slow model keeps its minutes. Without it nothing changes, but for
