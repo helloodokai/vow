@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Start here · Vow</title>
+<meta name="description" content="The whole idea of Vow in plain words: a function header that says what the body may do, checked by the compiler.">
+<meta property="og:title" content="Start here · Vow">
+<meta property="og:description" content="The whole idea of Vow in plain words: a function header that says what the body may do, checked by the compiler.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html" aria-current="page">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html" aria-current="page">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+  <h1>Start here.<br>The whole idea, in plain words.</h1>
+  <p class="lede">Vow is a programming language for a world where AI agents write most of the code. Every function starts with a short header that says what the code is allowed to do and what it promises. The compiler checks both. So you can decide whether to trust a program by reading a few lines, not all of it.</p>
+
+  <h2 class="section-title" id="a-real-function-line-by-line">A real function, line by line.</h2>
+  <p>This is a complete Vow function. It joins two names together. Everything above the brace is the <strong>header</strong>; everything below it is the <strong>body</strong>.</p>
+  <pre class="code"><span class=k>fn</span> full_name(first: <span class=t>str</span>, last: <span class=t>str</span>) -> <span class=t>str</span> <span class=k>uses</span> <span class=t>Alloc</span>
+    <span class=k>requires</span> first.len > <span class=n>0</span> and last.len > <span class=n>0</span>
+    <span class=k>ensures at least</span> result.len >= first.len + last.len
+    <span class=k>example</span> full_name(<span class=s>"Ada"</span>, <span class=s>"Lovelace"</span>) == <span class=s>"Ada Lovelace"</span>
+{
+    <span class=k>return</span> concat(first, concat(<span class=s>" "</span>, last));
+}</pre>
+  <p>Read the header line by line and you have read the whole deal:</p>
+  <ul>
+    <li><strong>The first line</strong> gives the function a name (<code>full_name</code>), says what goes in (two pieces of text) and what comes out (text). The <code>uses Alloc</code> at the end says it needs memory to build the answer in. That is all it is allowed to use.</li>
+    <li><strong><code>requires</code></strong> says what must be true before anyone calls it. Here: no empty names. If someone tries anyway, the program stops with a clear error. It never carries on and hands back a half-made answer.</li>
+    <li><strong><code>ensures</code></strong> says what the function promises will be true afterwards. Here: the answer is at least as long as both names put together. <code>at least</code> says this is only a floor, not the whole answer; the example pins the exact answer down. Without it, <code>vowc test</code> would fail, because a promise that only bounds the result lets a wrong body through. The compiler turns the promise into a check that runs in every build, and <code>vowc test</code> fails if no test ever reaches it.</li>
+    <li><strong><code>example</code></strong> is proof. A worked case <code>vowc test</code> <em>actually runs</em>. If a change ever breaks it, the test run fails and names the example.</li>
+    <li><strong>The body in braces</strong> is the machine part. In real programs this is the part you never read. An agent wrote it. The header above says what it can and cannot touch, and the compiler holds the body to it.</li>
+  </ul>
+
+  <h2 class="section-title" id="the-four-words-that-matter">The four words that matter.</h2>
+  <p>Every Vow function header is built from the same four clauses. Learn these four words and you can read any Vow program's safety story without being a programmer:</p>
+  <table class="clauses">
+    <tr><th>In the header</th><th>In plain words</th></tr>
+    <tr><td><code>uses</code></td><td>What the function is <strong>allowed to touch</strong>. Files? The network? The database? Nothing at all? It says so, and the compiler refuses anything it does not list. A function with no <code>uses</code> is <strong>pure</strong>: it can only work out an answer.</td></tr>
+    <tr><td><code>requires</code></td><td>What must already be true <strong>before</strong> anyone calls it.</td></tr>
+    <tr><td><code>ensures</code></td><td>What the function <strong>promises</strong> will be true afterwards.</td></tr>
+    <tr><td><code>example</code></td><td><strong>Evidence</strong>: a worked example that <code>vowc test</code> runs every time.</td></tr>
+  </table>
+
+  <h2 class="section-title" id="why-this-changes-things-when-the-writer-is-an-ai">Why this changes things when the writer is an AI.</h2>
+  <p><strong>You do not read the code. You read the promises.</strong> Agents write code quickly, but checking it is the slow part. In Vow the checking is already done and written down. The header says what a function may do, and the body cannot go beyond it. Two permissions, <code>Proc</code> (run another program) and <code>Ffi</code> (call C code), reach code Vow cannot see, and the header says so plainly.</p>
+  <p><strong>The rules are enforced, not just written down.</strong> If the agent's code reaches for anything the header does not allow, such as a file, a network call or the database, the program does not build. The scary failure of AI-written code, an agent quietly doing something you never asked for, becomes a plain build error.</p>
+  <p><strong>The header is also how you ask.</strong> When you want an agent to write a Vow function, you write or approve the header: the name, the permissions, the promises, one example. The agent fills in the body. The compiler checks the body against the permissions, and the tests check it against the promises. Neither proves it correct: <a href="guarantees.html">what Vow guarantees</a> says exactly how far it goes.</p>
+
+  <h2 class="section-title" id="the-whole-program-coloured-by-vow-itself">The whole program, coloured by Vow itself.</h2>
+  <p>This is a complete, working Vow program. The colours were made by a program written in Vow itself, one ordinary file in the repository:</p>
+  <pre class="code"><span class=c>// A first Vow program. Small, but it shows every part of a header.</span>
+<span class=c>// Run it:   vowc run examples/intro.vow</span>
+<span class=c>// Check it: vowc test examples/intro.vow   (runs the examples below)</span>
+
+<span class=c>// A pure function: no permissions at all, just arithmetic on text.</span>
+<span class=k>fn</span> full_name(first: <span class=t>str</span>, last: <span class=t>str</span>) -> <span class=t>str</span> <span class=k>uses</span> <span class=t>Alloc</span>
+    <span class=k>requires</span> first.len > <span class=n>0</span> and last.len > <span class=n>0</span>
+    <span class=k>ensures at least</span> result.len >= first.len + last.len
+    <span class=k>example</span> full_name(<span class=s>"Ada"</span>, <span class=s>"Lovelace"</span>) == <span class=s>"Ada Lovelace"</span>
+{
+    <span class=k>return</span> concat(first, concat(<span class=s>" "</span>, last));
+}
+
+<span class=c>// A function with one permission: it may print to the terminal.</span>
+<span class=k>fn</span> shout(msg: <span class=t>str</span>) <span class=k>uses</span> <span class=t>Io</span>, <span class=t>Alloc</span>
+    <span class=k>requires</span> msg.len > <span class=n>0</span>
+{
+    println(to_upper(msg));
+}
+
+<span class=k>fn</span> main() <span class=k>uses</span> <span class=t>Io</span>, <span class=t>Alloc</span> {
+    println(full_name(<span class=s>"Ada"</span>, <span class=s>"Lovelace"</span>));
+    shout(<span class=s>"hello, vow"</span>);
+}</pre>
+
+  <h2 class="section-title" id="five-minutes-to-your-first-program">Five minutes to your first program.</h2>
+  <ol>
+    <li>Download the release zip from <a href="https://github.com/helloodokai/vow/releases">GitHub</a> and open a terminal in it.</li>
+    <li>Check the bundled example compiles: <code>vowc check examples/intro.vow</code>.</li>
+    <li>Scaffold a project: <code>vowc new myproject</code>. It writes a starter file and an <code>AGENTS.md</code>.</li>
+    <li>Open that folder in your coding agent and ask for a tool. The <code>AGENTS.md</code> teaches it the whole language: every rule and every library function, in one short file.</li>
+    <li>When the agent is done, run <code>vowc review myproject</code> and read one card per function: what each may do, in plain English.</li>
+  </ol>
+
+  <h2 class="section-title" id="where-to-go-next">Where to go next.</h2>
+  <ul>
+    <li><a href="./why-agents.html">Why agents</a>: the full case, including token cost, trust, and why Vow deliberately has no ecosystem.</li>
+    <li><a href="./language.html">The language</a>: a guided tour of the whole grammar, which is small enough to actually finish.</li>
+    <li><a href="./tooling.html">The tools</a>: every command the compiler offers, including the ones that explain and repair code.</li>
+    <li><a href="./stdlib.html">The library</a>: every function, one line each.</li>
+  </ul>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="install.html"><span>Previous</span>Install</a><a class="next" href="tutorial.html"><span>Next</span>Tutorial</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/start.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

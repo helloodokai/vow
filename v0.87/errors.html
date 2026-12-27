@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error codes · Vow</title>
+<meta name="description" content="Every Vow compiler error and warning: what it means and how to fix it.">
+<meta property="og:title" content="Error codes · Vow">
+<meta property="og:description" content="Every Vow compiler error and warning: what it means and how to fix it.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html" aria-current="page">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Reference</div>
+  <h1>Error codes</h1>
+  <p class="lead">Every error and warning <code>vowc</code> can print, what it means and how to fix it. Codes starting with E stop the build; codes starting with W are warnings.</p>
+  <div class="howbar">In a terminal, <code>vowc doc E0501</code> prints the same entry. Errors come out as JSON lines; when there is a mechanical fix the line has a <code>fix</code> field, and <code>vowc fix file.vow</code> applies it.</div>
+</section>
+<section>
+<!-- generated from vowc/errors_docs.py (do not edit by hand) -->
+<div class="err" id="E0000"><h3 id="e0000-cannot-read-a-source-file"><span class="code">E0000</span> Cannot read a source file</h3>
+<p>vowc could not open a file it was given or one an import names.</p><p><b>Fix.</b> Check the path. Imports are relative to the importing file and leave off .vow: import &quot;util&quot;; loads util.vow next to it.</p>
+</div>
+<div class="err" id="E0001"><h3 id="e0001-not-vow-syntax"><span class="code">E0001</span> Not Vow syntax</h3>
+<p>A character or operator from another language. Vow spells logic in words.</p><p><b>Fix.</b> Write and, or, not in place of &amp;&amp;, || and !. vowc fix rewrites these.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>if a &amp;&amp; !b { }</pre>
+<pre class="vow"><span class="codelabel">Write</span>if a and not b { }</pre>
+</div>
+<div class="err" id="E0002"><h3 id="e0002-unterminated-string"><span class="code">E0002</span> Unterminated string</h3>
+<p>A string, f-string or character literal has no closing quote before the end of the file.</p><p><b>Fix.</b> Close the quote. Strings and f-strings may span lines, so the missing quote may be far below; \n also works.</p>
+</div>
+<div class="err" id="E0003"><h3 id="e0003-bad-number-literal"><span class="code">E0003</span> Bad number literal</h3>
+<p>A number that does not parse, or a suffix that does not fit (an integer suffix on a float, say).</p><p><b>Fix.</b> Integer literals are i64 and floats f64; suffix 5i32, 7u8 for other integer types, and write 1.5, not 1.5i32.</p>
+</div>
+<div class="err" id="E0004"><h3 id="e0004-unknown-escape"><span class="code">E0004</span> Unknown escape</h3>
+<p>A backslash escape Vow does not know.</p><p><b>Fix.</b> The escapes are \n \t \r \0 \\ \&quot; \&#x27; and \xNN. In an f-string, {{ and }} are literal braces.</p>
+</div>
+<div class="err" id="E0005"><h3 id="e0005-character-literal-is-not-one-byte"><span class="code">E0005</span> Character literal is not one byte</h3>
+<p>A character literal like &#x27;ab&#x27; or an empty &#x27;&#x27;. Longer single-quoted text is only a union variant&#x27;s note.</p><p><b>Fix.</b> Use exactly one byte: &#x27;a&#x27;, &#x27;\n&#x27;. For text use double quotes; a note goes after a variant: Sad &#x27;down or upset&#x27;,.</p>
+</div>
+<div class="err" id="E0101"><h3 id="e0101-unexpected-token"><span class="code">E0101</span> Unexpected token</h3>
+<p>The parser expected something else here: a missing ;, a stray brace, or a header clause after the body&#x27;s {.</p><p><b>Fix.</b> Read the message; it names what was expected. Statements end in ;, blocks always use { }, and uses/requires/ensures/example go before the body.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>fn f() -&gt; i64 { requires true; return 1; }</pre>
+<pre class="vow"><span class="codelabel">Write</span>fn f() -&gt; i64
+  requires true
+{
+    return 1;
+}</pre>
+</div>
+<div class="err" id="E0102"><h3 id="e0102-chained-comparison"><span class="code">E0102</span> Chained comparison</h3>
+<p>Vow does not chain comparisons: 0 &lt; x &lt; 10 is two comparisons.</p><p><b>Fix.</b> Join them with and. vowc fix does it for you.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>if 0 &lt; x &lt; 10 { }</pre>
+<pre class="vow"><span class="codelabel">Write</span>if 0 &lt; x and x &lt; 10 { }</pre>
+</div>
+<div class="err" id="E0201"><h3 id="e0201-unknown-name"><span class="code">E0201</span> Unknown name</h3>
+<p>A variable, function, type or variant that is not defined here, or &#x27;result&#x27; in a function that returns nothing.</p><p><b>Fix.</b> Check the spelling, import the file it lives in, and run vowc doc word before guessing a library function. Union variants are written Shape.Circle(r) or matched by name.</p>
+</div>
+<div class="err" id="E0202"><h3 id="e0202-type-mismatch"><span class="code">E0202</span> Type mismatch</h3>
+<p>A value of one type where another is expected. Vow never converts between types silently, and function values must fit the expected type&#x27;s effects.</p><p><b>Fix.</b> Cast explicitly with as (n as f64). An integer literal where a float is expected gets .0 from vowc fix. For a function value, pass one whose uses fit the type.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>let r: f64 = 3 / 4;</pre>
+<pre class="vow"><span class="codelabel">Write</span>let r: f64 = 3.0 / 4.0;</pre>
+</div>
+<div class="err" id="E0203"><h3 id="e0203-wrong-number-of-arguments"><span class="code">E0203</span> Wrong number of arguments</h3>
+<p>A call passes more or fewer arguments than the function takes.</p><p><b>Fix.</b> Check the signature with vowc doc name, or the function&#x27;s header.</p>
+</div>
+<div class="err" id="E0204"><h3 id="e0204-not-callable-or-not-a-value"><span class="code">E0204</span> Not callable, or not a value</h3>
+<p>Calling something that is not a function, or using as a value a function that cannot be one: main, generic, extern and library functions, and functions with mut parameters.</p><p><b>Fix.</b> Wrap a library function in a small fn of your own and pass that.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>xs.sort_by(lt)  // lt is not a fn</pre>
+<pre class="vow"><span class="codelabel">Write</span>fn by_len(a: str, b: str) -&gt; bool { return a.len &lt; b.len; }
+xs.sort_by(by_len);</pre>
+</div>
+<div class="err" id="E0205"><h3 id="e0205-unknown-field"><span class="code">E0205</span> Unknown field</h3>
+<p>The struct has no field by that name.</p><p><b>Fix.</b> Check the struct&#x27;s declaration. The message lists the fields when it can.</p>
+</div>
+<div class="err" id="E0206"><h3 id="e0206-defined-twice"><span class="code">E0206</span> Defined twice</h3>
+<p>Two top-level declarations share a name (across all files), or a struct literal sets a field twice.</p><p><b>Fix.</b> Rename one. Top-level names must be unique across the whole program, even when private.</p>
+</div>
+<div class="err" id="E0207"><h3 id="e0207-missing-return"><span class="code">E0207</span> Missing return</h3>
+<p>A function with a return type can reach its end without returning.</p><p><b>Fix.</b> Add a return on every path, often a final one after the last if.</p>
+</div>
+<div class="err" id="E0208"><h3 id="e0208-private-to-its-file"><span class="code">E0208</span> Private to its file</h3>
+<p>Using a declaration from another file that is not marked pub.</p><p><b>Fix.</b> Mark it pub in its file. vowc fix adds the pub.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>fn useful() -&gt; i64 { return 1; }</pre>
+<pre class="vow"><span class="codelabel">Write</span>pub fn useful() -&gt; i64 { return 1; }</pre>
+</div>
+<div class="err" id="E0209"><h3 id="e0209-not-in-that-module"><span class="code">E0209</span> Not in that module</h3>
+<p>geo.name where the file imported as geo has no pub declaration called name.</p><p><b>Fix.</b> Check the name in that file, and that it is pub.</p>
+</div>
+<div class="err" id="E0211"><h3 id="e0211-too-many-generic-instances"><span class="code">E0211</span> Too many generic instances</h3>
+<p>Over 500 versions of generic functions were needed, usually a generic function that calls itself with a bigger type.</p><p><b>Fix.</b> Make the recursion work on one concrete type.</p>
+</div>
+<div class="err" id="E0230"><h3 id="e0230-struct-contains-itself"><span class="code">E0230</span> Struct contains itself</h3>
+<p>A struct or union holds a value of its own type, directly or through another struct, so it would be infinitely big.</p><p><b>Fix.</b> Keep the items in a list and refer to them by index.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>struct Node { next: Node, }</pre>
+<pre class="vow"><span class="codelabel">Write</span>struct Node { next: i64, }   // index into a List[Node]</pre>
+</div>
+<div class="err" id="E0250"><h3 id="e0250-bad-extern-type"><span class="code">E0250</span> Bad extern type</h3>
+<p>An extern fn uses a type C cannot take or give back.</p><p><b>Fix.</b> C functions take numbers, bool, ptr and str (passed as bytes; use cstr(s) for a NUL-terminated string), and return numbers, bool or ptr.</p>
+</div>
+<div class="err" id="E0301"><h3 id="e0301-assigning-to-something-read-only"><span class="code">E0301</span> Assigning to something read-only</h3>
+<p>Assigning to a let, a parameter, a len, or anything else that cannot change.</p><p><b>Fix.</b> Use var for things that change. Parameters are read-only unless marked mut (slices, arrays, structs, lists and maps only).</p>
+<pre class="vow"><span class="codelabel">Instead of</span>let n = 0; n += 1;</pre>
+<pre class="vow"><span class="codelabel">Write</span>var n = 0; n += 1;</pre>
+</div>
+<div class="err" id="E0310"><h3 id="e0310-writing-to-read-only-bytes"><span class="code">E0310</span> Writing to read-only bytes</h3>
+<p>Writing into a slice that is read-only here, such as text that started as a literal or a parameter not marked mut.</p><p><b>Fix.</b> Build new text with an f-string, concat or replace. To change a parameter&#x27;s slice, mark the parameter mut.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>var s = &quot;cat&quot;; s[0] = &#x27;b&#x27;;</pre>
+<pre class="vow"><span class="codelabel">Write</span>let s = replace(&quot;cat&quot;, &quot;c&quot;, &quot;b&quot;);</pre>
+</div>
+<div class="err" id="E0420"><h3 id="e0420-escapes-an-arena-block"><span class="code">E0420</span> Escapes an arena block</h3>
+<p>Something made inside arena { } would be kept after the block frees its memory.</p><p><b>Fix.</b> Keep only numbers and bools from inside the block, or move the allocation out of it.</p>
+</div>
+<div class="err" id="E0501"><h3 id="e0501-effect-not-declared"><span class="code">E0501</span> Effect not declared</h3>
+<p>A function calls something that uses an effect (Io, Fs, Net, Db...) that its own uses clause does not list. Callers must declare everything their callees use.</p><p><b>Fix.</b> Add the effect to uses. vowc fix does it. With fine-grained effects, declare the narrowest that covers the call: Fs(read), Net(&quot;api.x.com&quot;).</p>
+<pre class="vow"><span class="codelabel">Instead of</span>fn greet(n: str) { println(n); }</pre>
+<pre class="vow"><span class="codelabel">Write</span>fn greet(n: str) uses Io { println(n); }</pre>
+</div>
+<div class="err" id="E0504"><h3 id="e0504-bad-effect-argument"><span class="code">E0504</span> Bad effect argument</h3>
+<p>An effect with arguments it does not take.</p><p><b>Fix.</b> Fs takes read, write and args; Db takes read, write and table names; Net takes host names; the other effects take none.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>uses Io(read)</pre>
+<pre class="vow"><span class="codelabel">Write</span>uses Io</pre>
+</div>
+<div class="err" id="E0505"><h3 id="e0505-bad-limit"><span class="code">E0505</span> Bad limit</h3>
+<p>A timeout or similar limit in the header is out of range.</p><p><b>Fix.</b> The message gives the allowed range.</p>
+</div>
+<div class="err" id="E0520"><h3 id="e0520-not-allowed-in-par-for"><span class="code">E0520</span> Not allowed in par for</h3>
+<p>Inside par for, iterations run at once on many cores, so they may not allocate or call function values (which may allocate).</p><p><b>Fix.</b> Allocate the output before the loop with make(), and have each iteration write only out[i].</p>
+</div>
+<div class="err" id="E0521"><h3 id="e0521-read-only-inside-par-for"><span class="code">E0521</span> Read-only inside par for</h3>
+<p>A variable declared outside the par for is changed inside it.</p><p><b>Fix.</b> Write results into a slice made before the loop, at the loop index.</p>
+</div>
+<div class="err" id="E0522"><h3 id="e0522-shared-between-threads"><span class="code">E0522</span> Shared between threads</h3>
+<p>Inside par for, an outer slice is written somewhere other than [i], or passed to a mut parameter.</p><p><b>Fix.</b> Each iteration may only write the place it owns: out[i].</p>
+<pre class="vow"><span class="codelabel">Instead of</span>par for i in 0..n { out[0] += i; }</pre>
+<pre class="vow"><span class="codelabel">Write</span>par for i in 0..n { out[i] = i * i; }</pre>
+</div>
+<div class="err" id="E0523"><h3 id="e0523-cannot-leave-par-for"><span class="code">E0523</span> Cannot leave par for</h3>
+<p>return, break or continue inside a par for body.</p><p><b>Fix.</b> Compute a value per index and decide after the loop.</p>
+</div>
+<div class="err" id="E0530"><h3 id="e0530-contracts-must-be-pure"><span class="code">E0530</span> Contracts must be pure</h3>
+<p>requires and ensures may only call pure functions: no effects, no allocation, no function values.</p><p><b>Fix.</b> Move the work into a pure helper that returns a bool or number, or check it in the body and panic.</p>
+</div>
+<div class="err" id="E0540"><h3 id="e0540-examples-must-be-pure"><span class="code">E0540</span> Examples must be pure</h3>
+<p>An example calls a function that uses Io, Fs, Net and so on. Examples run on every test, with nothing outside the program; model answers (Model) replay from the program&#x27;s cassette and randomness (Rand) is seeded, so those are allowed.</p><p><b>Fix.</b> Test a pure helper instead, or write a scenario: example &quot;title&quot; { ... } may use Alloc, Fs, Db, Io and Rand in its own folder.</p>
+</div>
+<div class="err" id="E0550"><h3 id="e0550-not-possible-in-a-web-page"><span class="code">E0550</span> Not possible in a web page</h3>
+<p>With --web, a function uses an effect a browser cannot give (Proc, Net, Db...).</p><p><b>Fix.</b> Keep that code out of the web build, or use the browser-side equivalent the message names.</p>
+</div>
+<div class="err" id="E0560"><h3 id="e0560-not-allowed-by-vow-policy"><span class="code">E0560</span> Not allowed by vow.policy</h3>
+<p>The program uses an effect, or links C code, that the project&#x27;s vow.policy does not allow.</p><p><b>Fix.</b> Narrow the code to what the policy allows, or (after review) add an allow line to vow.policy.</p>
+</div>
+<div class="err" id="E0561"><h3 id="e0561-bad-vow-policy-line"><span class="code">E0561</span> Bad vow.policy line</h3>
+<p>A vow.policy line does not parse or names an unknown effect.</p><p><b>Fix.</b> Lines look like: allow Net(&quot;api.x.com&quot;); or allow Fs(read, &quot;data&quot;) in &quot;a.vow&quot;;</p>
+</div>
+<div class="err" id="E0580"><h3 id="e0580-cannot-be-an-mcp-tool"><span class="code">E0580</span> Cannot be an MCP tool</h3>
+<p>With --mcp, a pub function has a parameter or result an MCP client cannot send or read (a function value, a mut parameter, and so on).</p><p><b>Fix.</b> Keep the tool&#x27;s interface to text, numbers, bools, lists, structs and unions; make the helper private.</p>
+</div>
+<div class="err" id="E0590"><h3 id="e0590-cannot-be-called-from-an-app-x27-s-page"><span class="code">E0590</span> Cannot be called from an app&#x27;s page</h3>
+<p>With --app, the page calls the entry file&#x27;s pub functions; there are none, or one takes or returns something the page cannot send or read as JSON (a mut parameter, a function value and so on).</p><p><b>Fix.</b> Mark each function the page may call pub, and keep its parameters and result to text, numbers, bools, lists and structs.</p>
+</div>
+<div class="err" id="E0591"><h3 id="e0591-an-app-needs-its-page"><span class="code">E0591</span> An app needs its page</h3>
+<p>With --app, the program&#x27;s page is ui/index.html next to the entry file, and it is missing, or one of its vow-window or vow-menubar settings is wrong.</p><p><b>Fix.</b> Put index.html (and its CSS and JS) in ui/, or start a new app with vowc new NAME --app. For a setting, the message names what it takes.</p>
+</div>
+<div class="err" id="W0592"><h3 id="w0592-runs-commands-which-ios-does-not-allow"><span class="code w">W0592</span> Runs commands, which iOS does not allow</h3>
+<p>With --target ios, the program uses Proc. iOS starts no other programs, so on an iPhone run() gives &quot;&quot; and last_status() is -1; the app still builds and runs.</p><p><b>Fix.</b> Give the iOS app another way: local_addresses() for this machine&#x27;s addresses, HTTP for other machines, and links opened by the page (window.open).</p>
+</div>
+<div class="err" id="E0593"><h3 id="e0593-sees-or-controls-other-apps-which-ios-does-not-allow"><span class="code">E0593</span> Sees or controls other apps, which iOS does not allow</h3>
+<p>With --target ios, the program uses Screen or Control. iOS lets no app see other apps&#x27; windows or send them clicks and keys.</p><p><b>Fix.</b> Keep the parts that use Screen and Control in the desktop build (vowc build --app, or a command-line program).</p>
+</div>
+<div class="err" id="E0594"><h3 id="e0594-runs-itself-later-which-ios-does-not-allow"><span class="code">E0594</span> Runs itself later, which iOS does not allow</h3>
+<p>With --target ios, the program uses Schedule. iOS decides on its own when an app may run in the background.</p><p><b>Fix.</b> Use timers (timer_after, timer_at) while the app is open, and keep schedule_add in the desktop build.</p>
+</div>
+<div class="err" id="E0595"><h3 id="e0595-draws-over-other-apps-which-ios-does-not-allow"><span class="code">E0595</span> Draws over other apps, which iOS does not allow</h3>
+<p>With --target ios, the program uses Overlay. iOS lets no app draw on top of other apps.</p><p><b>Fix.</b> Draw in the app&#x27;s own page instead, and keep overlay_box and overlay_text in the desktop build.</p>
+</div>
+<div class="err" id="E0597"><h3 id="e0597-holds-a-realtime-voice-conversation-which-ios-builds-c"><span class="code">E0597</span> Holds a realtime voice conversation, which iOS builds cannot do yet</h3>
+<p>With --target ios, the program calls realtime_open. The realtime conversation needs a WebSocket client, and Vow has none on iOS yet.</p><p><b>Fix.</b> Keep the realtime conversation in the desktop build, or on iOS talk in turns: record_audio, transcribe, chat_stream and speak.</p>
+</div>
+<div class="err" id="E0596"><h3 id="e0596-sends-on-the-network-but-may-only-read"><span class="code">E0596</span> Sends on the network, but may only read</h3>
+<p>The function declares Net(read) (or Net(read, &quot;host&quot;)), which allows GET and HEAD only, and it calls something that sends: http_post, http_request with another method, a socket, a server, or a function that declares Net(write).</p><p><b>Fix.</b> If sending is meant, widen on purpose: Net(write, &quot;host&quot;) or plain Net (vowc fix does Net(read -&gt; Net(write). Otherwise fetch with GET. A method computed at run time is checked then, and refused the same way.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_post(u, &quot;text/plain&quot;, &quot;&quot;); }</pre>
+<pre class="vow"><span class="codelabel">Write</span>fn get(u: str) -&gt; str uses Net(read, &quot;api.x.com&quot;), Alloc { return http_get(u); }</pre>
+</div>
+<div class="err" id="E0599"><h3 id="e0599-the-page-calls-a-function-the-program-does-not-have"><span class="code">E0599</span> The page calls a function the program does not have</h3>
+<p>An app&#x27;s page calls the pub functions of its entry file as vow.NAME(...). vowc check, build and run read every .html, .js, .jsx, .ts and .tsx file in ui/ (not node_modules or dist/) and stop on a call to a name that is not a pub fn there, or with a different number of arguments than the function takes. Calls with a spread (...args) are not counted.</p><p><b>Fix.</b> Call a pub fn the program has, with one argument per parameter; or add the pub fn. When the name is close to one the program has, vowc fix renames the call. ui/vow.d.ts lists every function with its types.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>await vow.gret(name);</pre>
+<pre class="vow"><span class="codelabel">Write</span>await vow.greet(name);</pre>
+</div>
+<div class="err" id="E0600"><h3 id="e0600-the-page-x27-s-typescript-does-not-build"><span class="code">E0600</span> The page&#x27;s TypeScript does not build</h3>
+<p>An app&#x27;s (or a --web program&#x27;s) page in ui/ with src/main.tsx, src/main.ts or src/main.jsx is bundled by esbuild into ui/dist/main.js, which ui/index.html loads. tsc checks its types first when there is one (in ui/node_modules or on PATH); each tsc error is an E0600 at its file and line. Bundling stops with E0600 when there is no esbuild or it cannot bundle the code (most often a package that was never installed).</p><p><b>Fix.</b> Fix the type error tsc names, or run npm install in ui/: the package.json of vowc new NAME --app --react brings React, esbuild and TypeScript. With no npm, put esbuild on PATH, or set VOW_FETCH_ESBUILD=1 and vowc downloads its pinned esbuild (checked against its sha512) into its cache.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>const n: number = vow.greet(&quot;Ada&quot;);</pre>
+<pre class="vow"><span class="codelabel">Write</span>const hello: string = await vow.greet(&quot;Ada&quot;);</pre>
+</div>
+<div class="err" id="E0598"><h3 id="e0598-a-page-declaration-that-cannot-be-kept"><span class="code">E0598</span> A page declaration that cannot be kept</h3>
+<p>page uses ... names what an app&#x27;s page may reach beyond its own files: Net with the one host it may connect to (over https and wss), Microphone, Camera, Screen, WebRTC, and Secret with the names of the keys it may keep in the keychain. Plain Net (anywhere), a second host, a wildcard, an address, localhost, a port, Net(read, ...), plain Secret (any key), a name that is not like OPENAI_API_KEY, any other effect or a second page uses line is refused. page &quot;call.html&quot; uses ... calls f; declares a second page, a file in ui/ other than index.html, once each; it keeps no Secret and calls only pub fns of the main file.</p><p><b>Fix.</b> Name the one host: page uses Net(&quot;api.openai.com&quot;), Microphone; anything else the page needs goes through a pub fn it calls.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>page uses Net, Microphone;</pre>
+<pre class="vow"><span class="codelabel">Write</span>page uses Net(&quot;api.openai.com&quot;), Microphone;</pre>
+</div>
+<div class="err" id="E0601"><h3 id="e0601-match-does-not-cover-every-case"><span class="code">E0601</span> Match does not cover every case</h3>
+<p>A match on a union leaves variants out.</p><p><b>Fix.</b> Add the missing arms, or a final _ =&gt; { } arm.</p>
+</div>
+<div class="err" id="E0602"><h3 id="e0602-unknown-variant"><span class="code">E0602</span> Unknown variant</h3>
+<p>The union has no variant by that name, or the match names one twice.</p><p><b>Fix.</b> Check the union&#x27;s declaration.</p>
+</div>
+<div class="err" id="E0603"><h3 id="e0603-wrong-payload-count"><span class="code">E0603</span> Wrong payload count</h3>
+<p>A variant built or matched with a different number of values than it holds.</p><p><b>Fix.</b> Match the declaration: Rect(f64, f64) is matched as Rect(w, h).</p>
+</div>
+<div class="err" id="E0701"><h3 id="e0701-arguments-may-share-memory"><span class="code">E0701</span> Arguments may share memory</h3>
+<p>A mut argument could point at the same memory as another argument in the same call.</p><p><b>Fix.</b> Pass a copy, or restructure so the mut argument is separate.</p>
+</div>
+<div class="err" id="E0900"><h3 id="e0900-c-compiler-failed"><span class="code">E0900</span> C compiler failed</h3>
+<p>The generated C did not compile. This is a vowc bug, not yours.</p><p><b>Fix.</b> Please open an issue with the program. vowc build --emit-c out.c shows the C.</p>
+</div>
+<div class="err" id="E0901"><h3 id="e0901-no-webassembly-linker"><span class="code">E0901</span> No WebAssembly linker</h3>
+<p>--web needs wasm-ld to link the page&#x27;s program.</p><p><b>Fix.</b> brew install lld on a Mac, sudo apt install lld on Linux.</p>
+</div>
+<div class="err" id="W0600"><h3 id="w0600-the-page-x27-s-types-were-not-checked"><span class="code w">W0600</span> The page&#x27;s types were not checked</h3>
+<p>The page in ui/ is TypeScript and there is no tsc, in ui/node_modules or on PATH, so it was bundled without its types being checked.</p><p><b>Fix.</b> Run npm install in ui/ (the React starter&#x27;s package.json has typescript), or install typescript on PATH.</p>
+</div>
+<div class="err" id="W0212"><h3 id="w0212-server-loop-without-an-arena"><span class="code w">W0212</span> Server loop without an arena</h3>
+<p>A loop that takes a connection each time round (tcp_accept, http_next) but has no arena keeps every request&#x27;s text, JSON and lists until the program exits, so a long-running server&#x27;s memory grows with every request.</p><p><b>Fix.</b> Wrap the loop body in arena { ... }: what is made inside is freed at the end of each turn. Anything that must outlive one request (a count, a cache) belongs in a var declared before the loop.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>while true {
+    let fd = tcp_accept(sock);
+    http_reply(fd, 200, http_path(http_read(fd)));
+    sock_close(fd);
+}</pre>
+<pre class="vow"><span class="codelabel">Write</span>while true {
+    arena {
+        let fd = tcp_accept(sock);
+        http_reply(fd, 200, http_path(http_read(fd)));
+        sock_close(fd);
+    }
+}</pre>
+</div>
+<div class="err" id="W0211"><h3 id="w0211-local-never-used"><span class="code w">W0211</span> Local never used</h3>
+<p>A let or var that nothing reads: dead code, or a value that was meant to be checked.</p><p><b>Fix.</b> Remove it. If the value is a call kept for what it does, let the call stand alone (vowc fix drops &#x27;let x = &#x27;); name it _x to keep it on purpose.</p>
+</div>
+<div class="err" id="W0502"><h3 id="w0502-effect-declared-but-not-used"><span class="code w">W0502</span> Effect declared but not used</h3>
+<p>A function lists an effect it never uses. Headers should say exactly what a function does.</p><p><b>Fix.</b> Remove it from uses.</p>
+</div>
+<div class="err" id="W0505"><h3 id="w0505-limit-with-nothing-to-limit"><span class="code w">W0505</span> Limit with nothing to limit</h3>
+<p>A timeout or similar limit on a function that makes no network or model calls itself.</p><p><b>Fix.</b> Put the limit on the function that makes the call.</p>
+</div>
+<div class="err" id="W0510"><h3 id="w0510-looks-like-a-secret"><span class="code w">W0510</span> Looks like a secret</h3>
+<p>env(&quot;..._KEY&quot;) returns the secret as text, which can be printed, logged or sent to a model.</p><p><b>Fix.</b> Use secret(&quot;NAME&quot;, &quot;host&quot;): the runtime sends it only to that host and never shows it.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>env(&quot;STRIPE_KEY&quot;, &quot;&quot;)</pre>
+<pre class="vow"><span class="codelabel">Write</span>secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;)</pre>
+</div>
+<div class="err" id="W0570"><h3 id="w0570-secret-chosen-at-run-time"><span class="code w">W0570</span> Secret chosen at run time</h3>
+<p>secret(name, host) was given a computed name or host, so the review card cannot say which secret goes where. The runtime still keeps it a stand-in and sends it only to the host it is first used with.</p><p><b>Fix.</b> Write both as literals when they are known. Leave them computed only when the program learns its services as it runs.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>secret(key_name, host)</pre>
+<pre class="vow"><span class="codelabel">Write</span>secret(&quot;STRIPE_KEY&quot;, &quot;api.stripe.com&quot;)</pre>
+</div>
+<div class="err" id="W0610"><h3 id="w0610-a-change-to-the-body-that-no-test-notices"><span class="code w">W0610</span> A change to the body that no test notices</h3>
+<p>vowc test makes small deliberate changes to each function body (`&lt;` to `&lt;=`, `+` to `-`, a number off by one, `and` to `or`) and reruns the tests for each. This change kept every example, scenario and generated input passing, so nothing pins down that part of the behaviour. A warning, not a failure: some changes cannot be told apart by any test.</p><p><b>Fix.</b> Add an example at the boundary the change moved, or an ensures that says what the result is. vowc test --strength lists every change by function.</p>
+<pre class="vow"><span class="codelabel">Instead of</span>fn grade(score: i64) -&gt; str
+  example grade(95) == &quot;A&quot;</pre>
+<pre class="vow"><span class="codelabel">Write</span>fn grade(score: i64) -&gt; str
+  example grade(95) == &quot;A&quot;
+  example grade(90) == &quot;A&quot;
+  example grade(89) == &quot;B&quot;</pre>
+</div>
+<div class="err" id="W0580"><h3 id="w0580-mcp-tool-without-a-description"><span class="code w">W0580</span> MCP tool without a description</h3>
+<p>A pub function served as an MCP tool has no comment, so the agent calling it gets no description.</p><p><b>Fix.</b> Put a // comment right above the function saying what it does.</p>
+</div>
+<!-- end generated -->
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="tooling.html"><span>Previous</span>The vowc command</a><a class="next" href="faq.html"><span>Next</span>Help and FAQ</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/errors.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

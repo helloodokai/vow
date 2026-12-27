@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install Vow · Vow</title>
+<meta name="description" content="Install vowc on macOS, Linux or Windows, check it works, and set up your editor and agent.">
+<meta property="og:title" content="Install Vow · Vow">
+<meta property="og:description" content="Install vowc on macOS, Linux or Windows, check it works, and set up your editor and agent.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html" aria-current="page">Learn</a><a href="basics.html">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html" aria-current="page">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<section class="hero">
+  <div class="eyebrow">Get started</div>
+  <h1>Install Vow</h1>
+  <p class="lead">One zip for every platform. The installer puts the <code>vowc</code> command on your PATH, checks your C compiler and runs a test program. It is safe to run again, which is also how you update.</p>
+</section>
+
+<section>
+<h2 id="install">Install</h2>
+<div class="tabs">
+  <div class="tablist" role="tablist"><button data-os="mac">macOS</button><button data-os="linux">Linux</button><button data-os="windows">Windows</button></div>
+  <div class="panel">
+<pre class="sh"><span class="codelabel">Terminal</span>$ curl -LO https://github.com/helloodokai/vow/releases/latest/download/vow.zip
+$ unzip vow.zip &amp;&amp; cd vow
+$ ./install.sh</pre>
+    <p>The first time, macOS may ask to install Apple's command line tools (they bring clang and Python 3). Click Install, then run <code>./install.sh</code> again. <code>vowc</code> goes in <code>~/.local/bin</code>, which the installer adds to your PATH.</p>
+  </div>
+  <div class="panel">
+<pre class="sh"><span class="codelabel">Shell</span># Debian or Ubuntu; the installer prints the dnf and apk lines for other systems
+$ sudo apt install build-essential python3 libsqlite3-dev curl unzip
+$ curl -LO https://github.com/helloodokai/vow/releases/latest/download/vow.zip
+$ unzip vow.zip &amp;&amp; cd vow
+$ sh install.sh</pre>
+    <p>Any C compiler works (gcc or clang). The SQLite headers are needed only for programs that use the database, and curl only for programs that use HTTP.</p>
+  </div>
+  <div class="panel">
+<pre class="sh"><span class="codelabel">MSYS2 UCRT64 shell</span>$ pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3</pre>
+<pre class="sh"><span class="codelabel">PowerShell, in the unzipped vow folder</span>$ powershell -ExecutionPolicy Bypass -File install.ps1</pre>
+    <p>Install <a href="https://www.python.org/downloads/">Python 3</a> (tick "Add to PATH") and <a href="https://www.msys2.org">MSYS2</a> first, then download <a href="https://github.com/helloodokai/vow/releases/latest/download/vow.zip">vow.zip</a> and unzip it. Programs build to standalone <code>.exe</code> files. The OS sandbox from <code>vow.policy</code> works here too (an AppContainer), and desktop apps use WebView2, which Windows 10 and 11 include.</p>
+  </div>
+</div>
+</section>
+
+<section>
+<h2 id="check-it-works">Check it works</h2>
+<pre class="sh"><span class="codelabel">Terminal</span>$ vowc new hello
+$ cd hello
+$ vowc run main.vow -- you
+Hello, you!
+$ vowc test main.vow
+PASS main.vow:7  greeting("Ada") == "Hello, Ada!"
+1 of 1 examples passed</pre>
+<p>If <code>vowc</code> is not found, open a new terminal so it picks up the new PATH. More fixes are in <a href="faq.html#install-problems">Help and FAQ</a>.</p>
+</section>
+
+<section>
+<h2 id="what-vow-needs">What Vow needs</h2>
+<table class="dtable">
+  <tr><th>Tool</th><th>Why</th><th>When</th></tr>
+  <tr><td class="nm">A C compiler</td><td>Vow compiles to C, then to a native program</td><td>Always: clang on a Mac, gcc or clang on Linux, MinGW gcc on Windows</td></tr>
+  <tr><td class="nm">Python 3</td><td>The compiler is written in Python</td><td>Always</td></tr>
+  <tr><td class="nm">SQLite headers</td><td>The built-in database</td><td>Programs that use <code>db_*</code></td></tr>
+  <tr><td class="nm">curl</td><td>The HTTP client</td><td>Programs that use <code>Net</code> or a model</td></tr>
+  <tr><td class="nm">wasm-ld</td><td>Links programs that run in a browser</td><td><code>--web</code> builds: <code>brew install lld</code> or <code>sudo apt install lld</code></td></tr>
+</table>
+<p>Built programs need none of these: they are single native files you can copy to another machine of the same kind.</p>
+</section>
+
+<section>
+<h2 id="set-up-your-agent">Set up your agent</h2>
+<p><code>vowc new</code> writes an <code>AGENTS.md</code> into every project. It holds the language rules, the check, fix and test loop, and how to look up any library function with <code>vowc doc</code>. Claude Code, Codex, Cursor and other agents read it on their own. Open the folder in your agent and ask for what you want:</p>
+<div class="bigquote"><p>Make a command-line tool that reads a CSV of orders and prints the total per customer, biggest first. Give every function examples.</p></div>
+<p>The agent writes, runs <code>vowc check</code>, applies the fixes the compiler suggests and runs <code>vowc test</code>. You read the <a href="tooling.html">review card</a>: one line per function saying what it may touch and what it promises.</p>
+</section>
+
+<section>
+<h2 id="set-up-your-editor">Set up your editor</h2>
+<p>There is no editor plugin yet. Errors come from <code>vowc check</code> as JSON lines on stderr, one per problem, with a <code>fix</code> field when there is a mechanical fix, so any editor that can run a command on save can show them. <code>vowc check --pretty</code> prints <code>file:line:col</code> lines that most editors link to. Vow's syntax is close enough to Rust that Rust highlighting reads well.</p>
+</section>
+
+<section>
+<h2 id="update-or-remove">Update or remove</h2>
+<p>To update, download the new <code>vow.zip</code>, unzip it over the old folder and run the installer again. To remove Vow, delete the folder and the <code>vowc</code> link in <code>~/.local/bin</code> (on Windows, the folder's <code>bin</code> entry in your user PATH). Nothing else is installed.</p>
+<div class="cta-row"><a class="btn pri" href="tutorial.html">Next: build a real program</a><a class="btn sec" href="start.html">The idea in 5 minutes</a></div>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="index.html"><span>Previous</span>Overview</a><a class="next" href="start.html"><span>Next</span>The idea in 5 minutes</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/install.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>

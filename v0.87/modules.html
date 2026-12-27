@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modules and programs · Vow</title>
+<meta name="description" content="Splitting a program across files with pub and import, aliases, the entry point, command-line arguments, exit codes and parallel loops.">
+<meta property="og:title" content="Modules and programs · Vow">
+<meta property="og:description" content="Splitting a program across files with pub and import, aliases, the entry point, command-line arguments, exit codes and parallel loops.">
+<meta name="theme-color" content="#080908">
+<meta property="og:image" content="https://helloodokai.github.io/vow/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20fill='%23010101'/%3E%3Ccircle%20cx='32'%20cy='32'%20r='17'%20fill='none'%20stroke='%2332CD32'%20stroke-width='8'/%3E%3C/svg%3E">
+<script>try{var t=localStorage.getItem("vow-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body class="docpage">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="top-in">
+  <button class="iconbtn menubtn" type="button" aria-label="Open the docs menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  <a class="brand" href="index.html"><span class="wordmark">V<span class="ring"></span>w</span><span class="byline">an Odokai language</span></a>
+  <nav class="mainnav" aria-label="Main"><a href="start.html">Learn</a><a href="basics.html" aria-current="page">Language</a><a href="cookbook.html">Cookbook</a><a href="stdlib.html">Library</a><a href="built-with.html">Built with Vow</a></nav>
+  <div class="tools">
+    <button class="searchbtn" type="button" aria-label="Search the docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+    <span class="verslot"></span>
+    <button class="iconbtn themebtn" type="button" aria-label="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <a class="iconbtn" href="https://github.com/helloodokai/vow" aria-label="Vow on GitHub"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 6 .4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5z"/></svg></a>
+  </div>
+</div></header>
+<div class="docs">
+<aside class="side" aria-label="Docs">
+  <h5>Get started</h5>
+  <a href="index.html">Overview</a>
+  <a href="install.html">Install</a>
+  <a href="start.html">The idea in 5 minutes</a>
+  <a href="tutorial.html">Tutorial</a>
+  <h5>Learn</h5>
+  <a href="language.html">Language tour</a>
+  <a href="cookbook.html">Cookbook</a>
+  <a href="why-agents.html">Why agents</a>
+  <a href="trust.html">Trust and policy</a>
+  <a href="guarantees.html">Guarantees</a>
+  <a href="rattle.html">Vow and Rattle</a>
+  <h5>Language</h5>
+  <a href="basics.html">Basics</a>
+  <a href="functions.html">Functions and contracts</a>
+  <a href="effects.html">Effects</a>
+  <a href="data.html">Data</a>
+  <a href="memory.html">Memory and safety</a>
+  <a href="modules.html" aria-current="page">Modules and programs</a>
+  <h5>Reference</h5>
+  <a href="stdlib.html">Library</a>
+  <a href="tooling.html">The vowc command</a>
+  <a href="errors.html">Error codes</a>
+  <a href="faq.html">Help and FAQ</a>
+  <h5>Showcase</h5>
+  <a href="built-with.html">Built with Vow</a>
+  <h5>Project</h5>
+  <a href="https://github.com/helloodokai/vow">Source on GitHub</a>
+  <a href="https://github.com/helloodokai/vow/releases">Releases</a>
+  <a href="https://github.com/helloodokai/vow/blob/main/CHANGELOG.md">Changelog</a>
+</aside>
+<main id="main" class="doc">
+<!-- page -->
+<div class="eyebrow">Language</div>
+<h1>Modules and programs</h1>
+<p class="lead">How a Vow program is put together: files, imports and <code>pub</code>, the project folder, <code>main</code> and its arguments, exit codes, builds, and calling C.</p>
+
+<section>
+<h2 id="every-file">Every file is a module</h2>
+<p>A program can be one file or many. <code>import "money";</code> loads <code>money.vow</code> from the folder of the file that imports it; the path has no <code>.vow</code>, and may go into folders (<code>"lib/geometry"</code>) or up (<code>"../shared/api"</code>). Each file is loaded once however many files import it.</p>
+<p>Everything a file declares is private to it unless marked <code>pub</code>. <code>pub</code> works on <code>fn</code>, <code>struct</code>, <code>union</code>, <code>const</code> and named types. Here <code>pounds</code>, <code>Price</code> and <code>VAT_PERCENT</code> are the file's interface, and <code>two</code> is its own business:</p>
+<pre class="vow" data-file="mod_money.vow"><span class="codelabel">money.vow</span>pub struct Price { pence: i64, }
+
+pub const VAT_PERCENT: i64 = 20;
+
+// Pence as pounds: 250 is "2.50".
+pub fn pounds(p: Price) -&gt; str
+  requires p.pence &gt;= 0
+  example pounds(Price { pence: 250, }) == "2.50"
+  example pounds(Price { pence: 7, }) == "0.07"
+{
+    return f"{p.pence / 100}.{two(p.pence % 100)}";
+}
+
+fn two(n: i64) -&gt; str {
+    if n &lt; 10 { return f"0{n}"; }
+    return f"{n}";
+}</pre>
+<pre class="vow"><span class="codelabel">main.vow</span>import "money";
+
+fn main() uses Io {
+    let tea = Price { pence: 250, };
+    println(f"{pounds(tea)} plus {VAT_PERCENT}% VAT");
+}</pre>
+<pre class="sh">$ vowc run main.vow</pre>
+<pre class="plain">2.50 plus 20% VAT</pre>
+<p>You only ever name the entry file: <code>vowc check</code>, <code>test</code>, <code>run</code>, <code>build</code> and <code>review</code> follow the imports. <code>vowc test main.vow</code> runs the examples in <code>money.vow</code> too.</p>
+</section>
+
+<section>
+<h2 id="private">Private by default</h2>
+<p>Using another file's private declaration is <a href="errors.html#E0208">E0208</a>. The error carries a fix, so <code>vowc fix</code> adds the <code>pub</code> in the other file for you. Check that you meant it: <code>pub</code> makes the name part of that file's interface, and a reviewer reads <code>pub</code> lines as the surface other files depend on.</p>
+<p>Keep helpers private. A small interface is easier to review, and a private function can change without touching any other file.</p>
+</section>
+
+<section>
+<h2 id="aliases">Namespaced imports</h2>
+<p>With several modules in play, give the import a name. <code>import "lib/geometry" as geo;</code> lets you write <code>geo.dist2(a, b)</code>, so each call site says where the function lives.</p>
+<pre class="vow" data-file="mod_geometry.vow"><span class="codelabel">lib/geometry.vow</span>pub struct Pt { x: f64, y: f64, }
+
+pub fn dist2(a: Pt, b: Pt) -&gt; f64
+  example dist2(Pt { x: 0.0, y: 0.0, }, Pt { x: 3.0, y: 4.0, }) == 25.0
+{
+    return sq(a.x - b.x) + sq(a.y - b.y);
+}
+
+fn sq(v: f64) -&gt; f64 { return v * v; }</pre>
+<pre class="vow"><span class="codelabel">shapes.vow</span>import "lib/geometry" as geo;
+
+fn main() uses Io {
+    let a = Pt { x: 0.0, y: 0.0, };     // struct names need no alias
+    let b = Pt { x: 3.0, y: 4.0, };
+    println(f"{geo.dist2(a, b)}");
+}</pre>
+<p>Through the alias you reach only the file's <code>pub</code> functions. A name it doesn't have is <a href="errors.html#E0209">E0209</a>; a private one is E0208, with the same fix as before:</p>
+<pre class="plain">bad.vow:4:19: error[E0208]: 'sq' is private to module 'geo'; add 'pub' to use it here
+bad.vow:4:33: error[E0209]: module 'geo' has no pub 'dist'</pre>
+</section>
+
+<section>
+<h2 id="names">One set of names</h2>
+<p>Modules keep things private, but they don't make separate namespaces. Every top-level name must be unique across the whole program, private ones included: two files that each declare a <code>fn two</code> are E0206, even though neither is <code>pub</code>. Rename one.</p>
+<p>Struct, union and const names are used without the alias: <code>Pt</code>, not <code>geo.Pt</code>, and <code>VAT_PERCENT</code> as it is. The alias is for functions. A <code>pub</code> function is also reachable by its bare name, so the alias is about clear call sites, not about hiding.</p>
+<p>A file shared by two programs, such as the structs two services send each other, sits in a folder both import: <code>import "../orders/api";</code>.</p>
+</section>
+
+<section>
+<h2 id="project">Laying out a project</h2>
+<p><code>vowc new NAME</code> makes a folder to start from. Every kind gets an <code>AGENTS.md</code>, the guide an agent reads before writing Vow.</p>
+<table>
+<thead><tr><th>Command</th><th>What you get</th></tr></thead>
+<tbody>
+<tr><td><code>vowc new NAME</code></td><td><code>main.vow</code>, a small command-line program with an example and a contract</td></tr>
+<tr><td><code>vowc new NAME --server</code></td><td>A JSON web service with a SQLite store, plus a <code>Dockerfile</code> and a systemd unit, <code>NAME.service</code>. It reads <code>PORT</code> (default 8080) and <code>DB_PATH</code> from the environment</td></tr>
+<tr><td><code>vowc new NAME --web</code></td><td>A program that runs the same in a terminal and in a browser page (WebAssembly)</td></tr>
+<tr><td><code>vowc new NAME --app</code></td><td>A desktop app: <code>main.vow</code> and its page in <code>ui/index.html</code></td></tr>
+</tbody>
+</table>
+<p>As a program grows, split it by what changes together, and keep <code>main.vow</code> as the entry point. A typical layout:</p>
+<pre class="plain">shop/
+  main.vow            the entry point: main, and the parts that talk to the outside
+  money.vow           pure helpers with examples
+  lib/geometry.vow    imported as "lib/geometry"
+  vow.policy          optional: what the whole program may ever do
+  AGENTS.md
+  main.tested.json    written by vowc test</pre>
+</section>
+
+<section>
+<h2 id="main">The entry point</h2>
+<p>A program starts at <code>fn main()</code> in the file you name. It takes no parameters and returns nothing; arguments come from <code>arg</code>. <code>main</code> may use any effect without declaring it, so its review card shows what it actually does instead of what it declares. Every other function still lists its effects (see <a href="effects.html">Effects</a>).</p>
+<pre class="vow" data-file="mod_hello.vow">// hello: greets whoever is named on the command line.
+fn greeting(who: str) -&gt; str
+  requires who.len &gt; 0
+  example greeting("Ada") == "Hello, Ada!"
+{
+    return f"Hello, {who}!";
+}
+
+fn main() uses Io {
+    var who = "world";
+    if arg_count() &gt; 1 { who = arg(1); }
+    println(greeting(who));
+}</pre>
+<p>Keep <code>main</code> thin: read the input, call functions that have examples, print the result. <code>main</code> itself has no examples, so the less it does, the more your tests cover.</p>
+</section>
+
+<section>
+<h2 id="args">Command-line arguments</h2>
+<p><code>arg_count()</code> counts the program itself, like C's <code>argc</code>: <code>arg(0)</code> is the program and the first argument you pass is <code>arg(1)</code>, which exists when <code>arg_count() &gt; 1</code>. <code>arg(i)</code> is text. <code>arg_count</code> uses <code>Io</code>.</p>
+<pre class="vow" data-file="mod_sum.vow"><span class="codelabel">sum.vow</span>// sum: adds up the numbers given as arguments; exit 1 on anything else.
+fn main() uses Io {
+    if arg_count() &lt; 2 {
+        eprintln("usage: sum N...");
+        exit(1);
+    }
+    var total = 0;
+    for i in 1..arg_count() {
+        let a = arg(i);
+        if not is_i64(a) {
+            eprintln(f"not a whole number: {a}");
+            exit(1);
+        }
+        total += parse_i64(a, 0);
+    }
+    println(f"{total}");
+}</pre>
+<pre class="sh">$ vowc run sum.vow -- 2 3 4
+9
+$ vowc run sum.vow -- 2 x
+not a whole number: x</pre>
+<p>Everything after <code>--</code> goes to the program. Check text with <code>is_i64</code> before <code>parse_i64(text, default)</code>; <code>arg_i64(k)</code> reads a number directly and stops the program if it isn't one.</p>
+</section>
+
+<section>
+<h2 id="env-stdin">Environment and standard input</h2>
+<p><code>env(name, default)</code> reads an environment variable and needs <code>uses Env</code>, so a reviewer can see which functions read configuration. Keep the reading in a thin function and the deciding in a pure one with examples:</p>
+<pre class="vow" data-file="mod_env.vow">// Reads its settings from the environment, with defaults.
+fn port_from(text: str) -&gt; i64
+  ensures at least result &gt; 0
+  example port_from("9000") == 9000
+  example port_from("") == 8080
+  example port_from("-1") == 8080
+{
+    if is_i64(text) {
+        let n = parse_i64(text, 0);
+        if n &gt; 0 and n &lt; 65536 { return n; }
+    }
+    return 8080;
+}
+
+fn settings() -&gt; str uses Env {
+    let port = port_from(env("PORT", ""));
+    let db = env("DB_PATH", "app.db");
+    return f"port {port}, database {db}";
+}
+
+fn main() uses Io, Env {
+    println(settings());
+}</pre>
+<p><code>stdin_line()</code> reads one line without its line break, and gives <code>""</code> at the end of input. A blank line is also <code>""</code>, so ask <code>stdin_eof()</code>, which turns true once the end is reached:</p>
+<pre class="vow" data-file="mod_stdin.vow"><span class="codelabel">count.vow</span>// Counts the lines on stdin and adds up the ones that are numbers.
+fn main() uses Io {
+    var lines = 0;
+    var total = 0;
+    while true {
+        let line = stdin_line();
+        if stdin_eof() { break; }          // "" at the end of input, and stdin_eof() is true
+        lines += 1;
+        let t = line.trim();
+        if is_i64(t) { total += parse_i64(t, 0); }
+    }
+    println(f"{lines} lines, numbers add up to {total}");
+}</pre>
+<pre class="sh">$ printf 'a\n4\n 5 \n' | vowc run count.vow
+3 lines, numbers add up to 9</pre>
+<p>For secrets such as API keys, use the <code>Secret</code> effect rather than <code>env</code>; it only ever sends a secret to the host named with it (see <a href="effects.html">Effects</a>).</p>
+</section>
+
+<section>
+<h2 id="exit-codes">Exit codes</h2>
+<table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td><code>main</code> finished</td></tr>
+<tr><td><code>1</code></td><td>From <code>vowc</code>: a compile error or a failed test. From your program: it called <code>exit(1)</code></td></tr>
+<tr><td><code>101</code></td><td>The program stopped itself: <code>panic</code>, a broken contract or invariant, a bad index, overflow in a debug build, division by zero, a file or host outside a function's limits</td></tr>
+</tbody>
+</table>
+<p><code>exit(code)</code> ends the program with any code you choose, after flushing what it printed; it uses <code>Io</code>. Use 1 for "the input was wrong" and leave 101 to Vow, so a script can tell your refusals from a crash. <code>vowc run</code> passes the program's code on. See <a href="memory.html#no-null">Memory and safety</a> for what makes a program stop.</p>
+</section>
+
+<section>
+<h2 id="building">Building and running</h2>
+<pre class="sh">$ vowc run main.vow -- some args          # build in debug mode and run
+$ vowc build main.vow -o shop --release   # an optimised program
+$ ./shop some args</pre>
+<p><code>vowc run</code> builds in debug mode (contracts, bounds and overflow checks on) into a temporary folder and runs it. <code>vowc build</code> needs <code>-o</code>, and is a debug build unless you pass <code>--release</code>. <a href="memory.html#builds">Debug, release and unchecked</a> lists what each build checks.</p>
+<table>
+<thead><tr><th>Build</th><th>What it makes</th></tr></thead>
+<tbody>
+<tr><td><code>vowc build main.vow -o OUT</code></td><td>A native program for the machine you build on: macOS, Linux, or one <code>.exe</code> on Windows that needs no extra DLLs. <code>VOW_PORTABLE=1</code> builds for any CPU of the same architecture, for servers and containers</td></tr>
+<tr><td><code>--web</code></td><td>A folder for any static host: <code>index.html</code>, <code>app.wasm</code>, <code>vow.js</code></td></tr>
+<tr><td><code>--app</code></td><td>A desktop app: a signed <code>.app</code> on macOS, an <code>.exe</code> on Windows, an executable on Linux; <code>--target ios</code> for iPhone and iPad</td></tr>
+<tr><td><code>--mcp</code></td><td>An MCP tool server: every <code>pub fn</code> is a tool</td></tr>
+</tbody>
+</table>
+<p>Vow compiles to C and then uses clang (or the system C compiler), so you build on the system you run on. <code>vowc deploy</code> writes the files to run a program as a service, a scheduled job, a container or a Lambda function; see <a href="tooling.html">The vowc command</a>.</p>
+</section>
+
+<section>
+<h2 id="calling-c">Calling C</h2>
+<p><code>link "name";</code> links a C library (<code>-lname</code>), and <code>link framework "Cocoa";</code> a macOS framework. <code>extern fn</code> declares a C function by its exact C name, with no body and no contracts. Calling one needs <code>uses Ffi</code>.</p>
+<pre class="vow" data-file="mod_ffi.vow">link "sqlite3";                              // passed to the C compiler as -lsqlite3
+
+extern fn sqlite3_libversion() -&gt; ptr;       // the exact C name; no body, no contracts
+extern fn abs(n: i32) -&gt; i32;                // the C library itself needs no link line
+
+fn sqlite_version() -&gt; str uses Ffi {
+    return from_cstr(sqlite3_libversion());  // copies C text into the arena
+}
+
+fn main() uses Io, Ffi {
+    println(f"SQLite {sqlite_version()}, abs {abs(-4i32)}");
+}</pre>
+<p>Extern parameters may be numbers, <code>bool</code>, <code>ptr</code> and <code>str</code> (passed as a pointer to its bytes; use <code>cstr(s)</code> when C wants a NUL-terminated string). Results may be numbers, <code>bool</code> or <code>ptr</code>, not <code>str</code> (E0250): read C text with <code>from_cstr(p)</code>, which copies it into the arena. <code>null_ptr()</code> and <code>is_null(p)</code> handle C's null.</p>
+<div class="warn"><p>C is outside everything Vow checks. Its review card says <i>calls C code, which can do anything you can</i>, and that is literal: bounds, effects and contracts stop at the <code>extern fn</code>. With a <code>vow.policy</code>, each library needs its own <code>allow link "sqlite3";</code> line, and the OS sandbox holds the C code too. See <a href="memory.html#not-protected">what Vow does not protect you from</a>.</p></div>
+</section>
+
+<section>
+<h2 id="beside-the-entry">Files beside the entry file</h2>
+<p>A few files belong next to the file that has <code>main</code>, and Vow finds them there:</p>
+<table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>vow.policy</code></td><td>Written by a person: what the whole program may ever do. Every function's <code>uses</code> must fit it (E0560), and the built program locks itself into an OS sandbox made from the same lines. See <a href="trust.html#vow-policy">Trust and policy</a></td></tr>
+<tr><td><code>NAME.tested.json</code></td><td>Written by <code>vowc test NAME.vow</code>: how often each contract was reached, with a hash of every source file. <code>vowc review</code> reads it to say which contracts tests backed up and which changed since.</td></tr>
+<tr><td><code>NAME.cassette</code></td><td>Recorded model answers that <code>vowc test</code> replays, so tests need no key or network</td></tr>
+<tr><td><code>ui/</code>, <code>icon.png</code></td><td>For <code>--app</code>: the page and the app's icon</td></tr>
+<tr><td><code>index.html</code></td><td>For <code>--web</code>: your own page, in place of the default one</td></tr>
+</tbody>
+</table>
+<p>Each program in a folder of services has its own <code>vow.policy</code>; <code>vowc map</code> draws the whole system from them (see <a href="tooling.html">The vowc command</a>).</p>
+</section>
+<!-- /page -->
+<nav class="pager" aria-label="Pages"><a class="prev" href="memory.html"><span>Previous</span>Memory and safety</a><a class="next" href="stdlib.html"><span>Next</span>Library</a></nav>
+<a class="editlink" href="https://github.com/helloodokai/vow/edit/main/docs/modules.html">Edit this page on GitHub</a>
+</main>
+<nav class="toc" aria-label="On this page"></nav>
+</div>
+<footer class="site"><div class="foot-in">
+  <div><span class="wordmark">V<span class="ring"></span>w</span><p class="fine">A small compiled language for AI agents to write and people to review. An <a href="https://odok.ai">Odokai</a> project, open source on <a href="https://github.com/helloodokai/vow">GitHub</a>. Like it? <a href="https://github.com/sponsors/helloodokai">Sponsor on GitHub</a> or <a href="https://ko-fi.com/helloodokai">tip on Ko-fi</a>.</p></div>
+  <div><h5>Get started</h5><a href="index.html">Overview</a><a href="install.html">Install</a><a href="start.html">The idea in 5 minutes</a><a href="tutorial.html">Tutorial</a></div><div><h5>Learn</h5><a href="language.html">Language tour</a><a href="cookbook.html">Cookbook</a><a href="why-agents.html">Why agents</a><a href="trust.html">Trust and policy</a><a href="guarantees.html">Guarantees</a><a href="rattle.html">Vow and Rattle</a></div><div><h5>Language</h5><a href="basics.html">Basics</a><a href="functions.html">Functions and contracts</a><a href="effects.html">Effects</a><a href="data.html">Data</a><a href="memory.html">Memory and safety</a><a href="modules.html">Modules and programs</a></div><div><h5>Reference</h5><a href="stdlib.html">Library</a><a href="tooling.html">The vowc command</a><a href="errors.html">Error codes</a><a href="faq.html">Help and FAQ</a></div><div><h5>Showcase</h5><a href="built-with.html">Built with Vow</a></div>
+</div></footer>
+<script src="site.js"></script>
+</body>
+</html>
