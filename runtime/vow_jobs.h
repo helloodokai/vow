@@ -24,6 +24,7 @@ typedef struct VowJob {
     VowHttpJob http;                /* VJ_HTTP: checked and prepared on the caller's thread */
     int64_t port, sock;             /* VJ_REDIRECT: the port, listening already */
     const VowLabels *labels;        /* VJ_CLASSIFY: the union's labels (static) */
+    long limit;                     /* a model call: how many seconds it may take, as it was when it was started */
     bool ok; int64_t code; char *out; size_t outn;
     int64_t k; double p;            /* VJ_CLASSIFY and VJ_DECIDE: the pick and how sure, at full precision */
     bool fin;                       /* finished: on the done list */
@@ -80,6 +81,7 @@ static void vow_job_finish(VowJob *j) {
 static void vow_job_run(VowArena *a, VowJob *j) {
     VS_u8 x = { (uint8_t *)j->in[0], (int64_t)j->inn[0] }, y = { (uint8_t *)j->in[1], (int64_t)j->inn[1] },
           z = { (uint8_t *)j->in[2], (int64_t)j->inn[2] }, err = { (uint8_t *)"", 0 }, r = err;
+    vow_net_timeout = j->limit;
     jmp_buf jb; vow_guard = &jb;
     if (VOW_SETJMP(jb) != 0) {                    /* a stop inside the library ends this job, not the program */
         const char *g = vow_guard_msg; if (!strncmp(g, "panic: ", 7)) g += 7;
@@ -190,7 +192,7 @@ static int64_t vow_job_start(VowJob *j, const char *fn, VOW_LOCP) {
 static VowJob *vow_job_new(int kind, VS_u8 a, VS_u8 b, VS_u8 c) {
     VowJob *j = (VowJob *)calloc(1, sizeof *j);
     if (!j) vow_panic("out of memory", "jobs", 0);
-    j->kind = kind;
+    j->kind = kind; j->limit = vow_ai_limit();
     VS_u8 v[3] = { a, b, c };
     for (int i = 0; i < 3; i++) { j->in[i] = vow_job_dup(v[i].ptr, (size_t)v[i].len); j->inn[i] = (size_t)v[i].len; }
     return j;
@@ -299,7 +301,7 @@ static VS_f64 vow_embed_take(VowArena *a, int64_t id, VOW_LOCP) {   /* empty if 
    one that failed. Each question is asked exactly as decide asks it, so recordings match either way. */
 #define VOW_DECIDE_AT_ONCE 8
 typedef struct { VS_u8 q, t; double p; } VowDecAsk;
-typedef struct { VowDecAsk *asks; size_t n, next; } VowDecPool;       /* every thread takes the next question */
+typedef struct { VowDecAsk *asks; size_t n, next; long limit; } VowDecPool;   /* every thread takes the next question */
 typedef struct { VowDecPool *pool; VowArena *a; } VowDecSlot;         /* one thread: the pool and its own arena */
 static pthread_mutex_t vow_decide_all_mu = PTHREAD_MUTEX_INITIALIZER; /* one decide_all at a time: the arenas are kept */
 static VowArena vow_decide_all_arena[VOW_DECIDE_AT_ONCE];
@@ -307,6 +309,7 @@ static bool vow_decide_all_arena_on[VOW_DECIDE_AT_ONCE];
 static void *vow_decide_all_worker(void *p) {
     VowDecSlot *s = (VowDecSlot *)p;
     VS_u8 yn[2] = { vow_lit("yes"), vow_lit("no") }, none[2] = { vow_lit(""), vow_lit("") };
+    long was = vow_net_timeout; vow_net_timeout = s->pool->limit;
     for (;;) {
         size_t k = __atomic_fetch_add(&s->pool->next, 1, __ATOMIC_RELAXED);
         if (k >= s->pool->n) break;
@@ -324,6 +327,7 @@ static void *vow_decide_all_worker(void *p) {
         vow_guard = NULL;
         vow_arena_reset(s->a, m);
     }
+    vow_net_timeout = was;                        /* with no threads to be had, this is the caller's own */
     return NULL;
 }
 static VowList *vow_decide_all(VowArena *a, VowList *asks, VOW_LOCP) {
@@ -338,7 +342,7 @@ static VowList *vow_decide_all(VowArena *a, VowList *asks, VOW_LOCP) {
     if (!vow_shot_cap) {                          /* while worked examples are made nothing is asked, as for decide */
         vow_http_warm();                          /* load the HTTP library here, before any thread needs it */
         pthread_mutex_lock(&vow_decide_all_mu);
-        VowDecPool pool = { d, n, 0 };
+        VowDecPool pool = { d, n, 0, vow_ai_limit() };
         size_t nt = n < VOW_DECIDE_AT_ONCE ? n : VOW_DECIDE_AT_ONCE, started = 0;
         VowDecSlot slot[VOW_DECIDE_AT_ONCE]; pthread_t th[VOW_DECIDE_AT_ONCE];
         for (size_t i = 0; i < nt; i++) {

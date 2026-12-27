@@ -1,0 +1,32 @@
+// how long a model call may take, against tests/net/fake_model.py, which takes 3 s over anything that says "slow me".
+// `begun`: the limit is the one there was when the call began, on whatever thread it then runs
+fn soon() -> i64 uses Model, Alloc timeout 1 {
+    return decide_start("Is this a question?", "slow me: is it raining?");
+}
+
+fn both() -> List[f64] uses Model, Alloc timeout 1 {
+    return decide_all(list_of([Decide { question: "Is this a question?", text: "slow me: now?", }, Decide { question: "Is this a question?", text: "slow me: then?", }]));
+}
+
+fn read_all(s: i64) -> str uses Model, Alloc {
+    var out = "";
+    var piece = chat_stream_poll(s);
+    while not piece.done {
+        out = f"{out}{piece.text}";
+        piece = chat_stream_poll(s);
+    }
+    return f"{out}|{piece.error}";
+}
+
+fn begun() uses Io, Model, Alloc {
+    println(f"start {decide_take(soon())}");
+    println(f"all {both()[0]} {both()[1]}");
+    let short = model_set("timeout", "1");
+    let s = chat_stream(chat_add(chat_new(""), "user", "slow me: a stream"));
+    let long = model_set("timeout", "30");
+    println(f"stream {read_all(s).contains("timed out")} {short and long}");
+}
+
+fn main() uses Io, Model, Alloc {
+    begun();
+}

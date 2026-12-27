@@ -478,17 +478,22 @@ static char *vow_ai_scrub(const char *body, size_t bn, size_t *outn) {
     }
     *outn = n; return p;
 }
+/* how many seconds a model call begun now may take: the function's timeout clause, else the setting. A call that runs on
+   another thread takes this with it as it begins, so what is set for the next call never reaches it */
+static long vow_ai_limit(void) {
+    if (vow_net_timeout > 0) return vow_net_timeout;
+    const char *s = vow_ai_env("VOW_MODEL_TIMEOUT");
+    long t = s && *s ? strtol(s, NULL, 10) : 0;
+    return t > 0 ? t : 120;
+}
 static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *body, size_t bn, VOW_LOCP) {
-    const char *tos = vow_ai_env("VOW_MODEL_TIMEOUT");
-    long timeout = vow_net_timeout > 0 ? vow_net_timeout : tos && *tos ? strtol(tos, NULL, 10) : 120;
-    if (timeout <= 0) timeout = 120;
     VS_u8 hs[4]; int nh = 0;
     if (*c->key) hs[nh++] = ai_cs(c->key);
     hs[nh++] = c->anth ? vow_lit("anthropic-version: 2026-10-21") : vow_lit("Accept: application/json");
     if (c->anth && strstr(body, ",\"fallbacks\":\"default\"")) hs[nh++] = vow_lit("anthropic-beta: server-side-fallback-2026-07-01");
     hs[nh++] = vow_lit("Content-Type: application/json");
     VowList hl; memset(&hl, 0, sizeof hl); hl.ptr = (uint8_t *)hs; hl.len = nh;
-    long saved = vow_net_timeout; vow_net_timeout = timeout;
+    long saved = vow_net_timeout; vow_net_timeout = vow_ai_limit();
     size_t sn = 0; char *sb = vow_ai_scrub(body, bn, &sn);
     vow_http_model = 1;           /* a secret's stand-in is never filled in for a model, and raw values go as stand-ins */
     S_HttpResponse hr = vow_http_do(a, vow_lit("POST"), ai_cs(c->url), &hl, sb ? (VS_u8){ (uint8_t *)sb, (int64_t)sn }
@@ -817,7 +822,7 @@ typedef struct {
     VowMB line;                                  /* the server-sent-events line being read */
     VowMB full; char key[20]; bool record;
     int64_t in, out;
-    VowAiCfg cfg; char *body; size_t bn;
+    VowAiCfg cfg; char *body; size_t bn; long limit;
 } VowAiStream;
 #define VOW_AI_STREAMS 64
 static VowAiStream *vow_ai_streams[VOW_AI_STREAMS];
@@ -886,7 +891,7 @@ static void *vow_ai_stream_main(void *arg) {
     VowAiStream *s = (VowAiStream *)arg;
     VowArena a = vow_arena_new(); VowMark m0 = vow_arena_mark(&a);
     VowAiSinkCtx ctx = { s, &a };
-    vow_http_sink = vow_ai_stream_sink; vow_http_sink_ctx = &ctx;
+    vow_http_sink = vow_ai_stream_sink; vow_http_sink_ctx = &ctx; vow_net_timeout = s->limit;
     S_HttpResponse hr = vow_ai_post(&a, &s->cfg, s->body, s->bn, "chat_stream", 0);
     vow_http_sink = NULL; vow_http_sink_ctx = NULL;
     if (s->line.n) vow_ai_stream_sink(&ctx, "\n", 1);
@@ -923,7 +928,7 @@ static int64_t vow_chat_stream(VowArena *a, VS_u8 chat, VOW_LOCP) {
     const char *ce = vow_ai_cfg(&s->cfg, ai_str(a, chat, "model", vf_, vl_), false);
     if (!ce) ce = vow_ai_search_cfg(&s->cfg, chat, false);
     if (ce) { snprintf(s->err, sizeof s->err, "chat_stream: %s", ce); s->done = true; return slot + 1; }
-    s->anth = s->cfg.anth; s->resp = s->cfg.resp;
+    s->anth = s->cfg.anth; s->resp = s->cfg.resp; s->limit = vow_ai_limit();
     s->body = vow_ai_body(a, &s->cfg, chat, (VS_u8){ (uint8_t *)"", 0 }, (VS_u8){ (uint8_t *)"", 0 }, true, &s->bn, vf_, vl_);
     vow_http_warm();                     /* load the HTTP library here, once, not on several stream threads at once */
     pthread_t th;
