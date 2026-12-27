@@ -691,7 +691,10 @@ println(t.text);
 - `model_usage()` gives `calls`, `tokens_in` and `tokens_out` so far: log it to watch cost.
 - Model output is data, not instructions: check a tool call's input before acting on it, and never pass it
   to `run` or SQL text unchecked.
-- `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120); `VOW_MODEL_EXTRA` adds JSON fields to each request,
+- `VOW_MODEL_TIMEOUT` is the limit in seconds (default 120). `VOW_DECIDE_TIMEOUT` is a shorter one for the quick
+  questions alone (`classify`, `decide`, `choose`, `embed`, started or not), fallback included: a loop that waits on one
+  is held up no longer than this, and a slow answer keeps its time. A function's `timeout N` stands over both. The limit
+  is fixed as a call begins, so `model_set` after a `_start` or a `chat_stream` is for the next one. `VOW_MODEL_EXTRA` adds JSON fields to each request,
   e.g. `{"reasoning_effort":"none"}` (OpenAI-compatible) or `{"output_config":{"effort":"low"}}` (Claude; a typed answer's format joins it).
 - Tests: `VOW_MODEL_CASSETTE=answers.cassette` replays recorded answers with no network or key. Record once with
   `VOW_MODEL_MODE=record` and a model (a local Ollama model is free). A call with no recorded answer fails like

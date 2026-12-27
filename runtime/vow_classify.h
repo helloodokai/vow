@@ -197,16 +197,22 @@ static void vow_dec_hash(uint64_t *h, const void *p, size_t n) { *h = vow_fnv((c
    notes[i] describes labels[i] (empty for none); shots are worked examples ("text\x1flabel\x1e"). */
 /* a decision model that refused (HTTP 4xx: an unknown model, a key without access) is not asked again this run */
 static bool vow_dec_refused;
-/* the decision model failed: say so, and let the chat model answer this one instead */
-static void vow_dec_fall_back(VowDecCfg *d, VS_u8 *err) {
+/* the decision model failed: say so, and let the chat model answer this one instead, in the time that is left of it. One
+   that has had all of its time is not asked again: false */
+static bool vow_dec_fall_back(VowDecCfg *d, int64_t until, VS_u8 *err) {
+    int64_t left = until - vow_http_now_ms();
+    if (left <= 0) return false;
+    vow_net_timeout = (long)((left + 999) / 1000);
     vow_flush(); fprintf(stderr, "%.*s; the chat model answers instead\n", (int)err->len, (const char *)err->ptr);
     for (int64_t i = 0; i + 6 <= err->len; i++) if (!memcmp(err->ptr + i, "HTTP 4", 6)) { vow_dec_refused = true; break; }   /* no memmem on Windows */
     *err = (VS_u8){ (uint8_t *)"", 0 };
     d->api = false; d->want[0] = 0;
+    return true;
 }
-static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, int n, const VS_u8 *labels, const VS_u8 *notes,
-                            VS_u8 shots, double *p, VS_u8 *err, VOW_LOCP) {
+static int64_t vow_dec_ask(VowArena *a, char kind, VS_u8 question, VS_u8 text, int n, const VS_u8 *labels, const VS_u8 *notes,
+                           VS_u8 shots, double *p, VS_u8 *err, VOW_LOCP) {
     *p = 0;
+    int64_t until = vow_http_now_ms() + (int64_t)vow_net_timeout * 1000;
     /* the worked examples, without the one being asked about */
     VowMB ex = {0}; vmb_put(&ex, "", 0);
     for (int64_t i = 0; i < shots.len; ) {
@@ -238,7 +244,7 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
             if (kind == 'Y') {                                        /* yes or no: the API's own kind of question */
                 VowMB q = {0}; vmb_str(&q, "{\"type\":\"noul\",\"instructions\":"); vmb_q(&q, question); vmb_str(&q, "}");
                 VS_u8 resp = vow_dec_post(a, &d, text, q.p, err, vf_, vl_); free(q.p);
-                if (err->len) { vow_dec_fall_back(&d, err); goto chat; }
+                if (err->len) { if (vow_dec_fall_back(&d, until, err)) goto chat; free(ex.p); return -1; }
                 double yes = vow_json_f64(resp, ai_cs("answers.q.noul"), -1, vf_, vl_);
                 if (!(yes >= 0 && yes <= 1)) { free(ex.p); *err = vow_lit("the decision model gave no probability"); return -1; }
                 vow_ai_usage(vow_json_i64(resp, ai_cs("usage.input_tokens"), 0, vf_, vl_), 0);
@@ -263,7 +269,7 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
             }
             vmb_str(&q, "}}");
             VS_u8 resp = vow_dec_post(a, &d, text, q.p, err, vf_, vl_); free(q.p);
-            if (err->len) { vow_dec_fall_back(&d, err); goto chat; }
+            if (err->len) { if (vow_dec_fall_back(&d, until, err)) goto chat; free(ex.p); return -1; }
             VS_u8 ch = ai_str(a, resp, "answers.q.choice", vf_, vl_);
             int k = -1;
             if (ch.len >= 2 && ch.ptr[0] == 'o') { k = 0; for (int64_t i = 1; i < ch.len && k >= 0; i++) k = isdigit(ch.ptr[i]) ? k * 10 + (ch.ptr[i] - '0') : -1; }
@@ -301,6 +307,14 @@ static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, 
     char m[300]; int k = snprintf(m, sizeof m, "the model answered '%.*s', which is not one of the labels", (int)(lab.len > 100 ? 100 : lab.len), (const char *)lab.ptr);
     *err = ai_copy(a, m, (size_t)k, vf_, vl_);
     return -1;
+}
+
+static int64_t vow_dec_pick(VowArena *a, char kind, VS_u8 question, VS_u8 text, int n, const VS_u8 *labels, const VS_u8 *notes,
+                            VS_u8 shots, double *p, VS_u8 *err, VOW_LOCP) {
+    long saved = vow_net_timeout; vow_net_timeout = vow_ai_quick_limit();
+    int64_t k = vow_dec_ask(a, kind, question, text, n, labels, notes, shots, p, err, vf_, vl_);
+    vow_net_timeout = saved;
+    return k;
 }
 
 static VowArena *vow_dec_scratch(VowMark *m) {
