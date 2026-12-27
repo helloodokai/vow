@@ -17,5 +17,13 @@ fn main() uses Io, Model, Alloc {
     let gone = chat_stream(chat_add(chat_new(""), "user", "dropped"));
     chat_stream_stop(gone);
     chat_stream_stop(gone);
+    chat_stream_stop(0);
+    let first = chat_stream(chat_add(chat_new(""), "user", "first"));
+    println(read_all(first));
+    let second = chat_stream(chat_add(chat_new(""), "user", "second"));
+    sleep_ms(300);
+    let over = chat_stream_poll(first);
+    println(f"{over.done} {over.text}|{over.error}|{chat_stream_poll(gone).done}");
+    println(read_all(second));
     println(read_all(chat_stream(chat_search(chat_add(chat_new(""), "user", "search"), true))));
 }

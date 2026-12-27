@@ -397,7 +397,7 @@ GROUPS = [
          "deliver it as events \"model\" (ev.id the stream, ev.body the text) then \"model_end\" (ev.body any error)", ""),
         ("chat_stream_next(stream)", "the next piece of text, waiting for it; \"\" when the reply is complete", ""),
         ("chat_stream_poll(stream)", "what has arrived, without waiting (for an app page or a loop that must not stop): "
-         "p.text, p.done once complete (the stream is then closed), p.error if it failed, p.thinking while a "
+         "p.text, p.done once complete (the stream is then closed, and asking again only says done), p.error if it failed, p.thinking while a "
          "reasoning model thinks before writing", ""),
         ("chat_stream_stop(stream)", "let a stream go before it is complete", ""),
         ("chat_search(chat, on)", "let the model search the web as it answers: Claude's web search tool, or OpenAI's "
