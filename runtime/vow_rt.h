@@ -18,6 +18,7 @@
 #include "vow_win.h"
 #else
 #include <sys/wait.h>
+#include <sys/mman.h>
 #endif
 #include <setjmp.h>
 #if defined(_WIN32) && defined(__GNUC__)
@@ -207,10 +208,26 @@ typedef struct VowFin { void (*fn)(void *); void *obj; struct VowFin *next; } Vo
 typedef struct { VowChunk *cur; VowChunk *spare; VowFin *fin; } VowArena;
 typedef struct { VowChunk *chunk; size_t used; VowFin *fin; } VowMark;
 
+/* A big chunk comes straight from the system and goes straight back to it: the C library keeps what it is given back (macOS
+   for good), so a program that once needed a lot would look as big ever after. */
+#define VOW_CHUNK_BIG ((size_t)4 << 20)
+#if defined(VOW_WASM) || defined(_WIN32)
+static VowChunk *vow_chunk_get(size_t cap) { return (VowChunk *)malloc(sizeof(VowChunk) + cap); }
+static void vow_chunk_free(VowChunk *c) { free(c); }
+#else
+static VowChunk *vow_chunk_get(size_t cap) {
+    if (cap < VOW_CHUNK_BIG) return (VowChunk *)malloc(sizeof(VowChunk) + cap);
+    void *p = mmap(NULL, sizeof(VowChunk) + cap, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    return p == MAP_FAILED ? NULL : (VowChunk *)p;
+}
+static void vow_chunk_free(VowChunk *c) {
+    if (c && c->cap >= VOW_CHUNK_BIG) munmap(c, sizeof(VowChunk) + c->cap); else free(c);
+}
+#endif
 static VowChunk *vow_chunk_new(VowArena *a, size_t cap, VowChunk *prev) {
     VowChunk *c;
     if (a->spare && a->spare->cap >= cap) { c = a->spare; a->spare = NULL; }
-    else { c = (VowChunk *)malloc(sizeof(VowChunk) + cap); if (!c) vow_panic("out of memory", "arena", 0); c->cap = cap; }
+    else { c = vow_chunk_get(cap); if (!c) vow_panic("out of memory", "arena", 0); c->cap = cap; }
     c->prev = prev; c->used = 0;
     return c;
 }
@@ -262,9 +279,13 @@ static inline void vow_arena_reset(VowArena *a, VowMark m) {
     while (a->cur != m.chunk) {
         VowChunk *c = a->cur;
         a->cur = c->prev;
-        if (!a->spare || a->spare->cap < c->cap) { free(a->spare); a->spare = c; } else free(c);
+        if (!a->spare || a->spare->cap < c->cap) { vow_chunk_free(a->spare); a->spare = c; } else vow_chunk_free(c);
     }
     a->cur->used = m.used;
+}
+/* for an arena that waits for work between jobs: one that needed a lot does not hold it until the next */
+static inline void vow_arena_trim(VowArena *a) {
+    if (a->spare && a->spare->cap >= VOW_CHUNK_BIG) { vow_chunk_free(a->spare); a->spare = NULL; }
 }
 
 /* ---------- arguments, clock, random ---------- */

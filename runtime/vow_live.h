@@ -457,7 +457,7 @@ static void *vow_live_main(void *p) {
     }
     vmb_free(&msg); vmb_free(&out);
     vow_http_thread_done();
-    vow_arena_reset(&a, m0); free(a.cur); free(a.spare);
+    vow_arena_reset(&a, m0); vow_chunk_free(a.cur); vow_chunk_free(a.spare);
     return NULL;
 }
 

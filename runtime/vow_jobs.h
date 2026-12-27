@@ -146,7 +146,7 @@ static void *vow_job_worker(void *unused) {
         pthread_mutex_unlock(&vow_job_mu);
         VowMark m = vow_arena_mark(&a);
         vow_job_run(&a, j);
-        vow_arena_reset(&a, m);
+        vow_arena_reset(&a, m); vow_arena_trim(&a);
         vow_job_finish(j);
     }
     return NULL;
@@ -310,11 +310,12 @@ static bool vow_decide_all_arena_on[VOW_DECIDE_AT_ONCE];
 static void *vow_decide_all_worker(void *p) {
     VowDecSlot *s = (VowDecSlot *)p;
     VS_u8 yn[2] = { vow_lit("yes"), vow_lit("no") }, none[2] = { vow_lit(""), vow_lit("") };
-    long was = vow_net_timeout; vow_net_timeout = s->pool->limit;
+    long was = vow_net_timeout;
     for (;;) {
         size_t k = __atomic_fetch_add(&s->pool->next, 1, __ATOMIC_RELAXED);
         if (k >= s->pool->n) break;
         VowDecAsk *d = &s->pool->asks[k];
+        vow_net_timeout = s->pool->limit;
         VowMark m = vow_arena_mark(s->a);
         jmp_buf jb; vow_guard = &jb;
         if (VOW_SETJMP(jb) == 0) {                /* a stop inside the library fails this question, not the program */
@@ -328,6 +329,7 @@ static void *vow_decide_all_worker(void *p) {
         vow_guard = NULL;
         vow_arena_reset(s->a, m);
     }
+    vow_arena_trim(s->a);
     vow_net_timeout = was;                        /* with no threads to be had, this is the caller's own */
     return NULL;
 }

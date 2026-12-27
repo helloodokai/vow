@@ -919,7 +919,7 @@ static void *vow_ai_stream_main(void *arg) {
     bool dropped = s->dropped; pthread_mutex_unlock(&s->mu);
     if (dropped) vow_ai_stream_free(s);
     vow_http_thread_done();
-    vow_arena_reset(&a, m0); free(a.cur); free(a.spare);
+    vow_arena_reset(&a, m0); vow_chunk_free(a.cur); vow_chunk_free(a.spare);
     return NULL;
 }
 static int64_t vow_chat_stream(VowArena *a, VS_u8 chat, VOW_LOCP) {
