@@ -2,6 +2,10 @@
 
 ## v0.88
 
+- A model call's time limit is fixed as the call begins. A function's `timeout N` clause did nothing for `decide_start`,
+  `classify_start`, `embed_start`, `ask_start` and `ask_json_start`, or for the questions in `decide_all`, since they
+  run on other threads; it now holds for all of them. A `chat_stream` read the `timeout` setting when its thread got
+  going, so a value set for the next call could reach it.
 - `http_start` sends the body it was given. It kept only a pointer to it, so when the caller's memory was used again
   before the request went out (after an `arena { }` block, or when a `--mcp` tool call returned) the server got garbled
   bytes. The job now has its own copy, as every other job already did.
