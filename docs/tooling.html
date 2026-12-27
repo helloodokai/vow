@@ -181,6 +181,7 @@ main() | reads and writes files; terminal input and output | main.vow:87</pre>
 <tr><td class="code">VOW_MODEL_URL</td><td>Any OpenAI-compatible endpoint</td></tr>
 <tr><td class="code">VOW_MODEL_CASSETTE &nbsp; VOW_MODEL_MODE</td><td>Replay recorded answers; <code>record</code> to record them</td></tr>
 <tr><td class="code">VOW_MODEL_TIMEOUT &nbsp; VOW_MODEL_EXTRA</td><td>Seconds per model call (default 120); extra JSON request fields</td></tr>
+<tr><td class="code">VOW_DECIDE_TIMEOUT</td><td>Seconds for <code>classify</code>, <code>decide</code>, <code>choose</code> and <code>embed</code> alone, when they should give up sooner than an answer does</td></tr>
 <tr><td class="code">VOW_APP_PROBE</td><td>Debug apps only: JavaScript to run in the page once it loads; its result is printed as one JSON line and the app quits. How tests and agents check an app with no one clicking</td></tr>
 <tr><td class="code">VOW_PORTABLE</td><td><code>1</code> builds for any CPU of the same architecture</td></tr>
 </table>

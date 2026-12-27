@@ -879,23 +879,33 @@ alongside(_ai_set_checks)
 
 
 def _ai_limit_checks():
-    """How long a model call may take: fixed as it begins."""
+    """How long a model call may take: fixed as it begins, and shorter for a quick question if the program says so."""
     port, tmp = 8790, tempfile.mkdtemp()
     log, exe = os.path.join(tmp, "log.jsonl"), os.path.join(tmp, "ai_limit" + (".exe" if WINDOWS else ""))
     b = subprocess.run(VOWC + ["build", str(ROOT / "tests/net/ai_limit.vow"), "-o", exe], capture_output=True, text=True)
     if b.returncode:
         return result(False, "ai: the time limit test builds", b.stderr[-800:])
-    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log])
+    srv = subprocess.Popen([sys.executable, str(ROOT / "tests/net/fake_model.py"), str(port), log], stderr=subprocess.DEVNULL)   # it finds callers gone
     url = f"http://127.0.0.1:{port}"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("VOW_MODEL", "VOW_DECIDE", "VOW_EMBED", "ANTHROPIC_", "OPENAI_", "SUBQ_"))}
-    env.update(VOW_MODEL=f"m@{url}", VOW_DECIDE_MODEL=f"snap-1.3@{url}/v1/systemone")
+    env.update(VOW_MODEL=f"m@{url}", VOW_DECIDE_MODEL=f"snap-1.3@{url}/v1/systemone", VOW_EMBED_URL=f"{url}/v1/embeddings", VOW_EMBED_MODEL="openai:e")
     try:
         wait_port(port)
-        begun = subprocess.run([exe], capture_output=True, text=True, env=env, timeout=60)
+        begun = subprocess.run([exe, "begun"], capture_output=True, text=True, env=env, timeout=60)
+        before = len(open(log).readlines())
+        quick = subprocess.run([exe, "quick"], capture_output=True, text=True, env=env, timeout=60)
+        asked = [json.loads(l)["path"] for l in open(log)][before:]
+        down = subprocess.run([exe, "one"], capture_output=True, text=True, env=dict(env, VOW_DECIDE_TIMEOUT="1", VOW_DECIDE_MODEL=f"broken@{url}/v1/systemone"), timeout=60)
     finally:
         srv.kill()
     result(begun.stdout == "start -1.0\nall -1.0 -1.0\nstream true true\n",
            "ai: a call's time limit is the one there was as it began, whatever thread it runs on", begun.stdout + begun.stderr[-300:])
+    took = re.search(r"took (\d+) ms", quick.stderr)
+    result(quick.stdout == "true 0.0 -1.0 0\n-1.0 -1 0\noai:slow me: an answer\n" and took and int(took.group(1)) < 5500,
+           "ai: decide_timeout gives up on a quick question sooner, and leaves an answer its time", quick.stdout + quick.stderr[-500:])
+    result(asked.count("/v1/chat/completions") == 1,
+           "ai: a question that has had its time is not asked again of the chat model", " ".join(asked))
+    result(down.stdout == "0.7\n", "ai: one the decision model failed at once still goes to the chat model", down.stdout + down.stderr[-300:])
 
 
 alongside(_ai_limit_checks)

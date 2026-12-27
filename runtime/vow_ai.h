@@ -26,7 +26,8 @@
    chat_search turns on web search: Claude's web search tool, or OpenAI's Responses API.
    chat_think(chat, false) asks a reasoning model to answer without thinking first (OpenAI's gpt-5, Ollama...).
    model_set(setting, value) sets any of these from the program (an app keeps them in its own settings), over the
-   environment's: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model.
+   environment's: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model,
+   decide_timeout.
    Keys stay in the keychain under their own names (OPENAI_API_KEY, ANTHROPIC_API_KEY, OLLAMA_API_KEY, GEMINI_API_KEY,
    SUBQ_API_KEY). */
 
@@ -37,8 +38,8 @@ static pthread_mutex_t vow_ai_mu = PTHREAD_MUTEX_INITIALIZER;   /* usage counter
 
 /* the model settings, by name and by the environment variable a value set by model_set stands over. A value once
    set is never freed, so a call reading one on another thread is never left holding freed text. */
-static const char *const vow_ai_setting_names[] = { "model", "url", "extra", "timeout", "embed_model", "embed_url", "ollama_host", "ollama_cloud_url", "decide_model" };
-static const char *const vow_ai_setting_envs[] = { "VOW_MODEL", "VOW_MODEL_URL", "VOW_MODEL_EXTRA", "VOW_MODEL_TIMEOUT", "VOW_EMBED_MODEL", "VOW_EMBED_URL", "OLLAMA_HOST", "OLLAMA_CLOUD_URL", "VOW_DECIDE_MODEL" };
+static const char *const vow_ai_setting_names[] = { "model", "url", "extra", "timeout", "embed_model", "embed_url", "ollama_host", "ollama_cloud_url", "decide_model", "decide_timeout" };
+static const char *const vow_ai_setting_envs[] = { "VOW_MODEL", "VOW_MODEL_URL", "VOW_MODEL_EXTRA", "VOW_MODEL_TIMEOUT", "VOW_EMBED_MODEL", "VOW_EMBED_URL", "OLLAMA_HOST", "OLLAMA_CLOUD_URL", "VOW_DECIDE_MODEL", "VOW_DECIDE_TIMEOUT" };
 #define VOW_AI_SETTINGS ((int)(sizeof vow_ai_setting_names / sizeof *vow_ai_setting_names))
 static char *vow_ai_set_values[VOW_AI_SETTINGS];
 static pthread_mutex_t vow_ai_set_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -478,13 +479,18 @@ static char *vow_ai_scrub(const char *body, size_t bn, size_t *outn) {
     }
     *outn = n; return p;
 }
+static long vow_ai_seconds(const char *env) { const char *s = vow_ai_env(env); long t = s && *s ? strtol(s, NULL, 10) : 0; return t > 0 ? t : 0; }
 /* how many seconds a model call begun now may take: the function's timeout clause, else the setting. A call that runs on
    another thread takes this with it as it begins, so what is set for the next call never reaches it */
 static long vow_ai_limit(void) {
     if (vow_net_timeout > 0) return vow_net_timeout;
-    const char *s = vow_ai_env("VOW_MODEL_TIMEOUT");
-    long t = s && *s ? strtol(s, NULL, 10) : 0;
-    return t > 0 ? t : 120;
+    long t = vow_ai_seconds("VOW_MODEL_TIMEOUT");
+    return t ? t : 120;
+}
+/* the same for a quick question (classify, decide, choose, embed), which may have a shorter limit of its own */
+static long vow_ai_quick_limit(void) {
+    long t = vow_net_timeout > 0 ? 0 : vow_ai_seconds("VOW_DECIDE_TIMEOUT");
+    return t ? t : vow_ai_limit();
 }
 static S_HttpResponse vow_ai_post(VowArena *a, const VowAiCfg *c, const char *body, size_t bn, VOW_LOCP) {
     VS_u8 hs[4]; int nh = 0;
@@ -789,7 +795,9 @@ static VS_f64 vow_embed_core(VowArena *a, VS_u8 text, VS_u8 *err, VOW_LOCP) {
     if (ce) { *err = ai_copy(a, ce, strlen(ce), vf_, vl_); return none; }
     VowMB b = {0}; vmb_str(&b, "{\"model\":"); vmb_json(&b, (const uint8_t *)c.model, (int64_t)strlen(c.model));
     vmb_str(&b, ",\"input\":"); vmb_q(&b, text); vmb_str(&b, "}");
+    long saved = vow_net_timeout; vow_net_timeout = vow_ai_quick_limit();
     S_HttpResponse hr = vow_ai_post(a, &c, b.p, b.n, vf_, vl_); free(b.p);
+    vow_net_timeout = saved;
     VS_u8 arr;
     if (hr.status >= 300 || !ai_raw(hr.body, "data.0.embedding", &arr) || arr.ptr[0] != '[') {
         *err = vow_ai_fail(a, "embed", hr, vf_, vl_); return none;

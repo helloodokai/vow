@@ -2,6 +2,11 @@
 
 ## v0.88
 
+- `decide_timeout` (`VOW_DECIDE_TIMEOUT`, or `model_set("decide_timeout", "5")`) is a time limit for the quick questions
+  alone: `classify`, `decide`, `choose` and `embed`, with their `_all` and `_start` forms. An app that waits on one in its
+  only loop can give up in seconds while an answer from a slow model keeps its minutes. Without it nothing changes, but for
+  this: the limit now covers a whole question, so one that a decision model took all of its time over is not asked
+  again of the chat model for as long again. One it failed sooner still is.
 - A model call's time limit is fixed as the call begins. A function's `timeout N` clause did nothing for `decide_start`,
   `classify_start`, `embed_start`, `ask_start` and `ask_json_start`, or for the questions in `decide_all`, since they
   run on other threads; it now holds for all of them. A `chat_stream` read the `timeout` setting when its thread got

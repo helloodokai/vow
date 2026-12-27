@@ -192,7 +192,8 @@ static int64_t vow_job_start(VowJob *j, const char *fn, VOW_LOCP) {
 static VowJob *vow_job_new(int kind, VS_u8 a, VS_u8 b, VS_u8 c) {
     VowJob *j = (VowJob *)calloc(1, sizeof *j);
     if (!j) vow_panic("out of memory", "jobs", 0);
-    j->kind = kind; j->limit = vow_ai_limit();
+    j->kind = kind;
+    j->limit = kind == VJ_DECIDE || kind == VJ_CLASSIFY || kind == VJ_EMBED ? vow_ai_quick_limit() : vow_ai_limit();
     VS_u8 v[3] = { a, b, c };
     for (int i = 0; i < 3; i++) { j->in[i] = vow_job_dup(v[i].ptr, (size_t)v[i].len); j->inn[i] = (size_t)v[i].len; }
     return j;
@@ -342,7 +343,7 @@ static VowList *vow_decide_all(VowArena *a, VowList *asks, VOW_LOCP) {
     if (!vow_shot_cap) {                          /* while worked examples are made nothing is asked, as for decide */
         vow_http_warm();                          /* load the HTTP library here, before any thread needs it */
         pthread_mutex_lock(&vow_decide_all_mu);
-        VowDecPool pool = { d, n, 0, vow_ai_limit() };
+        VowDecPool pool = { d, n, 0, vow_ai_quick_limit() };
         size_t nt = n < VOW_DECIDE_AT_ONCE ? n : VOW_DECIDE_AT_ONCE, started = 0;
         VowDecSlot slot[VOW_DECIDE_AT_ONCE]; pthread_t th[VOW_DECIDE_AT_ONCE];
         for (size_t i = 0; i < nt; i++) {

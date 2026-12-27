@@ -27,6 +27,24 @@ fn begun() uses Io, Model, Alloc {
     println(f"stream {read_all(s).contains("timed out")} {short and long}");
 }
 
-fn main() uses Io, Model, Alloc {
-    begun();
+// `quick`: a limit of their own for the questions a program asks as it goes, which leaves an answer its time
+union Mood { Happy, Sad }
+
+fn quick() uses Io, Model, Alloc, Clock {
+    let set = model_set("decide_timeout", "1");
+    let t0 = now_ns();
+    let c = classify_start(Mood, "slow me: what sad news");
+    let d = decide_start("Is this a question?", "slow me: is it raining?");
+    let e = embed_start("slow me: hello");
+    let mood = classify_p_take(Mood, c, Mood.Happy);
+    println(f"{set} {mood.p} {decide_take(d)} {embed_take(e).len}");
+    println(f"{decide("Is this a question?", "slow me: is it raining?")} {choose("slow me: sad", list_of(["Happy", "Sad"]))} {try_embed("slow me: hello").len}");
+    eprintln(f"took {(now_ns() - t0) / 1000000} ms");
+    println(try_ask_system("", "slow me: an answer", "no answer"));
+}
+
+fn main() uses Io, Model, Alloc, Clock {
+    if arg(1) == "begun" { begun(); }
+    else if arg(1) == "quick" { quick(); }
+    else { println(f"{decide("Is it a yes?", "yes please")}"); }
 }

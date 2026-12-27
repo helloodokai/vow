@@ -406,7 +406,8 @@ GROUPS = [
          "a local model (OpenAI's gpt-5 models and OpenAI-style servers such as Ollama; Claude only thinks when asked)",
          'json_str(chat_think(chat_new(""), false), "think", "") == "false"'),
         ("model_set(setting, value)", "set a model setting from the program, over the environment's, so an app keeps them in "
-         "its own settings: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model "
+         "its own settings: model, url, extra, timeout, embed_model, embed_url, ollama_host, ollama_cloud_url, decide_model, "
+         "decide_timeout (seconds for classify, decide, choose and embed alone) "
          "(VOW_MODEL, VOW_MODEL_URL... when unset). Calls after it use it; keys stay in the keychain under their own names. "
          "false for a setting it does not know", 'not model_set("colour", "blue")'),
         ("model_setting(setting)", "the value of a model setting calls use now: the one model_set gave, else the environment's; "
